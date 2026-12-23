@@ -78,7 +78,7 @@ export interface DomainCommand {
 
 const DOMAIN_LIST_PATTERNS = [
   /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?(?:domains?|lanes?)$/,
-  /^(?:what|which)\s+(?:domains?|lanes?)\b/,
+  /^(?:what|which)\s+(?:(?:domains|lanes)\b|(?:domain|lane)\s+am\s+i\s+in$)/,
 ];
 
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;

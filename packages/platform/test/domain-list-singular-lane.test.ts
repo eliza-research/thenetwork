@@ -11,4 +11,8 @@ describe("parseDomainCommand list requests", () => {
     expect(parseDomainCommand("which lane am i in?")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("show my lane")).toEqual({ action: "list", domains: [] });
   });
+  test("singular lane-selection questions are not list requests", () => {
+    expect(parseDomainCommand("Which lane is best for finding a cofounder?")).toBeNull();
+    expect(parseDomainCommand("what lane should i join?")).toBeNull();
+  });
 });
