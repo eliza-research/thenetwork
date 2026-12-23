@@ -14,6 +14,10 @@ describe("isValidWorkVideoLink private hosts", () => {
 
   test("public https links keep their reading", () => {
     expect(isValidWorkVideoLink("https://meet.example.com/room")).toBe(true);
+    expect(isValidWorkVideoLink("https://feast.example.com/room")).toBe(true);
+    expect(isValidWorkVideoLink("https://fc.example.com/room")).toBe(true);
+    expect(isValidWorkVideoLink("https://fd.example.com/room")).toBe(true);
+    expect(isValidWorkVideoLink("https://fe8.example.com/room")).toBe(true);
     expect(isValidWorkVideoLink("https://8.8.8.8/room")).toBe(true);
     expect(isValidWorkVideoLink("https://172.32.0.9/room")).toBe(true);
     expect(isValidWorkVideoLink("http://meet.example.com/room")).toBe(false);
