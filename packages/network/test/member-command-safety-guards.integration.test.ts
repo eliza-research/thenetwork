@@ -164,54 +164,72 @@ describe.skipIf(!pgAvailable)("member command safety, child-safety, and signed-t
         return origQuarantine(key, kind, reason);
       };
 
+      const handled = (outcome: TurnResponse, label: string): Extract<TurnResponse, { outcome: "handled" }> => {
+        expect(outcome.outcome, `${label}: ${JSON.stringify(outcome)}`).toBe("handled");
+        if (outcome.outcome !== "handled") throw new Error(`Expected handled outcome for ${label}`);
+        return outcome;
+      };
+
       // 1. fallbackCmd: held and minorSig cannot report/quarantine or fetch more; clean can save
-      const heldReport = await say("msg-fb-held", held.e164, "report 1");
+      const heldReport = handled(await say("msg-fb-held", held.e164, "report 1"), "msg-fb-held");
       expect(heldReport.replyIds).toEqual([]);
-      const minorReport = await say("msg-fb-minor", minorSig.e164, "report 1");
+      const minorReport = handled(await say("msg-fb-minor", minorSig.e164, "report 1"), "msg-fb-minor");
       expect(minorReport.replyIds).toEqual([]);
       expect(quarantined).toEqual([]);
 
-      const cleanSave = await say("msg-fb-clean", clean.e164, "save 1");
+      const cleanSave = handled(await say("msg-fb-clean", clean.e164, "save 1"), "msg-fb-clean");
       expect(cleanSave.replyIds.length).toBe(1);
       expect(cleanSave.replies[0]).toContain("Saved #1");
 
       // 2. tagCmd: minorSig / verifyFail / ageCarry cannot add 18+ adult tag "natural wine"; held cannot add any tag; clean can
       for (const [idx, u] of [minorSig, verifyFail, ageCarry].entries()) {
-        const res = await say(`msg-tag-adult-${idx}`, u.e164, "add tag natural wine");
+        const res = handled(await say(`msg-tag-adult-${idx}`, u.e164, "add tag natural wine"), `msg-tag-adult-${idx}`);
         expect(res.replies[0]).toBe("That tag isn't available for teen accounts.");
         const rows = await rt.scoped(
           (tx) => tx`select tag_id from network.entity_tags where app_id = 'friendship' and member_id = ${u.memberId} and tag_id = 'interest:wine'`,
         );
         expect(rows.length).toBe(0);
       }
-      const heldTag = await say("msg-tag-held", held.e164, "add tag hiking");
+      const heldTag = handled(await say("msg-tag-held", held.e164, "add tag hiking"), "msg-tag-held");
       expect(heldTag.replyIds).toEqual([]);
       const heldTags = await rt.scoped(
         (tx) => tx`select tag_id from network.entity_tags where app_id = 'friendship' and member_id = ${held.memberId}`,
       );
       expect(heldTags.length).toBe(0);
 
-      const cleanTag = await say("msg-tag-clean", clean.e164, "add tag natural wine");
+      const cleanTag = handled(await say("msg-tag-clean", clean.e164, "add tag natural wine"), "msg-tag-clean");
       expect(cleanTag.replies[0]).toBe("Added tag: natural wine.");
 
       // 3. Unsigned inbound travel & soloEvents must NOT mutate presence or emit replies without signedMemberTurn
       const beforeCalls = calls.length;
       await service.inbound(
         {
-          id: "unsigned-travel-1",
+          kind: "message",
+          messageId: "unsigned-travel-1",
           channel: "blooio",
+          transport: "imessage",
           from: clean.e164,
+          to: null,
+          chatId: clean.e164,
+          isGroup: false,
           text: "I will be in San Francisco from 2026-12-01 until 2026-12-05",
+          mediaUrls: [],
           receivedAt: clock.now(),
         },
         { app: "friendship" },
       );
       await service.inbound(
         {
-          id: "unsigned-solo-1",
+          kind: "message",
+          messageId: "unsigned-solo-1",
           channel: "blooio",
+          transport: "imessage",
           from: clean.e164,
+          to: null,
+          chatId: clean.e164,
+          isGroup: false,
           text: "what can I do tonight",
+          mediaUrls: [],
           receivedAt: clock.now(),
         },
         { app: "friendship" },
@@ -223,17 +241,17 @@ describe.skipIf(!pgAvailable)("member command safety, child-safety, and signed-t
       expect(calls.length).toBe(beforeCalls);
 
       // 4. Signed travel & soloEvents: held blocked from travel/solo, minorSig blocked from solo, clean succeeds on travel
-      const heldTravel = await say("msg-tr-held", held.e164, "I will be in San Francisco from 2026-12-01 until 2026-12-05");
+      const heldTravel = handled(await say("msg-tr-held", held.e164, "I will be in San Francisco from 2026-12-01 until 2026-12-05"), "msg-tr-held");
       expect(heldTravel.replyIds).toEqual([]);
       const heldPresence = await rt.scoped(
         (tx) => tx`select city from network.presence where app_id = 'friendship' and member_id = ${held.memberId} and type = 'temporary'`,
       );
       expect(heldPresence.length).toBe(0);
 
-      const minorSolo = await say("msg-solo-minor", minorSig.e164, "what can I do tonight");
+      const minorSolo = handled(await say("msg-solo-minor", minorSig.e164, "what can I do tonight"), "msg-solo-minor");
       expect(minorSolo.replyIds).toEqual([]);
 
-      const cleanTravel = await say("msg-tr-clean", clean.e164, "I will be in San Francisco from 2026-12-01 until 2026-12-05");
+      const cleanTravel = handled(await say("msg-tr-clean", clean.e164, "I will be in San Francisco from 2026-12-01 until 2026-12-05"), "msg-tr-clean");
       expect(cleanTravel.replyIds.length).toBe(1);
       expect(cleanTravel.replies[0]).toContain("Saved in");
       const cleanPresence = await rt.scoped(
