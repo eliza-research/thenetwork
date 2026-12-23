@@ -212,9 +212,14 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
 
 const PHONE_RES = [/\+\d[\d\s().-]{6,18}\d/g, /\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, /(?<![\d.])1?\d{10}(?![\d.])/g];
 const DROP_KEYS = new Set([
-  "text", "body", "message_text", "phone", "e164", "from", "to",
-  "code", "token", "secret", "authorization", "cookie", "set-cookie", "access_token", "refresh_token", "code_verifier",
+  "text", "body", "messagetext", "phone", "e164", "from", "to",
+  "code", "token", "secret", "authorization", "cookie", "setcookie", "accesstoken", "refreshtoken", "codeverifier",
+  "idtoken", "sessiontoken", "clientsecret", "password", "apikey",
 ]);
+function isDropKey(k: string): boolean {
+  const n = k.toLowerCase().replace(/[-_]/g, "");
+  return DROP_KEYS.has(n) || n.endsWith("apikey");
+}
 
 export function redact(s: string): string {
   let out = s;
@@ -237,7 +242,7 @@ function sanitizeLogValue(v: unknown, seen = new WeakSet<object>()): unknown {
     if (v instanceof Date) return v.toISOString();
     const out: LogFields = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      if (DROP_KEYS.has(k.toLowerCase())) continue;
+      if (isDropKey(k)) continue;
       out[k] = sanitizeLogValue(val, seen);
     }
     return out;
@@ -263,7 +268,7 @@ export function jsonLogger(write: (line: string) => void = s => process.stdout.w
   const line = (level: string, msg: string, f: LogFields = {}) => {
     const out: LogFields = { t: new Date().toISOString(), level, msg: redact(String(msg)), ...cleanBase };
     for (const [k, v] of Object.entries(f)) {
-      if (DROP_KEYS.has(k.toLowerCase())) continue;
+      if (isDropKey(k)) continue;
       out[k] = sanitizeLogValue(v);
     }
     try {

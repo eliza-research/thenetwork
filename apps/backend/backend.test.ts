@@ -365,6 +365,22 @@ describe("logs", () => {
     });
   });
 
+  test("JSON logs drop camelCase and api-key secret fields while keeping operation details", () => {
+    const lines: string[] = [];
+    const fields = { route: "/oauth/token", status: 200, accessToken: "synthetic-camel-access", refreshToken: "synthetic-camel-refresh",
+      codeVerifier: "synthetic-camel-pkce", idToken: "synthetic-camel-id", sessionToken: "synthetic-camel-session",
+      clientSecret: "synthetic-camel-client-secret", password: "synthetic-password", apiKey: "synthetic-api-key",
+      response: { token_type: "Bearer", expires_in: 3600 },
+      headers: { "Content-Type": "application/json", "x-api-key": "synthetic-header-key", "x-goog-api-key": "synthetic-goog-key", "x-luma-api-key": "synthetic-luma-key" },
+    };
+    jsonLogger(line => lines.push(line)).info("OAuth response received", fields);
+    expect(lines[0]).not.toMatch(/synthetic-camel|synthetic-password|synthetic-api-key|synthetic-header-key|synthetic-goog-key|synthetic-luma-key/);
+    const output = JSON.parse(lines[0]!);
+    expect(output).toEqual({ t: expect.any(String), level: "info", msg: "OAuth response received", route: "/oauth/token", status: 200,
+      response: { token_type: "Bearer", expires_in: 3600 }, headers: { "Content-Type": "application/json" },
+    });
+  });
+
   test("route labels carry no query string and no ids", () => {
     expect(routeLabel("/api/auth/otp/start")).toBe("/api/auth/otp");
     expect(routeLabel("/cal/eyJhIjoic2xvcCJ9.secret-sig.ics")).toBe("/cal/:token.ics");
