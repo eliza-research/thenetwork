@@ -166,3 +166,7 @@ test("messenger singular class does not read as labor_moving", () => {
   expect(parseGigPosting("post a gig: need a messenger service class in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need messenger classes in Brooklyn, $50/hr").category).toBe(undefined);
 });
+
+test("an audience count does not suppress a later requested count", () => {
+  expect(parseGigPosting("post a gig: need a helper for two messengers, need 3 movers").slots).toBe(3);
+});
