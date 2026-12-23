@@ -1657,6 +1657,7 @@ export class NetworkService implements RuntimeHost {
       person_id: string;
       home_city: string;
       age: number | null;
+      matching_age: number | null;
       minor_signal_at: Date | null;
       banned: boolean | null;
       staff_held: boolean | null;
@@ -1692,7 +1693,13 @@ export class NetworkService implements RuntimeHost {
     const standing = await accounts.store.ageStanding(personId, accounts.phoneHash(e164));
     const ageRecord = ageRecordOf(standing, now, false);
     if (ageRecord.ageConflict) return false;
-    const effectiveAge = lowestAge(row.age, await accounts.lowestAge(e164, binding.person), ageRecord.age, effectiveAgeOf(row, now));
+    const effectiveAge = lowestAge(
+      row.age,
+      row.matching_age,
+      await accounts.lowestAge(e164, binding.person),
+      ageRecord.age,
+      effectiveAgeOf(row, now),
+    );
     if (!canBeMatched(effectiveAge)) return false;
     const owner = this.runtimeForHome(app.id, row.home_city);
     if (!owner) return false;

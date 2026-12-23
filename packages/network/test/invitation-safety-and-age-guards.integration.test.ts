@@ -169,6 +169,13 @@ describe.skipIf(!pgAvailable)("invitation safety, carryover, suppression, and ag
         },
       },
       {
+        name: "matching_ages_signup_eligibility_minor",
+        corrupt: async m => {
+          await sql`insert into platform.signup_eligibility (person_id, initial_minor_age, eligible_at)
+            values (${m.personId}::uuid, 16, ${new Date(clock.now() + 30 * 86_400_000)})`;
+        },
+      },
+      {
         name: "verify_age_fail_facet",
         corrupt: async m => {
           await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
