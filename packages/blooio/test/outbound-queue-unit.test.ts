@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, expect, test } from "vitest";
 import { SimClock } from "../../core/src/clock.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
@@ -82,6 +83,9 @@ function flattenSql(strings: TemplateStringsArray, values: unknown[]): { text: s
 }
 
 function makeMockSql(state: MockState): SQL {
+  // Advisory transaction locks: held until the enclosing begin() finishes, keyed like Postgres.
+  const lockChains = new Map<string, Promise<void>>();
+  const txLocks = new AsyncLocalStorage<{ releases: (() => void)[] }>();
   const exec = (strings: TemplateStringsArray | Record<string, unknown>, ...values: unknown[]): any => {
     if (!Array.isArray(strings)) {
       return { __insert: strings };
@@ -90,7 +94,20 @@ function makeMockSql(state: MockState): SQL {
     state.queries.push({ sql: text, values: vals });
 
     const run = async (): Promise<any[]> => {
+      if (text.startsWith("select pg_advisory_xact_lock")) {
+        const key = String(vals[0]);
+        const prev = lockChains.get(key) ?? Promise.resolve();
+        let release!: () => void;
+        const gate = new Promise<void>(r => { release = r; });
+        lockChains.set(key, prev.then(() => gate));
+        await prev;
+        const store = txLocks.getStore();
+        if (store) store.releases.push(release); else release();
+        return [];
+      }
       if (text.startsWith("select set_config(") || text.startsWith("select pg_advisory_")) return [];
+      if (text.startsWith("insert into platform.line_safety")) { state.lineSafety.set(String(vals[0]), String(vals[1])); return []; }
+      if (text.startsWith("delete from platform.line_safety")) { state.lineSafety.delete(String(vals[0])); return []; }
       if (text.startsWith("select person.id from platform.people")) return [];
       if (text.startsWith("select membership.member_id from platform.memberships")) return [];
       if (text.startsWith("insert into platform.outbound ")) {
@@ -288,7 +305,10 @@ function makeMockSql(state: MockState): SQL {
   const proxy = new Proxy(exec, {
     get(target, prop) {
       if (prop === "array") return (v: unknown[]) => v;
-      if (prop === "begin") return async <T>(fn: (tx: SQL) => Promise<T>) => fn(proxy as unknown as SQL);
+      if (prop === "begin") return async <T>(fn: (tx: SQL) => Promise<T>) => txLocks.run({ releases: [] }, async () => {
+        try { return await fn(proxy as unknown as SQL); }
+        finally { for (const release of txLocks.getStore()!.releases) release(); }
+      });
       if (prop === "reserve") return async () => Object.assign(proxy, { release() {} });
       return Reflect.get(target, prop);
     },
@@ -562,6 +582,51 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await q.drain();
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:late-pause"]);
     expect(state.rows.get("late-pause")?.status).toBe("sent");
+  });
+
+  test("a line-safety pause that arrives after the admission recheck is fenced until the claim commits", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const sent: SendRequest[] = [];
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    let pause: Promise<void> | undefined;
+    let pauseSettled = false;
+    let pauseSettledAtClaim: boolean | undefined;
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friendship",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: {
+        live: () => true,
+        // The safety webhook lands after the admission recheck read, while the claim is still
+        // uncommitted: setLineSafety must wait on the same fence instead of committing unseen.
+        claimed: async () => {
+          pause = q.setLineSafety("review", "safety.number_banned").then(() => { pauseSettled = true; });
+          await new Promise(r => setTimeout(r, 10));
+          pauseSettledAtClaim = pauseSettled;
+        },
+      },
+    });
+    await q.enqueue(sql, [{ id: "fenced-pause", to: "+12125550101", kind: "transactional", text: "Hello", timeZone: NY }]);
+    await q.drain();
+    expect(pauseSettledAtClaim).toBe(false);
+    await pause;
+    expect(pauseSettled).toBe(true);
+    expect(state.lineSafety.get(LINE)).toBe("review");
+    // The claimed row was admitted before the pause could commit, so it sends; the pause
+    // then holds every later row at the first line check.
+    expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:fenced-pause"]);
+    const lockKeys = state.queries.filter(qy => qy.sql.startsWith("select pg_advisory_xact_lock")).map(qy => qy.values[0]);
+    expect(lockKeys).toEqual([`blooio-line-safety:${LINE}`, `blooio-line-safety:${LINE}`]);
+    await q.enqueue(sql, [{ id: "after-pause", to: "+12125550102", kind: "transactional", text: "Later", timeZone: NY }]);
+    await q.drain();
+    expect(sent).toHaveLength(1);
+    expect(state.rows.get("after-pause")?.status).toBe("retry_scheduled");
+    expect(state.rows.get("after-pause")?.note).toBe("line safety review");
   });
 
   test("DryRunAdapter masks recipient address and omits raw message text from logs", async () => {
