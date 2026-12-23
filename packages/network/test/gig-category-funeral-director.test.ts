@@ -192,3 +192,8 @@ test("funeral director singular class and onsite refusal", () => {
   expect(parseGigPosting("post a gig: three funeral directors onsite aren't needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: three funeral directors onsite aren't needed").slots).toBe(undefined);
 });
+
+test("an audience count does not suppress a later requested count", () => {
+  expect(parseGigPosting("post a gig: need a helper for two funeral directors, need 3 movers").slots).toBe(3);
+  expect(parseGigPosting("post a gig: need a helper for two ushers, need 3 movers").slots).toBe(3);
+});
