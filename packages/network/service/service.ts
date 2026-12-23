@@ -2980,15 +2980,21 @@ export class NetworkService implements RuntimeHost {
             now,
           );
         } else {
-          const [current] = await this.sql<{ status: string }[]>`
-            select status from platform.external_events where id = ${ev.id} limit 1
+          const [current] = await this.sql<{ status: string; review_approved: boolean }[]>`
+            select status, review_approved from platform.external_events where id = ${ev.id} limit 1
           `;
-          if (current?.status === "cancelled") {
-            await this.notifyExternalEventCancellation(
-              { id: ev.id, appId: ev.appId, city: ev.city, title: ev.title, startAt: ev.startAt },
-              "anchor_drop",
-              now,
-            );
+          if (current?.status === "cancelled" && current.review_approved) {
+            const pendingMemberIds = await this.unnotifiedCancellationParticipants({
+              id: ev.id, appId: ev.appId, city: ev.city,
+            });
+            if (pendingMemberIds.length > 0) {
+              await this.notifyExternalEventCancellation(
+                { id: ev.id, appId: ev.appId, city: ev.city, title: ev.title, startAt: ev.startAt },
+                "anchor_drop",
+                now,
+                pendingMemberIds,
+              );
+            }
           }
         }
         continue;
@@ -3103,6 +3109,40 @@ export class NetworkService implements RuntimeHost {
     return flag !== "0" && flag !== "false" && flag !== "off";
   }
 
+  private async unnotifiedCancellationParticipants(
+    event: { id: string; appId: AppId; city?: string },
+  ): Promise<string[]> {
+    const notify = this.notify;
+    if (!notify) return [];
+    const memberIds = await this.meetup.listConfirmedExternalEventParticipants(event.appId, event.id).catch(() => []);
+    if (memberIds.length === 0) return [];
+    if (!(notify.store instanceof PgNotifyStore)) return memberIds;
+    const rt = (event.city ? this.runtimeFor(event.appId, event.city) : undefined) ?? this.runtimeFor(event.appId);
+    if (!rt) return [];
+    const subjectId = `ext_quorum:${event.id}`;
+    return rt.scoped(async tx => {
+      const rows = await tx<{ member_id: string }[]>`
+        select member.id as member_id
+        from network.members member
+        join platform.memberships enrollment
+          on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+        where member.app_id = ${event.appId}
+          and member.id = any(${tx.array(memberIds, "TEXT")})
+          and member.account_status not in ('removed', 'restricted')
+          and not member.opted_out
+          and enrollment.state not in ('removed', 'restricted')
+          and enrollment.left_at is null
+          and enrollment.review is null
+          and not exists (
+            select 1 from notify.inbox_items ni
+            where ni.dedupe_key = enrollment.person_id::text || '|' || member.app_id || '|external_event_quorum_cancel|' || ${subjectId}
+          )
+        order by member.id
+      `;
+      return rows.map(r => r.member_id);
+    }).catch(() => []);
+  }
+
   private async notifyExternalEventCancellation(
     event: { id: string; appId: AppId; city?: string; title: string; startAt: number },
     reason: "anchor_drop" | "low_quorum",
@@ -3118,6 +3158,8 @@ export class NetworkService implements RuntimeHost {
       ? [...new Set(explicitMemberIds)]
       : await this.meetup.listConfirmedExternalEventParticipants(event.appId, event.id).catch(() => []);
     if (memberIds.length === 0) return 0;
+    const subjectId = `ext_quorum:${event.id}`;
+    const checkPgInbox = notify.store instanceof PgNotifyStore;
     let sent = 0;
     for (const memberId of memberIds) {
       const added = await rt.scoped(async tx => {
@@ -3137,6 +3179,7 @@ export class NetworkService implements RuntimeHost {
           age_carryover: boolean;
           failed_age_facet: boolean;
           phone_held: boolean;
+          already_notified: boolean;
           primary_e164: string | null;
         }[]>`
           select
@@ -3168,6 +3211,10 @@ export class NetworkService implements RuntimeHost {
               select 1 from platform.phone_identities ph
               where ph.person_id = enrollment.person_id and ph.hold is not null
             ) as phone_held,
+            exists (
+              select 1 from notify.inbox_items ni
+              where ni.dedupe_key = enrollment.person_id::text || '|' || member.app_id || '|external_event_quorum_cancel|' || ${subjectId}
+            ) as already_notified,
             (
               select ph.e164 from platform.phone_identities ph
               where ph.person_id = enrollment.person_id and ph.hold is null
@@ -3188,6 +3235,7 @@ export class NetworkService implements RuntimeHost {
           for share of enrollment`;
         if (
           !member
+          || (checkPgInbox && member.already_notified)
           || member.person_deleted_at !== null
           || member.banned === true
           || member.staff_held === true
@@ -3218,7 +3266,7 @@ export class NetworkService implements RuntimeHost {
           personId: member.person_id,
           app: event.appId,
           eventType: "external_event_quorum_cancel",
-          subjectId: `ext_quorum:${event.id}`,
+          subjectId,
           urgency: "urgent" as const,
           summary: formatAnchorOrQuorumCancel(reason, { activity: event.title }),
           expiresAt: event.startAt,
@@ -3272,16 +3320,24 @@ export class NetworkService implements RuntimeHost {
       id: string; app_id: string; city: string; title: string; anchor_member_id: string | null; start_at: Date; updated_at: Date;
       status: "cancelled" | "cancelled_no_anchor" | "cancelled_low_quorum";
     }[]>`select id, app_id, city, title, anchor_member_id, start_at, updated_at, status from platform.external_events
-      where status in ('cancelled', 'cancelled_no_anchor', 'cancelled_low_quorum')
+      where (
+        status in ('cancelled_no_anchor', 'cancelled_low_quorum')
+        or (status = 'cancelled' and review_approved = true)
+      )
         and start_at > ${new Date(now)}
       order by start_at, id`;
     for (const event of events) {
       if (!isAppId(event.app_id)) continue;
-      const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
+      const reason = event.status === "cancelled_low_quorum" ? "low_quorum" : "anchor_drop";
+      const pendingMemberIds = await this.unnotifiedCancellationParticipants({
+        id: event.id, appId: event.app_id, city: event.city,
+      });
+      if (pendingMemberIds.length === 0) continue;
       await this.notifyExternalEventCancellation(
         { id: event.id, appId: event.app_id, city: event.city, title: event.title, startAt: event.start_at.getTime() },
         reason,
         event.updated_at.getTime(),
+        pendingMemberIds,
       );
     }
     return swept;
@@ -11129,17 +11185,23 @@ export class NetworkService implements RuntimeHost {
           nowMs,
         );
       } else {
-        const [current] = await this.sql<{ status: string }[]>`
-          select status from platform.external_events
+        const [current] = await this.sql<{ status: string; review_approved: boolean }[]>`
+          select status, review_approved from platform.external_events
           where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
           limit 1
         `;
-        if (current?.status === "cancelled") {
-          await this.notifyExternalEventCancellation(
-            { id: event.id, appId: event.appId, city: event.city, title: event.title, startAt: event.startAt },
-            "anchor_drop",
-            nowMs,
-          );
+        if (current?.status === "cancelled" && current.review_approved) {
+          const pendingMemberIds = await this.unnotifiedCancellationParticipants({
+            id: event.id, appId: event.appId, city: event.city,
+          });
+          if (pendingMemberIds.length > 0) {
+            await this.notifyExternalEventCancellation(
+              { id: event.id, appId: event.appId, city: event.city, title: event.title, startAt: event.startAt },
+              "anchor_drop",
+              nowMs,
+              pendingMemberIds,
+            );
+          }
         }
       }
       return json({ ok: true, kind: "cancellation", eventId: event.id, cancelled: Boolean(cancelled) });

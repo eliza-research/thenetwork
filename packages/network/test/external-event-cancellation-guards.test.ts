@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { CITY_TZ, DAY, HOUR, SimClock, fromLocal, seedVenuesForCity } from "@thenetwork/core";
+import { CITY_TZ, DAY, HOUR, SimClock, formatAnchorOrQuorumCancel, fromLocal, seedVenuesForCity } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { seedCity } from "../db/city-seed.ts";
@@ -257,7 +257,9 @@ describe.skipIf(!pgAvailable)("external event cancellation idempotency and recip
     const notify = (svc as unknown as { notify: { add: (...args: unknown[]) => Promise<unknown> } }).notify;
     const origAdd = notify.add.bind(notify);
     let failFirst = true;
+    let notifyAddCalls = 0;
     notify.add = async (...args: unknown[]) => {
+      notifyAddCalls += 1;
       if (failFirst) {
         failFirst = false;
         throw new Error("transient notify outage");
@@ -271,6 +273,7 @@ describe.skipIf(!pgAvailable)("external event cancellation idempotency and recip
       expect(first.status).toBe(200);
       expect(await first.json()).toMatchObject({ ok: true, cancelled: true });
       expect(holdReleases).toBe(1);
+      expect(notifyAddCalls).toBe(1);
       const afterFirst = await sql<{ id: string }[]>`
         select id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
       `;
@@ -281,14 +284,19 @@ describe.skipIf(!pgAvailable)("external event cancellation idempotency and recip
       expect(second.status).toBe(200);
       expect(await second.json()).toMatchObject({ ok: true, cancelled: false });
       expect(holdReleases).toBe(1);
-      const afterSecond = await sql<{ person_id: string }[]>`
-        select person_id::text as person_id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
+      expect(notifyAddCalls).toBe(2);
+      const afterSecond = await sql<{ person_id: string; summary: string }[]>`
+        select person_id::text as person_id, summary from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
       `;
-      expect(afterSecond.map(r => r.person_id)).toEqual([member.personId]);
+      expect(afterSecond).toEqual([{
+        person_id: member.personId,
+        summary: formatAnchorOrQuorumCancel("anchor_drop", { activity: "Retry Event" }),
+      }]);
 
-      // Third delivery is strictly idempotent (still exactly 1 notice)
+      // Third delivery is strictly idempotent: already-notified member is skipped before notify.add
       const third = await sendLumaCancel("evt_luma_cancel_retry_1");
       expect(third.status).toBe(200);
+      expect(notifyAddCalls).toBe(2);
       const afterThird = await sql<{ person_id: string }[]>`
         select person_id::text as person_id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
       `;
@@ -296,6 +304,195 @@ describe.skipIf(!pgAvailable)("external event cancellation idempotency and recip
     } finally {
       notify.add = origAdd;
       svc.meetup.releaseVenueConcurrentHold = origRelease;
+    }
+  });
+
+  test("runExternalEventT24QuorumHook preserves anchor_drop reason for plain cancelled events, skips already-notified and rejected drafts", async () => {
+    const memberMissed = await seedFriendshipMember(sql, svc, {
+      memberId: "m-sweep-missed", phone: "+12125550230", name: "SweepMissed", nowMs: WED_14_NYC,
+    });
+    const memberAlready = await seedFriendshipMember(sql, svc, {
+      memberId: "m-sweep-already", phone: "+12125550231", name: "SweepAlready", nowMs: WED_14_NYC,
+    });
+    const memberRejected = await seedFriendshipMember(sql, svc, {
+      memberId: "m-sweep-rejected", phone: "+12125550232", name: "SweepRejected", nowMs: WED_14_NYC,
+    });
+    const startAt = WED_14_NYC + 14 * HOUR;
+    const missedEvId = "ev-sweep-plain-cancelled-missed";
+    const alreadyEvId = "ev-sweep-plain-cancelled-already";
+    const rejectedEvId = "ev-sweep-rejected-draft";
+
+    // Published event cancelled via Luma webhook whose first notice fails transiently
+    await svc.meetup.upsertExternalEvent({
+      id: missedEvId, city: "nyc", appId: "friendship", source: "host_native", platform: "luma",
+      externalEventId: "evt_sweep_missed_1", title: "Sunset Sketch", venueId,
+      startAt, endAt: startAt + 2 * HOUR, anchorMemberId: "m-sweep-missed",
+      confirmedNetworkAnchors: 1, confirmedNetworkTotal: 1, approvedExternalCap: 4,
+      externalCrowdDisclosed: true, reviewApproved: true, status: "published",
+    });
+    // Published event cancelled via Luma webhook whose notice already landed
+    await svc.meetup.upsertExternalEvent({
+      id: alreadyEvId, city: "nyc", appId: "friendship", source: "host_native", platform: "luma",
+      externalEventId: "evt_sweep_already_1", title: "Morning Run", venueId,
+      startAt, endAt: startAt + 2 * HOUR, anchorMemberId: "m-sweep-already",
+      confirmedNetworkAnchors: 1, confirmedNetworkTotal: 1, approvedExternalCap: 4,
+      externalCrowdDisclosed: true, reviewApproved: true, status: "published",
+    });
+    // Unpublished draft rejected by staff (review_approved = false, status = 'cancelled')
+    await svc.meetup.upsertExternalEvent({
+      id: rejectedEvId, city: "nyc", appId: "friendship", source: "host_native", platform: "luma",
+      externalEventId: "evt_sweep_rejected_1", title: "Rejected Draft", venueId,
+      startAt, endAt: startAt + 2 * HOUR, anchorMemberId: "m-sweep-rejected",
+      confirmedNetworkAnchors: 1, confirmedNetworkTotal: 1, approvedExternalCap: 4,
+      externalCrowdDisclosed: true, reviewApproved: false, status: "cancelled",
+    });
+    await sql`update platform.external_events set updated_at = ${new Date(WED_14_NYC)} where id = ${rejectedEvId}`;
+
+    const notify = (svc as unknown as { notify: { add: (...args: unknown[]) => Promise<unknown> } }).notify;
+    const origAdd = notify.add.bind(notify);
+
+    // Cancel alreadyEvId successfully via Luma webhook
+    const cancelAlready = await sendLumaCancel("evt_sweep_already_1");
+    expect(cancelAlready.status).toBe(200);
+
+    // Cancel missedEvId via Luma webhook while notify.add transiently fails
+    notify.add = async () => { throw new Error("transient notify outage"); };
+    try {
+      const cancelMissed = await sendLumaCancel("evt_sweep_missed_1");
+      expect(cancelMissed.status).toBe(200);
+    } finally {
+      notify.add = origAdd;
+    }
+
+    const addedSubjects: string[] = [];
+    notify.add = async (...args: unknown[]) => {
+      const input = args[0] as { subjectId?: string } | undefined;
+      if (input?.subjectId) addedSubjects.push(input.subjectId);
+      return origAdd(...args);
+    };
+
+    try {
+      await svc.runExternalEventT24QuorumHook(WED_14_NYC);
+      // Only the missed plain-cancelled approved event should be notified by sweep
+      expect(addedSubjects).toEqual([`ext_quorum:${missedEvId}`]);
+
+      // A second sweep must be a strict no-op (zero notify.add calls)
+      addedSubjects.length = 0;
+      await svc.runExternalEventT24QuorumHook(WED_14_NYC);
+      expect(addedSubjects).toEqual([]);
+    } finally {
+      notify.add = origAdd;
+    }
+
+    const missedRows = await sql<{ person_id: string; summary: string }[]>`
+      select person_id::text as person_id, summary from notify.inbox_items
+      where subject_id = ${`ext_quorum:${missedEvId}`} and event_type = 'external_event_quorum_cancel'
+    `;
+    expect(missedRows).toEqual([{
+      person_id: memberMissed.personId,
+      summary: formatAnchorOrQuorumCancel("anchor_drop", { activity: "Sunset Sketch" }),
+    }]);
+    expect(missedRows[0]!.summary).not.toBe(formatAnchorOrQuorumCancel("low_quorum", { activity: "Sunset Sketch" }));
+
+    const alreadyRows = await sql<{ person_id: string; summary: string }[]>`
+      select person_id::text as person_id, summary from notify.inbox_items
+      where subject_id = ${`ext_quorum:${alreadyEvId}`} and event_type = 'external_event_quorum_cancel'
+    `;
+    expect(alreadyRows).toEqual([{
+      person_id: memberAlready.personId,
+      summary: formatAnchorOrQuorumCancel("anchor_drop", { activity: "Morning Run" }),
+    }]);
+
+    const rejectedRows = await sql<{ person_id: string }[]>`
+      select person_id::text as person_id from notify.inbox_items
+      where subject_id = ${`ext_quorum:${rejectedEvId}`}
+    `;
+    expect(rejectedRows).toEqual([]);
+    expect(memberRejected.personId).toBeTruthy();
+  });
+
+  test("pollMeetupExternalEvents cancellation does not re-notify already-notified participants and recovers missed notices on retry", async () => {
+    const member = await seedFriendshipMember(sql, svc, {
+      memberId: "m-meetup-poll-cancel", phone: "+12125550235", name: "MeetupMember", nowMs: WED_14_NYC,
+    });
+    const startAt = WED_14_NYC + 10 * HOUR;
+    const evId = "ev-meetup-poll-cancel-1";
+    const extId = "meetup_evt_cancel_1";
+    await svc.meetup.upsertExternalEvent({
+      id: evId, city: "nyc", appId: "friendship", source: "official_api", platform: "meetup",
+      externalEventId: extId, title: "Meetup Trivia", venueId,
+      startAt, endAt: startAt + 2 * HOUR, anchorMemberId: "m-meetup-poll-cancel",
+      confirmedNetworkAnchors: 1, confirmedNetworkTotal: 1, approvedExternalCap: 4,
+      externalCrowdDisclosed: true, reviewApproved: true, status: "published",
+    });
+
+    const meetupSvc = new NetworkService({
+      url: dbUrl,
+      clock,
+      adapter: new BlooioAdapter({
+        app: "friendship",
+        from: "+12125550199",
+        clock,
+        log: () => {},
+        provider: {
+          kind: "sim",
+          async send(request) {
+            return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+          },
+        },
+      }),
+      instance: "ext-cancel-meetup-poll",
+      networks: [{ id: "friendship:nyc" }],
+      env: { PLATFORM_ENV: "dev", MEETUP_OAUTH_ACCESS_TOKEN: "test-meetup-token" },
+      externalEventFetch: async () => new Response(JSON.stringify({
+        data: { event: { id: extId, status: "CANCELLED", rsvps: { edges: [] } } },
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+      log: () => {},
+    });
+    await meetupSvc.start();
+
+    const notify = (meetupSvc as unknown as { notify: { add: (...args: unknown[]) => Promise<unknown> } }).notify;
+    const origAdd = notify.add.bind(notify);
+    const origList = meetupSvc.meetup.listActiveMeetupExternalEvents.bind(meetupSvc.meetup);
+    let failFirst = true;
+    let notifyAddCalls = 0;
+    notify.add = async (...args: unknown[]) => {
+      notifyAddCalls += 1;
+      if (failFirst) {
+        failFirst = false;
+        throw new Error("transient meetup notify error");
+      }
+      return origAdd(...args);
+    };
+    const evRecord = (await origList(WED_14_NYC)).find(e => e.id === evId)!;
+    // Simulate a duplicate/raced poll seeing the same event snapshot after transition
+    meetupSvc.meetup.listActiveMeetupExternalEvents = async () => [evRecord];
+
+    try {
+      const poll = (meetupSvc as unknown as { pollMeetupExternalEvents: (appId?: string) => Promise<number> }).pollMeetupExternalEvents.bind(meetupSvc);
+      // Poll 1: transitions status -> 'cancelled', notify.add transiently fails
+      await poll("friendship");
+      expect(notifyAddCalls).toBe(1);
+      expect(await sql`select id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}`).toEqual([]);
+
+      // Poll 2 (raced/redelivered while status is already 'cancelled'): recovers missed notice once
+      await poll("friendship");
+      expect(notifyAddCalls).toBe(2);
+      const afterSecond = await sql<{ person_id: string; summary: string }[]>`
+        select person_id::text as person_id, summary from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
+      `;
+      expect(afterSecond).toEqual([{
+        person_id: member.personId,
+        summary: formatAnchorOrQuorumCancel("anchor_drop", { activity: "Meetup Trivia" }),
+      }]);
+
+      // Poll 3 (duplicate after already notified): strictly idempotent, zero notify.add calls
+      await poll("friendship");
+      expect(notifyAddCalls).toBe(2);
+    } finally {
+      notify.add = origAdd;
+      meetupSvc.meetup.listActiveMeetupExternalEvents = origList;
+      await meetupSvc.close(true);
     }
   });
 });
