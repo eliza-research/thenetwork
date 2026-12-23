@@ -141,8 +141,14 @@ describe.skipIf(!pgAvailable)("cofounder intent and standing intent safety/age g
         expect(rows.length, `blocked user ${idx} should not create cofounder intent`).toBe(0);
       }
 
+      const handled = (outcome: TurnResponse, label: string): Extract<TurnResponse, { outcome: "handled" }> => {
+        expect(outcome.outcome, `${label}: ${JSON.stringify(outcome)}`).toBe("handled");
+        if (outcome.outcome !== "handled") throw new Error(`Expected handled outcome for ${label}`);
+        return outcome;
+      };
+
       // Clean adult succeeds
-      const cleanCof = await say("cof-clean", clean.e164, "I want a cofounder.");
+      const cleanCof = handled(await say("cof-clean", clean.e164, "I want a cofounder."), "cof-clean");
       expect(cleanCof.reason).toBe("cofounder_intent");
       expect(cleanCof.replies[0]).toContain("I noted your cofounder goal");
       const cleanIntents = await rt.scoped(
@@ -151,12 +157,12 @@ describe.skipIf(!pgAvailable)("cofounder intent and standing intent safety/age g
       expect(cleanIntents.length).toBe(1);
 
       // 2. Standing intents: held & minorSig are refused on LIST MY INTENTS; clean succeeds
-      const heldList = await say("list-held", held.e164, "LIST MY INTENTS");
+      const heldList = handled(await say("list-held", held.e164, "LIST MY INTENTS"), "list-held");
       expect(heldList.replyIds).toEqual([]);
-      const minorList = await say("list-minor", minorSig.e164, "LIST MY INTENTS");
+      const minorList = handled(await say("list-minor", minorSig.e164, "LIST MY INTENTS"), "list-minor");
       expect(minorList.replyIds).toEqual([]);
 
-      const cleanList = await say("list-clean", clean.e164, "LIST MY INTENTS");
+      const cleanList = handled(await say("list-clean", clean.e164, "LIST MY INTENTS"), "list-clean");
       expect(cleanList.reason).toBe("standing_intents");
       expect(cleanList.replyIds.length).toBe(1);
     } finally {
