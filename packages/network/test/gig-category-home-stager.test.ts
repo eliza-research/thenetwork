@@ -199,3 +199,10 @@ test("a home stager gig reads as creative like a florist gig", () => {
   expect(parseGigPosting("post a gig: home staging in Brooklyn on Monday is not required").category).toBe(undefined);
   expect(isGigCommand("Need a home stager?")).toBe(false);
 });
+
+test("home stager onsite refusal and assist-with audience do not set slots", () => {
+  expect(parseGigPosting("post a gig: three home stagers onsite aren't needed").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: three home stagers onsite aren't needed").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper to assist with two home stagers").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper to help with two home stagers").slots).toBe(undefined);
+});
