@@ -1581,6 +1581,334 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Sauk (Thâkiwâtowêweni, the Central
+// Algonquian language of the Sac &
+// Fox) counterpart feedback, read
+// from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "pêhki menwikenwi",
+// "kanawiweni menwikenwi",
+// "nemyâshipemâtethi",
+// "pêhki netâhkomata", "nâhkachi
+// kîhnêwone" and "ana âkwi nâhkachi
+// nêwenânini" land in the same
+// positive / negative / again /
+// decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Forms are
+// written in the spelling (long
+// vowels â ê î ô) authorized by the
+// Sac & Fox Nation of Oklahoma in
+// 1995, as in Whittaker, A Concise
+// Dictionary of the Sauk Language
+// (Sac & Fox National Public
+// Library, Stroud, 2005): ahô hi /
+// hello, kemenwipemâtethi how are
+// you doing, nemenwipemâtethi I am
+// fine / well, menwikenwi it is
+// good / great, pêhki very / very
+// much, ihkwêwa woman,
+// menwihkwêwiwa be good / decent
+// (of a woman), netêpethi I am
+// content / glad, kemenwênemene I
+// like you (pêhki kemenwênemene I
+// like you a lot), kanawiweni
+// speech / talking, âkwi no / not
+// (with the Negative mood),
+// menwikenwini negative-mood form of
+// menwikenwi, myânâtethiwa be
+// unfriendly, âkwi menwênemenânini
+// I do not like you (negative mood
+// -enânini, as âkwi
+// wîchitêhamenânini I do not agree
+// with you), nemyâshipemâtethi I do
+// not feel well, netâhkomata I am
+// sick, chakethiwa be small,
+// anehkîhi a little,
+// thâkiwâtowêweni the Sauk language,
+// pahkwêshikani bread, kîshethwa
+// sun, mehtekwi tree, wîkiyâpi
+// house, nekya my mother, nôtha my
+// father, wâthâpanwi morning has
+// broken, nâhkachi again (nâhkachi
+// kîhnêwone see you again), kapôtwe
+// later on (kapôtwe kîhnêwone I
+// will see you later), kewâwiyâmene
+// thanks, âkwi kehkênetamânini I do
+// not know, nâhka and.
+// Grammar is Sauk's own and differs
+// from Blackfoot iik- preverb inside
+// the verb / maat- ... -hpa
+// circumfix / matt- again inside the
+// future verb, Arapaho henee3nee-
+// preverb / neihoow- non-affirmative
+// shape / ce'- again, Cheyenne
+// ma'xe- preverb / saa- ... -he
+// frame / evahose- again, Cree
+// mistahi / namoya / kika-wapamitin
+// kihtwam, Ojibwe aapiji / gaawiin
+// plus -zinoon / -sii /
+// giga-waabamin miinawaa, Lakota
+// lila waste / sni / toksa akhe,
+// Navajo ayoo / doo ... da / naana,
+// Hausa sosai / ba ... ba / sake,
+// Igbo nke ukwuu / -ghi / ozo,
+// Yoruba pupo / ko / tun, Tongan
+// aupito / oku ikai ke / e toe hau
+// and Samoan matua / e le / toe
+// feiloai: the intensifier "pêhki"
+// (very) is a separate word BEFORE
+// the verb ("pêhki menwikenwi", it
+// is very good; "ihkwêwa pêhki
+// menwihkwêwiwa"), gladness is the
+// inflected verb "netêpethi" (I am
+// content) and liking the
+// counterpart is "kemenwênemene"
+// (I like you, ke- ... -ene I-to-
+// you), sickness is "netâhkomata"
+// (I am sick), and negation is the
+// separate word "âkwi" before a
+// verb in the Negative mood, whose
+// ending changes ("âkwi
+// menwikenwini", it is not good;
+// "ihkwêwa myânâtethiwa", the woman
+// is unfriendly; "âkwi
+// menwênemenânini", I do not like
+// you), feeling unwell is
+// "nemyâshipemâtethi", refusal is
+// the negated see-again "âkwi pêhki
+// nêwenânini" (I really will not
+// see you), the hedge is "âkwi
+// kehkênetamânini" (I do not know),
+// and a repeat carries the separate
+// word "nâhkachi" (again) before
+// the future see-you verb:
+// "nâhkachi kîhnêwone" (see you
+// again), or "kapôtwe kîhnêwone"
+// (I will see you later), so a
+// repeat is "ana nâhkachi
+// kîhnêwone" or "ana kapôtwe
+// kîhnêwone", and a decline negates
+// the see-you verb with the same
+// âkwi plus Negative-mood frame:
+// "ana âkwi nâhkachi nêwenânini"
+// (Ana, I will not see you again) /
+// "ana âkwi kapôtwe nêwenânini",
+// goodbye is "kapôtwe" (later,
+// alone), "nemenwipemâtethi" (I am
+// fine -- guarded first, so it is a
+// greeting, not praise),
+// "kewâwiyâmene, kapôtwe" thanks
+// and goodbye, the hellos "ahô" /
+// "kemenwipemâtethi" are guarded,
+// and the clause linker is "nâhka"
+// (and), so a captured name is one
+// or two full Unicode tokens,
+// matched literally and only that
+// name: "jose" is never read as
+// "menwikenwi" (good), declining
+// "robin" never declines "rob", and
+// an internal hyphen is part of the
+// name, so declining "alpha-beta"
+// never declines "beta" (or
+// "alpha") alone.
+// Guards run first: goodbye
+// ("kapôtwe" alone is goodbye, not
+// a repeat; "kewâwiyâmene, kapôtwe"
+// is thanks and goodbye), the
+// hello, a hedge ("âkwi
+// kehkênetamânini, nâhkachi
+// kîhnêwone", I do not know) and a
+// negated negative ("âkwi
+// âhkomatamânini", "âkwi
+// chakethichini") stay unread,
+// matching the English readers; a
+// hedge prefix before a meet-again
+// cue never sets again, the hedge
+// consumes its repeat cue for a
+// named counterpart exactly as for
+// an unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "âkwi
+// kehkênetamânini, nâhka nâhkachi
+// kîhnêwone" still reads as a yes.
+// A negated meet-again, with any
+// refusal shape ("âkwi nâhkachi
+// nêwenânini", "ihkwêwa âkwi
+// kapôtwe nêwenânini", "âkwi pêhki
+// nêwenânini"), is a decline, never
+// an again, and is matched before
+// the generic fallback, so praise
+// plus refusal still declines and
+// declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: the language as subject
+// with a feedback adjective
+// ("thâkiwâtowêweni menwikenwi" /
+// "thâkiwâtowêweni âkwi
+// menwikenwini", "pahkwêshikani
+// menwikenwi") is not counterpart
+// sentiment, and neither are bread
+// ("pahkwêshikani"), the sun
+// ("kîshethwa"), a tree
+// ("mehtekwi"), a house
+// ("wîkiyâpi", "ihkwêwa
+// pahkwêshikani wîkiyâpi
+// menwikenwi") or its people, the
+// morning ("wâthâpanwi"), and the
+// language or a parent ("nekya âkwi
+// nâhkachi nêwenânini", kin "nekya"
+// my mother and "nôtha" my father,
+// or the affirmative "nekya nâhkachi
+// kîhnêwone") never flips the
+// counterpart on file. Chemistry
+// praise ("netêpethi", glad)
+// rewrites to "really enjoyed",
+// never "we clicked", which the
+// again reader reads as a repeat. A
+// body with no Sauk marker is left
+// untouched. Word boundaries are
+// Unicode lookarounds, since the
+// ASCII boundary never fires around
+// accented letters.
+const SAUK_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:sauk|thâkiwâtowêweni|kewâwiyâmene, kapôtwe|wâthâpanwi|nemenwipemâtethi|nâhkachi kîhnêwone|âkwi kehkênetamânini|âkwi têpethiyânini|kemenwênemene|âkwi menwênemenânini|netêpethi|pêhki netâhkomata|âkwi menwikenwini|kapôtwe kîhnêwone|nemyâshipemâtethi|ihkwêwa|pahkwêshikani|mehtekwi|wîkiyâpi|chakethiwa|menwikenwi|menwihkwêwiwa|pêhki menwikenwi|kanawiweni|kewâwiyâmene|netâhkomata|âkwi nâhkachi nêwenânini|ahô|kemenwipemâtethi|pêhki netêpethi|pêhki kemenwênemene|pêhki nemyâshipemâtethi|âkwi kapôtwe nêwenânini|âkwi pêhki nêwenânini|âkwi pêhki menwikenwini|pêhki menwihkwêwiwa|myânâtethiwa|âkwi chakethichini|âkwi âhkomatamânini|anehkîhi|kapôtwe)(?![\p{L}\p{M}])/u;
+const SAUK_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const SAUK_NAME_STOP = String.raw`(?:nekya|nôtha|thâkiwâtowêweni|pahkwêshikani|kîshethwa|mehtekwi|wîkiyâpi|nâhkachi kîhnêwone|âkwi nâhkachi nêwenânini|nâhka|âkwi|kapôtwe kîhnêwone|âkwi kehkênetamânini|kanawiweni|ihkwêwa|pêhki|menwikenwi|menwihkwêwiwa|pêhki menwikenwi|netêpethi|kemenwênemene|âkwi menwênemenânini|nemyâshipemâtethi|chakethiwa|anehkîhi|netâhkomata|kewâwiyâmene|ahô|kemenwipemâtethi|wâthâpanwi|kapôtwe|nemenwipemâtethi)`;
+const SAUK_NAME = String.raw`(?<name>(?!${SAUK_NAME_STOP}(?![\p{L}\p{M}]))${SAUK_WORD}(?: (?!${SAUK_NAME_STOP}(?![\p{L}\p{M}]))${SAUK_WORD})?)`;
+const SAUK_GUARDED_NAME = String.raw`(?:(?!${SAUK_NAME_STOP}(?![\p{L}\p{M}]))${SAUK_WORD}(?: (?!${SAUK_NAME_STOP}(?![\p{L}\p{M}]))${SAUK_WORD})?)`;
+const SAUK_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}'’])${SAUK_NAME} âkwi nâhkachi nêwenânini(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SAUK_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}'’])${SAUK_NAME} âkwi kapôtwe nêwenânini(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SAUK_REPEAT_CUE = String.raw`(?:${SAUK_GUARDED_NAME} kapôtwe kîhnêwone|${SAUK_GUARDED_NAME} nâhkachi kîhnêwone|ihkwêwa kapôtwe kîhnêwone|nâhkachi kîhnêwone|kapôtwe kîhnêwone)`;
+const SAUK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "kewâwiyâmene,
+  // kapôtwe" reads as "thanks again", which
+  // the again reader strips.
+  [/(?<![\p{L}\p{M}])kewâwiyâmene, kapôtwe(?![\p{L}\p{M}])/gu, "thanks again"],
+  // "nemenwipemâtethi" (things are good) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])nemenwipemâtethi(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the negation it carries:
+  // "pêhki netâhkomata" is very sick.
+  [/(?<![\p{L}\p{M}])(?:pêhki netâhkomata|netâhkomata)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The morning is not praise.
+  [/(?<![\p{L}\p{M}])wâthâpanwi(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The hellos "ahô" / "kemenwipemâtethi" are
+  // greetings, not praise.
+  [/(?<![\p{L}\p{M}])(?:ahô|kemenwipemâtethi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("nâhka") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])âkwi kehkênetamânini,? ${SAUK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}'’])${SAUK_REPEAT_CUE},? nâhka âkwi kehkênetamânini(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:nekya|nôtha) âkwi nâhkachi nêwenânini(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nekya|nôtha) nâhkachi kîhnêwone(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nekya|nôtha) âkwi kapôtwe nêwenânini(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nekya|nôtha) kapôtwe kîhnêwone(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:thâkiwâtowêweni âkwi nâhkachi nêwenânini|thâkiwâtowêweni nâhkachi kîhnêwone)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mehtekwi âkwi kapôtwe nêwenânini|mehtekwi kapôtwe kîhnêwone)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kanawiweni âkwi menwikenwini(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])kanawiweni (?:pêhki menwikenwi|menwikenwi)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language
+  // as subject with a feedback adjective
+  // ("thâkiwâtowêweni menwikenwi" /
+  // "thâkiwâtowêweni âkwi menwikenwini", "pahkwêshikani
+  // menwikenwi"), bread, the sun, a flower, a
+  // house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:thâkiwâtowêweni|mehtekwi|pahkwêshikani|wîkiyâpi) (?:pêhki menwikenwi|menwikenwi|âkwi menwikenwini)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kîshethwa|pahkwêshikani|mehtekwi) (?:pêhki menwihkwêwiwa|menwihkwêwiwa|myânâtethiwa)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:thâkiwâtowêweni|mehtekwi|pahkwêshikani|wîkiyâpi) âkwi menwikenwini(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ihkwêwa pahkwêshikani wîkiyâpi (?:pêhki menwikenwi|menwikenwi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ihkwêwa pahkwêshikani wîkiyâpi âkwi menwikenwini(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the bread, language or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:pahkwêshikani|thâkiwâtowêweni|mehtekwi) menwikenwi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:pahkwêshikani|thâkiwâtowêweni|mehtekwi) âkwi menwikenwini(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])âkwi âhkomatamânini(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])âkwi chakethichini(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [SAUK_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [SAUK_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ihkwêwa âkwi nâhkachi nêwenânini|âkwi nâhkachi nêwenânini)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ihkwêwa âkwi kapôtwe nêwenânini|âkwi kapôtwe nêwenânini)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])âkwi nâhkachi nêwenânini(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])âkwi kapôtwe nêwenânini(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])âkwi pêhki nêwenânini(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:pêhki nemyâshipemâtethi|nemyâshipemâtethi)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ihkwêwa chakethiwa(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])âkwi têpethiyânini(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ihkwêwa myânâtethiwa(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:âkwi pêhki menwikenwini|âkwi menwikenwini)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])âkwi menwênemenânini(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning
+  // ("wâthâpanwi") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])anehkîhi menwikenwi(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:pêhki netêpethi|netêpethi)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:pêhki kemenwênemene|kemenwênemene)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])ihkwêwa (?:pêhki menwihkwêwiwa|menwihkwêwiwa)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ihkwêwa pêhki menwihkwêwiwa|pêhki menwikenwi)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:pêhki menwikenwi|menwikenwi)(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}'’])${SAUK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  // Goodbye / thanks alone, after every repeat
+  // and decline containing them has read.
+  [/(?<![\p{L}\p{M}])kapôtwe(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])kapôtwe(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])(?:kewâwiyâmene|kewâwiyâmene)(?![\p{L}\p{M}])/gu, "thanks"],
+];
+function saukFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!SAUK_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(SAUK_NAMED_DECLINE_SEE, keep);
+    out = out.replace(SAUK_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of SAUK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1924,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = saukFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1977,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = saukFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
