@@ -176,3 +176,10 @@ test("a beekeeper gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: need a helper for two bee-keepers").category).toBe(undefined);
   expect(parseGigPosting("post a gig: three bee-keepers in Brooklyn aren't needed").category).toBe(undefined);
 });
+
+test("possessive teaching forms do not read as the role category", () => {
+  expect(parseGigPosting("post a gig: need beekeepers' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a beekeeper's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a beekeeper's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need beekeepers' class in Brooklyn, $50/hr").category).toBe(undefined);
+});
