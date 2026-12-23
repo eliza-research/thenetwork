@@ -1,0 +1,112 @@
+import { expect, test } from "vitest";
+import { parseArrivalText } from "../src/meetup-coord.ts";
+
+// Tagalog arrival cues read as their English equivalents, one table
+// per state in meetup-coord.ts, mirroring the Spanish/Portuguese
+// tables. Denials, questions, past/future days and conditions stay
+// no update.
+test.each([
+  ["sarado na ang lugar", "venue_closed", undefined],
+  ["sarado ang cafe", "venue_closed", undefined],
+  ["sarado ang restaurant", "venue_closed", undefined],
+  ["sarado ang bar", "venue_closed", undefined],
+  ["sarado na", "venue_closed", undefined],
+  ["hindi pa bukas", "venue_closed", undefined],
+  ["nakakandado ang pinto", "venue_closed", undefined],
+  ["sarado ngayon", "venue_closed", undefined],
+  ["nakasulat na sarado", "venue_closed", undefined],
+  ["puno na", "venue_full", undefined],
+  ["punong-puno", "venue_full", undefined],
+  ["walang bakanteng mesa", "venue_full", undefined],
+  ["wala nang bakanteng mesa", "venue_full", undefined],
+  ["lahat ng mesa ay reserved", "venue_full", undefined],
+  ["mahabang pila", "venue_full", undefined],
+  ["isang oras ang hintay", "venue_full", undefined],
+  ["kailangan nating maghintay ng isang oras", "venue_full", undefined],
+  ["nagkita na tayo", "met", undefined],
+  ["nakita na kita", "met", undefined],
+  ["kasama kita", "met", undefined],
+  ["magkasama na tayo", "met", undefined],
+  ["nakaupo tayong magkasama", "met", undefined],
+  ["nandito na ang lahat", "met", undefined],
+  ["lahat ay nandito na", "met", undefined],
+  ["hindi kita makita", "cannot_find", undefined],
+  ["hindi ko makita ang pasukan", "cannot_find", undefined],
+  ["hindi ko makita", "cannot_find", undefined],
+  ["wala akong makita", "cannot_find", undefined],
+  ["hinahanap kita", "cannot_find", undefined],
+  ["hindi pa tayo nagkikita", "cannot_find", undefined],
+  ["hindi pa kita nakikita", "cannot_find", undefined],
+  ["nasaan ka ?", "cannot_find", undefined],
+  ["nasaan kayo ?", "cannot_find", undefined],
+  ["may mesa na ako", "seated", undefined],
+  ["may mesa na kami", "seated", undefined],
+  ["nakakuha ako ng mesa", "seated", undefined],
+  ["nakakuha kami ng mesa", "seated", undefined],
+  ["nakaupo na ako", "seated", undefined],
+  ["nakaupo na kami sa labas", "seated", undefined],
+  ["umupo na ako", "seated", undefined],
+  ["umupo na kami", "seated", undefined],
+  ["dumating na ako", "arrived", undefined],
+  ["dumating na kami", "arrived", undefined],
+  ["nandito na ako", "arrived", undefined],
+  ["nandito na kami", "arrived", undefined],
+  ["hinihintay kita", "arrived", undefined],
+  ["naghihintay sa pasukan", "arrived", undefined],
+  ["nakatayo sa pasukan", "arrived", undefined],
+  ["nasa loob na ako", "arrived", undefined],
+  ["nasa labas na ako", "arrived", undefined],
+  ["papunta na ako", "en_route", undefined],
+  ["papunta na kami", "en_route", undefined],
+  ["papunta na", "en_route", undefined],
+  ["malapit na ako", "en_route", undefined],
+  ["malapit na kami", "en_route", undefined],
+  ["kakaalis ko lang", "en_route", undefined],
+  ["nasa taxi ako", "en_route", undefined],
+  ["sumakay ako ng taxi", "en_route", undefined],
+  ["darating na ako", "en_route", undefined],
+  ["darating ako sa loob ng sampung minuto", "en_route", 10],
+  ["darating ako sa loob ng limang minuto", "en_route", 5],
+  ["sampung minuto na lang", "en_route", 10],
+  ["sampung minuto pa", "en_route", 10],
+  ["darating ako sa loob ng dalawampu't limang minuto", "en_route", 25],
+  ["darating ako sa loob ng labing-dalawang minuto", "en_route", 12],
+  ["darating ako sa loob ng kalahating oras", "en_route", 30],
+  ["kalahating oras na lang", "en_route", 30],
+  ["isang oras pa", "en_route", 60],
+  ["darating ako sa loob ng 5 minuto", "en_route", 5],
+  ["darating kami sa loob ng dalawampung minuto", "en_route", 20],
+  ["papunta na ako, sampung minuto na lang", "en_route", 10],
+  ["on my way", "en_route", undefined],
+  ["I'm here", "arrived", undefined],
+  ["hindi pa ako dumating", undefined, undefined],
+  ["wala pa ako dito", undefined, undefined],
+  ["hindi sarado ngayon", undefined, undefined],
+  ["sarado na ?", undefined, undefined],
+  ["puno na ?", undefined, undefined],
+  ["nandito na siya", undefined, undefined],
+  ["kung nandito na ako", undefined, undefined],
+  ["kung darating ako sa loob ng sampung minuto", undefined, undefined],
+  ["nandito na ako bukas", undefined, undefined],
+  ["bukas, nandito na ako", undefined, undefined],
+  ["puno na kahapon", undefined, undefined],
+  ["nasa bahay ako", undefined, undefined],
+  ["bukas na ang lugar", undefined, undefined],
+  ["may bakanteng mesa", undefined, undefined],
+  ["kailan tayo magkikita ?", undefined, undefined],
+  ["malapit na ako", "en_route", undefined],
+] as const)("reads %j as %s", (body, state, etaMinutes) => {
+  const got = parseArrivalText(body);
+  if (state === undefined) {
+    expect(got).toBeUndefined();
+  } else if (etaMinutes === undefined) {
+    expect(got?.state).toBe(state);
+  } else {
+    expect(got).toMatchObject({ state, etaMinutes });
+  }
+});
+
+test.each(["nandito na ang lahat", "lahat ay nandito na", "nandito na tayong lahat"])(
+  "reads a whole-group report in %j",
+  body => expect(parseArrivalText(body)).toEqual({ state: "met", wholeRosterMet: true }),
+);
