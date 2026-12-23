@@ -217,3 +217,10 @@ test("a chambermaid gig reads as labor_moving like a housekeeper gig", () => {
   expect(parseGigPosting("post a gig: need 2 maids in Brooklyn, $50/hr")).toMatchObject({"category": "labor_moving", "slots": 2});
   expect(isGigCommand("Need a chambermaid?")).toBe(false);
 });
+
+test("possessive teaching forms do not read as the role category", () => {
+  expect(parseGigPosting("post a gig: need chambermaids' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a chambermaid's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a chambermaid's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need chambermaids' class in Brooklyn, $50/hr").category).toBe(undefined);
+});
