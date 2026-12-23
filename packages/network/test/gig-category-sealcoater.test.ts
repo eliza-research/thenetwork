@@ -180,3 +180,9 @@ test("a sealcoater gig reads as labor_moving like an painter gig", () => {
   expect(parseGigPosting("post a gig: need an exterminator in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("need sealcoating in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
+
+test("counted group audience of sealcoaters does not set the category", () => {
+  expect(parseGigPosting("post a gig: need someone to hand out programs for a group of three sealcoaters in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a sealcoater in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
