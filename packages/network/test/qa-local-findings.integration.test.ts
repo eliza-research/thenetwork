@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { SimClock, type AppId, type MemberId } from "@thenetwork/core";
+import { isNonIdentifyingCanonicalPrivateFacet, SimClock, type AppId, type MemberId } from "@thenetwork/core";
 import { extractLoveProfile, nextQuestion } from "../../engine/src/packs/love/index.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
@@ -12,7 +12,7 @@ import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { networkQaCommand } from "../service/member-command.ts";
 import { scrubTagFromAbout } from "../service/profile-about-scrub.ts";
-import { formatRedLineLabel } from "../service/profile-read.ts";
+import { formatRedLineLabel, savedProfileText } from "../service/profile-read.ts";
 import { NetworkService, formatWaitlistLaunchBit, isPreJoinPriceQuestion, parseMemberTagCommand } from "../service/service.ts";
 import { extractRedLineTags } from "../src/classify.ts";
 import { copy as ntwrkCopy } from "../src/copy.ts";
@@ -267,6 +267,61 @@ describe("local QA unit regressions", () => {
     expect(formatRedLineLabel("daytime_only")).toBe("daytime only");
     expect(formatRedLineLabel("wheelchair")).toBe("wheelchair accessible");
     expect(formatRedLineLabel("no alcohol venues")).toBe("no alcohol venues");
+
+    // Canonical private-facet filter excludes ONLY closed-set boundary enum codes and machine availability summaries.
+    for (const canonical of [
+      { kind: "boundary", value: "strict_sober" },
+      { kind: "boundary", value: "redline:strict_sober" },
+      { kind: "boundary", value: "halal" },
+      { kind: "boundary", value: "kosher" },
+      { kind: "boundary", value: "wheelchair" },
+      { kind: "boundary", value: "severe_allergen" },
+      { kind: "availability_pattern", value: "Availability saved (evening:Tue, morning:Sat)" },
+      { kind: "availability_pattern", value: "Availability saved (evening:Tue); Quiet hours 21:00 to 09:00" },
+    ]) {
+      expect(isNonIdentifyingCanonicalPrivateFacet(canonical), JSON.stringify(canonical)).toBe(true);
+    }
+    for (const privateProse of [
+      { kind: "boundary", value: "quietly interviewing at AcmeCorp" },
+      { kind: "boundary", value: "secret orchid club" },
+      { kind: "boundary", value: "strict_sober (ref QX-4821-ORCHID)" },
+      { kind: "boundary", value: "attending AA meetings in Park Slope" },
+      { kind: "fact", value: "strict_sober" },
+      { kind: "fact", value: "halal" },
+      { kind: "fact", value: "sober" },
+      { kind: "availability_pattern", value: "free Tuesday evenings after therapy" },
+    ]) {
+      expect(isNonIdentifyingCanonicalPrivateFacet(privateProse), JSON.stringify(privateProse)).toBe(false);
+    }
+
+    // savedProfileText omits redundant "strict sober" from Tags: when Red lines: alcohol-free is shown,
+    // while keeping strict sober in Tags: when no Red lines: line is shown.
+    const now = Date.UTC(2026, 11, 22, 20, 0, 0);
+    const baseMembership = {
+      app: "ntwrk" as const,
+      personId: "p-rl",
+      memberId: "m-rl",
+      state: "active" as const,
+      review: null,
+      firstName: "Alex",
+      profile: { homeCity: "nyc" },
+      joinedAt: now,
+      leftAt: null,
+    };
+    const withRedLine = savedProfileText(APPS.ntwrk, baseMembership, 31, {
+      entityTags: ["specialty coffee", "strict sober", "severe food allergy"],
+      redLines: ["strict_sober", "severe_allergen"],
+    });
+    expect(withRedLine).toContain("Tags: specialty coffee");
+    expect(withRedLine).not.toMatch(/Tags:[^\n]*strict sober/i);
+    expect(withRedLine).not.toMatch(/Tags:[^\n]*severe food allergy/i);
+    expect(withRedLine).toContain("Red lines: alcohol-free, severe allergy");
+
+    const withoutRedLine = savedProfileText(APPS.ntwrk, baseMembership, 31, {
+      entityTags: ["specialty coffee", "strict sober"],
+    });
+    expect(withoutRedLine).toContain("Tags: specialty coffee, strict sober");
+    expect(withoutRedLine).not.toContain("Red lines:");
 
     // Normie HELP & leaveTarget checks
     expect(APPS.friendship.brand.help).toContain('"leave friends"');
@@ -1023,6 +1078,7 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       const alexProfText = alexProfile.replies.join("\n");
       expect(alexProfText).toContain("specialty coffee");
       expect(alexProfText).not.toMatch(/Tags:[^\n]*\bcrypto\b/i);
+      expect(alexProfText).not.toMatch(/Tags:[^\n]*strict sober/i);
       expect(alexProfText).toContain("Red lines: alcohol-free");
       expect(alexProfText).not.toContain("strict_sober");
       expect(alexProfText).not.toContain("non_drinker");
@@ -1075,6 +1131,107 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       const q3Done = await h.sendSms(q3Phone, "one-on-one");
       expect(q3Done.replies.length).toBe(1);
       expect(q3Done.replies[0]).toMatch(/plenty to go on/i);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("multi-member strict_sober/halal LeakGuard regression: Member B show my profile & my tags deliver cleanly while Member A's real agent_private secrets remain 100% blocked", async () => {
+    const h = await createWebhookHarness("qa_multi_member_strict_sober_leakguard", {
+      vouchingMode: "soft_priority_vouch",
+      useRealBlooioQueue: true,
+      matchingEnabled: false,
+    });
+    try {
+      // 1. Member A joins with strict_sober + halal canonical red lines AND real agent_private secrets.
+      const memberAPhone = "+14155559101";
+      await h.sendSms(
+        memberAPhone,
+        "I'm Alex, based in Brooklyn, looking for friends. I'm into specialty coffee, keep halal, and prefer alcohol-free hangouts.",
+      );
+      await h.sendSms(memberAPhone, "Alex, 1995, Brooklyn NY");
+      await h.sendSms(memberAPhone, "friends");
+
+      const personA = (await h.service.accounts.personFor(memberAPhone))!;
+      const memA = (await h.service.people.getMembership(personA.id, "ntwrk"))!;
+      const rt = h.service.runtimeFor("ntwrk")!;
+      await rt.scoped(async tx => {
+        await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status)
+          values
+            ('ntwrk', 'qa-mA-secret-fact', ${memA.memberId}, 'fact', 'quietly interviewing at AcmeCorp', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-mA-secret-boundary', ${memA.memberId}, 'boundary', 'secret orchid club', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-mA-secret-recovery', ${memA.memberId}, 'boundary', 'attending AA meetings in Park Slope', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed')`;
+      });
+      await rt.unitOfWork(() => {});
+
+      // 2. Member B ALSO joins with strict_sober + halal (and mentions "sober" in their own bio).
+      const memberBPhone = "+14155559102";
+      await h.sendSms(
+        memberBPhone,
+        "I'm Jordan, based in Brooklyn, looking for friends and work connections. I'm sober, into specialty coffee, keep halal, and prefer alcohol-free hangouts.",
+      );
+      await h.sendSms(memberBPhone, "Jordan, 1994, Brooklyn NY");
+      await h.sendSms(memberBPhone, "friends and work");
+
+      // 3. Member B's own "show my profile" delivers cleanly (NEVER parked_leak_review!),
+      //    shows Red lines: alcohol-free & halal, omits redundant "strict sober" from Tags:,
+      //    and NEVER leaks Member A's secrets.
+      const memberBProfile = await h.sendSms(memberBPhone, "show my profile");
+      expect(memberBProfile.result).toBe("handled");
+      expect(memberBProfile.replies.length).toBe(1);
+      const profileText = memberBProfile.replies[0]!;
+      expect(profileText).toContain("Red lines:");
+      expect(profileText).toContain("alcohol-free");
+      expect(profileText).toContain("halal");
+      expect(profileText).toContain("specialty coffee");
+      expect(profileText).not.toMatch(/Tags:[^\n]*strict sober/i);
+      expect(profileText).not.toContain("AcmeCorp");
+      expect(profileText).not.toContain("secret orchid club");
+      expect(profileText).not.toContain("Park Slope");
+
+      // 4. Member B's "my tags" (which lists the strict sober tag) also delivers cleanly without false-positive parking.
+      const memberBTags = await h.sendSms(memberBPhone, "my tags");
+      expect(memberBTags.result).toBe("member_tags");
+      expect(memberBTags.replies.length).toBe(1);
+      expect(memberBTags.replies[0]).toContain("specialty coffee");
+
+      const parkedOwn = await h.sql<{ id: string; status: string; note: string | null }[]>`
+        select id, status, note from platform.outbound
+        where to_address = ${memberBPhone} and status = 'parked_leak_review'`;
+      expect(parkedOwn).toEqual([]);
+
+      // 5. Synthetic replies to Member B containing Member A's real agent_private secrets MUST STILL be blocked!
+      const sentBefore = h.sent.length;
+      await rt.adapter.direct(
+        memberBPhone,
+        "By the way, someone here is quietly interviewing at AcmeCorp next week.",
+        "qa:leak-secret-fact",
+        "reply",
+      );
+      await rt.adapter.direct(
+        memberBPhone,
+        "Have you heard about the secret orchid club meetup?",
+        "qa:leak-secret-boundary",
+        "reply",
+      );
+      await rt.adapter.direct(
+        memberBPhone,
+        "Someone mentioned attending AA meetings in Park Slope.",
+        "qa:leak-secret-recovery",
+        "reply",
+      );
+      await h.drainAll();
+
+      expect(h.sent.slice(sentBefore).filter(m => m.to === memberBPhone)).toEqual([]);
+      const blockedSecrets = await h.sql<{ id: string; status: string; note: string | null }[]>`
+        select id, status, note from platform.outbound
+        where id in ('qa:leak-secret-fact', 'qa:leak-secret-boundary', 'qa:leak-secret-recovery')
+        order by id`;
+      expect(blockedSecrets).toEqual([
+        expect.objectContaining({ id: "qa:leak-secret-boundary", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
+        expect.objectContaining({ id: "qa:leak-secret-fact", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
+        expect.objectContaining({ id: "qa:leak-secret-recovery", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
+      ]);
     } finally {
       await h.close();
     }

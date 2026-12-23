@@ -22,7 +22,7 @@ import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, hasFailedAgeCheck, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
-  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
+  isNameOnlyVenueListing, isNonIdentifyingCanonicalPrivateFacet, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
   seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type ArrivalState, type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
@@ -9615,7 +9615,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   submitProposal(p: Proposal) { this.queued.push(p); }
 
   privateFacts(): { forbidden: { text: string; owner: MemberId }[]; canaries: string[] } {
-    const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private");
+    const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private" && !isNonIdentifyingCanonicalPrivateFacet(f));
     return {
       forbidden: priv.map(f => ({ text: f.value, owner: f.memberId })),
       canaries: priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)),
@@ -12199,7 +12199,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private guardCheck(text: string, recipient: MemberId, alsoOwner?: MemberId, approvedContact?: string | readonly string[], publicVenueAddress?: string): string[] {
     const snap = this.snapshotCached();
     if (!this.guardCache || this.guardCache.snap !== snap) {
-      const priv = snap.facets.filter(f => f.scope === "agent_private");
+      const priv = snap.facets.filter(f => f.scope === "agent_private" && !isNonIdentifyingCanonicalPrivateFacet(f));
       // Ids and values: a private value edited in place must rebuild the guard (core-m2).
       const key = priv.map(f => `${f.id}\u0000${f.value}`).join("\u0001");
       const guard = this.guardCache?.key === key ? this.guardCache.guard : new LeakGuard({
@@ -12251,7 +12251,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const own = recipients?.length === 1 ? recipients[0] : undefined;
     // `alsoOwners`: a relayed text may carry its sender's own facts (guardCheck's relayFrom), only with a single known recipient.
     const except = new Set(own === undefined ? [] : [own, ...alsoOwners]);
-    const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private" && !except.has(f.memberId));
+    const priv = this.snapshotCached().facets.filter(
+      f => f.scope === "agent_private" && !except.has(f.memberId) && !isNonIdentifyingCanonicalPrivateFacet(f),
+    );
     const values = [...new Set(priv.map(f => f.value.trim()).filter(Boolean))];
     return {
       forbidden: values,
@@ -13346,13 +13348,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const opp = this.opps.get(meetupId);
         return this.rosterAgeAllowed(opp?.category ?? "social", participantIds, Math.max(atMs, opp?.meetingAt ?? atMs));
       },
-      privateFacts: () => {
-        const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private");
-        return {
-          forbidden: priv.map(f => ({ text: f.value, owner: f.memberId })),
-          canaries: priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)),
-        };
-      },
+      privateFacts: () => this.privateFacts(),
       send: (to, body, opts) => {
         const m = this.members.get(to);
         const opp = this.opps.get(opts.meetupId);
@@ -13421,10 +13417,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         return out;
       },
       blocked: (a, b) => this.blocked(a, b),
-      privateFacts: () => {
-        const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private");
-        return { forbidden: priv.map(f => ({ text: f.value, owner: f.memberId })), canaries: priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)) };
-      },
+      privateFacts: () => this.privateFacts(),
       send: (to, body, o) => {
         const m = this.members.get(to);
         if (!m) return "refused";

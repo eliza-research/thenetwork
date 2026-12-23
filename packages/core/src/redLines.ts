@@ -254,3 +254,62 @@ export function extractMemberRedLines(
     hasVenueRedLines,
   };
 }
+
+/**
+ * Closed set of canonical machine-generated red-line boundary enum tokens stored in
+ * `network.facets` (`kind = 'boundary'`, `privacy_scope = 'agent_private'`).
+ *
+ * These fixed enum identifiers are non-identifying system codes shared across many members —
+ * NEVER free-text personal prose, names, secrets, custom notes, or canaries.
+ */
+export const CANONICAL_RED_LINE_ENUM_TOKENS: ReadonlySet<string> = new Set([
+  ...VENUE_RED_LINE_TAGS,
+  "vegetarian",
+  "vegan",
+  "smoke_free",
+  "nondrinker",
+  "no_alcohol",
+  "alcohol_free",
+  "alcohol_boundary",
+  "sober_curious",
+  "mocktail_friendly",
+  "low_alcohol",
+  "nut_allergy",
+  "peanut_allergy",
+  "shellfish_allergy",
+  "wheelchair_accessible",
+  "no_smoking",
+  "non_smoker",
+  "quiet_only",
+  "hearing_accessible",
+  "no_after_dark",
+  "all_ages_only",
+  "no_hiking",
+]);
+
+const CANONICAL_AVAILABILITY_TAG_RE = "(?:morning|afternoon|evening):(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)";
+const CANONICAL_AVAILABILITY_SUMMARY_RE = new RegExp(
+  `^(?:Availability saved \\(${CANONICAL_AVAILABILITY_TAG_RE}(?:,\\s*${CANONICAL_AVAILABILITY_TAG_RE})*\\)(?:;\\s*Quiet hours \\d{2}:\\d{2} to \\d{2}:\\d{2})?|Quiet hours \\d{2}:\\d{2} to \\d{2}:\\d{2})$`,
+);
+
+/**
+ * True ONLY for non-identifying canonical fixed-enum `agent_private` facets (closed-set red-line
+ * boundary enum tokens and machine-formatted availability/quiet-hours summaries).
+ *
+ * Free-text private prose, names, secrets, custom notes, and canary-bearing values ALWAYS return
+ * false so genuine private facets stay 100% leak-blocked across members.
+ */
+export function isNonIdentifyingCanonicalPrivateFacet(
+  facet: { readonly kind: string; readonly value: string },
+): boolean {
+  const trimmed = facet.value.trim();
+  if (!trimmed) return false;
+  if (facet.kind === "boundary") {
+    const normalized = trimmed.toLowerCase().replace(/^redline:/, "");
+    return CANONICAL_RED_LINE_ENUM_TOKENS.has(normalized);
+  }
+  if (facet.kind === "availability_pattern") {
+    return CANONICAL_AVAILABILITY_SUMMARY_RE.test(trimmed);
+  }
+  return false;
+}

@@ -108,6 +108,43 @@ const RED_LINE_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   all_ages: "all ages",
 };
 
+const RED_LINE_EQUIVALENT_TAG_LABELS: Readonly<Record<string, readonly string[]>> = {
+  strict_sober: ["strict sober", "sober", "alcohol-free", "alcohol free"],
+  alcohol_free: ["strict sober", "sober", "alcohol-free", "alcohol free"],
+  non_drinker: ["non-drinker", "non drinker", "no alcohol"],
+  nondrinker: ["non-drinker", "non drinker", "no alcohol"],
+  no_alcohol: ["non-drinker", "non drinker", "no alcohol"],
+  alcohol_optional: ["alcohol optional", "alcohol-optional"],
+  smoke_free: ["smoke-free", "smoke free", "no smoking"],
+  no_smoking: ["smoke-free", "smoke free", "no smoking"],
+  gluten_free: ["gluten-free", "gluten free"],
+  severe_allergen: ["severe food allergy", "severe allergy"],
+  severe_allergy: ["severe food allergy", "severe allergy"],
+  wheelchair: ["wheelchair accessible", "wheelchair"],
+  wheelchair_accessible: ["wheelchair accessible", "wheelchair"],
+  low_walking: ["low walking", "minimal walking"],
+  low_noise: ["low noise", "quiet spots"],
+  daytime_only: ["daytime only"],
+  women_only: ["women-only venues", "women only"],
+  all_ages: ["all ages"],
+};
+
+function redLineCoveredTagLabels(rawRedLines: readonly string[], displayedRedLines: readonly string[] | undefined): Set<string> {
+  const covered = new Set<string>();
+  if (!displayedRedLines?.length) return covered;
+  const shownSet = new Set(displayedRedLines.map((v) => v.trim().toLowerCase()));
+  for (const label of shownSet) covered.add(label);
+  for (const raw of rawRedLines) {
+    const label = formatRedLineLabel(raw);
+    if (!label || !shownSet.has(label.toLowerCase())) continue;
+    const key = raw.trim().toLowerCase().replace(/^redline:/, "").replace(/[\s-]+/g, "_");
+    for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[key] ?? []) covered.add(eq);
+    const labelKey = label.toLowerCase().replace(/[\s-]+/g, "_");
+    for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[labelKey] ?? []) covered.add(eq);
+  }
+  return covered;
+}
+
 export function formatRedLineLabel(raw: string): string {
   const clean = raw.trim();
   if (!clean) return "";
@@ -223,11 +260,15 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const profileRedLines = Array.isArray(p.redLines)
     ? p.redLines.filter((v): v is string => typeof v === "string")
     : [];
-  const entityTags = dedupeClean(extras?.entityTags);
+  const rawRedLines = [...profileRedLines, ...(extras?.redLines ?? [])];
   const redLines = dedupeClean(
-    [...profileRedLines, ...(extras?.redLines ?? [])]
+    rawRedLines
       .map(formatRedLineLabel)
       .filter((v) => v && !dealbreakerSet.has(v.trim().toLowerCase())),
+  );
+  const coveredTagLabels = redLineCoveredTagLabels(rawRedLines, redLines);
+  const entityTags = dedupeClean(
+    extras?.entityTags?.filter((tag) => !coveredTagLabels.has(tag.trim().toLowerCase())),
   );
   const availability = dedupeClean(extras?.availability);
   const activeLanes = dedupeClean(extras?.activeLanes);
