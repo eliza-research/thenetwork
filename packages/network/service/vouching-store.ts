@@ -990,14 +990,24 @@ export class VouchingStore {
     });
   }
 
-  /** Clean up vouch code and active vouches when a person erases their account. */
+  /**
+   * Clean up vouching state when a person erases their account: clear the vouch
+   * code, the positive seed grant and earned clean-meetup credit, and expire
+   * active vouches. Abuse accountability (strikes, slashed vouches, revocation)
+   * is retained safety evidence and stays, so a same-number rejoin starts
+   * waitlisted but does not shed its record.
+   */
   async erasePerson(personId: string, at?: number, tx?: SQL): Promise<void> {
     const nowDate = new Date(at ?? this.now());
     try {
       await this.runInTx(tx, async t => {
         await t`
           update platform.member_vouch_standing
-          set vouch_code = null, updated_at = ${nowDate}
+          set vouch_code = null,
+              is_seed_voucher = false,
+              seed_allowance = null,
+              clean_meetups = 0,
+              updated_at = ${nowDate}
           where person_id = ${personId}::uuid`;
         await t`
           update platform.member_vouches
