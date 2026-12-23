@@ -7522,10 +7522,12 @@ export class NetworkService implements RuntimeHost {
       if (await this.people.isSuppressed(key) || await this.accounts.held(e164) || (person && await this.accounts.hasActiveSafetyHoldOrQuarantine(person.id))) {
         return "held";
       }
-      const rejoinFloor = await this.accounts.lowestAge(e164, person);
-      const rejoinMinor = person ? await this.people.minorSignalOpen(person.id) : false;
-      const rejoinEffective = rejoinFloor !== undefined && rejoinMinor && rejoinFloor >= ADULT_AGE ? ADULT_AGE - 1 : rejoinFloor;
-      if (rejoinEffective !== undefined && !canJoinApp(rejoinEffective, app)) {
+      const rejoinKnown = await this.accounts.knownAges(e164, person);
+      const rejoinFloor = rejoinKnown.effective;
+      const rejoinEffective = rejoinFloor !== undefined && (minorSignal || ageCheckFailed || rejoinKnown.conflict) && rejoinFloor >= ADULT_AGE
+        ? ADULT_AGE - 1
+        : rejoinFloor;
+      if ((rejoinEffective !== undefined && !canJoinApp(rejoinEffective, app)) || adultRefusedFor(rejoinKnown.conflict)) {
         await this.people.deletePending(key, "join");
         this.clearPendingPhoneMaps(key);
         const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
@@ -7788,7 +7790,7 @@ export class NetworkService implements RuntimeHost {
     }
     if (welcomed.phase === "JoinedWithLookingFor") {
       const waitlistBlocked = waitlistCity
-        ? (effectiveJoinAge < ADULT_AGE || await this.people.minorSignalOpen(who.id) || await this.accounts.hasActiveSafetyHoldOrQuarantine(who.id))
+        ? (effectiveDomainAge < ADULT_AGE || postJoinMinorSignal || postJoinSafetyHeld || postJoinAgeCheckFailed || postJoinAgeConflict)
         : false;
       if (waitlistCity && !waitlistBlocked) {
         const connectUrl = "https://ntwrk.party/connect";

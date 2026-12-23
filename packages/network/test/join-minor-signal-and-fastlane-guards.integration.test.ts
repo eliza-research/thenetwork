@@ -303,7 +303,7 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
 
     directs.length = 0;
     expect(await sendSms(s, clock, minorPhone, "slop.date")).toBe("under_age");
-    expect(directs.some(d => d.to === minorPhone && d.body.includes("Reply YES"))).toBe(false);
+    expect(directs.some(d => d.to === minorPhone && /reply yes/i.test(d.body))).toBe(false);
     expect(await s.people.getMembership(minorPerson.id, "love")).toBeUndefined();
 
     // (b) Active friendship + active safety quarantine -> NOT offered or admitted via fast-lane YES
@@ -318,8 +318,8 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
     await s.accounts.recordSafetyQuarantine(quarantinePerson.id, "safety_review", "friendship", "case-fl-1", clock.now());
 
     directs.length = 0;
-    expect(await sendSms(s, clock, quarantinePhone, "slop.date")).toBe("join_asked");
-    expect(directs.some(d => d.to === quarantinePhone && d.body.includes("Reply YES"))).toBe(false);
+    expect(await sendSms(s, clock, quarantinePhone, "slop.date")).toBe("held");
+    expect(directs.some(d => d.to === quarantinePhone && /reply yes/i.test(d.body))).toBe(false);
     await sendSms(s, clock, quarantinePhone, "YES");
     expect(await s.people.getMembership(quarantinePerson.id, "love")).toBeUndefined();
 
@@ -338,7 +338,7 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
 
     directs.length = 0;
     expect(await sendSms(s, clock, restrictedPhone, "slop.date")).toBe("join_asked");
-    expect(directs.some(d => d.to === restrictedPhone && d.body.includes("Reply YES"))).toBe(false);
+    expect(directs.some(d => d.to === restrictedPhone && /reply yes/i.test(d.body))).toBe(false);
     await sendSms(s, clock, restrictedPhone, "YES");
     expect(await s.people.getMembership(restrictedPerson.id, "love")).toBeUndefined();
 
@@ -357,7 +357,7 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
 
     directs.length = 0;
     expect(await sendSms(s, clock, reviewPhone, "slop.date")).toBe("join_asked");
-    expect(directs.some(d => d.to === reviewPhone && d.body.includes("Reply YES"))).toBe(false);
+    expect(directs.some(d => d.to === reviewPhone && /reply yes/i.test(d.body))).toBe(false);
     await sendSms(s, clock, reviewPhone, "YES");
     expect(await s.people.getMembership(reviewPerson.id, "love")).toBeUndefined();
 
@@ -385,7 +385,7 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
 
     directs.length = 0;
     expect(await sendSms(s, clock, failedVerifyPhone, "slop.date")).toBe("under_age");
-    expect(directs.some(d => d.to === failedVerifyPhone && d.body.includes("Reply YES"))).toBe(false);
+    expect(directs.some(d => d.to === failedVerifyPhone && /reply yes/i.test(d.body))).toBe(false);
     expect(await s.people.getMembership(failedVerifyPerson.id, "love")).toBeUndefined();
 
     await s.close();
@@ -408,7 +408,7 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
     const adultPerson = (await waitlistSvc.accounts.personFor(adultPhone))!;
 
     expect(await sendSms(waitlistSvc, clock, adultPhone, "peon.biz")).toBe("join_asked");
-    expect(waitlistDirects.at(-1)?.body).toContain("You already have a Network account as Riley. Reply YES to turn on peon");
+    expect(waitlistDirects.at(-1)?.body).toContain("You already have a Network account as Riley. Reply yes to turn on peon");
 
     expect(await sendSms(waitlistSvc, clock, adultPhone, "YES")).toBe("joined");
     const careerMembership = await waitlistSvc.people.getMembership(adultPerson.id, "career");
