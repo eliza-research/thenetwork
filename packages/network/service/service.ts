@@ -8019,15 +8019,23 @@ export class NetworkService implements RuntimeHost {
     } else if (cmd.action === "enable") {
       const prevDomains = await this.people.listMemberDomains(person.id);
       const prevDisabledSet = new Set(prevDomains.filter(d => !d.enabled).map(d => d.domain));
+      const consentAt = this.consentAt(ev);
       const res = await this.manageMemberDomains({
         personId: person.id,
         e164,
         originBrand: app.id,
         source: "sms_command",
         enable: cmd.domains,
-        consentAt: this.consentAt(ev),
+        consentAt,
         consentRef: rowId,
       });
+      if (res.applied.enabled.length === 1) {
+        const enabledApp = DOMAIN_TO_APP[res.applied.enabled[0]!];
+        const turn = this.inboundTurn();
+        if (turn && await this.accounts.optedIn(enabledApp, e164)) {
+          turn.consent = {state: "opted_in", scope: "app", app: enabledApp, at: consentAt};
+        }
+      }
       const minorBlocked = res.blocked.filter(b => b.reason === "minor_restricted" || b.reason === "under_13");
       const holdBlocked = res.blocked.filter(b => b.reason === "banned" || b.reason === "held");
       const activeText = formatList(res.enabledDomains);
