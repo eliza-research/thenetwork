@@ -181,3 +181,9 @@ test("a docent gig reads as tutoring like a tutor gig", () => {
   expect(parseGigPosting("post a gig: need a docent in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(parseGigPosting("need docent tours in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("possessive docent qualifier does not set the category", () => {
+  expect(parseGigPosting("post a gig: need a docent's photographer in Brooklyn, $50/hr").category).toBe("photography");
+  expect(parseGigPosting("post a gig: need a museum docent's photographer in Brooklyn, $50/hr").category).toBe("photography");
+});
+
