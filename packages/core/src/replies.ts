@@ -436,11 +436,19 @@ const DESCRIPTIVE_IN = new RegExp(
   String.raw`\b(?:i'?m|i am) (?:(?:so|all|totally|fully|definitely) )?in\s+(?!(?:(?:for|on|at) )?(?:${DAY}|${CLOCK}|thanks|thank you|please|if|unless|as long as)\b)\w`,
 );
 
+const REPORTED_YES = /\b(?!(?:i|we)\s+(?:said|says|told|replied|texted|answered|responded)\b)(?:(?!(?:yes|yeah|yep|sure|ok|okay|no|nah|but|and)\b)[a-z][a-z']*\s+){1,3}?(?:said|says|told(?:\s+me)?|replied|texted|answered|responded)\s+(?:that\s+)?["']?\s*(?:yes|yeah|yep|sure|ok|okay|sounds (?:good|great|fun|perfect))\b/g;
+const OWN_AFFIRMATIVE = /\b(?:i (?:also )?agree|me too|count me in|i'm in|i am in|i'm down|sign me up)\b/;
+
 /** Parse a free-text answer to a yes/no question. See the file header for the rules. */
 export function parseReply(text: string): ParsedReply {
   const raw = text ?? "";
   const withdrawal = readNormalizedWithdrawal(normalize(raw).trim());
-  const t = withdrawal.text;
+  let reportedYes = false;
+  const masked = withdrawal.text.replace(REPORTED_YES, span => {
+    reportedYes = true;
+    return " ".repeat(span.length);
+  });
+  const t = reportedYes && !OWN_AFFIRMATIVE.test(masked) ? masked : withdrawal.text;
   const constraints: ReplyConstraint[] = [];
   const done = (answer: ReplyAnswer, reason: string, o: { counter?: boolean; leaning?: "yes" | "no" } = {}): ParsedReply =>
     ({ answer, constraints, counter: !!o.counter, ...(o.leaning ? { leaning: o.leaning } : {}), reason });
@@ -466,11 +474,11 @@ export function parseReply(text: string): ParsedReply {
     if (conds.length) return done("unsure", "condition_only");
     if (withdrawal.reading === "QualifiedWithdrawal") return done("unsure", "withdrawal_context");
     // Emoji decide only when no word does, in a short reply (not an emoji at the end of a question).
-    if ((t.match(/[a-z]+/g) ?? []).length > 3 || /\?/.test(t)) return done("unsure", /\?/.test(t) ? "question" : "no_signal");
+    if ((t.match(/[a-z]+/g) ?? []).length > 3 || /\?/.test(t)) return done("unsure", /\?/.test(t) ? "question" : reportedYes && t === masked ? "reported_yes" : "no_signal");
     if (NO_EMOJI.test(raw)) return done("no", "emoji_no");
     if (UNSURE_EMOJI.test(raw)) return done("unsure", "emoji_unsure");
     if (YES_EMOJI.test(raw)) return done("yes", "emoji_yes");
-    return done("unsure", /\?/.test(t) ? "question" : "no_signal");
+    return done("unsure", /\?/.test(t) ? "question" : reportedYes && t === masked ? "reported_yes" : "no_signal");
   }
 
   const first = decisive[0]!;
