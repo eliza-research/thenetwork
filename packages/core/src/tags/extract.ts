@@ -190,16 +190,16 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         continue;
       }
 
-      // "used to be vegan" / "ex-smoker" / "formerly a smoker" states a past
-      // lifestyle; it neither re-adds the tag nor blocks people who have it.
-      if (nodeMeta.facet === "lifestyle" && PAST_LIFESTYLE_RE.test(negationWindow)) {
-        i = best.end;
-        continue;
-      }
-
       const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
+
+      // "used to be vegan" / "ex-smoker" / "formerly a smoker" states a past
+      // lifestyle; it neither re-adds the tag nor blocks people who have it.
+      if (nodeMeta.facet === "lifestyle" && PAST_LIFESTYLE_RE.test(beforeWindow)) {
+        i = best.end;
+        continue;
+      }
 
       const allowed = isTagAllowedInContext(
         nodeMeta.id,
