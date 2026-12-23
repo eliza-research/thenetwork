@@ -174,3 +174,8 @@ test("wallpaper hanger coach/coaching read as tutoring", () => {
   expect(parseGigPosting("post a gig: need a wallpaper hanger in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
 
+test("wallpaper hanger onsite refusal and singular class guard", () => {
+  expect(parseGigPosting("post a gig: three wallpaper hangers onsite aren't needed").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: three wallpaper hangers onsite aren't needed").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a wallpaper hanger class in Brooklyn, $50/hr").category).toBe(undefined);
+});
