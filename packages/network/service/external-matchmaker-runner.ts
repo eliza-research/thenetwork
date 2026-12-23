@@ -1334,20 +1334,31 @@ export class ExternalMatchmakerRunner {
         left_at: Date | string | null;
         lowest_age: number | null;
         deleted_at: Date | string | null;
-        e164: string | null;
-        phone_hold: string | null;
+        person_phone_hash: string | null;
+        phone_held: boolean;
+        e164s: string[] | null;
       }[]>`
         select m.person_id::text as person_id, m.state, m.review, m.left_at,
-               p.lowest_age, p.deleted_at,
-               pi.e164, pi.hold as phone_hold
+               p.lowest_age, p.deleted_at, p.phone_hash as person_phone_hash,
+               coalesce(bool_or(pi.hold is not null), false) as phone_held,
+               coalesce(array_agg(distinct pi.e164) filter (where pi.e164 is not null), '{}'::text[]) as e164s
         from platform.memberships m
         join platform.people p on p.id = m.person_id
         left join platform.phone_identities pi on pi.person_id = m.person_id
         where m.app_id = ${appId} and m.member_id = ${memberId}
+        group by m.person_id, m.state, m.review, m.left_at, p.lowest_age, p.deleted_at, p.phone_hash
         limit 1
       `;
       if (!row) return { found: false, minor: false, banned: false, held: false };
-      const pHash = row.e164 ? await this.platformPhoneHash(row.e164.replace(/\s+/g, "")) : null;
+      const e164s = Array.isArray(row.e164s)
+        ? row.e164s.filter((v): v is string => typeof v === "string" && v.length > 0)
+        : [];
+      const pHashSet = new Set<string>();
+      if (row.person_phone_hash) pHashSet.add(row.person_phone_hash);
+      for (const e164 of e164s) {
+        pHashSet.add(await this.platformPhoneHash(e164.replace(/\s+/g, "")));
+      }
+      const pHashes = [...pHashSet];
       const [checks] = await this.meetup.sql.begin(async tx => {
         await tx`select set_config('app.app_id', ${appId}, true), set_config('app.current_app', ${appId}, true)`;
         let ageCheckFailed = false;
@@ -1373,6 +1384,8 @@ export class ExternalMatchmakerRunner {
           }
         }
         await tx`select set_config('app.app_id', ${appId}, true), set_config('app.current_app', ${appId}, true)`;
+        const pHashesArr = tx.array(pHashes, "TEXT");
+        const e164sArr = tx.array(e164s, "TEXT");
         const rows = await tx<{
           minor_signal: boolean;
           age_floor_minor: boolean;
@@ -1384,13 +1397,13 @@ export class ExternalMatchmakerRunner {
         }[]>`
           select
             exists(select 1 from platform.person_minor_signals where person_id = ${row.person_id}::uuid) as minor_signal,
-            (${pHash}::text is not null and exists(
-              select 1 from platform.age_floor where phone_hash = ${pHash} and lowest_age < ${ADULT_AGE}
+            (cardinality(${pHashesArr}) > 0 and exists(
+              select 1 from platform.age_floor where phone_hash = any(${pHashesArr}) and lowest_age < ${ADULT_AGE}
             )) as age_floor_minor,
             exists(
               select 1 from platform.bans
               where person_id = ${row.person_id}::uuid
-                 or (${pHash}::text is not null and phone_hash = ${pHash})
+                 or (cardinality(${pHashesArr}) > 0 and phone_hash = any(${pHashesArr}))
             ) as banned,
             exists(select 1 from platform.person_safety_quarantine where person_id = ${row.person_id} and active = true) as quarantined,
             exists(
@@ -1399,12 +1412,16 @@ export class ExternalMatchmakerRunner {
                 and (app_id = ${appId} or (app_id is null and not (${appId} = any(released_apps))))
             ) as staff_hold,
             exists(select 1 from platform.report_safety_carryovers where person_id = ${row.person_id}::uuid) as report_hold,
-            (${row.e164}::text is not null and coalesce((
-              select state = 'opted_out' from platform.consent_events
-              where e164 = ${row.e164} and (app_id is null or app_id = ${appId})
-              order by at desc, id desc
-              limit 1
-            ), false)) as opted_out
+            (cardinality(${e164sArr}) > 0 and exists(
+              select 1
+              from unnest(${e164sArr}) as ph(e164)
+              where coalesce((
+                select ce.state = 'opted_out' from platform.consent_events ce
+                where ce.e164 = ph.e164 and (ce.app_id is null or ce.app_id = ${appId})
+                order by ce.at desc, ce.id desc
+                limit 1
+              ), false)
+            )) as opted_out
         `;
         return rows.map(r => ({ ...r, age_check_failed: ageCheckFailed }));
       });
@@ -1421,7 +1438,7 @@ export class ExternalMatchmakerRunner {
         || row.state === "removed"
         || row.state === "restricted"
         || row.state === "paused"
-        || row.phone_hold !== null
+        || Boolean(row.phone_held)
         || Boolean(checks?.quarantined)
         || Boolean(checks?.staff_hold)
         || Boolean(checks?.report_hold)

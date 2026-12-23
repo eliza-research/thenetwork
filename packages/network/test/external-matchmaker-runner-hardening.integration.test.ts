@@ -436,4 +436,95 @@ describe.runIf(pgAvailable)("ExternalMatchmakerRunner Postgres standing, suppres
     expect(secondOutreach).toBe(0);
     expect(tick2.outreachSent).toBe(0);
   });
+
+  test("memberStandingInDb aggregates across all phone_identities so a clean primary identity cannot mask a held, opted-out, banned, or underage secondary phone", async () => {
+    const scenarios = [
+      { label: "second_phone_held", mode: "held" as const, expectReason: "contact_policy_refused" },
+      { label: "second_phone_opted_out", mode: "opted_out" as const, expectReason: "contact_policy_refused" },
+      { label: "second_phone_banned", mode: "banned" as const, expectReason: "contact_policy_refused" },
+      { label: "second_phone_age_floor_minor", mode: "age_floor" as const, expectReason: "minor_member_blocked" },
+    ] as const;
+
+    let phoneSeq = 300;
+    for (const sc of scenarios) {
+      const personId = randomUUID();
+      const memberId = `love_multi_${sc.label}_${randomUUID().slice(0, 6)}` as MemberId;
+      const cleanPhone = `+12125550${++phoneSeq}`;
+      const badPhone = `+12125550${++phoneSeq}`;
+      await sql`insert into platform.people (id, lowest_age, created_at) values (${personId}::uuid, 29, ${new Date(START_MS)})`;
+      await sql`
+        insert into platform.memberships (app_id, person_id, member_id, state, first_name, joined_at)
+        values ('love', ${personId}::uuid, ${memberId}, 'active', 'MultiPhone', ${new Date(START_MS)})
+      `;
+      // Insert the clean phone first so any naive LIMIT 1 query would see it first
+      await sql`
+        insert into platform.phone_identities (e164, person_id, verified_at, method, last_seen_at)
+        values (${cleanPhone}, ${personId}::uuid, ${new Date(START_MS)}, 'otp_sms', ${new Date(START_MS + 1000)})
+      `;
+      await sql`
+        insert into platform.phone_identities (e164, person_id, verified_at, method, last_seen_at, hold, hold_at)
+        values (
+          ${badPhone},
+          ${personId}::uuid,
+          ${new Date(START_MS)},
+          'otp_sms',
+          ${new Date(START_MS)},
+          ${sc.mode === "held" ? "recycled_number" : null},
+          ${sc.mode === "held" ? new Date(START_MS) : null}
+        )
+      `;
+      if (sc.mode === "opted_out") {
+        await sql`
+          insert into platform.consent_events (e164, app_id, state, source, at)
+          values (${badPhone}, 'love', 'opted_out', 'sms_stop', ${new Date(START_MS)})
+        `;
+      } else if (sc.mode === "banned") {
+        await sql`
+          insert into platform.bans (id, scope, phone_hash, reason, banned_by, at)
+          values (${`ban_multi_${randomUUID()}`}, 'phone', ${platformPhoneHash(badPhone)}, 'safety_ban', 'staff', ${new Date(START_MS)})
+        `;
+      } else if (sc.mode === "age_floor") {
+        await sql`
+          insert into platform.age_floor (phone_hash, lowest_age, at)
+          values (${platformPhoneHash(badPhone)}, 16, ${new Date(START_MS)})
+        `;
+      }
+
+      let scoutCalls = 0;
+      const cand = makeCandidate({
+        platformCandidateId: `multi-${sc.label}`,
+        externalHandle: `hinge:multi-${sc.label}`,
+      });
+      const runner = makeRunner([stubAdapter("hinge", [cand], { onScout: () => { scoutCalls += 1; } })]);
+      const res = await runner.runTick({ requests: [makeRequest({ memberId })] });
+      expect(scoutCalls, sc.label).toBe(0);
+      expect(res.outreachSent, sc.label).toBe(0);
+      expect(res.blocked, sc.label).toContainEqual(expect.objectContaining({
+        memberId,
+        reason: sc.expectReason,
+      }));
+    }
+
+    // Control: a person with two clean phone identities is NOT blocked by memberStandingInDb
+    const cleanPersonId = randomUUID();
+    const cleanMemberId = `love_multi_clean_${randomUUID().slice(0, 6)}` as MemberId;
+    await sql`insert into platform.people (id, lowest_age, created_at) values (${cleanPersonId}::uuid, 29, ${new Date(START_MS)})`;
+    await sql`
+      insert into platform.memberships (app_id, person_id, member_id, state, first_name, joined_at)
+      values ('love', ${cleanPersonId}::uuid, ${cleanMemberId}, 'active', 'CleanMulti', ${new Date(START_MS)})
+    `;
+    await sql`
+      insert into platform.phone_identities (e164, person_id, verified_at, method, last_seen_at)
+      values
+        (${`+12125550${++phoneSeq}`}, ${cleanPersonId}::uuid, ${new Date(START_MS)}, 'otp_sms', ${new Date(START_MS)}),
+        (${`+12125550${++phoneSeq}`}, ${cleanPersonId}::uuid, ${new Date(START_MS)}, 'otp_sms', ${new Date(START_MS)})
+    `;
+    const cleanCand = makeCandidate({
+      platformCandidateId: "multi-clean-control",
+      externalHandle: "hinge:multi-clean-control",
+    });
+    const cleanRunner = makeRunner([stubAdapter("hinge", [cleanCand])]);
+    const cleanRes = await cleanRunner.runTick({ requests: [makeRequest({ memberId: cleanMemberId })] });
+    expect(cleanRes.outreachSent).toBe(1);
+  });
 });
