@@ -849,8 +849,8 @@ export interface BringAFriendCommand {
 
 const BRING_A_FRIEND_NEG_RE = /\b(?:don'?t|do\s+not|not|can'?t|cannot|won'?t|no)\s+(?:want\s+to\s+)?(?:bring(?:ing)?|add(?:ing)?)\b/i;
 const BRING_A_FRIEND_NAMED_RE = /\b(?:(?:[Cc]an|[Cc]ould|[Mm]ay)\s+[Ii]|[Ii](?:'d|\s+would)\s+like\s+to|[Ii]\s+want\s+to|[Ww]anna)?\s*(?:[Bb]ring|[Aa]dd)\s+(?:my\s+)?(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Z][a-z]{1,24})\b(?![’']s\b)|\B\+1\s+(?:my\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+)?([A-Z][a-z]{1,24})\b(?![’']s\b)/;
-/** A named friend's object ("bring my friend Maya's camera") is not a bring-a-friend request; without this the unnamed ask below would still match "can i bring my friend". */
-const BRING_A_FRIEND_POSSESSIVE_RE = /\b(?:friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+[A-Z][a-z]{1,24}[’']s\b/;
+/** A possessive name right after an unnamed ask ("can i bring my friend Maya's camera") makes that ask about the object, not the friend. */
+const BRING_A_FRIEND_POSSESSIVE_AFTER_RE = /^\s+[A-Z][a-z]{1,24}[’']s\b/;
 const BRING_A_FRIEND_ASK_RE = /^\s*bring\s+my\s+(?:\+1|plus[- ]?one|friend\b(?!['’]s))|\b(?:(?:can|could|may)\s+i\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|bring\s+(?:a\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i(?:'d|\s+would)\s+like\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i\s+want\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|add\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one)\b)/i;
 
 function relationshipForKinWord(raw?: string): MemberInviteRequest["relationship"] {
@@ -863,7 +863,7 @@ function relationshipForKinWord(raw?: string): MemberInviteRequest["relationship
 /** Parse an explicit "+1 / bring a friend" request (adult-only, optionally naming the friend). */
 export function parseBringAFriendCommand(body: string): BringAFriendCommand | undefined {
   const trimmed = body.trim();
-  if (!trimmed || BRING_A_FRIEND_NEG_RE.test(trimmed) || BRING_A_FRIEND_POSSESSIVE_RE.test(trimmed)) return undefined;
+  if (!trimmed || BRING_A_FRIEND_NEG_RE.test(trimmed)) return undefined;
   const named = BRING_A_FRIEND_NAMED_RE.exec(trimmed);
   if (named) {
     const kin = named[1] ?? named[3];
@@ -872,7 +872,10 @@ export function parseBringAFriendCommand(body: string): BringAFriendCommand | un
       return { friendName: first, relationship: relationshipForKinWord(kin) };
     }
   }
-  if (BRING_A_FRIEND_ASK_RE.test(trimmed)) return {};
+  const askRe = new RegExp(BRING_A_FRIEND_ASK_RE.source, "gi");
+  for (let ask = askRe.exec(trimmed); ask; ask = askRe.exec(trimmed)) {
+    if (!BRING_A_FRIEND_POSSESSIVE_AFTER_RE.test(trimmed.slice(ask.index + ask[0].length))) return {};
+  }
   return undefined;
 }
 

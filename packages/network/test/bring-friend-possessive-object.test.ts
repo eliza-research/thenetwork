@@ -10,6 +10,11 @@ describe("bring-a-friend possessive object", () => {
     expect(parseBringAFriendCommand("Can I bring my friend's camera?")).toBeUndefined();
   });
 
+  test("an unrelated possessive does not suppress a genuine request", () => {
+    expect(parseBringAFriendCommand("My sister Maya's car has room. Can I bring my friend Leo?")).toEqual({ friendName: "Leo", relationship: "friend" });
+    expect(parseBringAFriendCommand("Can I bring a friend in my sister Maya’s car?")).toEqual({});
+  });
+
   test("bringing the named friend still parses", () => {
     expect(parseBringAFriendCommand("Bring my friend Maya")).toEqual({ friendName: "Maya", relationship: "friend" });
     expect(parseBringAFriendCommand("Can I bring my friend Maya?")).toEqual({ friendName: "Maya", relationship: "friend" });
