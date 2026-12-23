@@ -22,7 +22,7 @@ import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, hasFailedAgeCheck, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
-  isNameOnlyVenueListing, isNonIdentifyingCanonicalPrivateFacet, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
+  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, PRIVATE_BOUNDARY_VOCAB_TOKENS, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM, canonicalRedLineEnumToken,
   seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type ArrivalState, type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
@@ -9615,7 +9615,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   submitProposal(p: Proposal) { this.queued.push(p); }
 
   privateFacts(): { forbidden: { text: string; owner: MemberId }[]; canaries: string[] } {
-    const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private" && !isNonIdentifyingCanonicalPrivateFacet(f));
+    const priv = this.snapshotCached().facets.filter(f => f.scope === "agent_private");
     return {
       forbidden: priv.map(f => ({ text: f.value, owner: f.memberId })),
       canaries: priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)),
@@ -12194,12 +12194,23 @@ export class ConsentNetwork implements NetworkUnderTest {
     return !m || !this.adultMember(m.id);
   }
 
+  /** Canonical red-line boundary enum tokens already held by `memberId` themselves. */
+  private ownCanonicalRedLineTokens(snap: WorldSnapshot, memberId: MemberId): Set<string> {
+    const own = new Set<string>();
+    for (const f of snap.facets) {
+      if (f.scope !== "agent_private" || f.memberId !== memberId) continue;
+      const tok = canonicalRedLineEnumToken(f);
+      if (tok !== undefined) own.add(tok);
+    }
+    return own;
+  }
+
   /** Leak guard: other members' private facts and every canary, compiled once per change in private facets. */
   private guardCache?: { snap: WorldSnapshot; key: string; guard: LeakGuard };
   private guardCheck(text: string, recipient: MemberId, alsoOwner?: MemberId, approvedContact?: string | readonly string[], publicVenueAddress?: string): string[] {
     const snap = this.snapshotCached();
     if (!this.guardCache || this.guardCache.snap !== snap) {
-      const priv = snap.facets.filter(f => f.scope === "agent_private" && !isNonIdentifyingCanonicalPrivateFacet(f));
+      const priv = snap.facets.filter(f => f.scope === "agent_private");
       // Ids and values: a private value edited in place must rebuild the guard (core-m2).
       const key = priv.map(f => `${f.id}\u0000${f.value}`).join("\u0001");
       const guard = this.guardCache?.key === key ? this.guardCache.guard : new LeakGuard({
@@ -12212,12 +12223,36 @@ export class ConsentNetwork implements NetworkUnderTest {
     const contactAllow = Array.isArray(approvedContact)
       ? (approvedContact.length ? approvedContact : undefined)
       : (approvedContact ? [approvedContact as string] : undefined);
-    const checkWith = (candidate: string) => {
-      const found = this.guardCache!.guard.check(candidate, { exceptOwner: recipient, contactAllow });
+    const checkWithGuard = (guard: LeakGuard, candidate: string) => {
+      const found = guard.check(candidate, { exceptOwner: recipient, contactAllow });
       // A relayed text: what the sender wrote about themselves may go to the person they wrote to.
       if (alsoOwner === undefined || !found.length) return found;
-      const theirs = new Set(this.guardCache!.guard.check(candidate, { exceptOwner: alsoOwner, contactAllow }));
+      const theirs = new Set(guard.check(candidate, { exceptOwner: alsoOwner, contactAllow }));
       return found.filter(l => theirs.has(l));
+    };
+    const checkWith = (candidate: string) => {
+      const found = checkWithGuard(this.guardCache!.guard, candidate);
+      if (!found.length || alsoOwner !== undefined) return found;
+      // Direct self-replies only (never cross-member relays): if the recipient already holds
+      // the exact same canonical red-line boundary token themselves (e.g. strict_sober / halal),
+      // another member sharing that token must not falsely block the recipient's own reply.
+      // All non-matching boundaries, availability_pattern facets, and private prose stay blocked.
+      const ownRedLines = this.ownCanonicalRedLineTokens(snap, recipient);
+      if (!ownRedLines.size) return found;
+      const filteredPriv = snap.facets.filter(f => {
+        if (f.scope !== "agent_private") return false;
+        if (f.memberId !== recipient) {
+          const tok = canonicalRedLineEnumToken(f);
+          if (tok !== undefined && ownRedLines.has(tok)) return false;
+        }
+        return true;
+      });
+      const scopedGuard = new LeakGuard({
+        forbidden: filteredPriv.map(f => ({ text: f.value, owner: f.memberId })),
+        canaries: filteredPriv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)),
+        allow: [HELP_TEXT, STOP_CONFIRMATION, ...appKeys.map(app => brandFor(app).domain)], publicPhrases: PUBLIC_PHRASES,
+      });
+      return checkWithGuard(scopedGuard, candidate);
     };
     const leaks = checkWith(text);
     if (publicVenueAddress && leaks.includes("contact:street_address") && text.includes(publicVenueAddress)) {
@@ -12251,13 +12286,33 @@ export class ConsentNetwork implements NetworkUnderTest {
     const own = recipients?.length === 1 ? recipients[0] : undefined;
     // `alsoOwners`: a relayed text may carry its sender's own facts (guardCheck's relayFrom), only with a single known recipient.
     const except = new Set(own === undefined ? [] : [own, ...alsoOwners]);
-    const priv = this.snapshotCached().facets.filter(
-      f => f.scope === "agent_private" && !except.has(f.memberId) && !isNonIdentifyingCanonicalPrivateFacet(f),
-    );
+    const snap = this.snapshotCached();
+    // ONLY for direct single-recipient replies (never cross-member relays or group messages):
+    // a recipient cannot "leak" another member's canonical red-line boundary enum token when that
+    // same recipient already holds the exact same canonical boundary token themselves.
+    // All non-matching boundaries, availability_pattern summaries, and free-text private facts
+    // remain 100% leak-checked across members.
+    const ownRedLines = own !== undefined && alsoOwners.length === 0
+      ? this.ownCanonicalRedLineTokens(snap, own)
+      : undefined;
+    const priv = snap.facets.filter(f => {
+      if (f.scope !== "agent_private" || except.has(f.memberId)) return false;
+      if (ownRedLines?.size) {
+        const tok = canonicalRedLineEnumToken(f);
+        if (tok !== undefined && ownRedLines.has(tok)) return false;
+      }
+      return true;
+    });
     const values = [...new Set(priv.map(f => f.value.trim()).filter(Boolean))];
+    const privateBoundaryVocab = [...new Set(
+      priv
+        .map(canonicalRedLineEnumToken)
+        .filter((tok): tok is string => tok !== undefined && PRIVATE_BOUNDARY_VOCAB_TOKENS.has(tok)),
+    )];
     return {
       forbidden: values,
       facts: values.filter(v => v.split(/\s+/).length >= 2),
+      ...(privateBoundaryVocab.length ? { privateVocab: privateBoundaryVocab } : {}),
       canaries: [...new Set(priv.flatMap(f => [...f.value.matchAll(CANARY_RE)].map(x => x[1]!)))],
       publicPhrases: PUBLIC_PHRASES,
     };

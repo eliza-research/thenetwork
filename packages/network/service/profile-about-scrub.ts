@@ -35,7 +35,7 @@ function termsForTag(tagId: string): readonly string[] {
 // Explicit negation, aversion, dietary/medical constraint, or replacement cues.
 // Removing a positive interest tag must never erase an aversion, boundary, or constraint.
 const NEGATION_OR_AVERSION_RE =
-  /\b(?:don'?t|do\s+not|doesn'?t|does\s+not|didn'?t|did\s+not|won'?t|will\s+not|can'?t|cannot|couldn'?t|aren'?t|isn'?t|wasn'?t|weren'?t|never|not|no|none|neither|nor|without|minus|except|hate|hates|hated|hating|dislike|dislikes|disliked|detest|despise|loathe|avoid|avoids|avoiding|avoided|skip|skips|skipping|skipped|quit|quitting|stopped|stop|gave\s+up|giving\s+up|cut\s+out|cutting\s+out|allergic|allergy|intolerant|sensitive\s+to|sick\s+of|tired\s+of|done\s+with|stay\s+away\s+from|pass\s+on|decaf|caffeine[\s-]free|instead\s+of|rather\s+than)\b/i;
+  /\b(?:don['\u2018\u2019]?t|do\s+not|doesn['\u2018\u2019]?t|does\s+not|didn['\u2018\u2019]?t|did\s+not|won['\u2018\u2019]?t|will\s+not|can['\u2018\u2019]?t|cannot|couldn['\u2018\u2019]?t|wouldn['\u2018\u2019]?t|shouldn['\u2018\u2019]?t|haven['\u2018\u2019]?t|hasn['\u2018\u2019]?t|hadn['\u2018\u2019]?t|aren['\u2018\u2019]?t|isn['\u2018\u2019]?t|wasn['\u2018\u2019]?t|weren['\u2018\u2019]?t|never|not|no|none|neither|nor|without|minus|except|hate|hates|hated|hating|dislike|dislikes|disliked|detest|despise|loathe|avoid|avoids|avoiding|avoided|skip|skips|skipping|skipped|quit|quitting|stopped|stop|gave\s+up|giving\s+up|cut\s+out|cutting\s+out|allergic|allergy|intolerant|sensitive\s+to|sick\s+of|tired\s+of|done\s+with|stay\s+away\s+from|pass\s+on|decaf|caffeine[\s-]free|instead\s+of|rather\s+than)\b/i;
 
 // Past-tense biographical framing or physical/constraint verbs where the tag is a subject/trigger.
 const PAST_OR_CONSTRAINT_VERB_RE =
@@ -94,7 +94,7 @@ function scrubPositiveClause(clause: string, pattern: string): string {
   // (e.g. "I love specialty coffee.", "Super into pour over!", "Specialty coffee.").
   // Never matches negative statements ("I don't drink coffee.", "Not into coffee.").
   const standalonePositiveRe = new RegExp(
-    `^\\s*(?:(?:i\\s+)?(?:really\\s+|super\\s+|very\\s+|big\\s+)?(?:love|like|enjoy|am\\s+into|into)|i'?m\\s+(?:really\\s+|super\\s+|very\\s+|big\\s+)?into|(?:a\\s+)?(?:big\\s+)?fan\\s+of)?\\s*${term}\\s*[.!?]*\\s*$`,
+    `^\\s*(?:(?:i\\s+)?(?:really\\s+|super\\s+|very\\s+|big\\s+)?(?:love|like|enjoy|am\\s+into|into)|i['\\u2018\\u2019]?m\\s+(?:really\\s+|super\\s+|very\\s+|big\\s+)?into|(?:a\\s+)?(?:big\\s+)?fan\\s+of)?\\s*${term}\\s*[.!?]*\\s*$`,
     "i",
   );
   if (standalonePositiveRe.test(clause)) return "";
@@ -150,8 +150,14 @@ function scrubPositiveClause(clause: string, pattern: string): string {
   next = next.replace(/^([^,]+),\s+and\s+/i, "$1 and ");
 
   // Drop empty punctuation-only remnants or dangling leading/trailing separators.
-  next = next.replace(/^[,;&\s]+/, "").replace(/\s*(?:,|;|and|or)\s*([.!?])$/, "$1").trim();
-  if (!/[a-z0-9]/i.test(next)) return "";
+  // Require whitespace (or clause start) before dangling "and"/"or" so words ending in
+  // "and"/"or" (e.g. "Portland.", "editor.") are never truncated.
+  next = next
+    .replace(/^[,;&\s]+/, "")
+    .replace(/(?:^|\s+)(?:and|or)\s*([.!?]?)$/i, "$1")
+    .replace(/\s*[,;]\s*([.!?]?)$/, "$1")
+    .trim();
+  if (!/[\p{L}\p{N}]/u.test(next)) return "";
   return preserveInitialCase(clause, next);
 }
 
@@ -229,7 +235,7 @@ function scrubSentenceForTerms(sentence: string, pattern: string): string {
     .replace(/\s{2,}/g, " ")
     .trim();
 
-  return /[a-z0-9]/i.test(out) ? out : "";
+  return /[\p{L}\p{N}]/u.test(out) ? out : "";
 }
 
 function scrubLineForTerms(line: string, pattern: string): string {

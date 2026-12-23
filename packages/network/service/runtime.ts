@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isNonIdentifyingCanonicalPrivateFacet, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
@@ -3061,7 +3061,7 @@ export class NetworkRuntime {
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;
       allIds.push(f.id);
-      if (f.scope === "agent_private" && f.value && !isNonIdentifyingCanonicalPrivateFacet(f)) privateFacts.push(f.value);
+      if (f.scope === "agent_private" && f.value) privateFacts.push(f.value);
       if (f.scope === "shareable" && f.confirmedByMember === true && !f.sensitive) {
         let arr = shareableConfirmedByMember.get(f.memberId);
         if (!arr) { arr = []; shareableConfirmedByMember.set(f.memberId, arr); }

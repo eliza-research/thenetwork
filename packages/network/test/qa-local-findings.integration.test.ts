@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { isNonIdentifyingCanonicalPrivateFacet, SimClock, type AppId, type MemberId } from "@thenetwork/core";
+import { canonicalRedLineEnumToken, SimClock, type AppId, type MemberId } from "@thenetwork/core";
 import { extractLoveProfile, nextQuestion } from "../../engine/src/packs/love/index.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
@@ -9,7 +9,7 @@ import { isAppScopedLeaveOptOut, isGloballyStopped, leaveTarget, type ConsentLas
 import { APPS } from "../../platform/src/apps.ts";
 import { MemoryPeopleStore } from "../../platform/src/store.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { BlooioAdapter } from "../service/channel.ts";
+import { BlooioAdapter, isStaticComplianceCopy } from "../service/channel.ts";
 import { networkQaCommand } from "../service/member-command.ts";
 import { scrubTagFromAbout } from "../service/profile-about-scrub.ts";
 import { formatRedLineLabel, savedProfileText } from "../service/profile-read.ts";
@@ -114,6 +114,23 @@ describe("local QA unit regressions", () => {
     expect(scrubTagFromAbout("Looking for 35mm film nights and bouldering.", "interest:coffee")).toBe(
       "Looking for 35mm film nights and bouldering.",
     );
+
+    // Reviewer regressions: curly apostrophes in negations, words ending in "and"/"or" ("Portland", "editor"),
+    // and non-Latin Unicode content ("陶芸").
+    expect(scrubTagFromAbout("I don\u2019t like tea or coffee.", "interest:coffee")).toBe(
+      "I don\u2019t like tea or coffee.",
+    );
+    expect(scrubTagFromAbout("I don\u2018t drink coffee or espresso.", "interest:coffee")).toBe(
+      "I don\u2018t drink coffee or espresso.",
+    );
+    expect(scrubTagFromAbout("I love coffee and hiking in Portland.", "interest:coffee")).toBe(
+      "I love hiking in Portland.",
+    );
+    expect(scrubTagFromAbout("I love coffee and being a film editor.", "interest:coffee")).toBe(
+      "I love being a film editor.",
+    );
+    expect(scrubTagFromAbout("Coffee and 陶芸.", "interest:coffee")).toBe("陶芸.");
+    expect(scrubTagFromAbout("陶芸 and coffee.", "interest:coffee")).toBe("陶芸.");
   });
 
   test("parseMemberTagCommand handles polite profile removal with anaphoric follow-up while rejecting prose/questions", () => {
@@ -268,20 +285,25 @@ describe("local QA unit regressions", () => {
     expect(formatRedLineLabel("wheelchair")).toBe("wheelchair accessible");
     expect(formatRedLineLabel("no alcohol venues")).toBe("no alcohol venues");
 
-    // Canonical private-facet filter excludes ONLY closed-set boundary enum codes and machine availability summaries.
-    for (const canonical of [
-      { kind: "boundary", value: "strict_sober" },
-      { kind: "boundary", value: "redline:strict_sober" },
-      { kind: "boundary", value: "halal" },
-      { kind: "boundary", value: "kosher" },
-      { kind: "boundary", value: "wheelchair" },
-      { kind: "boundary", value: "severe_allergen" },
-      { kind: "availability_pattern", value: "Availability saved (evening:Tue, morning:Sat)" },
-      { kind: "availability_pattern", value: "Availability saved (evening:Tue); Quiet hours 21:00 to 09:00" },
-    ]) {
-      expect(isNonIdentifyingCanonicalPrivateFacet(canonical), JSON.stringify(canonical)).toBe(true);
+    // Canonical boundary token recognizer matches ONLY closed-set boundary enum tokens,
+    // NEVER availability_pattern summaries, facts, free-text prose, or canary-bearing values.
+    for (const [facet, expected] of [
+      [{ kind: "boundary", value: "strict_sober" }, "strict_sober"],
+      [{ kind: "boundary", value: "redline:strict_sober" }, "strict_sober"],
+      [{ kind: "boundary", value: "halal" }, "halal"],
+      [{ kind: "boundary", value: "kosher" }, "kosher"],
+      [{ kind: "boundary", value: "wheelchair" }, "wheelchair"],
+      [{ kind: "boundary", value: "wheelchair_accessible" }, "wheelchair_accessible"],
+      [{ kind: "boundary", value: "severe_allergen" }, "severe_allergen"],
+      [{ kind: "boundary", value: "vegetarian" }, "vegetarian"],
+    ] as const) {
+      expect(canonicalRedLineEnumToken(facet), JSON.stringify(facet)).toBe(expected);
     }
-    for (const privateProse of [
+    for (const nonCanonical of [
+      { kind: "availability_pattern", value: "Availability saved (morning:Mon); Quiet hours 22:00 to 07:00" },
+      { kind: "availability_pattern", value: "Availability saved (evening:Tue, morning:Sat)" },
+      { kind: "availability_pattern", value: "Quiet hours 22:00 to 07:00" },
+      { kind: "availability_pattern", value: "free Tuesday evenings after therapy" },
       { kind: "boundary", value: "quietly interviewing at AcmeCorp" },
       { kind: "boundary", value: "secret orchid club" },
       { kind: "boundary", value: "strict_sober (ref QX-4821-ORCHID)" },
@@ -289,10 +311,20 @@ describe("local QA unit regressions", () => {
       { kind: "fact", value: "strict_sober" },
       { kind: "fact", value: "halal" },
       { kind: "fact", value: "sober" },
-      { kind: "availability_pattern", value: "free Tuesday evenings after therapy" },
     ]) {
-      expect(isNonIdentifyingCanonicalPrivateFacet(privateProse), JSON.stringify(privateProse)).toBe(false);
+      expect(canonicalRedLineEnumToken(nonCanonical), JSON.stringify(nonCanonical)).toBeUndefined();
     }
+
+    // isStaticComplianceCopy MUST be strictly scoped to the row's own app (never match another app's templates).
+    expect(isStaticComplianceCopy(APPS.ntwrk, APPS.ntwrk.brand.help)).toBe(true);
+    expect(isStaticComplianceCopy(APPS.ntwrk, APPS.ntwrk.brand.stop)).toBe(true);
+    expect(isStaticComplianceCopy(APPS.ntwrk, ntwrkCopy.stopWelcomeBackPaused)).toBe(true);
+    expect(isStaticComplianceCopy(APPS.friendship, APPS.friendship.brand.help)).toBe(true);
+    expect(isStaticComplianceCopy(APPS.ntwrk, APPS.friendship.brand.help)).toBe(false);
+    expect(isStaticComplianceCopy(APPS.ntwrk, APPS.love.brand.help)).toBe(false);
+    expect(isStaticComplianceCopy(APPS.ntwrk, APPS.career.brand.help)).toBe(false);
+    expect(isStaticComplianceCopy(APPS.friendship, APPS.ntwrk.brand.help)).toBe(false);
+    expect(isStaticComplianceCopy(APPS.love, APPS.career.brand.leftHint)).toBe(false);
 
     // savedProfileText omits redundant "strict sober" from Tags: when Red lines: alcohol-free is shown,
     // while keeping strict sober in Tags: when no Red lines: line is shown.
@@ -919,7 +951,8 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
           values
             ('ntwrk', 'qa-seed-private-facet', ${seedMem.memberId}, 'boundary', 'no networking-heavy events', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
             ('ntwrk', 'qa-seed-paused-facet', ${seedMem.memberId}, 'boundary', 'messages are back on', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
-            ('ntwrk', 'qa-seed-split-facet', ${seedMem.memberId}, 'boundary', 'secret orchid garden party', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed')`;
+            ('ntwrk', 'qa-seed-split-facet', ${seedMem.memberId}, 'boundary', 'secret orchid garden party', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-seed-cross-app-help', ${seedMem.memberId}, 'boundary', 'friends and plans in your city', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed')`;
       });
       await rt.unitOfWork(() => {});
 
@@ -990,13 +1023,21 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
         "qa:ordinary-reply-leak",
         "reply",
       );
+      // Cross-app compliance copy (friendship HELP sent on ntwrk app) MUST NOT bypass ntwrk's leak guard.
+      await rt.adapter.direct(
+        probePhone,
+        APPS.friendship.brand.help,
+        "qa:cross-app-compliance-leak",
+        "compliance",
+      );
       await h.drainAll();
 
       const blockedRows = await h.sql<{ id: string; status: string; note: string | null }[]>`
         select id, status, note from platform.outbound
-        where id in ('qa:non-exact-compliance', 'qa:modified-start-template', 'qa:ordinary-reply-leak')
+        where id in ('qa:cross-app-compliance-leak', 'qa:non-exact-compliance', 'qa:modified-start-template', 'qa:ordinary-reply-leak')
         order by id`;
       expect(blockedRows).toEqual([
+        expect.objectContaining({ id: "qa:cross-app-compliance-leak", status: "parked_leak_review" }),
         expect.objectContaining({ id: "qa:modified-start-template", status: "parked_leak_review" }),
         expect.objectContaining({ id: "qa:non-exact-compliance", status: "parked_leak_review" }),
         expect.objectContaining({ id: "qa:ordinary-reply-leak", status: "parked_leak_review" }),
@@ -1160,7 +1201,11 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
           values
             ('ntwrk', 'qa-mA-secret-fact', ${memA.memberId}, 'fact', 'quietly interviewing at AcmeCorp', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
             ('ntwrk', 'qa-mA-secret-boundary', ${memA.memberId}, 'boundary', 'secret orchid club', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
-            ('ntwrk', 'qa-mA-secret-recovery', ${memA.memberId}, 'boundary', 'attending AA meetings in Park Slope', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed')`;
+            ('ntwrk', 'qa-mA-secret-recovery', ${memA.memberId}, 'boundary', 'attending AA meetings in Park Slope', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-mA-vegetarian', ${memA.memberId}, 'boundary', 'vegetarian', array['vegetarian'], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-mA-wheelchair', ${memA.memberId}, 'boundary', 'wheelchair_accessible', array['wheelchair_accessible'], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-mA-nut-allergy', ${memA.memberId}, 'boundary', 'nut_allergy', array['nut_allergy'], 'agent_private', 'said', 'chat', 1, 'confirmed'),
+            ('ntwrk', 'qa-mA-availability', ${memA.memberId}, 'availability_pattern', 'Availability saved (morning:Mon); Quiet hours 22:00 to 07:00', '{}'::text[], 'agent_private', 'said', 'chat', 1, 'confirmed')`;
       });
       await rt.unitOfWork(() => {});
 
@@ -1200,7 +1245,21 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
         where to_address = ${memberBPhone} and status = 'parked_leak_review'`;
       expect(parkedOwn).toEqual([]);
 
-      // 5. Synthetic replies to Member B containing Member A's real agent_private secrets MUST STILL be blocked!
+      // 5. Cross-member leak checks MUST STILL block:
+      //    - Member A's real agent_private secrets
+      //    - Member A's non-shared canonical boundary facets (vegetarian, wheelchair_accessible, nut_allergy)
+      //    - Member A's availability_pattern ("Availability saved (morning:Mon); Quiet hours 22:00 to 07:00")
+      //    - AND in a cross-member relay (alsoOwners non-empty), even shared tokens stay enforced!
+      const personB = (await h.service.accounts.personFor(memberBPhone))!;
+      const memB = (await h.service.people.getMembership(personB.id, "ntwrk"))!;
+      const relaySources = rt.net.leakSources([memB.memberId as MemberId], ["other_sender" as MemberId]);
+      expect(relaySources.forbidden).toContain("strict_sober");
+      expect(relaySources.forbidden).toContain("vegetarian");
+      expect(relaySources.forbidden).toContain("wheelchair_accessible");
+      expect(relaySources.forbidden).toContain("nut_allergy");
+      expect(relaySources.forbidden).toContain("Availability saved (morning:Mon); Quiet hours 22:00 to 07:00");
+      expect(relaySources.facts).toContain("Availability saved (morning:Mon); Quiet hours 22:00 to 07:00");
+
       const sentBefore = h.sent.length;
       await rt.adapter.direct(
         memberBPhone,
@@ -1220,14 +1279,42 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
         "qa:leak-secret-recovery",
         "reply",
       );
+      await rt.adapter.direct(
+        memberBPhone,
+        "Heads up, the other person is vegetarian so pick a spot with options.",
+        "qa:leak-memberA-vegetarian",
+        "reply",
+      );
+      await rt.adapter.direct(
+        memberBPhone,
+        "Make sure the venue is wheelchair_accessible for the other member.",
+        "qa:leak-memberA-wheelchair",
+        "reply",
+      );
+      await rt.adapter.direct(
+        memberBPhone,
+        "Their schedule says Availability saved (morning:Mon); Quiet hours 22:00 to 07:00.",
+        "qa:leak-memberA-availability",
+        "reply",
+      );
       await h.drainAll();
 
       expect(h.sent.slice(sentBefore).filter(m => m.to === memberBPhone)).toEqual([]);
       const blockedSecrets = await h.sql<{ id: string; status: string; note: string | null }[]>`
         select id, status, note from platform.outbound
-        where id in ('qa:leak-secret-fact', 'qa:leak-secret-boundary', 'qa:leak-secret-recovery')
+        where id in (
+          'qa:leak-secret-fact',
+          'qa:leak-secret-boundary',
+          'qa:leak-secret-recovery',
+          'qa:leak-memberA-vegetarian',
+          'qa:leak-memberA-wheelchair',
+          'qa:leak-memberA-availability'
+        )
         order by id`;
       expect(blockedSecrets).toEqual([
+        expect.objectContaining({ id: "qa:leak-memberA-availability", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
+        expect.objectContaining({ id: "qa:leak-memberA-vegetarian", status: "parked_leak_review", note: expect.stringMatching(/^leak: (?:forbidden|private_vocab):/) }),
+        expect.objectContaining({ id: "qa:leak-memberA-wheelchair", status: "parked_leak_review", note: expect.stringMatching(/^leak: (?:forbidden|private_vocab):/) }),
         expect.objectContaining({ id: "qa:leak-secret-boundary", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
         expect.objectContaining({ id: "qa:leak-secret-fact", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
         expect.objectContaining({ id: "qa:leak-secret-recovery", status: "parked_leak_review", note: expect.stringMatching(/^leak: forbidden:/) }),
