@@ -361,39 +361,313 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Bulgarian arrival cues, one table per state, read in the
+ * same priority order as the English grammar below (venue,
+ * met, cannot-find, seated, arrived, en route), mirroring
+ * the Spanish/Portuguese arrival tables. "az sam tuk",
+ * "az pristignah", "az sam na pat", "sled deset minuti",
+ * "ne moga da te namerya", "kade si", "namerih te",
+ * "namerih masa", "myastoto e zatvoreno" and "tuk e palno"
+ * read as their English equivalents instead of falling
+ * through. Cues are first-person or impersonal venue
+ * reports. A cue denied in its clause ("az ne sam tuk"
+ * never matches, "ne e zatvoreno dnes"), conditioned
+ * ("ako az idvam"), tied to a past/future day ("az sam tuk
+ * utre"), asked as a question ("myastoto e zatvoreno?")
+ * or only almost true ("az pochti pristignah" reads en
+ * route, never arrived) is not a current update; "kade
+ * si/ste" is the one question that is itself the cue.
+ * JavaScript \b is ASCII-only, so Cyrillic is folded to
+ * Latin by transliteration inside this reader (zh, ts, ch,
+ * sh, sht, yu, ya; the hard sign folds to a) before the
+ * cue tables run, the same way thorn folds to th in the
+ * Icelandic reader.
+ */
+const BG_FOLD: Record<string, string> = {
+  "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e",
+  "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l",
+  "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s",
+  "т": "t", "у": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch",
+  "ш": "sh", "щ": "sht", "ъ": "a", "ь": "", "ю": "yu", "я": "ya",
+};
+const BG_TENS = String.raw`(?:dvadeset|trideset|chetirideset|petdeset|shestdeset|sedemdeset|osemdeset|devetdeset)`;
+const BG_UNIT = String.raw`(?:edin|edna|edno|dva|dve|tri|chetiri|pet|shest|sedem|osem|devet)`;
+const BG_AMOUNT =
+  String.raw`(?:\d{1,3}|${BG_TENS}\s+i\s+${BG_UNIT}|edinadeset|dvanadeset|trinadeset|chetirinadeset|petnadeset|shestnadeset|sedemnadeset|osemnadeset|devetnadeset|${BG_TENS}|deset|${BG_UNIT})`;
+const BG_ETA_RX = new RegExp(
+  String.raw`\bsled\s+polovin\s+chas\b|\bsled\s+chas\b|\bsled\s+(?:${BG_AMOUNT})\s+(?:minuti|minuta|chasa|chas)\b|\b(?:${BG_AMOUNT})\s+minuti\s+oshte\b`,
+  "g",
+);
+const BG_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bmyastoto\s+e\s+zatvoreno\b|\bkafeneto\s+e\s+zatvoreno\b|\brestorantat\s+e\s+zatvoren\b|\bbarat\s+e\s+zatvoren\b|\bvse\s+oshte\s+ne\s+e\s+otvoreno\b|\bvratata\s+e\s+zaklyuchena\b|\bzatvoreno\s+dnes\b|\btabelata\s+kazva\s+zatvoreno\b|\be\s+zatvoreno\b|\be\s+zatvoren\b|\be\s+zatvorena\b/g],
+  ["venue_full", /\btuk\s+e\s+palno\b|\be\s+palno\b|\bnyama\s+svobodni\s+masi\b|\bvsichki\s+masi\s+sa\s+rezervirani\b|\bdalga\s+opashka\b|\bchas\s+chakane\b/g],
+  ["met", /\bnamerih\s+te\b|\baz\s+sam\s+s\s+teb\b|\bzaedno\s+sme\b|\bsedim\s+zaedno\b|\bvsichki\s+sa\s+tuk\b|\bvsichki\s+pristignaha\b|\bvsichki\s+sme\s+tuk\b/g],
+  ["cannot_find", /\bne\s+moga\s+da\s+namerya\s+vhoda\b|\bne\s+moga\s+da\s+te\s+namerya\b|\bne\s+te\s+vizhdam\b|\bne\s+vizhdam\s+nikogo\b|\btarsya\s+te\b/g],
+  ["cannot_find", /\bkade\s+si\b|\bkade\s+ste\b/g, true],
+  ["seated", /\bnamerih\s+masa\b|\bimame\s+masa\b|\baz\s+sedya(?=\s*(?:$|[.,!]|navan\b|vatre\b|tuk\b))|\bsedim\s+navan\b|\bsedim\b/g],
+  ["arrived", /\baz\s+pristignah\b|\bnie\s+pristignahme\b|\baz\s+sam\s+tuk\b|\bnie\s+sme\s+tuk\b|\baz\s+te\s+chakam\b|\baz\s+sam\s+pri\s+vhoda\b|\baz\s+sam\s+vatre\b|\baz\s+sam\s+navan\b/g],
+  ["en_route", /\baz\s+sam\s+na\s+pat\b|\bna\s+pat\s+sam\b|\bnie\s+sme\s+na\s+pat\b|\baz\s+pochti\s+pristignah\b|\bpochti\s+tam\b|\btakmo\s+tragnah\b|\baz\s+sam\s+v\s+taksi\b|\bvzeh\s+taksi\b|\bshte\s+bada\s+tam\s+skoro\b|\baz\s+idvam\b/g],
+];
+const BG_WHOLE_ROSTER_RX = /\bvsichki\s+sa\s+tuk\b|\bvsichki\s+pristignaha\b|\bvsichki\s+sme\s+tuk\b/g;
+const BG_AMOUNT_VALUES: Record<string, number> = {
+  edin: 1, edna: 1, edno: 1, dva: 2, dve: 2, tri: 3, chetiri: 4,
+  pet: 5, shest: 6, sedem: 7, osem: 8, devet: 9, deset: 10,
+  edinadeset: 11, dvanadeset: 12, trinadeset: 13, chetirinadeset: 14,
+  petnadeset: 15, shestnadeset: 16, sedemnadeset: 17, osemnadeset: 18,
+  devetnadeset: 19, dvadeset: 20, trideset: 30, chetirideset: 40,
+  petdeset: 50, shestdeset: 60, sedemdeset: 70, osemdeset: 80,
+  devetdeset: 90,
+};
+
+function bulgarianCueBlocked(bg: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    bg.lastIndexOf(".", index - 1), bg.lastIndexOf("!", index - 1),
+    bg.lastIndexOf("?", index - 1), bg.lastIndexOf(";", index - 1),
+    bg.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = bg.slice(clauseStart, index);
+  const tail = bg.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = bg.slice(index, end);
+  const negativeCue = /^(?:vse\s+oshte\s+ne\s+e\s+otvoreno|nyama\s+svobodni|ne\s+moga|ne\s+te\s+vizhdam|ne\s+vizhdam)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ne|nikoga)\b/.test(lastSegment)) return true;
+  if (/\bpochti\s*$/.test(lastSegment)) return true;
+  if (/\b(?:toy|tya)\b/.test(lastSegment)) return true;
+  if (/\bako\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:utre|vchera|sledvashtata\s+sedmitsa|minalata\s+sedmitsa)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function bulgarianArrivalEta(bg: string): number | undefined {
+  for (const match of bg.matchAll(BG_ETA_RX)) {
+    if (bulgarianCueBlocked(bg, match.index, match.index + match[0].length, false)) continue;
+    if (/polovin/.test(match[0])) return 30;
+    if (/^sled\s+chas$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${BG_AMOUNT})\s+(minuti|minuta|chasa|chas)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (BG_AMOUNT_VALUES[amountText] !== undefined) amount = BG_AMOUNT_VALUES[amountText];
+    else {
+      const compound = new RegExp(String.raw`^(${BG_TENS})\s+i\s+(${BG_UNIT})$`).exec(amountText);
+      if (compound) {
+        amount = BG_AMOUNT_VALUES[compound[1]!]! + BG_AMOUNT_VALUES[compound[2]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2]!.startsWith("chas") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function bulgarianArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const bg = t.replace(/[а-я]/g, ch => BG_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of BG_ARRIVAL_CUES) {
+    for (const match of bg.matchAll(cue)) {
+      if (bulgarianCueBlocked(bg, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "az sam tuk sled deset minuti" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+sled\s+(?:polovin\s+chas|chas|(?:\S+\s+){0,3}?minuti)\b/.test(bg.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}minuti\s+oshte\s*,\s*$/.test(bg.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...bg.matchAll(BG_WHOLE_ROSTER_RX)]
+          .some(m => !bulgarianCueBlocked(bg, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: bulgarianArrivalEta(bg) } : { state };
+    }
+  }
+  for (const match of bg.matchAll(BG_WHOLE_ROSTER_RX)) {
+    if (!bulgarianCueBlocked(bg, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = bulgarianArrivalEta(bg);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Ukrainian arrival cues, one table per state, read in the
+ * same priority order as the English grammar below (venue,
+ * met, cannot-find, seated, arrived, en route), mirroring
+ * the Spanish/Portuguese arrival tables. "ya prybuv", "ya
+ * tut", "ya v dorozi", "cherez desyat khvylyn", "ne mozhu
+ * tebe znayty", "de ty", "znayshov tebe", "znayshov stil",
+ * "mistse zachynene" and "tut povno" read as their English
+ * equivalents instead of falling through. Cues are
+ * first-person or impersonal venue reports. A cue denied
+ * in its clause ("ya ne tut" never matches, "ne zachyneno
+ * syohodni"), conditioned ("yakshcho ya ydu"), tied to a
+ * past/future day ("ya tut zavtra"), asked as a question
+ * ("mistse zachynene?") or only almost true ("ya mayzhe
+ * prybuv" reads en route, never arrived) is not a current
+ * update; "de ty/vy" is the one question that is itself
+ * the cue. JavaScript \b is ASCII-only, so Cyrillic is
+ * folded to Latin by transliteration inside this reader
+ * (h for he, y for short i, kh, shch, ye, yi; the soft
+ * sign and apostrophe drop) before the cue tables run.
+ */
+const UK_FOLD: Record<string, string> = {
+  "а": "a", "б": "b", "в": "v", "г": "h", "ґ": "g", "д": "d",
+  "е": "e", "є": "ye", "ж": "zh", "з": "z", "и": "y", "і": "i",
+  "ї": "yi", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n",
+  "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+  "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh",
+  "щ": "shch", "ь": "", "ю": "yu", "я": "ya",
+};
+const UK_TENS = String.raw`(?:dvadtsyat|trydtsyat|sorok|pyatdesyat|shistdesyat|simdesyat|visimdesyat|devyanosto)`;
+const UK_UNIT = String.raw`(?:odyn|odna|odne|odnu|dva|dvi|try|chotyry|pyat|shist|sim|visim|devyat)`;
+const UK_AMOUNT =
+  String.raw`(?:\d{1,3}|${UK_TENS}\s+${UK_UNIT}|odynadtsyat|dvanadtsyat|trynadtsyat|chotyrnadtsyat|pyatnadtsyat|shistnadtsyat|simnadtsyat|visimnadtsyat|devyatnadtsyat|${UK_TENS}|desyat|${UK_UNIT})`;
+const UK_ETA_RX = new RegExp(
+  String.raw`\bcherez\s+pivhodyny\b|\bcherez\s+hodynu\b|\bcherez\s+(?:${UK_AMOUNT})\s+(?:khvylyn|khvylyny|khvylyna|hodyn|hodyny|hodynu|hodyna)\b|\bshche\s+(?:${UK_AMOUNT})\s+khvylyn\b`,
+  "g",
+);
+const UK_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bmistse\s+zachynene\b|\bkavyarnya\s+zachynena\b|\brestoran\s+zachynenyy\b|\bbar\s+zachynenyy\b|\bshche\s+ne\s+vidchyneno\b|\bdveri\s+zamkneni\b|\bzachyneno\s+syohodni\b|\btablichka\s+kazhe\s+zachyneno\b|\bzachyneno\b|\bzachynena\b|\bzachynenyy\b/g],
+  ["venue_full", /\btut\s+povno\b|\bpovno\b|\bnemaye\s+vilnykh\s+stoliv\b|\busi\s+stoly\s+zabronovani\b|\bdovha\s+cherha\b|\bhodyna\s+ochikuvannya\b/g],
+  ["met", /\bznayshov\s+tebe\b|\bznayshla\s+tebe\b|\bya\s+z\s+toboyu\b|\bmy\s+razom\b|\bsydymo\s+razom\b|\busi\s+tut\b|\busi\s+prybuly\b|\bmy\s+usi\s+tut\b/g],
+  ["cannot_find", /\bne\s+mozhu\s+znayty\s+vkhid\b|\bne\s+mozhu\s+tebe\s+znayty\b|\bne\s+bachu\s+tebe\b|\bne\s+bachu\s+nikoho\b|\bshukayu\s+tebe\b/g],
+  ["cannot_find", /\bde\s+ty\b|\bde\s+vy\b/g, true],
+  ["seated", /\bznayshov\s+stil\b|\bznayshla\s+stil\b|\bu\s+nas\s+ye\s+stil\b|\bya\s+sydzhu(?=\s*(?:$|[.,!]|nadvori\b|vseredyni\b|tut\b))|\bmy\s+sydymo\s+nadvori\b|\bmy\s+sydymo\b/g],
+  ["arrived", /\bya\s+prybuv\b|\bya\s+prybula\b|\bmy\s+prybuly\b|\bya\s+tut\b|\bmy\s+tut\b|\bya\s+chekayu\s+na\s+tebe\b|\bya\s+bilya\s+vkhodu\b|\bya\s+vseredyni\b|\bya\s+nadvori\b/g],
+  ["en_route", /\bya\s+v\s+dorozi\b|\bmy\s+v\s+dorozi\b|\bya\s+mayzhe\s+prybuv\b|\bya\s+mayzhe\s+prybula\b|\bmayzhe\s+tam\b|\bya\s+shchoyno\s+vyyshov\b|\bya\s+shchoyno\s+vyyshla\b|\bya\s+v\s+taksi\b|\bvzyav\s+taksi\b|\bvzyala\s+taksi\b|\bskoro\s+budu\s+tam\b|\bya\s+ydu\b/g],
+];
+const UK_WHOLE_ROSTER_RX = /\busi\s+tut\b|\busi\s+prybuly\b|\bmy\s+usi\s+tut\b/g;
+const UK_AMOUNT_VALUES: Record<string, number> = {
+  odyn: 1, odna: 1, odne: 1, odnu: 1, dva: 2, dvi: 2, try: 3,
+  chotyry: 4, pyat: 5, shist: 6, sim: 7, visim: 8, devyat: 9,
+  desyat: 10, odynadtsyat: 11, dvanadtsyat: 12, trynadtsyat: 13,
+  chotyrnadtsyat: 14, pyatnadtsyat: 15, shistnadtsyat: 16,
+  simnadtsyat: 17, visimnadtsyat: 18, devyatnadtsyat: 19,
+  dvadtsyat: 20, trydtsyat: 30, sorok: 40, pyatdesyat: 50,
+  shistdesyat: 60, simdesyat: 70, visimdesyat: 80, devyanosto: 90,
+};
+
+function ukrainianCueBlocked(uk: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    uk.lastIndexOf(".", index - 1), uk.lastIndexOf("!", index - 1),
+    uk.lastIndexOf("?", index - 1), uk.lastIndexOf(";", index - 1),
+    uk.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = uk.slice(clauseStart, index);
+  const tail = uk.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = uk.slice(index, end);
+  const negativeCue = /^(?:shche\s+ne\s+vidchyneno|nemaye\s+vilnykh|ne\s+mozhu|ne\s+bachu)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ne|nikoly)\b/.test(lastSegment)) return true;
+  if (/\bmayzhe\s*$/.test(lastSegment)) return true;
+  if (/\b(?:vin|vona|vony)\b/.test(lastSegment)) return true;
+  if (/\byakshcho\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:zavtra|vchora|nastupnoho\s+tyzhnya|mynuloho\s+tyzhnya)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function ukrainianArrivalEta(uk: string): number | undefined {
+  for (const match of uk.matchAll(UK_ETA_RX)) {
+    if (ukrainianCueBlocked(uk, match.index, match.index + match[0].length, false)) continue;
+    if (/pivhodyny/.test(match[0])) return 30;
+    if (/^cherez\s+hodynu$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${UK_AMOUNT})\s+(khvylyn|khvylyny|khvylyna|hodyn|hodyny|hodynu|hodyna)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (UK_AMOUNT_VALUES[amountText] !== undefined) amount = UK_AMOUNT_VALUES[amountText];
+    else {
+      const compound = new RegExp(String.raw`^(${UK_TENS})\s+(${UK_UNIT})$`).exec(amountText);
+      if (compound) {
+        amount = UK_AMOUNT_VALUES[compound[1]!]! + UK_AMOUNT_VALUES[compound[2]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2]!.startsWith("hodyn") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function ukrainianArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const uk = t.replace(/'/g, "").replace(/[а-яіїєґ]/g, ch => UK_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of UK_ARRIVAL_CUES) {
+    for (const match of uk.matchAll(cue)) {
+      if (ukrainianCueBlocked(uk, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "ya tut cherez desyat khvylyn" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+cherez\s+(?:pivhodyny|hodynu|(?:\S+\s+){0,3}?khvylyn)\b/.test(uk.slice(match.index + match[0].length)) ||
+         /\bshche\s+(?:\S+\s+){1,3}khvylyn\s*,\s*$/.test(uk.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...uk.matchAll(UK_WHOLE_ROSTER_RX)]
+          .some(m => !ukrainianCueBlocked(uk, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: ukrainianArrivalEta(uk) } : { state };
+    }
+  }
+  for (const match of uk.matchAll(UK_WHOLE_ROSTER_RX)) {
+    if (!ukrainianCueBlocked(uk, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = ukrainianArrivalEta(uk);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const bgArrival = bulgarianArrival(t);
+  const ukArrival = ukrainianArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = bgArrival?.wholeRoster === true || ukArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    bgArrival?.state === "venue_closed" || ukArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    bgArrival?.state === "venue_full" || ukArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || bgArrival?.state === "met" || ukArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    bgArrival?.state === "cannot_find" || ukArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    bgArrival?.state === "seated" || ukArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    bgArrival?.state === "arrived" || ukArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +700,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (bgArrival?.state === "en_route" || ukArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? bgArrival?.etaMinutes ?? ukArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
