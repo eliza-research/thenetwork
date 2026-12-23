@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { deliveryIdFor } from "../../notify/src/scheduler.ts";
+import { MemoryNotifyStore } from "../../notify/src/store.ts";
+import type { MemberId } from "@thenetwork/core";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter, type Delivery, type Outbound } from "../service/channel.ts";
@@ -208,6 +210,137 @@ test.skipIf(!pgAvailable)("notifyRecipient skips a restricted or reviewed ntwrk 
     }, clock.now());
     await service.notifyTick();
     expect(await sql`select app_id from network.messages where type='notify'`).toEqual([{ app_id: "friendship" }]);
+  } finally {
+    await service.close();
+    await sql.close();
+    await dropDb(url);
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("notifyRecipient skips a per-runtime report-held first app and falls back to another eligible app", async () => {
+  const url = await migratedDb("network_notify_runtime_hold_fallback");
+  const sql = new SQL(url);
+  const clock = new SimClock(Date.UTC(2026, 9, 20, 18, 0));
+  const service = new NetworkService({
+    url, clock, photoStorage: null, log: () => {}, env: { PLATFORM_ENV: "dev", CLEF_RATINGS: "off" },
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
+  });
+  try {
+    await service.start();
+    const phone = "+12125550722";
+    const invite = await service.accounts.invite(APPS.ntwrk, phone);
+    if (!invite) throw new Error("missing invite");
+    const ntwrk = await service.accounts.join(APPS.ntwrk, { e164: phone, personId: invite.personId }, {
+      firstName: "Ari", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.ntwrk.consent.text },
+    });
+    const friendship = await service.accounts.join(APPS.friendship, { e164: phone, personId: invite.personId }, {
+      firstName: "Ari", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
+    });
+    if (!ntwrk.ok || !friendship.ok) throw new Error("joins failed");
+    const personId = ntwrk.membership.personId;
+
+    // Place a per-runtime report hold on the first-visited ntwrk runtime only (without global trust hold/quarantine).
+    const ntwrkRt = service.runtimeFor("ntwrk")!;
+    await ntwrkRt.unitOfWork(net => {
+      (net as any).reports.push({
+        id: "rep-runtime-hold-1",
+        reporterId: "other-member",
+        subjectId: ntwrk.membership.memberId as MemberId,
+        kind: "harassment",
+        status: "open",
+        met: true,
+        source: "check_in",
+        at: clock.now(),
+      });
+    });
+    expect(ntwrkRt.net.recipientPolicy(ntwrk.membership.memberId as MemberId, "info", { proactive: false })).toEqual({ ok: false, reason: "held" });
+
+    await service.notify!.add({
+      personId, app: "friendship", eventType: "plan", subjectId: "runtime-hold-fallback",
+      urgency: "requested", summary: "Your walk is confirmed.", expiresAt: clock.now() + 2 * DAY,
+    }, clock.now());
+    await service.notifyTick();
+    expect(await sql`select app_id from network.messages where type='notify'`).toEqual([{ app_id: "friendship" }]);
+  } finally {
+    await service.close();
+    await sql.close();
+    await dropDb(url);
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("notifySink non-PG path enforces restricted, review, left_at, and paused-for-proactive member checks", async () => {
+  const url = await migratedDb("network_notify_nonpg_sink");
+  const sql = new SQL(url);
+  const clock = new SimClock(Date.UTC(2026, 9, 20, 18, 0));
+  const service = new NetworkService({
+    url, clock, photoStorage: null, log: () => {}, env: { PLATFORM_ENV: "dev", CLEF_RATINGS: "off" },
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
+  });
+  try {
+    await service.start();
+    const app = APPS.friendship;
+    const rt = service.runtimeFor("friendship")!;
+    const memStore = new MemoryNotifyStore();
+    const sink = (service as any).notifySink(memStore);
+
+    const cases: {
+      name: string;
+      phone: string;
+      countsTowardCap: boolean;
+      corrupt: (personId: string, memberId: string) => Promise<void>;
+    }[] = [
+      {
+        name: "restricted",
+        phone: "+12125550731",
+        countsTowardCap: false,
+        corrupt: async (_p, memberId) => {
+          await sql`update network.members set account_status='restricted' where app_id='friendship' and id=${memberId}`;
+        },
+      },
+      {
+        name: "review",
+        phone: "+12125550732",
+        countsTowardCap: false,
+        corrupt: async personId => {
+          await sql`update platform.memberships set review='recycled_number' where app_id='friendship' and person_id=${personId}::uuid`;
+        },
+      },
+      {
+        name: "left_at",
+        phone: "+12125550733",
+        countsTowardCap: false,
+        corrupt: async personId => {
+          await sql`update platform.memberships set left_at=${new Date(clock.now())} where app_id='friendship' and person_id=${personId}::uuid`;
+        },
+      },
+      {
+        name: "paused_proactive",
+        phone: "+12125550734",
+        countsTowardCap: true,
+        corrupt: async personId => {
+          await sql`update platform.memberships set state='paused' where app_id='friendship' and person_id=${personId}::uuid`;
+        },
+      },
+    ];
+
+    for (const c of cases) {
+      const joined = await service.accounts.join(app, { e164: c.phone, personId: null }, {
+        firstName: "Ari", age: 30, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+      });
+      if (!joined.ok) throw new Error(`join failed: ${joined.error}`);
+      const { personId, memberId } = joined.membership;
+      (service as any).notifyTargets.set(personId, { rt, memberId });
+      await c.corrupt(personId, memberId);
+      const deliveryId = `ntf_nonpg_${c.name}`;
+      const ok = await sink.commit(
+        { deliveryId, personId, to: c.phone, text: "Update", countsTowardCap: c.countsTowardCap },
+        { id: deliveryId, personId, surface: "sms", eventIds: [], countsTowardCap: c.countsTowardCap, sentAt: clock.now(), status: "sent", text: "Update" },
+        5,
+      );
+      expect(ok, `non-PG sink must block ${c.name}`).toBe(false);
+    }
+
+    expect(await sql`select id from network.messages where type='notify'`).toEqual([]);
   } finally {
     await service.close();
     await sql.close();
