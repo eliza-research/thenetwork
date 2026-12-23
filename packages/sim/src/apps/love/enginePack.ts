@@ -88,7 +88,7 @@ export function loveEngineMatcher(o: LoveEngineMatcherOptions = {}): LoveMatcher
       const P = loveProfiles(input);
       const proposals: LoveProposal[] = [];
       for (const p of r.proposals) {
-        if (p.participants.length < 2) continue;
+        if (!p || !Array.isArray(p.participants) || p.participants.length < 2) continue;
         const [first, partner] = p.participants as [MemberId, MemberId];
         if (!first || !partner || first === partner) continue;
         const firstProfile = P.get(first);

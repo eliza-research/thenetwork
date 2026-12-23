@@ -60,7 +60,22 @@ describe("loveEnginePack own-property and defensive guards", () => {
         },
       },
     };
-    const matcher = loveEngineMatcher({ pack: customPack });
+    const matcher = loveEngineMatcher({
+      pack: customPack,
+      onRun: (_week, run) => {
+        // Inject malformed proposals (missing/non-array/short/self/unknown participants)
+        const proposals = run.proposals as unknown as Array<Record<string, unknown>>;
+        proposals.push(
+          null as unknown as Record<string, unknown>,
+          {},
+          { participants: null },
+          { participants: "m1" },
+          { participants: ["m1"] },
+          { participants: ["m1", "m1"] },
+          { participants: ["m1", "ghost"] },
+        );
+      },
+    });
     const res = await matcher.propose({
       week: 0,
       snapshot: makeMinimalSnapshot(),
