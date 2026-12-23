@@ -27,7 +27,11 @@ const TABLES: Exclude<keyof NetworkRows, "app" | "venue_visits" | "venue_rejecti
 const EXTRA_TABLES = ["venue_visits", "venue_rejections", "meetup_arrivals", "work_intros"] as const;
 
 const AREA_CODES = ["415", "628", "212", "646", "917", "310", "213", "312", "773", "305", "786"];
-const date = (ms: number | undefined) => (typeof ms === "number" && Number.isFinite(ms) ? new Date(ms) : null);
+const date = (ms: number | undefined) => {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 function dbWorkIntroChannel(ch: WorkIntroChannel | undefined): string | null {
   if (ch === "WarmEmail") return "warm_email";
   if (ch === "ScheduledVideo") return "scheduled_video";

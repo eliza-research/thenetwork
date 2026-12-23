@@ -109,4 +109,48 @@ describe("apps/observatory/db/writer hardening", () => {
     expect(rows.feedback[0]?.would_meet_again).toBeNull();
     expect(rows.feedback[0]?.at).toBeNull();
   });
+
+  it("normalizes finite out-of-range Date timestamps to null instead of Invalid Date", () => {
+    const members = new Map([
+      [
+        "m-overflow",
+        {
+          id: "m-overflow",
+          name: "Overflow",
+          city: "nyc",
+          joined: true,
+          state: "open",
+          joinedAt: 8_640_000_000_000_001,
+          declined: false,
+        },
+      ],
+      [
+        "m-underflow",
+        {
+          id: "m-underflow",
+          name: "Underflow",
+          city: "nyc",
+          joined: true,
+          state: "open",
+          joinedAt: -8_640_000_000_000_001,
+          declined: false,
+        },
+      ],
+    ]);
+    const game = {
+      app: "ntwrk",
+      store: { members, edges: new Map(), opps: new Map(), runs: [] },
+      world: {
+        snapshot: () => ({ members: [], facets: [], intents: [], presence: [] }),
+        personaList: () => [],
+        channel: { all: () => [] },
+        records: [],
+      },
+      selectedCity: () => "nyc",
+    } as unknown as GameSource;
+
+    const rows = rowsFromGame(game);
+    expect(rows.members).toHaveLength(2);
+    expect(rows.members.every(m => m.joined_at === null)).toBe(true);
+  });
 });
