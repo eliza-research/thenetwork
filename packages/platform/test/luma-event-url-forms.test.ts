@@ -27,10 +27,13 @@ test("the same Luma event in ordinary URL spellings is one canonical candidate",
     "http://lu.ma/future-coffee?utm_source=city",
     "//www.lu.ma/future-coffee/",
     "https://evil.example/future-coffee",
+    "https://lu.ma:8443/future-coffee",
+    "https://lu.ma/AbC123",
     "/future-pottery",
   ]), "nyc", query, 3_600_000, Date.UTC(2026, 11, 15));
   expect(parsed.map(candidate => candidate.url)).toEqual([
     "https://lu.ma/future-coffee",
+    "https://lu.ma/AbC123",
     "https://lu.ma/future-pottery",
   ]);
   expect(new Set(parsed.map(candidate => candidate.id)).size).toBe(parsed.length);

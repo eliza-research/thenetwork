@@ -350,7 +350,7 @@ export function parseLumaPublicCityHtml(
         const path = parsed.pathname.replace(/\/+$/, "");
         if ((parsed.protocol === "http:" || parsed.protocol === "https:")
           && (parsed.hostname === "lu.ma" || parsed.hostname === "www.lu.ma")
-          && !parsed.username && !parsed.password && path) {
+          && !parsed.username && !parsed.password && !parsed.port && path) {
           canonical = `https://lu.ma${path}`;
         }
       } catch {
