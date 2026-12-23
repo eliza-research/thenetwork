@@ -738,6 +738,14 @@ export class OutboundQueue {
           note=${decision.reason},updated_at=${new Date(start)},person_cap=false where ${pending} returning id`;
         if (deferred.length) return "retry_scheduled";
       } else {
+        // The line controls again, for every row: a pause that came during the gates wins.
+        const [safety] = await tx`select action from platform.line_safety where line = ${this.line}`;
+        const action = safety?.action as string | undefined;
+        if (linePolicy(action ?? "", isAgentInitiated(row.kind), isNew) === "LinePaused") {
+          const deferred = await tx`update platform.outbound set status='retry_scheduled',next_attempt_at=${new Date(start + HOUR)},
+            note=${`line safety ${action}`},updated_at=${new Date(start)},person_cap=false where ${pending} returning id`;
+          if (deferred.length) return { kind: "line_paused", action } as const;
+        }
         const timing = this.quietTiming(row, member, start);
         if (timing.kind === "invalid_zone") return "parked_invalid_timezone";
         if (timing.kind === "quiet") {
@@ -760,6 +768,11 @@ export class OutboundQueue {
     });
     if (typeof admission==="object") {
       if (admission.kind === "busy") return {id:row.id,app:row.app,memberId:row.memberId,status:admission.busy};
+      if (admission.kind === "line_paused") {
+        this.o.onAlert?.(row.id, `line_safety_${admission.action}`);
+        if (row.personCap) await this.o.checks.capRelease?.(row).catch(() => {});
+        return { id: row.id, app: row.app, memberId: row.memberId, status: "retry_scheduled" };
+      }
       return this.end(row, admission.ended, admission.note);
     }
     if (admission==="stale_view") return undefined;

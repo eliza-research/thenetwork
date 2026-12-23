@@ -191,6 +191,23 @@ function makeMockSql(state: MockState): SQL {
         }];
       }
       if (text.startsWith("select body from platform.outbound where line =")) return [];
+      if (text.startsWith("update platform.outbound set status='retry_scheduled'") || text.startsWith("update platform.outbound set status='deferred_quiet_hours'")) {
+        const status = text.includes("status='retry_scheduled'") ? "retry_scheduled" : "deferred_quiet_hours";
+        const quiet = text.includes("quiet_held=true");
+        const nextAt = vals[0] as Date;
+        const note = quiet ? "quiet hours" : vals[1] as string;
+        const updatedAt = vals[quiet ? 1 : 2] as Date;
+        const id = vals[quiet ? 2 : 3] as string;
+        const fromStatus = vals[quiet ? 5 : 6] as string;
+        const r = state.rows.get(id);
+        if (!r || r.status !== fromStatus || r.lease_until !== null) return [];
+        r.status = status;
+        r.next_attempt_at = nextAt;
+        r.note = note;
+        r.updated_at = updatedAt;
+        r.person_cap = false;
+        return [{ id: r.id }];
+      }
       if (text.startsWith("update platform.outbound set status='sending'")) {
         const [owner, leaseUntil, updatedAt, isNew, reeng, id] = vals as [string, Date, Date, boolean, boolean, string];
         const r = state.rows.get(id);
@@ -504,6 +521,47 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:retry-2h", "tn:retry-past-ttl", "tn:retry-2h"]);
     expect(state.rows.get("retry-2h")?.status).toBe("sent");
     expect(state.rows.get("retry-past-ttl")?.status).toBe("expired");
+  });
+
+  test("a line-safety pause that lands during the gates holds the row at admission", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const sent: SendRequest[] = [];
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    let capReleased = 0;
+    state.members.set("friendship|m1", {
+      id: "m1", app_id: "friendship", person_id: "p1", account_status: "active", safety_held: false,
+      opted_out: false, quiet_hours: null, time_zone: NY,
+    });
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friendship",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: {
+        live: () => true,
+        capTake: async () => true,
+        capRelease: async () => { capReleased++; },
+        // The safety webhook lands while the leak gate runs, after the first line check.
+        leaks: () => { if (!sent.length && !capReleased) state.lineSafety.set(LINE, "review"); return {}; },
+      },
+    });
+    await q.enqueue(sql, [{ id: "late-pause", memberId: "m1", to: "+12125550101", kind: "proactive", text: "Hello", timeZone: NY }]);
+    await q.drain();
+    expect(sent).toHaveLength(0);
+    expect(state.rows.get("late-pause")?.status).toBe("retry_scheduled");
+    expect(state.rows.get("late-pause")?.note).toBe("line safety review");
+    expect(capReleased).toBe(1);
+
+    // Once the pause clears, the same row sends on its next attempt.
+    state.lineSafety.delete(LINE);
+    clock.advance(61 * 60_000);
+    await q.drain();
+    expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:late-pause"]);
+    expect(state.rows.get("late-pause")?.status).toBe("sent");
   });
 
   test("DryRunAdapter masks recipient address and omits raw message text from logs", async () => {
