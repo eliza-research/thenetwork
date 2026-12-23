@@ -172,3 +172,10 @@ test("a parcel carrier gig reads as labor_moving like a welder gig", () => {
   expect(isGigCommand("need a parcel-carrier in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a parcel carrier?")).toBe(false);
 });
+
+test("parcel carrier coach/coaching read as tutoring", () => {
+  expect(parseGigPosting("post a gig: need a parcel carrier coach in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need parcel carrying coaching in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a parcel carrier in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
