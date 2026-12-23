@@ -171,3 +171,10 @@ test("a duct installer gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: need a helper for two duct installers and 3 movers")).toMatchObject({"category": "labor_moving", "slots": 3});
   expect(parseGigPosting("post a gig: need 3 movers for two duct installers")).toMatchObject({"category": "labor_moving", "slots": 3});
 });
+
+test("possessive teaching forms do not read as the role category", () => {
+  expect(parseGigPosting("post a gig: need duct installers' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a duct installer's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a duct installer's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need duct installers' class in Brooklyn, $50/hr").category).toBe(undefined);
+});
