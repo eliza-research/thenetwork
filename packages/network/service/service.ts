@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -6492,8 +6492,8 @@ export class NetworkService implements RuntimeHost {
         let standing: ReturnType<typeof n.manageStandingIntents> = { kind: "silent" };
         try {
           const e164 = normalizePhone(ev.from);
-          const own = e164 && await this.accounts.activeMembership(rt.app, { e164, personId: null });
-          standing = n.manageStandingIntents(memberId, manageIntent, !!own && own.membership.memberId === memberId, rowId);
+          const allowed = !!e164 && await rt.scoped(tx => this.standingIntentOwner(tx, rt, memberId, e164, manageIntent.kind));
+          standing = n.manageStandingIntents(memberId, manageIntent, allowed, rowId);
           if (standing.kind === "reply") {
             rt.system(memberId, `sys:${rowId}`, standing.body, "reply", "standing_intent");
             const references = standing.body.split(/\s+/).filter(token => /^\W*INT-[A-P]{12}\W*$/u.test(token));
@@ -6851,10 +6851,109 @@ export class NetworkService implements RuntimeHost {
     return outcome;
   }
 
+  private async intentStandingCheck(
+    tx: SQL,
+    rt: NetworkRuntime,
+    accounts: Accounts,
+    binding: { person: { id: string; lowestAge: number | null; deletedAt: number | null }; membership: { review: string | null } },
+    memberId: MemberId,
+    e164: string,
+  ): Promise<{ age: number | undefined; safetyBlocked: boolean; ageBlocked: boolean }> {
+    const now = this.clock.now();
+    await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+    const age = await accounts.lowestAge(e164, binding.person as Parameters<Accounts["lowestAge"]>[1]);
+    const standing = await accounts.store.ageStanding(binding.person.id, this.phoneKey(e164));
+    const ageRec = ageRecordOf(standing, now, false);
+    const baseAge = age !== undefined && ageRec.age !== undefined ? Math.min(age, ageRec.age) : (age ?? ageRec.age);
+    const hold = await currentStaffHold(tx, rt.app.id, binding.person.id);
+    const [safetyQuarantine, minorSignal, [flags]] = await Promise.all([
+      accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id),
+      accounts.store.minorSignalOpen(binding.person.id),
+      tx<{
+        matching_age: number | null;
+        minor_signal: boolean;
+        banned: boolean;
+        staff_held: boolean;
+        report_held: boolean;
+        age_check_failed: boolean;
+        age_conflict: boolean;
+        report_carryover: boolean;
+        age_carryover: boolean;
+        verify_age_fail: boolean;
+      }[]>`
+        select
+          a.age as matching_age,
+          (a.minor_signal_at is not null) as minor_signal,
+          coalesce(a.banned, false) as banned,
+          coalesce(a.staff_held, false) as staff_held,
+          coalesce(a.report_held, false) as report_held,
+          coalesce(a.age_check_failed, false) as age_check_failed,
+          (greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+          exists (
+            select 1 from platform.report_safety_carryovers rc
+            where rc.person_id = ${binding.person.id}::uuid and rc.app_id = ${rt.app.id}
+          ) as report_carryover,
+          exists (
+            select 1 from platform.age_check_carryovers ac
+            where ac.person_id = ${binding.person.id}::uuid
+          ) as age_carryover,
+          exists (
+            select 1 from network.facets f
+            where f.app_id = ${rt.app.id} and f.member_id = ${memberId}
+              and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+          ) as verify_age_fail
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${rt.app.id} and m.id = ${memberId}
+        limit 1
+      `,
+    ]);
+    const safetyBlocked = hold.local !== null
+      || hold.global !== null
+      || binding.membership.review != null
+      || safetyQuarantine
+      || rt.net.trust.level(memberId) === "hold"
+      || flags?.banned === true
+      || flags?.staff_held === true
+      || flags?.report_held === true
+      || flags?.report_carryover === true;
+    const ageBlocked = minorSignal
+      || ageRec.ageConflict
+      || flags?.minor_signal === true
+      || flags?.age_check_failed === true
+      || flags?.age_conflict === true
+      || flags?.age_carryover === true
+      || flags?.verify_age_fail === true;
+    const resolvedAge = flags?.matching_age != null && baseAge !== undefined
+      ? Math.min(baseAge, Number(flags.matching_age))
+      : (baseAge ?? (flags?.matching_age != null ? Number(flags.matching_age) : undefined));
+    return { age: resolvedAge, safetyBlocked, ageBlocked };
+  }
+
+  private async standingIntentOwner(
+    tx: SQL,
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    e164: string,
+    kind?: ReturnType<typeof standingIntentCommand> extends infer T ? T extends { kind: infer K } ? K : never : never,
+  ): Promise<boolean> {
+    const accounts = this.accountsFor(tx);
+    const binding = await accounts.activeMembership(rt.app, { e164, personId: null });
+    if (!binding || binding.membership.memberId !== memberId) return false;
+    const standing = await this.intentStandingCheck(tx, rt, accounts, binding, memberId, e164);
+    if (standing.safetyBlocked) return false;
+    if (standing.ageBlocked && kind !== "PauseIntent" && kind !== "CloseIntent") return false;
+    return true;
+  }
+
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {
     const accounts = this.accountsFor(tx);
     const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164 });
-    return !!binding?.member && canBeMatched(await accounts.lowestAge(e164, binding.person));
+    if (!binding?.member) return false;
+    const standing = await this.intentStandingCheck(tx, rt, accounts, binding, memberId, e164);
+    return !standing.safetyBlocked && !standing.ageBlocked && standing.age !== undefined && canBeMatched(standing.age);
   }
 
   private async saveCofounderIntent(tx: SQL, rt: NetworkRuntime, rowId: string, e164: string, intent: Intent) {
@@ -9361,8 +9460,10 @@ export class NetworkService implements RuntimeHost {
       if (handled.reason === "standing_intents" && handled.replies.length) {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const e164 = normalizePhone(input.from);
-        const binding = rt && e164 && await this.accounts.activeMembership(rt.app, { e164, personId: null });
-        if (!standingIntentReplayAllowed(!!binding && binding.membership.memberId === handled.memberId)) return json({error: "turn_intent_account_changed", retryable: false}, 409);
+        const cmdKind = standingIntentCommand(input.text)?.kind;
+        const allowed = !!rt && !!handled.memberId && !!e164
+          && await rt.scoped(tx => this.standingIntentOwner(tx, rt, handled.memberId!, e164, cmdKind));
+        if (!standingIntentReplayAllowed(allowed)) return json({error: "turn_intent_account_changed", retryable: false}, 409);
       }
       if (handled.reason === "cofounder_intent" && handled.replies.length) {
         const memberId = handled.memberId;
