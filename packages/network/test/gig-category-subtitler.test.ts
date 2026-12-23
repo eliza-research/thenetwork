@@ -180,3 +180,10 @@ test("a subtitler gig reads as writing_ops like a transcriber gig", () => {
   expect(parseGigPosting("post a gig: need an exterminator in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("need subtitling in Brooklyn, $50/hr").category).toBe("writing_ops");
 });
+
+test("subtitler coach/coaching read as tutoring", () => {
+  expect(parseGigPosting("post a gig: need a subtitler coach in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need subtitling coaching in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a subtitler in Brooklyn, $50/hr").category).toBe("writing_ops");
+});
+
