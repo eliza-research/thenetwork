@@ -53,7 +53,7 @@ export function memberQuestion(text: string) {
   const question = words.replace(suffix, "");
   if (/^(?:any (?:new )?matches(?: for me)?|do i have (?:any )?(?:new )?matches|is matching (?:on|off|live|active|paused)|are (?:new )?introductions (?:on|off|paused))$/.test(question))
     return { kind: "status", namedNetwork: question !== words } as const;
-  if (/^will you (?:let me know|notify me|text me) (?:when|if) i (?:have|get) a match$/.test(question))
+  if (/^will you (?:let me know|notify me|text me|tell me) (?:when|if) i (?:have|get) a match$/.test(question))
     return { kind: "notification", namedNetwork: question !== words } as const;
   return undefined;
 }
