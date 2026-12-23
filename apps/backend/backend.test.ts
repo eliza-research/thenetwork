@@ -387,6 +387,11 @@ describe("logs", () => {
     expect(routeLabel("/privacy/requests")).toBe("/privacy/requests");
     expect(routeLabel("/safety/home-help/h_123")).toBe("/safety/home-help/:id");
     expect(routeLabel("/safety/home-help")).toBe("/safety/home-help");
+    expect(routeLabel("/gigs/gig-123e4567-e89/close")).toBe("/gigs/:id/close");
+    expect(routeLabel("/apps/career/gigs/gig-123e4567-e89/close")).toBe("/apps/career/gigs/:id/close");
+    expect(routeLabel("/queue/leak-review/out_123e4567-e89b-12d3-a456-426614174000")).toBe("/queue/leak-review/:id");
+    expect(routeLabel("/queue/leak-review")).toBe("/queue/leak-review");
+    expect(routeLabel("/gigs")).toBe("/gigs");
   });
 
   test("nested fields are recursively redacted and circular objects or BigInt never crash logging", () => {
