@@ -106,12 +106,20 @@ export function optOutPhrase(text: string): boolean {
   return coreOptOutPhrase(text, t => leaveTarget(t) !== undefined);
 }
 
-/** "leave love", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
+const EXPLICIT_LEAVE_VERB_RE = /^\s*(?:(?:ok|okay|hey|yes|yeah)\s+)?(?:please\s+|pls\s+|plz\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?|(?:i\s+(?:want|need)\s+to|i\s+wanna|i'?d\s+like\s+to)\s+)?(?:leave|quit|exit|unsubscribe(?:\s+from|\s+me\s+from)?)\s+/i;
+
+/** "leave love", "leave dating", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
 export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain" | "name">> = APPS): AppId | undefined {
   const leave = readAppLeaveName(text);
   if (!leave) return undefined;
-  return Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
+  const direct = Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
     || leave.name === a.name.toLowerCase().replace(/^the /, ""))?.id;
+  if (direct) return direct;
+  if (EXPLICIT_LEAVE_VERB_RE.test(text)) {
+    if (leave.name === "dating" && "love" in apps) return "love";
+    if ((leave.name === "work" || leave.name === "business") && "career" in apps) return "career";
+  }
+  return undefined;
 }
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */

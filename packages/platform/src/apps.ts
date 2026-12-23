@@ -77,8 +77,8 @@ export interface DomainCommand {
 }
 
 const DOMAIN_LIST_PATTERNS = [
-  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?domains$/,
-  /^(?:what|which)\s+domains\b/,
+  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?(?:domains|lanes)$/,
+  /^(?:what|which)\s+(?:domains|lanes)\b/,
 ];
 
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
@@ -170,15 +170,15 @@ const consentText = (sender: string, what: string) =>
 
 function brand(id: AppId, name: string, domain: string, agentName: string, what: string, minJoinAge: number): AppBrand {
   const displayName = name === "The Network" ? name : domain;
-  const rejoinWord = id === "ntwrk" ? "network" : publicAppId(id);
+  const normieLane = id === "ntwrk" ? "network" : id === "friendship" ? "friends" : id === "love" ? "dating" : "work";
   return {
     agentName,
     stop: `You're unsubscribed and won't get more messages from any app on this number. Reply start to resume ${name}.`,
     start: `You're back on ${name}. Reply STOP anytime to stop all messages, or help for help.`,
-    help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${domain}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
+    help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${normieLane}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
     inviteOnly: `${name} is invite-only right now. If a member invites you, you can join then.`,
     stoppedHint: `You're unsubscribed from ${name}, so I can't reply. Reply start to resume.`,
-    leftHint: `You left ${name}, so I can't reply here. Text "join ${rejoinWord}" anytime to turn it back on.`,
+    leftHint: `You left ${name}, so I can't reply here. Text "join ${normieLane}" anytime to turn it back on.`,
     underAge: `Thanks for your interest in ${displayName}. You need to be at least ${minJoinAge} to join, so we can't sign you up.`,
     underAgeEs: `Gracias por tu interés en ${displayName}. Necesitas tener al menos ${minJoinAge} años para unirte, así que no podemos registrarte. (You need to be at least ${minJoinAge} to join ${displayName}.)`,
   };

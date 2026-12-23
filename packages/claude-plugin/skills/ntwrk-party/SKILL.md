@@ -38,10 +38,11 @@ text or emoji hype), covering three simple beats in your own words:
    - It sets up private, real-life introductions by text for friends, dating, or
      work — no public profile, no feed, no swiping.
    - Nobody sees your info unless you both say yes first.
-   - Right now local city pools are still building and live introductions are
-     paused while groups grow — there are no random check-ins or nag texts, so
-     it stays quiet and will only text you once introductions open in your city
-     and there's an actual match worth your time.
+   - Joining is open to adults 18+ at launch. Right now local city pools are
+     still building and live introductions are paused while groups grow — there
+     are no random check-ins or nag texts, so it stays quiet and will only text
+     you once introductions open in your city and there's an actual match worth
+     your time.
    - Reassure them plainly that **nothing leaves this chat or gets sent anywhere
      until they review it and send it themselves**.
 
@@ -55,9 +56,9 @@ text or emoji hype), covering three simple beats in your own words:
      pulled a starting draft from what you already know (leaving private details
      out), then show a crisp, natural 2–4 sentence draft in their voice.
      Instead of a generic “What would you change?”, ask **one smart, specific
-     follow-up** for the things memory can't safely guess — like whether they're
-     open to **friends, dating, or work**, any **hard dealbreakers** (what they
-     definitely don't want), or their rough city if unclear.
+     follow-up** for the things memory can't safely guess — whether they're open
+     to **friends, dating, or work** (or a mix), **plus any hard dealbreakers**
+     (what they definitely don't want), and their rough city if unclear.
    - **If you have little or no context about them:** Do **not** make up a
      generic bio, fill in blanks, or assume what kind of people they want to
      meet. Mention 1–2 real things you know (if any) and ask **one** easy, human
@@ -86,25 +87,30 @@ yes here never creates an account, opts someone into texts, enables matching or
 saves anything to The Network.
 
 Once the person approves the draft (or asks to join), keep the handoff clean and
-effortless:
+effortless (include every item below even if memory suggests they may have joined
+before):
 - Give them the Messages handoff below so their phone thread becomes their
-  permanent account: Offer [Open Messages](sms:+18087881821?body=join%20network) alongside their approved draft ready to paste right after “join network” (for example, “join network\n<approved draft>”). Only the person sends the text from their own phone to +18087881821 — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ntwrk.party.
+  permanent account: Always show BOTH the tappable link [Open Messages](sms:+18087881821?body=join%20network) AND the visible phone number +1 808-788-1821 in plain text (never hide the number only inside the link, and include both even for returning members so desktop users can see it too), alongside their approved draft ready to paste right after “join network” (for example, “join network\n<approved draft>”). Only the person sends the text from their own phone to +1 808-788-1821 — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ntwrk.party.
   Make copying easy: put ONLY the bare approved draft inside the copyable block
-  (do not repeat “join network” inside the block), and note that tapping Open
-  Messages already pre-fills “join network” so they just paste the draft right
-  underneath it (or on a computer, text “join network” plus the draft to
-  +18087881821).
+  (do not repeat “join network” inside the block), print the phone number
+  visibly as +1 808-788-1821 (not only inside the link), and note that tapping
+  Open Messages already pre-fills “join network” so they just paste the draft
+  right underneath it (or on a computer, text “join network” plus the draft to
+  +1 808-788-1821).
 - In one short plain sentence, tell them what to expect next: if they're new,
   the text thread asks a quick first name, birth year, and zip/city check plus
-  what they're open to, then stays quiet while your city pool builds and won't
-  text until introductions open and there's a real match.
+  what they're open to, then stays quiet while local city pools build and live
+  introductions are paused — it won't text until introductions open and there's
+  a real match.
 - Mention they can alternatively paste the draft at https://ntwrk.party/join if
   they prefer a browser, and optionally connect Gmail & Calendar later at
   https://ntwrk.party/connect for smarter matches and automatic scheduling
   (disconnect anytime).
-- If they already belong, use their existing Network conversation. If they ask
-  to check their saved profile by text, tell them to text “show my network
-  profile” in their existing thread rather than asking them to join again.
+- Even if they already belong, still show the Messages handoff and visible
+  +1 808-788-1821 number above alongside https://ntwrk.party/join and the
+  paused-matching reminder — they can text their existing thread on
+  +1 808-788-1821 directly (or text “show my network profile” there to check
+  what's saved).
 Never send a text for them. Give no signup instructions for anyone under 18
 during the 18+ launch (or anyone under 13 if 13+ ever opens).
 If signup is unavailable, the draft and a solo plan still work here.

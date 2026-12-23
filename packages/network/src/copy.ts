@@ -65,6 +65,11 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     if (cityTimezone(label)) return cityTzLabel(label as CityId);
     return label;
   };
+  const normieRejoinWord = b.domain === "ntwrk.party" ? "network"
+    : b.domain === "friends.help" ? "friends"
+    : b.domain === "slop.date" ? "dating"
+    : b.domain === "peon.biz" ? "work"
+    : b.name.replace(/^the /i, "").toLowerCase();
   return {
   welcome: (first: string, inviter?: string) => {
     const name = first.trim() || "there";
@@ -303,7 +308,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   shareDone: "Done. I'll reuse the interests you confirmed before. Nothing else is shared. Reply UNSHARE to stop sharing from now on.",
   unshareDone: "Done. Nothing is shared between this app and your other apps now. Interests I already copied stay here until you ask me to remove them.",
   /** "leave <app>": this app only; the member's data in it is deleted. */
-  leftApp: `Done. You've left ${b.name} and I deleted what you shared here. Other apps you use with this number are not affected.`,
+  leftApp: `Done. You've left ${b.name} and I deleted what you shared here. Other apps you use with this number are not affected. Text "join ${normieRejoinWord}" anytime if you want to come back.`,
   notInApp: `You're not in ${b.name}, so there is nothing to leave and nothing changed. Other apps you use with this number are not affected.`,
   topOneVenueSuggestion: (venue: string, area: string, when: string, opts?: TopOneVenueSuggestionOptions) =>
     formatTopOneVenueSuggestion(venue, area, when, opts),

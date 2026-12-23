@@ -5,14 +5,16 @@ import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
-import { isAppScopedLeaveOptOut, isGloballyStopped, type ConsentLast } from "../../platform/src/consent.ts";
+import { isAppScopedLeaveOptOut, isGloballyStopped, leaveTarget, type ConsentLast } from "../../platform/src/consent.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { MemoryPeopleStore } from "../../platform/src/store.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { networkQaCommand } from "../service/member-command.ts";
 import { scrubTagFromAbout } from "../service/profile-about-scrub.ts";
-import { NetworkService, formatWaitlistLaunchBit, parseMemberTagCommand } from "../service/service.ts";
+import { formatRedLineLabel } from "../service/profile-read.ts";
+import { NetworkService, formatWaitlistLaunchBit, isPreJoinPriceQuestion, parseMemberTagCommand } from "../service/service.ts";
+import { extractRedLineTags } from "../src/classify.ts";
 import { copy as ntwrkCopy } from "../src/copy.ts";
 
 describe("local QA unit regressions", () => {
@@ -211,17 +213,74 @@ describe("local QA unit regressions", () => {
     const one = formatWaitlistLaunchBit(["nyc"]);
     expect(one).toContain("live matching is currently in NYC");
     expect(one).toContain("build pools quietly in our other launch cities");
+    expect(one).not.toContain("(");
+    expect(one).not.toContain(")");
     expect(one).not.toContain("SF/Bay Area");
     expect(one).not.toContain("Miami");
 
     const two = formatWaitlistLaunchBit(["nyc", "sf"]);
     expect(two).toContain("live matching is currently in SF/Bay Area and NYC");
     expect(two).toContain("other launch cities");
+    expect(two).not.toContain("(");
+    expect(two).not.toContain(")");
     expect(two).not.toContain("Chicago");
 
     const all = formatWaitlistLaunchBit(["sf", "nyc", "la", "chicago", "miami"]);
     expect(all).toBe("live matching is currently in SF/Bay Area, NYC, LA, Chicago, and Miami");
     expect(all).not.toContain("building pools quietly");
+  });
+
+  test("isPreJoinPriceQuestion ignores hyphenated *-free compounds and multi-sentence drafts while matching genuine pricing questions", () => {
+    for (const draft of [
+      "I prefer alcohol-free hangouts.",
+      "Looking for smoke-free, gluten-free, drama-free, kid-free, pet-free, sugar-free, caffeine-free hangs.",
+      "I'm usually free weekends for climbing or coffee.",
+      "I'm Alex, based in Brooklyn, looking for friends and professional connections. I'm into indie films, building software and specialty coffee. I appreciate reliable, genuine people and prefer alcohol-free hangouts. Not interested in flaky people or pushy crypto bros.",
+    ]) {
+      expect(isPreJoinPriceQuestion(draft), draft).toBe(false);
+    }
+    for (const q of ["is it free?", "free?", "how much does it cost?", "pricing", "do I have to pay?", "is there a subscription?"]) {
+      expect(isPreJoinPriceQuestion(q), q).toBe(true);
+    }
+  });
+
+  test("extractRedLineTags never flags non-alcoholic drinks as non_drinker and formatRedLineLabel humanizes all enum tokens", () => {
+    for (const nonAlcohol of [
+      "I don't drink coffee anymore.",
+      "I don't drink tea or matcha.",
+      "I never drink soda or energy drinks.",
+      "I don't drink milk or caffeine.",
+      "I don't drink juice.",
+    ]) {
+      expect(extractRedLineTags(nonAlcohol), nonAlcohol).not.toContain("non_drinker");
+    }
+    expect(extractRedLineTags("I don't drink anymore.")).toContain("non_drinker");
+    expect(extractRedLineTags("I don't drink alcohol.")).toContain("non_drinker");
+    expect(extractRedLineTags("I don't drink coffee or alcohol.")).toContain("non_drinker");
+
+    expect(formatRedLineLabel("non_drinker")).toBe("no alcohol");
+    expect(formatRedLineLabel("strict_sober")).toBe("alcohol-free");
+    expect(formatRedLineLabel("severe_allergen")).toBe("severe allergy");
+    expect(formatRedLineLabel("gluten_free")).toBe("gluten-free");
+    expect(formatRedLineLabel("smoke_free")).toBe("smoke-free");
+    expect(formatRedLineLabel("low_noise")).toBe("quiet spots");
+    expect(formatRedLineLabel("daytime_only")).toBe("daytime only");
+    expect(formatRedLineLabel("wheelchair")).toBe("wheelchair accessible");
+    expect(formatRedLineLabel("no alcohol venues")).toBe("no alcohol venues");
+
+    // Normie HELP & leaveTarget checks
+    expect(APPS.friendship.brand.help).toContain('"leave friends"');
+    expect(APPS.ntwrk.brand.help).toContain('"leave network"');
+    expect(APPS.love.brand.help).toContain('"leave dating"');
+    expect(APPS.career.brand.help).toContain('"leave work"');
+    expect(APPS.friendship.brand.help).not.toContain("friends.help");
+    expect(APPS.ntwrk.brand.help).not.toContain("leave ntwrk.party");
+    expect(leaveTarget("leave dating")).toBe("love");
+    expect(leaveTarget("leave work")).toBe("career");
+    expect(leaveTarget("leave friends")).toBe("friendship");
+    expect(leaveTarget("leave network")).toBe("ntwrk");
+    // "stop dating" pauses the lane rather than triggering destructive app-leave
+    expect(leaveTarget("stop dating")).toBeUndefined();
   });
 
   test("isGloballyStopped and isAppScopedLeaveOptOut cleanly distinguish app-scoped leave from global STOP", () => {
@@ -565,6 +624,8 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       await h.sendSms(phone, "Morgan, 1990, 10012");
       const left = await h.sendSms(phone, "leave friends");
       expect(left.result).toBe("left");
+      expect(left.replies.join("\n")).toContain('join friends');
+      expect(left.replies.join("\n")).not.toContain("START");
 
       // App-scoped leave wrote ONLY an app-scoped opt-out (source='leave'), never a global STOP.
       const person = (await h.service.accounts.personFor(phone))!;
@@ -609,12 +670,13 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
         wording: APPS.friendship.consent.text,
       });
 
-      // 3. Leave again -> plain normie "turn on friends" cleanly re-enables with explicit consent.
+      // 3. Leave again -> plain normie "turn on friends" cleanly re-enables with explicit consent and normie copy.
       expect((await h.sendSms(phone, "leave friends")).result).toBe("left");
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
       const turnedOn = await h.sendSms(phone, "turn on friends");
       expect(turnedOn.result).toBe("handled");
-      expect(turnedOn.replies.join("\n")).toContain("Enabled Friendship");
+      expect(turnedOn.replies.join("\n")).toBe("Friendship is back on. Active lanes: Friendship, Career.");
+      expect(turnedOn.replies.join("\n")).not.toContain("domains");
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(true);
       expect((await h.service.people.getMembership(person.id, "friendship"))?.state).toBe("active");
 
@@ -631,7 +693,7 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       expect(heldJoin.result).toBe("held");
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
       const heldTurnOn = await h.sendSms(phone, "turn on friends");
-      expect(heldTurnOn.replies.join("\n")).not.toContain("Enabled");
+      expect(heldTurnOn.replies.join("\n")).not.toContain("back on");
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
       await h.service.accounts.clearSafetyQuarantine(person.id);
       expect((await h.sendSms(phone, "join friends")).result).toBe("joined");
@@ -650,7 +712,8 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       for (const attempt of ["join friends", "turn on friends", "enable dating", "rejoin friends", "yes"]) {
         const res = await h.sendSms(phone, attempt);
         expect(res.replies.join("\n"), attempt).not.toContain("Welcome back");
-        expect(res.replies.join("\n"), attempt).not.toContain("Enabled");
+        expect(res.replies.join("\n"), attempt).not.toContain("is back on");
+        expect(res.replies.join("\n"), attempt).not.toContain("is on.");
       }
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
       expect(await h.service.accounts.optedIn("ntwrk", phone)).toBe(false);
@@ -682,13 +745,30 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
 
       const soloRejoinAsk = await h.sendSms(soloPhone, "turn on friends");
       expect(soloRejoinAsk.result).toBe("join_asked");
+      expect(soloRejoinAsk.replies.join("\n")).toContain("Welcome back");
       expect(soloRejoinAsk.replies.join("\n")).toContain("first name");
       expect(soloRejoinAsk.replies.join("\n")).not.toContain("Reply start to resume");
       expect(await h.service.accounts.optedIn("friendship", soloPhone)).toBe(true);
+      // Following up with "turn on friends" while pending MUST NOT silently drop with 0 reply.
+      const soloFollowupTurnOn = await h.sendSms(soloPhone, "turn on friends");
+      expect(soloFollowupTurnOn.replies.length).toBeGreaterThanOrEqual(1);
       const soloRejoined = await h.sendSms(soloPhone, "Alex, 1992, 10012");
       expect(soloRejoined.result).toBe("joined");
       const soloPerson = (await h.service.accounts.personFor(soloPhone))!;
       expect((await h.service.people.getMembership(soloPerson.id, "friendship"))?.state).toBe("active");
+
+      // Also verify standalone join friends -> leave friends -> join friends -> turn on friends never drops.
+      const solo2Phone = "+14155552775";
+      await h.sendSms(solo2Phone, "join friends");
+      await h.sendSms(solo2Phone, "Sam, 1991, 10012");
+      const solo2Left = await h.sendSms(solo2Phone, "leave friends");
+      expect(solo2Left.result).toBe("left");
+      expect(solo2Left.replies.join("\n")).toContain('join friends');
+      const solo2Join = await h.sendSms(solo2Phone, "join friends");
+      expect(solo2Join.replies.join("\n")).toContain("Welcome back");
+      const solo2TurnOn = await h.sendSms(solo2Phone, "turn on friends");
+      expect(solo2TurnOn.replies.length).toBeGreaterThanOrEqual(1);
+      expect(solo2TurnOn.replies.join("\n")).toContain("first name");
     } finally {
       await h.close();
     }
@@ -896,6 +976,105 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
         expect.objectContaining({ id: "qa:split-b-1-reply", status: "sent" }),
         expect.objectContaining({ id: "qa:split-b-2-comp", status: "parked_leak_review", note: expect.stringContaining("thread:") }),
       ]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("E2E PR #29424 live QA fixes: negated crypto excluded, alcohol-free bare draft preserved, humanized red lines, waitlist Skip + no double-parens, start quiet paused copy, cold my vouches/show my profile, and q3 one-on-one closing reply", async () => {
+    const h = await createWebhookHarness("qa_e2e_9_fixes", {
+      vouchingMode: "soft_priority_vouch",
+      useRealBlooioQueue: true,
+      matchingEnabled: true, // Even when NYC matchingEnabled=true, soft_priority_vouch sets quietProactive=true
+    });
+    try {
+      // 1. Cold unregistered user sending "my vouches", "show my profile", and "show Maya's profile"
+      const coldPhone = "+14155558901";
+      const coldVouches = await h.sendSms(coldPhone, "my vouches");
+      expect(coldVouches.replies.length).toBe(1);
+      expect(coldVouches.replies[0]).toMatch(/not in The Network yet/i);
+      expect(coldVouches.replies[0]).toContain("first name");
+
+      const coldProfile = await h.sendSms(coldPhone, "show my profile");
+      expect(coldProfile.replies.length).toBe(1);
+      expect(coldProfile.replies[0]).toMatch(/don't have a profile/i);
+      expect(coldProfile.replies[0]).toContain("first name");
+
+      const coldOtherProfile = await h.sendSms(coldPhone, "show Maya's profile");
+      expect(coldOtherProfile.replies.length).toBe(1);
+      expect(coldOtherProfile.replies[0]).toContain("own number");
+
+      // 2. Real ChatGPT bare draft with "alcohol-free" and "Not interested in flaky people or pushy crypto bros."
+      const alexPhone = "+14155558902";
+      const alexDraft =
+        "I'm Alex, based in Brooklyn, looking for friends and professional connections. I'm into indie films, building software and specialty coffee. I appreciate reliable, genuine people and prefer alcohol-free hangouts. Not interested in flaky people or pushy crypto bros.";
+      const bareDraftTurn = await h.sendSms(alexPhone, alexDraft);
+      expect(bareDraftTurn.result).toBe("join_asked");
+      expect(bareDraftTurn.replies.join("\n")).not.toContain("Totally free to join");
+      expect(bareDraftTurn.replies.join("\n")).toContain("Got your draft.");
+
+      const alexJoin = await h.sendSms(alexPhone, "Alex, 1995, Brooklyn NY");
+      expect(alexJoin.result).toBe("joined");
+      const alexLanes = await h.sendSms(alexPhone, "friends and work");
+      expect(alexLanes.replies.join("\n")).toContain("both sides say yes first");
+      expect(alexLanes.replies.join("\n")).not.toContain("double opt-in");
+
+      const alexProfile = await h.sendSms(alexPhone, "show my profile");
+      const alexProfText = alexProfile.replies.join("\n");
+      expect(alexProfText).toContain("specialty coffee");
+      expect(alexProfText).not.toMatch(/Tags:[^\n]*\bcrypto\b/i);
+      expect(alexProfText).toContain("Red lines: alcohol-free");
+      expect(alexProfText).not.toContain("strict_sober");
+      expect(alexProfText).not.toContain("non_drinker");
+
+      const alexTags = await h.sendSms(alexPhone, "my tags");
+      expect(alexTags.replies.join("\n")).not.toMatch(/\bcrypto\b/i);
+
+      // 3. "I don't drink coffee anymore" + peanut allergy -> NEVER non_drinker, humanized severe allergy
+      const caseyPhone = "+14155558903";
+      await h.sendSms(
+        caseyPhone,
+        "join network\nI love indie films and trail running. I don't drink coffee anymore. Allergic to peanuts. I'd rather avoid flaky people and pushy crypto bros.",
+      );
+      await h.sendSms(caseyPhone, "Casey, 1993, 10011");
+      await h.sendSms(caseyPhone, "friends");
+      const caseyProfile = await h.sendSms(caseyPhone, "show my profile");
+      const caseyProfText = caseyProfile.replies.join("\n");
+      expect(caseyProfText).toContain("Red lines: severe allergy");
+      expect(caseyProfText).not.toContain("non_drinker");
+      expect(caseyProfText).not.toContain("no alcohol");
+      expect(caseyProfText).not.toContain("severe_allergen");
+      expect(caseyProfText).not.toMatch(/Tags:[^\n]*\bcrypto\b/i);
+
+      // 4. Waitlist London -> NO nested parens ((...)) and "Skip" replies warmly (never 0 reply)
+      const rileyPhone = "+14155558904";
+      await h.sendSms(rileyPhone, "hi");
+      const rileyJoin = await h.sendSms(rileyPhone, "Riley, 1992, London");
+      expect(rileyJoin.result).toBe("joined");
+      expect(rileyJoin.replies.join("\n")).toContain("expansion waitlist");
+      expect(rileyJoin.replies.join("\n")).not.toContain("((");
+      expect(rileyJoin.replies.join("\n")).not.toContain("))");
+
+      const rileySkip = await h.sendSms(rileyPhone, "Skip");
+      expect(rileySkip.replies.length).toBe(1);
+      expect(rileySkip.replies[0]).toContain("waitlist for London");
+
+      // 5. Global STOP -> lowercase "start" in quietProactive mode uses stopWelcomeBackPaused even when matchingEnabled=true
+      await h.sendSms(alexPhone, "STOP");
+      const alexStart = await h.sendSms(alexPhone, "start");
+      expect(alexStart.result).toBe("handled");
+      expect(alexStart.replies).toEqual([ntwrkCopy.stopWelcomeBackPaused]);
+
+      // 6. Answering "one-on-one" to q3 ("Last one for now: do you prefer one-on-one or small groups?") returns a warm reply
+      const q3Phone = "+14155558905";
+      await h.sendSms(q3Phone, "join friends");
+      await h.sendSms(q3Phone, "Jordan, 1994, 10011");
+      await h.sendSms(q3Phone, "I'm into climbing and board games.");
+      const q3Ask = await h.sendSms(q3Phone, "Tuesday evenings");
+      expect(q3Ask.replies.join("\n")).toMatch(/one-on-one or small groups/i);
+      const q3Done = await h.sendSms(q3Phone, "one-on-one");
+      expect(q3Done.replies.length).toBe(1);
+      expect(q3Done.replies[0]).toMatch(/plenty to go on/i);
     } finally {
       await h.close();
     }

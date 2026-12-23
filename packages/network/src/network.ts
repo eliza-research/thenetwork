@@ -1926,7 +1926,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (msg.keyword === "STOP") { m.optedOut = true; m.pendingInviteDraft = undefined; m.interruptionSurvey = undefined; this.dropMember(m.id, "opted out"); return; }
     if (msg.keyword === "START") {
       m.optedOut = false;
-      const matchingLive = this.matchingEnabled() || Boolean(this.opts.hubMatchingLive?.());
+      const matchingLive = !this.opts.quietProactive && (this.matchingEnabled() || Boolean(this.opts.hubMatchingLive?.()));
       this.send(m, matchingLive ? this.copy.stopWelcomeBack : this.copy.stopWelcomeBackPaused, { type: "info" }, "reply", { immutableBody: true });
       return;
     }
@@ -3485,12 +3485,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!silentMcp) this.send(m, text, { type: "question", proactive: false }, "interview", { hook: { t: "interview" } });
     };
     const finish = () => {
+      const wasQ3 = m.stage === "q3";
       m.stage = "active";
       if (silentMcp) return;
-      if (textSignup && this.app.id === "ntwrk" && this.memberReply && this.replyTo === m.id) {
-        const live = this.matchingEnabled() || this.opts.hubMatchingLive?.();
+      if (this.memberReply && this.replyTo === m.id && (wasQ3 || (textSignup && this.app.id === "ntwrk"))) {
+        const live = !this.opts.quietProactive && (this.matchingEnabled() || Boolean(this.opts.hubMatchingLive?.()));
         const body = live
-          ? "Got it — that's plenty to go on. I'll ping you here when I spot someone worth your time (double opt-in, nothing shared unless you both say yes). Text me anytime."
+          ? "Got it — that's plenty to go on. I'll ping you here when I spot someone worth your time — both sides say yes first, so nothing is shared without your ok. Text me anytime."
           : "Got it — that's plenty to go on. New introductions are paused here right now, though you can chat with me anytime or update what you're looking for.";
         this.ack(m, body, { direct: true });
       } else this.ack(m, copy.ackLearned);

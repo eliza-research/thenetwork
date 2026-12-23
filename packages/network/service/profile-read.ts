@@ -81,6 +81,46 @@ export interface SavedProfileExtras {
 
 const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review):/i;
 
+const RED_LINE_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  strict_sober: "alcohol-free",
+  non_drinker: "no alcohol",
+  nondrinker: "no alcohol",
+  no_alcohol: "no alcohol",
+  alcohol_free: "alcohol-free",
+  alcohol_optional: "alcohol-optional",
+  halal: "halal",
+  kosher: "kosher",
+  gluten_free: "gluten-free",
+  vegetarian: "vegetarian",
+  vegan: "vegan",
+  severe_allergen: "severe allergy",
+  nut_allergy: "nut allergy",
+  peanut_allergy: "peanut allergy",
+  shellfish_allergy: "shellfish allergy",
+  wheelchair: "wheelchair accessible",
+  wheelchair_accessible: "wheelchair accessible",
+  low_walking: "minimal walking",
+  smoke_free: "smoke-free",
+  no_smoking: "smoke-free",
+  low_noise: "quiet spots",
+  daytime_only: "daytime only",
+  women_only: "women only",
+  all_ages: "all ages",
+};
+
+export function formatRedLineLabel(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "";
+  const stripped = clean.replace(/^redline:/i, "").trim();
+  const key = stripped.toLowerCase();
+  const mapped = RED_LINE_DISPLAY_LABELS[key];
+  if (mapped) return mapped;
+  if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(stripped)) {
+    return stripped.replace(/_/g, " ").toLowerCase();
+  }
+  return stripped;
+}
+
 function dedupeClean(values: readonly string[] | undefined): string[] | undefined {
   if (!values?.length) return undefined;
   const seen = new Set<string>();
@@ -184,7 +224,11 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     ? p.redLines.filter((v): v is string => typeof v === "string")
     : [];
   const entityTags = dedupeClean(extras?.entityTags);
-  const redLines = dedupeClean([...profileRedLines, ...(extras?.redLines ?? [])]?.filter((v) => !dealbreakerSet.has(v.trim().toLowerCase())));
+  const redLines = dedupeClean(
+    [...profileRedLines, ...(extras?.redLines ?? [])]
+      .map(formatRedLineLabel)
+      .filter((v) => v && !dealbreakerSet.has(v.trim().toLowerCase())),
+  );
   const availability = dedupeClean(extras?.availability);
   const activeLanes = dedupeClean(extras?.activeLanes);
   const activeIntents = dedupeClean(extras?.activeIntents);

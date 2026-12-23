@@ -24,16 +24,27 @@ export function renderLanding(app: AppKey, state: Landing, options: { textLine: 
 }
 
 /** The join view in a given join state, with no request running. */
-export function renderJoin(page: JoinPage, options: { consentText: string; minJoinAge: number; siteKey: string; homeLabel: string }): string {
+export function renderJoin(
+  page: JoinPage,
+  options: {
+    consentText: string;
+    minJoinAge: number;
+    siteKey: string;
+    homeLabel: string;
+    values?: { firstName: string; birthdate: string; consent: boolean };
+    today?: { year: number; month: number; day: number };
+  },
+): string {
   return renderToString(
     <JoinView
       page={page}
-      values={{ firstName: "", birthdate: "", consent: false }}
+      values={options.values ?? { firstName: "", birthdate: "", consent: false }}
       phone=""
       code=""
       phoneShown=""
       firstName=""
       minJoinAge={options.minJoinAge}
+      today={options.today}
       failure={undefined}
       checkRound={0}
       siteKey={options.siteKey}

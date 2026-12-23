@@ -67,7 +67,7 @@ export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQu
   if (kind === "support") return "For account help, a data export or deletion, text help to get our support address. Keep codes and passwords out of this thread.";
   if (kind === "undecided") return "No rush — you haven't been added to any lane yet. Chat with me anytime or jump in whenever you're ready.";
   if (kind === "skip") return "All good — you haven't been added to any lane. Everything stays private, and you can jump in whenever you're ready.";
-  if (kind === "about") return "The Network helps you find things to do and people to meet for friends, dating, or work — all in this thread. Profiles stay private and every intro is double opt-in.";
+  if (kind === "about") return "The Network helps you find things to do and people to meet for friends, dating, or work — all in this thread. Profiles stay private and both sides say yes first.";
   if (kind === "roster") return "I keep the member list private. I only introduce people after everyone agrees.";
   return undefined;
 }

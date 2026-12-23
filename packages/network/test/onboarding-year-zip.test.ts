@@ -145,7 +145,8 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
 
     for (const subset of [[APPS.career], [APPS.friendship, APPS.career], [APPS.friendship, APPS.love, APPS.career]]) {
       const enrolled = enrolledText(subset, true);
-      expect(enrolled).toContain("double opt-in");
+      expect(enrolled).toContain("both sides say yes first");
+      expect(enrolled).not.toContain("double opt-in");
       expect(enrolled).toContain("https://ntwrk.party/connect");
       expect(enrolled).not.toMatch(/friends\.help|slop\.date|peon\.biz|Gmail|solo idea|another service/i);
       expect(styleViolations(enrolled, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
@@ -328,7 +329,8 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
 
     const afterEnroll = (await outboundBodies(ntwrkMember.id)).at(-1)!;
     expect(afterEnroll).toContain("You're set for work right here.");
-    expect(afterEnroll).toContain("double opt-in");
+    expect(afterEnroll).toContain("both sides say yes first");
+    expect(afterEnroll).not.toContain("double opt-in");
     expect(afterEnroll).toContain("https://ntwrk.party/connect");
     expect(afterEnroll).not.toMatch(/friends\.help|slop\.date|peon\.biz|solo idea|another service/i);
 
@@ -525,7 +527,8 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(t3.replies).toHaveLength(1);
     expect(t3.replies[0]).toContain("no lane turned on yet");
     expect(t3.replies[0]).toContain("turn on friends, dating, or work");
-    expect(t3.replies[0]).toContain("double opt-in");
+    expect(t3.replies[0]).toContain("both sides say yes first");
+    expect(t3.replies[0]).not.toContain("double opt-in");
     expect(t3.replies[0]).toContain("https://ntwrk.party/connect");
     expect(t3.replies[0]).not.toMatch(/solo idea|another service|friends\.help|slop\.date|peon\.biz/i);
     expect(styleViolations(t3.replies[0]!, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
@@ -640,7 +643,8 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(await sendText(s, clock, curious, "how many people are in the network?")).toBe("join_asked");
     const turn5 = directs.at(-1)!.body;
     expect(turn5).toMatch(/live and (?:just getting started|growing)/i);
-    expect(turn5).toContain("double opt-in");
+    expect(turn5).toContain("both sides say yes first");
+    expect(turn5).not.toContain("double opt-in");
     expect(styleViolations(turn5)).toEqual([]);
 
     // Zero DB rows persisted before age check

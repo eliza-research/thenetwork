@@ -6,7 +6,8 @@ import { createPublicApi } from "../../../packages/platform/src/api.ts";
 import type { OtpProvider } from "../../../packages/platform/src/otp.ts";
 import { MemoryPeopleStore } from "../../../packages/platform/src/store.ts";
 import { landingLinks } from "../../../packages/ui/src/brand/landing.ts";
-import { skillsConfig, DEFAULT_TEXT_LINE } from "../skills.config.ts";
+import { apiMessages } from "../../../packages/ui/src/api/client.ts";
+import { skillsConfig, DEFAULT_TEXT_LINE, doorTextEntry } from "../skills.config.ts";
 import { enrichLandingLinks } from "../src/telemetry.ts";
 import { renderConnect, renderJoin } from "./render.tsx";
 import { initial as joinStart, step as joinStep } from "../../../packages/core/src/generated/browserJoin.ts";
@@ -160,5 +161,58 @@ describe("unified UX regression tests", () => {
     expect(signInHtml).toContain("Fill from your AI");
     expect(signInHtml).toContain("Copy AI prompt");
     expect(signInHtml).toContain("Connect Google (Gmail &amp; Calendar)");
+  });
+
+  test("18+ ProfileStep never renders the 13-18 minor-only LanePicker banner when typing a 2011 birthday, and apiMessages.under_age says 18+", () => {
+    const opened = joinStep(joinStart, { type: "openPage", viaAgent: false, fragmentName: false });
+    const profilePage = joinStep(opened, { type: "loaded", view: { result: "MayJoin", account: 1, reason: "NoBlock" }, appUnreachable: false, inviteOnly: false });
+    expect(profilePage.screen).toBe("Profile");
+
+    const html18 = renderJoin(profilePage, {
+      consentText: APPS.ntwrk.consent.text,
+      minJoinAge: 18,
+      siteKey: "",
+      homeLabel: "Back to ntwrk.party",
+      values: { firstName: "Leo", birthdate: "2011-05-15", consent: false },
+      today: { year: 2026, month: 12, day: 22 },
+    });
+    expect(html18).toContain("Join at 18+.");
+    expect(html18).not.toContain("Under 18: friendship introductions only");
+    expect(html18).not.toContain("18+ only");
+
+    // If 13+ is explicitly enabled, the minor-only hint still works as designed.
+    const html13 = renderJoin(profilePage, {
+      consentText: APPS.ntwrk.consent.text,
+      minJoinAge: 13,
+      siteKey: "",
+      homeLabel: "Back to ntwrk.party",
+      values: { firstName: "Leo", birthdate: "2011-05-15", consent: false },
+      today: { year: 2026, month: 12, day: 22 },
+    });
+    expect(html13).toContain("Under 18: friendship introductions only");
+
+    expect(apiMessages.under_age).toContain("18 or older");
+    expect(apiMessages.under_age).not.toContain("13 or older");
+  });
+
+  test("all 4 SKILL.md files state adults 18+ at launch in Beat 1, require visible +1 808-788-1821, and ntwrk.party asks for hard dealbreakers", () => {
+    for (const [domain, appKey] of [
+      ["ntwrk.party", "Ntwrk"],
+      ["slop.date", "Love"],
+      ["peon.biz", "Career"],
+      ["friends.help", "Friendship"],
+    ] as const) {
+      const md = readFileSync(join(REPO, "apps", domain, "SKILL.md"), "utf8");
+      const beat1End = md.indexOf("2. **Adapt intelligently");
+      expect(beat1End, domain).toBeGreaterThan(0);
+      const beat1 = md.slice(0, beat1End);
+      expect(beat1, `${domain} Beat 1`).toContain("adults 18+ at launch");
+      expect(md, `${domain} visible phone`).toContain("+1 808-788-1821");
+      expect(doorTextEntry(appKey, true, DEFAULT_TEXT_LINE)).toContain("+1 808-788-1821");
+      expect(doorTextEntry(appKey, true, DEFAULT_TEXT_LINE)).toContain("Open Messages");
+      if (domain === "ntwrk.party") {
+        expect(md).toContain("plus any hard dealbreakers");
+      }
+    }
   });
 });
