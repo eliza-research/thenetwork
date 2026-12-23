@@ -1581,6 +1581,314 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Lakota (Lakȟótiyapi, the Siouan
+// language of the Lakota people)
+// counterpart feedback, read from
+// one table: every cue is rewritten
+// to the canonical English shape the
+// readers below already read, so
+// "líla wašté", "wóglaka
+// waštéwalake", "čhaŋté šiča",
+// "taŋyáŋ waúŋ šni", "tókša akhé
+// waŋčhíŋyaŋkiŋ kte" and "ana tókša
+// akhé waŋčhíŋyaŋke šni kte" land in
+// the same positive / negative /
+// again / decline states as their
+// English forms. The text is NFC
+// normalized first and runs of
+// whitespace collapse to one space,
+// so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Carons,
+// nasal ŋ and the glottal stop are
+// read as written (wašté,
+// waŋčhíŋyaŋkiŋ, čík'ala), as in the
+// standard orthography.
+// Forms are checked against Buechel
+// and Manhart, Lakota Dictionary
+// (new comprehensive ed. 2002), the
+// New Lakota Dictionary (Lakota
+// Language Consortium, ed. Ullrich
+// 2008), White Hat, Reading and
+// Writing the Lakota Language, and
+// Omniglot's Lakota phrases: hau
+// hello (men), háŋ hello (women),
+// híŋhaŋni wašté good morning,
+// philámayaye thank you, líla very
+// (líla wašté, very good), wašté
+// good, waštéwalake I like it,
+// iyómakhipi I am happy / glad,
+// wíŋyaŋ woman, čhaŋté heart,
+// šiča bad (čhaŋté šiča, sad
+// heart), wóglaka speak / talk,
+// lakȟótiyapi the Lakota language,
+// aǧúyapi bread, waȟčá flower, wí
+// sun / moon, thípi house, iná
+// mother, até father, čík'ala
+// small / little, taŋyáŋ waúŋ I am
+// well (taŋyáŋ waúŋ šni, I am not
+// well), owákaȟniǧe šni I do not
+// understand, wíyuškiŋyaŋ
+// waŋčhíŋyaŋke pleased to meet /
+// see you, tókša akhé see you
+// later, tókša akhé waŋčhíŋyaŋkiŋ
+// kte I will see you again, akhé
+// again, wačhíŋ I want, eyáš but.
+// Grammar is Lakota's own and
+// differs from Navajo ayóo nizhóní /
+// doo ... da frame / nááná nisin,
+// Hausa mai kyau sosai / ba ... ba
+// frame / sake preposed, Igbo oma
+// nke ukwuu / -ghi suffix / ozo
+// postposed, Yoruba dara pupo / ko
+// preposed / tun preposed, Tongan
+// lelei aupito / oku ikai ke / e toe
+// hau and Samoan matua / e le / toe
+// feiloai: the intensifier "líla"
+// (very) stands BEFORE the adjective
+// ("líla wašté", very good; "wíŋyaŋ
+// líla wašté"), liking is the single
+// inflected verb "waštéwalake" (I
+// like it) and gladness
+// "iyómakhipi" (I am happy),
+// sickness is "taŋyáŋ waúŋ šni" (I
+// am not well), negation is the
+// single particle "šni" standing
+// AFTER the verb or adjective it
+// negates, never a frame or a prefix
+// ("wašté šni", it is not good;
+// "wíŋyaŋ wašté šni", the woman is
+// not good; "waštéwalake šni", I do
+// not like it), a sad heart is
+// "čhaŋté šiča", refusal is the
+// negated want "líla wačhíŋ šni" (I
+// really do not want, from
+// "wačhíŋ", I want), the hedge is
+// "owákaȟniǧe šni" (I do not
+// understand), and a repeat is the
+// set phrase "tókša akhé
+// waŋčhíŋyaŋkiŋ kte" (later again I
+// will see you) or "akhé wačhíŋ"
+// (again, I want), so a repeat is
+// "ana tókša akhé waŋčhíŋyaŋkiŋ
+// kte" (Ana, I will see you again,
+// the name before the verb in
+// verb-final order) or "ana akhé
+// wóglaka wačhíŋ" (Ana, talk again I
+// want, from "wóglaka", talk, and
+// "wačhíŋ", I want), and a decline
+// puts "šni" after the verb, before
+// the future particle: "ana tókša
+// akhé waŋčhíŋyaŋke šni kte" (Ana, I
+// will not see you again) / "ana
+// akhé wóglaka wačhíŋ šni", goodbye
+// is "tókša akhé" (see you later,
+// alone), "wíyuškiŋyaŋ
+// waŋčhíŋyaŋke" (pleased to meet
+// you -- guarded first, so it is a
+// greeting, not praise), "líla
+// philámayaye, tókša akhé" thanks
+// and goodbye, the hellos "hau" /
+// "háŋ" are guarded, and the clause
+// linker is "eyáš" (but), so a
+// captured name is one or two full
+// Unicode tokens, matched literally
+// and only that name: "jose" is
+// never read as "wašté" (good),
+// declining "robin" never declines
+// "rob", and an internal hyphen is
+// part of the name, so declining
+// "alpha-beta" never declines "beta"
+// (or "alpha") alone.
+// Guards run first: goodbye ("tókša
+// akhé" alone is goodbye, not a
+// repeat; "líla philámayaye, tókša
+// akhé" is thanks and goodbye), the
+// hello, a hedge ("owákaȟniǧe šni,
+// tókša akhé waŋčhíŋyaŋkiŋ kte", I
+// do not understand) and a negated
+// negative ("šiča šni", "čík'ala
+// šni") stay unread, matching the
+// English readers; a hedge prefix
+// before a meet-again cue never sets
+// again, the hedge consumes its
+// repeat cue for a named counterpart
+// exactly as for an unnamed one,
+// never swallows a negated decline,
+// and stops at a clause boundary, so
+// "owákaȟniǧe šni, eyáš tókša akhé
+// waŋčhíŋyaŋkiŋ kte" still reads as
+// a yes. A negated meet-again, with
+// any refusal shape ("tókša akhé
+// waŋčhíŋyaŋke šni kte", "wíŋyaŋ
+// akhé wóglaka wačhíŋ šni", "líla
+// wačhíŋ šni"), is a decline, never
+// an again, and is matched before
+// the generic fallback, so praise
+// plus refusal still declines and
+// declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: the language as subject
+// with a feedback adjective
+// ("lakȟótiyapi wašté" /
+// "lakȟótiyapi wašté šni", "aǧúyapi
+// wašté") is not counterpart
+// sentiment, and neither are bread
+// ("aǧúyapi"), the moon ("wí"), a
+// flower ("waȟčá"), a house
+// ("thípi", "wíŋyaŋ aǧúyapi thípi
+// wašté") or its people, the morning
+// greeting ("híŋhaŋni wašté"), and
+// the language or a parent ("iná
+// tókša akhé waŋčhíŋyaŋke šni kte",
+// kin "iná" mother and "até"
+// father, or the affirmative "iná
+// tókša akhé waŋčhíŋyaŋkiŋ kte")
+// never flips the counterpart on
+// file. Chemistry praise
+// ("iyómakhipi", glad) rewrites to
+// "really enjoyed", never "we
+// clicked", which the again reader
+// reads as a repeat. A body with no
+// Lakota marker is left untouched.
+// Word boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const LAK_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:lakota|lakȟótiyapi|líla philámayaye, tókša akhé|híŋhaŋni wašté|wíyuškiŋyaŋ waŋčhíŋyaŋke|tókša akhé|owákaȟniǧe šni|iyómakhipi šni|waštéwalake šni|iyómakhipi|waštéwalake|taŋyáŋ waúŋ šni|wašté šni|akhé wačhíŋ|čhaŋté šiča|wíŋyaŋ|aǧúyapi|waȟčá|thípi|šiča|čík'ala|wašté|líla|wóglaka|philámayaye|wačhíŋ|akhé|hau|háŋ)(?![\p{L}\p{M}])/u;
+const LAK_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const LAK_NAME_STOP = String.raw`(?:iná|até|lakȟótiyapi|aǧúyapi|wí|waȟčá|thípi|tókša|akhé|eyáš|waŋčhíŋyaŋkiŋ|waŋčhíŋyaŋke|kte|šni|wačhíŋ|wóglaka|wíŋyaŋ|líla|wašté|waštéwalake|iyómakhipi|čhaŋté|šiča|čík'ala|taŋyáŋ|waúŋ|owákaȟniǧe|philámayaye|hau|háŋ|híŋhaŋni|wíyuškiŋyaŋ)`;
+const LAK_NAME = String.raw`(?<name>(?!${LAK_NAME_STOP}(?![\p{L}\p{M}]))${LAK_WORD}(?: (?!${LAK_NAME_STOP}(?![\p{L}\p{M}]))${LAK_WORD})?)`;
+const LAK_GUARDED_NAME = String.raw`(?:(?!${LAK_NAME_STOP}(?![\p{L}\p{M}]))${LAK_WORD}(?: (?!${LAK_NAME_STOP}(?![\p{L}\p{M}]))${LAK_WORD})?)`;
+const LAK_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${LAK_NAME} tókša akhé waŋčhíŋyaŋke šni kte(?![\p{L}\p{M}])`,
+  "gu",
+);
+const LAK_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${LAK_NAME} akhé wóglaka wačhíŋ šni(?![\p{L}\p{M}])`,
+  "gu",
+);
+const LAK_REPEAT_CUE = String.raw`(?:${LAK_GUARDED_NAME} akhé wóglaka wačhíŋ|${LAK_GUARDED_NAME} tókša akhé waŋčhíŋyaŋkiŋ kte|wíŋyaŋ akhé wóglaka wačhíŋ|tókša akhé waŋčhíŋyaŋkiŋ kte|akhé wačhíŋ)`;
+const LAK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "líla
+  // philámayaye, tókša akhé" reads as
+  // "thanks again", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])líla philámayaye, tókša akhé(?![\p{L}\p{M}])/gu, "thanks again"],
+  // "Wíyuškiŋyaŋ waŋčhíŋyaŋke" (pleased
+  // to meet you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])wíyuškiŋyaŋ waŋčhíŋyaŋke(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the negation it carries:
+  // "taŋyáŋ waúŋ šni" is not well.
+  [/(?<![\p{L}\p{M}])(?:líla taŋyáŋ waúŋ šni|taŋyáŋ waúŋ šni)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The morning greeting is not praise.
+  [/(?<![\p{L}\p{M}])híŋhaŋni wašté(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The hellos "hau" / "háŋ" are greetings,
+  // not praise.
+  [/(?<![\p{L}\p{M}])(?:hau|háŋ)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("eyáš") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])owákaȟniǧe šni,? ${LAK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${LAK_REPEAT_CUE},? eyáš owákaȟniǧe šni(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:iná|até) tókša akhé waŋčhíŋyaŋke šni kte(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:iná|até) tókša akhé waŋčhíŋyaŋkiŋ kte(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:iná|até) akhé wóglaka wačhíŋ šni(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:iná|até) akhé wóglaka wačhíŋ(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:lakȟótiyapi tókša akhé waŋčhíŋyaŋke šni kte|lakȟótiyapi tókša akhé waŋčhíŋyaŋkiŋ kte)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:waȟčá akhé wóglaka wačhíŋ šni|waȟčá akhé wóglaka wačhíŋ)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wóglaka waštéwalake šni(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])wóglaka (?:líla )?waštéwalake(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("lakȟótiyapi wašté" / "lakȟótiyapi wašté
+  // šni", "aǧúyapi wašté"), bread, the moon,
+  // a flower, a house or its people is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:lakȟótiyapi|waȟčá|aǧúyapi|wí|thípi) (?:líla wašté|wašté|wašté šni)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:lakȟótiyapi|waȟčá|aǧúyapi|wí|thípi) wašté šni(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wíŋyaŋ aǧúyapi thípi (?:líla wašté|wašté)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wíŋyaŋ aǧúyapi thípi wašté šni(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the bread, language or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:aǧúyapi|lakȟótiyapi|wí|waȟčá) wašté(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:aǧúyapi|lakȟótiyapi|wí|waȟčá) wašté šni(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])šiča šni(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])čík'ala šni(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [LAK_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [LAK_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:wíŋyaŋ tókša akhé waŋčhíŋyaŋke šni kte|tókša akhé waŋčhíŋyaŋke šni kte)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:wíŋyaŋ akhé wóglaka wačhíŋ šni|akhé wačhíŋ šni)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tókša akhé waŋčhíŋyaŋke šni kte(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])akhé wačhíŋ šni(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])líla wačhíŋ šni(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])čhaŋté šiča(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])wíŋyaŋ čík'ala(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])iyómakhipi šni(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])wíŋyaŋ (?:líla )?wašté šni(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:líla wašté šni|wašté šni)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])waštéwalake šni(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning
+  // ("híŋhaŋni") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:líla šiča|šiča)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])čík'ala wašté(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:líla iyómakhipi|iyómakhipi)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:líla waštéwalake|waštéwalake)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])wíŋyaŋ (?:líla wašté|wašté)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])wíŋyaŋ čhaŋté (?:líla wašté|wašté)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:wíŋyaŋ líla wašté|líla wašté)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:líla wašté|wašté)(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${LAK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  // Goodbye / thanks alone, after every repeat
+  // and decline containing them has read.
+  [/(?<![\p{L}\p{M}])tókša akhé(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])(?:líla philámayaye|philámayaye)(?![\p{L}\p{M}])/gu, "thanks"],
+];
+function lakotaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!LAK_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(LAK_NAMED_DECLINE_SEE, keep);
+    out = out.replace(LAK_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of LAK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1904,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = lakotaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1957,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = lakotaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
