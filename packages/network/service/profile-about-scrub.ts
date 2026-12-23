@@ -62,12 +62,21 @@ const CLAUSE_SUBJECT_OR_VERB_LOOKAHEAD =
 const CLAUSE_SPLIT_RE =
   /(;\s*|\s*[—–]\s*|,\s+(?=(?:but|though|although|however|whereas|except)\b))/i;
 
-// A mark ends a sentence only before a space or the end of the line. The dot in "maya.dev",
-// "3.5 miles" or "Ph.D." is part of the word.
-const SENTENCE_RE = /.+?(?:[.!?]+(?=\s|$)|$)/g;
+// A mark ends a sentence only before a space or the end of the line, with any closing quote or
+// bracket in between. The dot in "maya.dev", "3.5 miles" or "Ph.D." is part of the word.
+const SENTENCE_RE = /.+?(?:[.!?]+["'\u201D\u2019)\]]*(?=\s|$)|$)/g;
 
-// The dot that starts a word (".NET", ".5 miles") keeps the space before it.
-const SPACE_BEFORE_PUNCTUATION_RE = /\s+([,;!?]|\.(?![\p{L}\p{N}]))/gu;
+const CLOSING_QUOTE_RE = /(?<=[.!?])["'\u201D\u2019]+$/;
+
+// A mark that starts a word (".NET", ".5 miles", "!important") keeps the space before it.
+const SPACE_BEFORE_PUNCTUATION_RE = /\s+([,;]|[.!?](?![\p{L}\p{N}]))/gu;
+
+/** Whether `text` opened the quote that `closing` ends. */
+function leavesQuoteOpen(text: string, closing: string): boolean {
+  if (closing.startsWith("\u201D")) return text.lastIndexOf("\u201C") > text.lastIndexOf("\u201D");
+  if (closing.startsWith('"')) return text.split('"').length % 2 === 0;
+  return false;
+}
 
 function preserveInitialCase(original: string, next: string): string {
   if (/^[A-Z]/.test(original.trim()) && /^[a-z](?![A-Z])/.test(next)) {
@@ -251,9 +260,15 @@ function scrubLineForTerms(line: string, pattern: string): string {
   // Split into sentence-like chunks while preserving terminal punctuation so a standalone
   // positive sentence ("I love coffee.") can be dropped cleanly without affecting neighboring sentences.
   const sentences = line.match(SENTENCE_RE) ?? [line];
-  const kept = sentences
-    .map(part => scrubSentenceForTerms(part.trim(), pattern))
-    .filter(Boolean);
+  const kept: string[] = [];
+  for (const part of sentences) {
+    const sentence = part.trim();
+    const closing = CLOSING_QUOTE_RE.exec(sentence)?.[0] ?? "";
+    const next = scrubSentenceForTerms(sentence.slice(0, sentence.length - closing.length), pattern);
+    if (next) kept.push(next + closing);
+    // A quote opened in an earlier sentence still needs its end when the last quoted sentence goes.
+    else if (kept.length && leavesQuoteOpen(kept.join(" "), closing)) kept.push(kept.pop()! + closing);
+  }
   return kept.join(" ").trim();
 }
 

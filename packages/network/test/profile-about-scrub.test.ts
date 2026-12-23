@@ -12,6 +12,8 @@ describe("scrubTagFromAbout keeps dots inside words", () => {
     ["Ph.D. student who likes coffee and jazz", "Ph.D. student who likes jazz"],
     ["I moved to the U.S. in 2019. I love coffee.", "I moved to the U.S. in 2019."],
     ["Into coffee and jazz, I write .NET code.", "Into jazz, I write .NET code."],
+    ["Into coffee and jazz, I write !important CSS.", "Into jazz, I write !important CSS."],
+    ["Into coffee and jazz !", "Into jazz!"],
   ])("%s", (about, expected) => {
     expect(withoutCoffee(about)).toBe(expected);
   });
@@ -22,6 +24,17 @@ describe("scrubTagFromAbout keeps dots inside words", () => {
     "I work at a coffee roaster. Portfolio: maya.dev/work?id=2",
   ])("leaves a note with nothing to remove as it is: %s", about => {
     expect(withoutCoffee(about)).toBe(about);
+  });
+
+  test.each([
+    ["I love coffee.\u201D Into hiking.", "Into hiking."],
+    ['I love coffee." Into hiking.', "Into hiking."],
+    ["(I love coffee.) Into hiking.", "Into hiking."],
+    ["My motto: \u201CLive slow. I love coffee.\u201D Into hiking.", "My motto: \u201CLive slow.\u201D Into hiking."],
+    ['My motto: "Live slow. I love coffee." Into hiking.', 'My motto: "Live slow." Into hiking.'],
+    ["\u201CInto coffee and jazz.\u201D Dog dad.", "\u201CInto jazz.\u201D Dog dad."],
+  ])("ends a sentence at a closing quote or bracket: %s", (about, expected) => {
+    expect(withoutCoffee(about)).toBe(expected);
   });
 
   test("still splits real sentences on every end mark", () => {
