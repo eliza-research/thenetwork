@@ -48,3 +48,11 @@ test("separates optional alcohol from a strict restriction", () => {
   expect(extractRedLineTags("I don't need minimal walking")).not.toContain("low_walking");
   expect(extractRedLineTags("all ages welcome at the park")).not.toContain("all_ages");
 });
+
+test("a flavored non-alcohol drink is not a non-drinker red line", () => {
+  expect(extractRedLineTags("I don't drink orange juice")).not.toContain("non_drinker");
+  expect(extractRedLineTags("I don't drink chocolate milk")).not.toContain("non_drinker");
+  expect(extractRedLineTags("I don't drink much apple juice")).not.toContain("non_drinker");
+  expect(extractRedLineTags("I don't drink orange juice or alcohol")).toContain("non_drinker");
+  expect(extractRedLineTags("I don't drink")).toContain("non_drinker");
+});
