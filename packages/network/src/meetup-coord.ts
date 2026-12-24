@@ -306,14 +306,15 @@ function escapeRegex(s: string): string {
 
 export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = []): string {
   let out = text
+    .normalize("NFC")
     .replace(PII_PHONE_RX, "")
     .replace(PII_EMAIL_RX, "")
     .replace(PII_HANDLE_RX, "")
     .replace(PII_URL_RX, "");
   for (const last of lastNames) {
-    const clean = last.trim();
+    const clean = last.normalize("NFC").trim();
     if (clean.length < 2) continue;
-    out = out.replace(new RegExp(`\\b${escapeRegex(clean)}\\b`, "gi"), "");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegex(clean)}(?![\\p{L}\\p{M}\\p{N}_])`, "giu"), "");
   }
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
