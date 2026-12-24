@@ -1,0 +1,117 @@
+import { expect, test } from "vitest";
+import { parseArrivalText } from "../src/meetup-coord.ts";
+
+// Catalan arrival cues read as their English equivalents, one
+// table per state in meetup-coord.ts, mirroring the
+// Spanish/Portuguese tables. Denials, questions, another
+// person's arrival, past/future days and conditions stay no
+// update; almost-arrived reads en route, never arrived.
+test.each([
+  ["el lloc està tancat", "venue_closed", undefined],
+  ["el cafè està tancat", "venue_closed", undefined],
+  ["el restaurant està tancat", "venue_closed", undefined],
+  ["el bar està tancat", "venue_closed", undefined],
+  ["ja està tancat", "venue_closed", undefined],
+  ["està tancat", "venue_closed", undefined],
+  ["encara no ha obert", "venue_closed", undefined],
+  ["la porta està tancada amb clau", "venue_closed", undefined],
+  ["tancat avui", "venue_closed", undefined],
+  ["el rètol diu tancat", "venue_closed", undefined],
+  ["està ple de gom a gom", "venue_full", undefined],
+  ["està ple", "venue_full", undefined],
+  ["no hi ha taules lliures", "venue_full", undefined],
+  ["totes les taules estan reservades", "venue_full", undefined],
+  ["cua llarga", "venue_full", undefined],
+  ["cal esperar una hora", "venue_full", undefined],
+  ["hem d'esperar una hora", "venue_full", undefined],
+  ["ja t'he trobat", "met", undefined],
+  ["t'he trobat", "met", undefined],
+  ["estic amb tu", "met", undefined],
+  ["estem junts", "met", undefined],
+  ["estem asseguts junts", "met", undefined],
+  ["tothom ha arribat", "met", undefined],
+  ["tothom ja hi és", "met", undefined],
+  ["ja hi som tots", "met", undefined],
+  ["encara no t'he trobat", "cannot_find", undefined],
+  ["no et trobo", "cannot_find", undefined],
+  ["no et veig", "cannot_find", undefined],
+  ["no veig ningú", "cannot_find", undefined],
+  ["no trobo l'entrada", "cannot_find", undefined],
+  ["t'estic buscant", "cannot_find", undefined],
+  ["on ets ?", "cannot_find", undefined],
+  ["on sou ?", "cannot_find", undefined],
+  ["ja tinc taula", "seated", undefined],
+  ["tenim taula", "seated", undefined],
+  ["ja estic assegut", "seated", undefined],
+  ["ja estic asseguda", "seated", undefined],
+  ["estic assegut a fora", "seated", undefined],
+  ["estem asseguts a fora", "seated", undefined],
+  ["estem asseguts", "seated", undefined],
+  ["ja he arribat", "arrived", undefined],
+  ["he arribat", "arrived", undefined],
+  ["hem arribat", "arrived", undefined],
+  ["ja sóc aquí", "arrived", undefined],
+  ["sóc aquí", "arrived", undefined],
+  ["estic aquí", "arrived", undefined],
+  ["ja hi sóc", "arrived", undefined],
+  ["t'espero", "arrived", undefined],
+  ["espero a l'entrada", "arrived", undefined],
+  ["estic a l'entrada", "arrived", undefined],
+  ["sóc a dins", "arrived", undefined],
+  ["sóc a fora", "arrived", undefined],
+  ["estic de camí", "en_route", undefined],
+  ["estem de camí", "en_route", undefined],
+  ["gairebé he arribat", "en_route", undefined],
+  ["gairebé hi sóc", "en_route", undefined],
+  ["acabo de sortir", "en_route", undefined],
+  ["sóc al taxi", "en_route", undefined],
+  ["he agafat un taxi", "en_route", undefined],
+  ["arribo de seguida", "en_route", undefined],
+  ["arribaré aviat", "en_route", undefined],
+  ["ja vinc", "en_route", undefined],
+  ["arribo en deu minuts", "en_route", 10],
+  ["arribaré en cinc minuts", "en_route", 5],
+  ["en deu minuts arribo", "en_route", 10],
+  ["deu minuts més", "en_route", 10],
+  ["arribo en vint-i-cinc minuts", "en_route", 25],
+  ["arribo en dotze minuts", "en_route", 12],
+  ["arribo en trenta-cinc minuts", "en_route", 35],
+  ["arribo en mitja hora", "en_route", 30],
+  ["mitja hora més", "en_route", 30],
+  ["arribo en una hora", "en_route", 60],
+  ["arribo en 5 minuts", "en_route", 5],
+  ["arribem en vint minuts", "en_route", 20],
+  ["estic de camí, deu minuts més", "en_route", 10],
+  ["ja sóc aquí en deu minuts", "en_route", 10],
+  ["on my way", "en_route", undefined],
+  ["I'm here", "arrived", undefined],
+  ["encara no he arribat", undefined, undefined],
+  ["no sóc aquí", undefined, undefined],
+  ["el lloc no està tancat avui", undefined, undefined],
+  ["està tancat ?", undefined, undefined],
+  ["està ple ?", undefined, undefined],
+  ["ella ha dit que ja sóc aquí", undefined, undefined],
+  ["si ja sóc aquí", undefined, undefined],
+  ["si arribo en deu minuts", undefined, undefined],
+  ["ja sóc aquí demà", undefined, undefined],
+  ["demà, ja sóc aquí", undefined, undefined],
+  ["està ple ahir", undefined, undefined],
+  ["sóc a casa", undefined, undefined],
+  ["està obert", undefined, undefined],
+  ["encara hi ha taules lliures", undefined, undefined],
+  ["quan ens trobem ?", undefined, undefined],
+] as const)("reads %j as %s", (body, state, etaMinutes) => {
+  const got = parseArrivalText(body);
+  if (state === undefined) {
+    expect(got).toBeUndefined();
+  } else if (etaMinutes === undefined) {
+    expect(got?.state).toBe(state);
+  } else {
+    expect(got).toMatchObject({ state, etaMinutes });
+  }
+});
+
+test.each(["tothom ha arribat", "tothom ja hi és", "ja hi som tots"])(
+  "reads a whole-group report in %j",
+  body => expect(parseArrivalText(body)).toEqual({ state: "met", wholeRosterMet: true }),
+);
