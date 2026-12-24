@@ -276,11 +276,15 @@ export function extractMemberDealbreakers(text: string): string[] {
   // "Dealbreakers: none, smokers are fine" states there are none; the rest is
   // explanation, not a list to save as boundaries.
   if (/^\s*(?:none(?:\s+(?:at all|really))?|nothing|no|nah|nope|not really)\s*(?:[,;.!\u2014\u2013-]|$)/i.test(match[1])) return [];
-  // The list ends where a contrast clause about the member begins:
-  // "dealbreakers: smokers, but I love dogs" must not save "but I love dogs"
-  // as a dealbreaker. A bare "anything but smokers" has no pronoun clause
-  // after "but", so it is left untouched.
-  const listText = match[1].split(/,?\s+(?:but|however)\s+(?:i|we)\b/i)[0] ?? "";
+  // The list ends at a sentence boundary or where a contrast/positive clause about
+  // the member begins: "dealbreakers: smoking. I love hiking" and "dealbreakers:
+  // smokers, and I love dogs" must not save the member's positive preferences as
+  // dealbreakers. A bare "anything but smokers" has no pronoun clause after "but",
+  // so it is left untouched.
+  const firstSentence = match[1].split(/[.!?]+(?:\s+|$)|\n/)[0] ?? "";
+  const listText = firstSentence.split(
+    /,?\s+(?:(?:but|however|though)\s+(?:i|we)|and\s+(?:i(?:'m|'d|'ll|'ve|\s+(?:am|love|like|enjoy|prefer|want|need|do|live|work))|we(?:'re|\s+(?:are|love|like|enjoy|prefer|want))))\b/i,
+  )[0] ?? "";
   const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
