@@ -182,8 +182,16 @@ export interface CopyLintResult {
 }
 
 const UNRENDERED_TOKEN_RE = /\{\{\s*[A-Za-z0-9_.-]+\s*\}\}/;
-const POSTAL_ADDRESS_RE =
-  /\b\d{1,6}\s+[A-Za-z0-9.'-]+\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|suite|ste|floor|fl|broadway)\b|\bp\.?\s*o\.?\s*box\s+\d+\b/i;
+const POSTAL_HOUSE_NUMBER =
+  String.raw`(?<![$€£\d:-]|\d[.,])\b\d{1,6}(?:-\d{1,2})?[A-Za-z]?(?![ \t]*(?:am|pm|a\.m|p\.m)\b|:\d|%)`;
+const POSTAL_NON_STREET_WORDS =
+  String.raw`at|in|on|near|by|to|from|for|with|and|or|the|an|is|are|was|were|your|our|their|my|this|that|off|out`;
+const POSTAL_STREET_SUFFIX =
+  String.raw`st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|ct|court|ter|terrace|pkwy|parkway|cir|circle|sq|square|hwy|highway|suite|ste|floor|fl`;
+const POSTAL_ADDRESS_RE = new RegExp(
+  String.raw`${POSTAL_HOUSE_NUMBER}(?:(?:[ \t]+(?!(?:${POSTAL_NON_STREET_WORDS})\b)[A-Za-z0-9.'-]+){1,4}[ \t]+(?:${POSTAL_STREET_SUFFIX})\b|(?:[ \t]+(?:n|s|e|w|north|south|east|west)\.?)?[ \t]+broadway\b)|\b(?:p\.?[ \t]*o\.?|post[ \t]+office)[ \t]+box[ \t]+\d+\b`,
+  "i",
+);
 const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
 const AI_DISCLOSURE_RE =
   /\b(ai\s+(?:assistant|agent|coordinator|concierge|matchmaker)|automated\s+(?:assistant|message|outreach)|sent\s+by\s+the\s+network(?:'s)?\s+ai|powered\s+by\s+ai)\b/i;
