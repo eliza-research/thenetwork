@@ -93,6 +93,18 @@ export function backupBucketFromEnv(env: Record<string, string | undefined> = pr
   return new ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey, region: "auto" });
 }
 
+/**
+ * The backup prefix from the environment, with no edge slashes: BACKUP_PREFIX, or the documented
+ * default `postgres/<PLATFORM_ENV>`. An empty, blank or slashes-only value counts as unset, so a
+ * cleared variable cannot send a backup to the bucket root, where a restore that uses the
+ * documented default never finds it.
+ */
+export function backupPrefixFromEnv(env: Record<string, string | undefined> = process.env): string {
+  const prefix = (env.BACKUP_PREFIX ?? "").trim().replace(/^\/+|\/+$/g, "");
+  if (prefix) return prefix;
+  return `postgres/${(env.PLATFORM_ENV ?? "").trim() || "dev"}`;
+}
+
 /** A database name a restore may create: lower case, letters, digits and underscores, at most 63 characters. */
 export const safeDbName = (n: string) => /^[a-z_][a-z0-9_]{0,62}$/.test(n);
 

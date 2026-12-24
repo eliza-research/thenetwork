@@ -22,7 +22,7 @@ import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { ADDITIONAL_COUNT_SCHEMAS, assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
+import { ADDITIONAL_COUNT_SCHEMAS, assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, backupPrefixFromEnv, encryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
 
 /**
  * Validated public HTTPS heartbeat URL (rejects credentials, loopback, private/metadata IPs;
@@ -147,7 +147,7 @@ if (import.meta.main) {
     const r = await backup({ url, outDir: dir, log: (m, f) => line("warn", m, f) });
     line("info", "dump", { bytes: r.bytes, ...manifestCountSummary(r.manifest), server: r.manifest.serverVersion, ms: Math.round(performance.now() - t0) });
     if (!a.local) {
-      const prefix = `${(process.env.BACKUP_PREFIX ?? `postgres/${process.env.PLATFORM_ENV ?? "dev"}`).replace(/\/+$/, "")}/${stamp}`;
+      const prefix = `${backupPrefixFromEnv()}/${stamp}`;
       const keys = await upload(dir, r.manifest, prefix, process.env, key);
       line("info", "backup uploaded", { prefix, files: keys.length, encrypted: !!key });
       // A dead man's switch for the job: called only after a complete upload. The URL is never logged.

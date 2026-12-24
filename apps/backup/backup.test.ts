@@ -202,6 +202,32 @@ describe("backup encryption and the bucket check", () => {
     }
   });
 
+  test("download latest with an empty BACKUP_PREFIX stays under the default prefix", async () => {
+    const b = await fakeBucket("ntwrk-backups-prefix");
+    const dlDir = await mkdtemp(join(tmpdir(), "backup-prefix-dl-"));
+    try {
+      const manifest: Manifest = {
+        version: 1,
+        createdAt: "2026-12-01T00:00:00Z",
+        database: "network",
+        serverVersion: "18.0",
+        pgDump: "pg_dump (PostgreSQL) 18.0",
+        files: { dump: "db.dump" },
+        rowCounts: {},
+      };
+      for (const prefix of ["postgres/dev/20261201T000000Z_000_a", "prod/20261202T000000Z_000_b", "postgres/production/20261203T000000Z_000_c"]) {
+        b.objects.set(`${prefix}/manifest.json`, Buffer.from(JSON.stringify(manifest)));
+        b.objects.set(`${prefix}/db.dump`, Buffer.from("PGDMP"));
+      }
+      for (const empty of ["", "   ", "/", " / "]) {
+        await expect(download("latest", dlDir, { ...b.env, PLATFORM_ENV: "dev", BACKUP_PREFIX: empty })).resolves.toBe("postgres/dev/20261201T000000Z_000_a");
+      }
+    } finally {
+      await b.stop();
+      await rm(dlDir, { recursive: true, force: true });
+    }
+  });
+
   test("a file round-trips; a wrong key or one changed byte does not decrypt", async () => {
     const d = await mkdtemp(join(tmpdir(), "backup-enc-"));
     try {
