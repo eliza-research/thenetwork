@@ -9343,7 +9343,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const noShow = new Set(["didn't", "couldn't", "showed", "arrived", "came", "ghosted", "bailed", "stood", "cancelled", "canceled", "flaked"]);
     const neverVerb = new Set([...noShow, "made"]);
     const adverb = new Set(["really", "literally", "totally", "just", "actually", "also", "still", "even", "definitely", "probably", "simply", "basically", "seriously", "finally"]);
-    const objectAfter = new Set(["with", "see", "saw", "seeing", "met", "meet", "meeting", "about", "dated", "love"]);
+    const objectAfter = new Set(["with", "see", "saw", "seeing", "met", "meet", "meeting", "about", "dated", "dating"]);
     const determiner = new Set(["the", "a", "an", "my", "his", "her", "their", "our", "your", "its", "this", "that", "these", "those"]);
     const linking = new Set(["was", "were", "is", "are", "seemed", "seems"]);
     for (let i = 0; i < lower.length; i++) {
