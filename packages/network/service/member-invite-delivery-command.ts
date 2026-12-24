@@ -14,11 +14,21 @@ const CONFIRM = /^confirm[ \t]+expected[ \t]+invite[ \t]+(mit_[a-p]{32})$/i;
 const DECLINE = /^decline[ \t]+invite$/i;
 const REFERENCE = /^mit_[a-p]{32}$/;
 
+/** The issued link, with the scheme and host in their canonical case. The path and token keep theirs. */
+function canonicalInviteLink(link: string): string | undefined {
+  let url: URL;
+  try { url = new URL(link); } catch { return undefined; }
+  const host = url.hostname.replace(/\.$/, "");
+  if (url.protocol !== "https:" || !host.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return undefined;
+  return `https://${host}${url.pathname}${url.hash}`;
+}
+
 /** Decode a direct signed turn. The service binds the link, pending code and phone to current authority. */
 export function memberInviteDeliveryCommand(text: string): MemberInviteDeliveryCommand | undefined {
   const line = text.trim();
   if (REQUEST_PREFIX.test(line)) {
-    const [, link, phone] = REQUEST.exec(line) ?? [];
+    const [, rawLink, phone] = REQUEST.exec(line) ?? [];
+    const link = rawLink ? canonicalInviteLink(rawLink) : undefined;
     const e164 = normalizePhone(phone);
     return link && e164 ? { kind: "stage", link, e164 } : { kind: "invalid" };
   }
