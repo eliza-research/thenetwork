@@ -19,9 +19,9 @@ function ignoreListingCounts(field: string): string {
 }
 
 const EXPLICIT_EVENT_MIN_AGES = [
-  /(?<!\$)\b(\d{1,3})-up\b(?![^\S\r\n]*(?:%|(?:tickets?|items?|dollars?|percent)\b))/gi,
+  /(?<!\$[ \t]*)\b(\d{1,3})-up\b(?![^\S\r\n]*(?:%|(?:tickets?|items?|dollars?|percent)\b))/gi,
   /(?<!\$[ \t]*)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|(?:and|or|&)[\s-]*(?:older|up|over|above\b))/gi,
-  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)/gi,
+  /(?<!\$[ \t]*)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
   /\b(?:minimum|min\.?)\s+age\s*(?::|is|of)?\s*(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)/gi,
   /\bage[\s-]+(?:limits?|requirements?|restrictions?)\s*(?::|is|of)?\s*(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
@@ -40,8 +40,8 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)(?:\s+size)?\s+)\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})(?:\s+(?:years?|yrs?)(?:\s+(?:old|of\s+age))?)?,?\s+(?:with|w\/)\s+(?:an?\s+)?(?:valid\s+)?(?:photo\s+|government[\s-]issued\s+)?id\b/gi,
 ];
 const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
-const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
-const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?:are\s+)?not\s+(?:allowed|admitted|permitted)|(?<!\$)18\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
+const ADULT_21_CUES = /\b(?:(?<!\$[ \t]*)21\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
+const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?:are\s+)?not\s+(?:allowed|admitted|permitted)|(?<!\$[ \t]*)18\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
 
 export function listedEventMinimumAge(
   event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
