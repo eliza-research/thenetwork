@@ -9064,7 +9064,10 @@ export class NetworkService implements RuntimeHost {
           const previous = participation.active ? prior!.state : participation.state === "quiet" ? "busy" : participation.state === "paused" ? "paused" : "open";
           const scheduled = window.state === "traveling" || window.from !== null || window.until !== null || window.note !== null;
           const nextWindow = scheduled ? window : null;
-          const base = scheduled ? member.participation_state : effectiveParticipation({...member,participation_window:window},this.clock.now()).state;
+          // A pause with an end replaces an open-ended pause (as the texted pause does): the member is back at its end.
+          const endsPause = window.state === "paused" && window.until !== null && member.participation_state === "paused"
+            && (window.from === null || Date.parse(window.from) <= this.clock.now());
+          const base = endsPause ? "normal" : scheduled ? member.participation_state : effectiveParticipation({...member,participation_window:window},this.clock.now()).state;
           const unchanged = base === member.participation_state && (nextWindow === null ? prior === null : !!prior
             && nextWindow.state === prior.state && nextWindow.from === prior.from && nextWindow.until === prior.until && nextWindow.note === prior.note);
           result = {eventId:null,previous,current:window.state,from:window.from,until:window.until,committedAt:new Date(this.clock.now()).toISOString(),replayed:false,unchanged};
