@@ -139,8 +139,16 @@ export class BadImage extends Error {}
 
 export function stripMetadata(b: Uint8Array, type: PhotoType, keepOrientation = true): Uint8Array {
   if (type === "image/jpeg") return stripJpeg(b, keepOrientation);
-  if (type === "image/png") return stripPng(b);
-  return stripWebp(b);
+  if (type === "image/png") return stripPng(b, keepOrientation);
+  return stripWebp(b, keepOrientation);
+}
+
+function orientationTiff(o: number): Uint8Array {
+  return Uint8Array.of(0x4d, 0x4d, 0x00, 0x2a, 0, 0, 0, 0x08, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0, 0, 0, 0x01, 0x00, o, 0, 0, 0, 0, 0, 0);
+}
+
+function tiffOrientation(data: Uint8Array): number | undefined {
+  return exifOrientation(ascii(data, 0, 6) === "Exif\0\0" ? data.subarray(6) : data);
 }
 
 const JPEG_KEEP = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf, 0xc4, 0xcc, 0xdb, 0xdc, 0xdd]);
@@ -183,7 +191,7 @@ function stripJpeg(b: Uint8Array, keepOrientation: boolean): Uint8Array {
     else if (m === 0xe1 && !exif && payload.length >= 14 && ascii(payload, 0, 6) === "Exif\0\0") {
       exif = true;
       const o = keepOrientation ? exifOrientation(payload.subarray(6)) : undefined;
-      if (o !== undefined) out.push(Uint8Array.of(0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0x00, 0x2a, 0, 0, 0, 0x08, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0, 0, 0, 0x01, 0x00, o, 0, 0, 0, 0, 0, 0));
+      if (o !== undefined) out.push(Uint8Array.of(0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0, 0), orientationTiff(o));
     }
     i += 2 + len;
   }
@@ -212,9 +220,19 @@ function exifOrientation(t: Uint8Array): number | undefined {
 }
 
 const PNG_KEEP = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "sRGB"]);
-function stripPng(b: Uint8Array): Uint8Array {
+
+function pngCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function stripPng(b: Uint8Array, keepOrientation: boolean): Uint8Array {
   const out: Uint8Array[] = [b.subarray(0, 8)];
-  let i = 8, end = false, first = true;
+  let i = 8, end = false, first = true, exif = false;
   let hasImageData = false;
   while (i + 12 <= b.length) {
     const len = ((b[i]! << 24) >>> 0) + (b[i + 1]! << 16) + (b[i + 2]! << 8) + b[i + 3]!;
@@ -226,6 +244,17 @@ function stripPng(b: Uint8Array): Uint8Array {
     first = false;
     if (type === "IDAT" && len > 0) hasImageData = true;
     if (PNG_KEEP.has(type)) out.push(b.subarray(i, i + 12 + len));
+    else if (type === "eXIf" && !exif) {
+      exif = true;
+      const o = keepOrientation ? tiffOrientation(b.subarray(i + 8, i + 8 + len)) : undefined;
+      if (o !== undefined) {
+        const tiff = orientationTiff(o);
+        const typed = concat([Uint8Array.of(0x65, 0x58, 0x49, 0x66), tiff]);
+        const crc = pngCrc32(typed);
+        out.push(Uint8Array.of(0, 0, 0, tiff.length), typed,
+          Uint8Array.of((crc >>> 24) & 0xff, (crc >>> 16) & 0xff, (crc >>> 8) & 0xff, crc & 0xff));
+      }
+    }
     i += 12 + len;
     if (type === "IEND") { end = true; break; }
   }
@@ -236,7 +265,9 @@ function stripPng(b: Uint8Array): Uint8Array {
 
 const WEBP_KEEP = new Set(["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF"]);
 const WEBP_FRAME_KEEP = new Set(["ALPH", "VP8 ", "VP8L"]);
-function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, seen: { image: boolean }): Uint8Array[] {
+interface WebpExifState { keep: boolean; seen: boolean; kept: boolean }
+
+function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, seen: { image: boolean }, exif?: WebpExifState): Uint8Array[] {
   const chunks: Uint8Array[] = [];
   let i = at;
   while (i + 8 <= end) {
@@ -245,16 +276,24 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
     const padded = len + (len & 1);
     if (i + 8 + padded > end) throw new BadImage("webp: bad chunk");
     if ((type === "VP8 " || type === "VP8L") && len > 0) seen.image = true;
-    if (keep.has(type)) {
+    if (type === "EXIF" && exif && !exif.seen) {
+      exif.seen = true;
+      const o = exif.keep ? tiffOrientation(b.subarray(i + 8, i + 8 + len)) : undefined;
+      if (o !== undefined) {
+        exif.kept = true;
+        const tiff = orientationTiff(o);
+        chunks.push(concat([Uint8Array.of(0x45, 0x58, 0x49, 0x46, tiff.length, 0, 0, 0), tiff]));
+      }
+    } else if (keep.has(type)) {
       if (type === "ANMF") {
         if (len < 16) throw new BadImage("webp: bad frame");
         const inner = concat(riffChunks(b, i + 24, i + 8 + len, WEBP_FRAME_KEEP, seen));
         const size = 16 + inner.length;
-        const head = b.slice(i, i + 24);
+        const head = Uint8Array.from(b.subarray(i, i + 24));
         head[4] = size & 0xff; head[5] = (size >> 8) & 0xff; head[6] = (size >> 16) & 0xff; head[7] = (size >>> 24) & 0xff;
         chunks.push(head, inner);
       } else {
-        const c = b.slice(i, i + 8 + Math.min(padded, end - i - 8));
+        const c = Uint8Array.from(b.subarray(i, i + 8 + Math.min(padded, end - i - 8)));
         if (type === "VP8X" && c.length > 8) c[8] = c[8]! & ~0x2c;
         chunks.push(c);
       }
@@ -264,10 +303,19 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
   return chunks;
 }
 
-function stripWebp(b: Uint8Array): Uint8Array {
+function stripWebp(b: Uint8Array, keepOrientation: boolean): Uint8Array {
   const seen = { image: false };
-  const chunks = riffChunks(b, 12, b.length, WEBP_KEEP, seen);
+  const exif: WebpExifState = { keep: keepOrientation, seen: false, kept: false };
+  const chunks = riffChunks(b, 12, b.length, WEBP_KEEP, seen, exif);
   if (!seen.image) throw new BadImage("webp: no image data");
+  if (exif.kept) {
+    const vp8x = chunks.find(c => ascii(c, 0, 4) === "VP8X");
+    if (vp8x && vp8x.length > 8) vp8x[8] = vp8x[8]! | 0x08;
+    else {
+      const at = chunks.findIndex(c => ascii(c, 0, 4) === "EXIF");
+      if (at >= 0) chunks.splice(at, 1);
+    }
+  }
   const body = concat(chunks);
   const head = new Uint8Array(12);
   head.set(b.subarray(0, 12));
@@ -679,7 +727,7 @@ export class PhotoService {
     if (!/^[a-f0-9]{32}$/.test(batchId)) throw new Error("bad photo batch id");
     const rawHash = photoSha256Hex(input);
     const cleanHash = photoSha256Hex(bytes);
-    const plainHash = type === "image/jpeg" ? photoSha256Hex(stripMetadata(input, type, false)) : cleanHash;
+    const plainHash = photoSha256Hex(stripMetadata(input, type, false));
     const hashBanned = async (tx?: SQL): Promise<boolean> => {
       if (!this.o.meta.isBannedMediaHash) return false;
       if (await this.o.meta.isBannedMediaHash(cleanHash, tx)) return true;
