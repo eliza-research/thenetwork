@@ -261,6 +261,33 @@ export async function memberCommandOwner(tx: SQL, accounts: Pick<Accounts, "acti
 
 const DEALBREAKER_STOPWORDS_RE = /^(?:stop|unsubscribe|cancel|leave|pause|skip|no|nope|nah|nothing|none|texts?|messages?|joining|join)$/i;
 
+const NON_TERMINAL_ABBREV_RE =
+  /(?:^|[\s(])(?:(?:[a-z]\.){1,3}[a-z]|eg|ie|vs|v|mr|mrs|ms|dr|prof|sr|jr|st|approx|min|max|hrs|hr|yrs|yr|no|fig|dept|est|inc|ltd|co)$/i;
+
+const DEALBREAKER_POSITIVE_CLAUSE_RE =
+  /,?\s+(?:(?:but|however|though)\s+(?:i|we)|and\s+(?:i(?:'m|'d|'ll|'ve|\s+(?:am|love|like|enjoy|prefer|want|need|do|live|work))|we(?:'re|\s+(?:are|love|like|enjoy|prefer|want))))\b|\r?\n\s*(?:i(?:'m|'d|'ll|'ve|\s+(?:am|love|like|enjoy|prefer|want|need|do|live|work|hope|look(?:ing)?))|we(?:'re|\s+(?:are|love|like|enjoy|prefer|want|hope|look(?:ing)?)))\b/i;
+
+function truncateAtSentenceBoundary(text: string): string {
+  const re = /([.!?]+)(?=\s+|$)/g;
+  for (const m of text.matchAll(re)) {
+    const punct = m[1]!;
+    const idx = m.index!;
+    if (punct.includes("!") || punct.includes("?")) {
+      return text.slice(0, idx);
+    }
+    if (punct === ".") {
+      const before = text.slice(0, idx);
+      if (NON_TERMINAL_ABBREV_RE.test(before)) continue;
+      if (/(?:^|[\s(])etc$/i.test(before)) {
+        const after = text.slice(idx + 1).trimStart();
+        if (!/^[A-Z]/.test(after)) continue;
+      }
+    }
+    return text.slice(0, idx);
+  }
+  return text;
+}
+
 /**
  * Extracts explicit member-stated dealbreakers / "what I don't want" phrases without ever firing on
  * ordinary opt-out, probe-decline, or consent-refusal messages ("no", "STOP", "I don't want to join").
@@ -269,22 +296,19 @@ export function extractMemberDealbreakers(text: string): string[] {
   const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").trim();
   if (!normalized || normalized.length > 420 || /[?？]\s*$/.test(normalized)) return [];
   const match =
-    /(?:^|[.;!\n]\s*)(?:my\s+)?deal[\s-]?breakers?(?:\s+(?:are|is))?\s*[:—–-]?\s+(.+)/i.exec(normalized)
-    ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
-    ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+(.+)/i.exec(normalized);
+    /(?:^|[.;!\n]\s*)(?:my\s+)?deal[\s-]?breakers?(?:\s+(?:are|is))?\s*[:—–-]?\s+([\s\S]+)/i.exec(normalized)
+    ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+([\s\S]+)/i.exec(normalized)
+    ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+([\s\S]+)/i.exec(normalized);
   if (!match?.[1]) return [];
   // "Dealbreakers: none, smokers are fine" states there are none; the rest is
   // explanation, not a list to save as boundaries.
   if (/^\s*(?:none(?:\s+(?:at all|really))?|nothing|no|nah|nope|not really)\s*(?:[,;.!\u2014\u2013-]|$)/i.test(match[1])) return [];
-  // The list ends at a sentence boundary or where a contrast/positive clause about
-  // the member begins: "dealbreakers: smoking. I love hiking" and "dealbreakers:
-  // smokers, and I love dogs" must not save the member's positive preferences as
-  // dealbreakers. A bare "anything but smokers" has no pronoun clause after "but",
-  // so it is left untouched.
-  const firstSentence = match[1].split(/[.!?]+(?:\s+|$)|\n/)[0] ?? "";
-  const listText = firstSentence.split(
-    /,?\s+(?:(?:but|however|though)\s+(?:i|we)|and\s+(?:i(?:'m|'d|'ll|'ve|\s+(?:am|love|like|enjoy|prefer|want|need|do|live|work))|we(?:'re|\s+(?:are|love|like|enjoy|prefer|want))))\b/i,
-  )[0] ?? "";
+  // The list ends at a sentence boundary (skipping abbreviations like "e.g." and
+  // decimals like "2.5") or where a contrast/positive clause about the member begins.
+  // Newline-separated lists are preserved unless a line starts a positive clause.
+  // A bare "anything but smokers" has no pronoun clause after "but", so it is left untouched.
+  const firstSentence = truncateAtSentenceBoundary(match[1]);
+  const listText = firstSentence.split(DEALBREAKER_POSITIVE_CLAUSE_RE)[0] ?? "";
   const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
@@ -293,6 +317,7 @@ export function extractMemberDealbreakers(text: string): string[] {
   const out: string[] = [];
   for (const part of rawList) {
     const clean = part
+      .replace(/^[-•*]\s+/, "")
       .replace(/^(?:any|anyone\s+who\s+is|people\s+who\s+are)\s+/i, "")
       .replace(/[.!?]+$/g, "")
       .replace(/\s+/g, " ")
