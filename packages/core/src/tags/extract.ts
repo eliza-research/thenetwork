@@ -57,18 +57,18 @@ function buildAliasTrie(): TrieNode {
 const ALIAS_TRIE = buildAliasTrie();
 
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
-const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|dislike|dislikes|avoid|avoids|avoiding|allergic\s+to|without|mustn'?t|hard\s+no|deal[\s-]?breakers?|skip|skips|skipping|pass\s+on|stay\s+away\s+from|non[\s-]?starters?|turn[\s-]?offs?|sick\s+of|tired\s+of|done\s+with|zero\s+interest\s+in)\b/i;
-const SELF_AVOIDANCE_CANCEL_RE = /\b(?:not|no\s+longer|never|isn'?t|aren'?t|don'?t|do\s+not|doesn'?t)\b/i;
-const DEALBREAKER_CLAUSE_PREFIX_RE = /^\s*(?:my\s+)?(?:deal[\s-]?breakers?|hard\s+nos?|non[\s-]?starters?|turn[\s-]?offs?|what\s+i\s+(?:definitely\s+)?don'?t\s+want|things?\s+i\s+(?:definitely\s+)?don'?t\s+want)\s*[:—–-]/i;
-const POSITIVE_RESTART_RE = /\b(?:and|&)\s+(?:(?:i|we)(?:'m|'ve|'d|\s+am|\s+are)?\s+)?(?:(?:really|also|actually|super)\s+)?(?:love|loves|like|likes|enjoy|enjoys|into|want|wants|prefer|prefers|looking\s+for|seeking)\b/i;
-const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
+const NEGATION_RE = /\b(?:no|not|never|don['’]?t|dont|doesn['’]?t|cannot|can['’]?t|cant|won['’]?t|hate|hates|dislike|dislikes|avoid|avoids|avoiding|allergic\s+to|without|mustn['’]?t|hard\s+no|deal[\s-]?breakers?|skip|skips|skipping|pass\s+on|stay\s+away\s+from|non[\s-]?starters?|turn[\s-]?offs?|sick\s+of|tired\s+of|done\s+with|zero\s+interest\s+in)\b/i;
+const SELF_AVOIDANCE_CANCEL_RE = /\b(?:not|no\s+longer|never|isn['’]?t|aren['’]?t|don['’]?t|do\s+not|doesn['’]?t)\b/i;
+const DEALBREAKER_CLAUSE_PREFIX_RE = /^\s*(?:my\s+)?(?:deal[\s-]?breakers?|hard\s+nos?|non[\s-]?starters?|turn[\s-]?offs?|what\s+i\s+(?:definitely\s+)?don['’]?t\s+want|things?\s+i\s+(?:definitely\s+)?don['’]?t\s+want)\s*[:—–-]/i;
+const POSITIVE_RESTART_RE = /\b(?:and|&)\s+(?:(?:i|we)(?:['’]m|['’]ve|['’]d|\s+am|\s+are)?\s+)?(?:(?:really|also|actually|super)\s+)?(?:love|loves|like|likes|enjoy|enjoys|into|want|wants|prefer|prefers|looking\s+for|seeking)\b/i;
+const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can['’]?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
-const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
+const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don['’]?t|do not|doesn['’]?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
