@@ -3736,6 +3736,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     return pendingReportHold(this.reports, id, reporterId => this.trust.level(reporterId) === "hold");
   }
 
+  /** True when the member has an account restriction, opt-out, trust hold, or pending report hold. */
+  isMemberHeld(id: MemberId): boolean {
+    const m = this.members.get(id);
+    return !!m?.account || !!m?.optedOut || this.trust.level(id) === "hold" || this.reportHeld(id);
+  }
+
   reportRestrictionsForLeave(id: MemberId, ordinaryLeave: boolean): string[] {
     const member = this.members.get(id);
     const reportedMinor = member?.minorSignal === true && member.minorReported === true;

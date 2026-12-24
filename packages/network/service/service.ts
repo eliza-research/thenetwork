@@ -3265,6 +3265,35 @@ export class NetworkService implements RuntimeHost {
     return body.split(` (${address})`).join("").split(address).join(" ").replace(/\s+/g, " ").trim().slice(0, networkTextSummaryLimit) || "An update from the Network.";
   }
 
+  private async updatesReaderBlockedIn(tx: SQL, personId: string, app: AppId): Promise<boolean> {
+    const accounts = this.accountsFor(tx);
+    const [person] = await tx<{ id: string }[]>`select id from platform.people where id=${personId}::uuid and deleted_at is null`;
+    if (!person) return true;
+    const [membership] = await tx<{ member_id: string; state: string; review: string | null }[]>`
+      select member_id, state, review from platform.memberships where person_id=${personId}::uuid and app_id=${app}`;
+    if (!membership || membership.state === "removed" || membership.state === "invited" || membership.review !== null) return true;
+    const [member] = await tx<{ id: string }[]>`
+      select id from network.members where app_id=${app} and id=${membership.member_id}
+        and person_id=${personId}::uuid and account_status='active' and not opted_out`;
+    if (!member) return true;
+    const phones = await tx<{ e164: string; hold: string | null }[]>`
+      select e164, hold from platform.phone_identities where person_id=${personId}::uuid`;
+    if (!phones.length) return true;
+    for (const phone of phones) {
+      if (phone.hold !== null) return true;
+      if (await accounts.store.isBanned(this.phoneKey(phone.e164), personId)) return true;
+      if (resolveConsent(await accounts.store.lastConsent(phone.e164, app)) === "opted_out") return true;
+    }
+    if (await accounts.hasActiveSafetyHoldOrQuarantine(personId).catch(() => true)) return true;
+    return false;
+  }
+
+  private async memberTrustOrReportHeld(app: AppId, memberId: string): Promise<boolean> {
+    const rt = await this.runtimeOfMember(app, memberId);
+    if (!rt) return true;
+    return rt.readState(n => n.isMemberHeld(memberId as MemberId));
+  }
+
   async updatesFor(
     personId: string,
     app: AppId,
@@ -3273,10 +3302,17 @@ export class NetworkService implements RuntimeHost {
     passesLeakGate: (summary: string) => boolean,
     feedback?: ExternalFeedbackInput,
   ): Promise<PublicUpdate[]> {
+    const m = await this.people.getMembership(personId, app);
+    if (!m || m.state === "removed" || m.state === "invited" || m.review !== null) return [];
+    const blocked = await this.sql.begin(async tx => {
+      await tx`select set_config('app.app_id',${app},true)`;
+      return this.updatesReaderBlockedIn(tx, personId, app);
+    });
+    if (blocked || await this.memberTrustOrReportHeld(app, m.memberId)) return [];
     if (feedback && feedback.recId && feedback.action) {
-      const m = await this.people.getMembership(personId, app);
-      const rt = m && await this.runtimeOfMember(app, m.memberId);
-      if (m && rt) {
+      const rt = await this.runtimeOfMember(app, m.memberId);
+      const minorSignal = await this.people.minorSignalOpen(personId).catch(() => true);
+      if (rt && !minorSignal) {
         const phoneHashes = await this.people.phoneHashesOf(personId).catch(() => []);
         const standing = await this.people.ageStanding(personId, phoneHashes[0] ?? null);
         const age = effectiveAgeAt(standing, this.clock.now()) ?? 0;
@@ -3321,6 +3357,9 @@ export class NetworkService implements RuntimeHost {
 
   private async inboxUpdateOutcomes(tx: SQL, personId: string, app: AppId, items: InboxItem[], passesLeakGate: (summary: string) => boolean): Promise<Map<string, ConnectorUpdateOutcome>> {
     if (!items.length) return new Map();
+    if (await this.updatesReaderBlockedIn(tx, personId, app)) {
+      return new Map(items.map(item => [item.id, "InboxUpdateWithheld"]));
+    }
     const now = this.clock.now();
     await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
     const subjects = items.map(item => {
@@ -3340,12 +3379,22 @@ export class NetworkService implements RuntimeHost {
         and exists (select 1 from network.members member where member.app_id=${app} and member.id=message.member_id and member.person_id=${personId}::uuid)
       left join network.opportunities opportunity on opportunity.app_id=${app}
         and opportunity.id=coalesce(subject.opportunity_id, message.opportunity_id, subject.subject_id)`;
-    const [reader] = await tx<AgeRow[]>`select a.age as matching_age, ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing, ${birthColumns(tx)}
+    const [reader] = await tx<(AgeRow & { age_check_failed: boolean; age_fail_facet: boolean })[]>`select a.age as matching_age, a.age_check_failed,
+      (exists (
+        select 1 from network.facets f
+        join network.members fm on fm.app_id=f.app_id and fm.id=f.member_id
+        where fm.person_id=${personId}::uuid and f.status='confirmed' and 'verify:age:fail'=any(f.tags)
+      ) or exists (
+        select 1 from platform.age_check_carryovers c
+        where c.person_id=${personId}::uuid
+      )) as age_fail_facet,
+      ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing, ${birthColumns(tx)}
       from network.members m
       join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
       left join platform.people p on p.id=m.person_id
       where m.app_id=${app} and m.person_id=${personId}::uuid`;
-    const readerMatchable = !!reader && canBeMatched(effectiveAgeOf(reader, now));
+    const minorSignal = await this.accountsFor(tx).store.minorSignalOpen(personId).catch(() => true);
+    const readerMatchable = !!reader && !minorSignal && !reader.age_check_failed && !reader.age_fail_facet && canBeMatched(effectiveAgeOf(reader, now));
     const teen = new Map<string, { status: StoredTeenStatus; minor: boolean }>();
     for (const id of new Set(rows.map(row => row.opportunity_id).filter((x): x is string => !!x))) {
       const roster = await tx<{ member_id: string }[]>`select distinct member_id from network.participations where app_id=${app} and opportunity_id=${id} order by member_id`;
@@ -8997,7 +9046,15 @@ export class NetworkService implements RuntimeHost {
     if (!original || original.response?.outcome !== "open" || original.response.app !== app || original.response.memberId !== memberId) return json({error:"turn_scope_invalid",retryable:false},403);
     const who = await this.accounts.byPhoneHash(original.sender_hash), rt = await this.runtimeOfMember(app, memberId);
     if (!who || !rt) return json({error:"membership_unavailable",retryable:false},403);
-    const authorized = async () => (await this.accounts.activeMembership(rt.app,{e164:who.e164,personId:who.person.id}))?.membership.memberId === memberId;
+    const authorized = async (tx?: SQL) => {
+      if ((await this.accounts.activeMembership(rt.app,{e164:who.e164,personId:who.person.id}))?.membership.memberId !== memberId) return false;
+      if (path === UPDATES_PATH) {
+        const accounts = tx ? this.accountsFor(tx) : this.accounts;
+        if (await accounts.hasActiveSafetyHoldOrQuarantine(who.person.id).catch(() => true)) return false;
+        if (await this.memberTrustOrReportHeld(app, memberId)) return false;
+      }
+      return true;
+    };
     if (!await authorized()) return json({error:"membership_unavailable",retryable:false},403);
     if (path === UPDATES_PATH && !this.notify) return json({error:"canonical_updates_unavailable",retryable:false},503);
     const id = createHash("sha256").update(JSON.stringify([turnId,path,key])).digest("hex"), digest = createHash("sha256").update(raw).digest("hex");
@@ -9008,7 +9065,7 @@ export class NetworkService implements RuntimeHost {
       await tx`select id from network.members where app_id=${app} and id=${memberId} for update`;
       const [turn] = await tx`select status,response,sender_hash,action_receipts,network_authority from platform.inbound where id=${turnId} for update`;
       if (!turn || turn.status !== "done" || turn.sender_hash !== original.sender_hash || turn.response?.outcome !== "open"
-        || turn.response.app !== app || turn.response.memberId !== memberId || !await authorized()) throw new Error("Original turn authority changed");
+        || turn.response.app !== app || turn.response.memberId !== memberId || !await authorized(tx)) throw new Error("Original turn authority changed");
       this.assertLockedRoute(turn.network_authority);
       return turn;
     };
