@@ -7121,7 +7121,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.status.set(m.id, "dropped");
     this.meetups.removeMember(m.id, o.id);
     this.counters.bookedCancelled++;
-    if (!minorClose && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
+    if (!minorClose && (ack || m.optedOut || m.account === "paused") && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
       const leadMs = o.meetingAt - now;
       if (leadMs < 4 * HOUR) {
         this.projectReliability(m, "late_cancel_4h");
