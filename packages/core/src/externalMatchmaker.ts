@@ -784,11 +784,31 @@ export class ExternalProspectCache {
     if (!t) return false;
     if (t.permanent) return true;
     if (nowMs !== undefined && t.suppressUntilMs !== undefined && nowMs >= t.suppressUntilMs) {
-      this.tombstones.delete(t.dedupeHash);
-      if (t.phoneHash && this.phoneTombstones.get(t.phoneHash)?.dedupeHash === t.dedupeHash) {
-        this.phoneTombstones.delete(t.phoneHash);
+      // This entry expired, but a stronger tombstone for the same person may
+      // survive in either index (e.g. a permanent phone tombstone written
+      // under another dedupe hash). Clean up only the expired stored
+      // entries, then answer from whatever survives instead of returning
+      // false unconditionally.
+      let surviving = false;
+      const storedDedupe = this.tombstones.get(t.dedupeHash);
+      if (storedDedupe) {
+        if (!storedDedupe.permanent && storedDedupe.suppressUntilMs !== undefined && nowMs >= storedDedupe.suppressUntilMs) {
+          this.tombstones.delete(t.dedupeHash);
+        } else {
+          surviving = true;
+        }
       }
-      return false;
+      if (t.phoneHash) {
+        const storedPhone = this.phoneTombstones.get(t.phoneHash);
+        if (storedPhone) {
+          if (!storedPhone.permanent && storedPhone.suppressUntilMs !== undefined && nowMs >= storedPhone.suppressUntilMs) {
+            this.phoneTombstones.delete(t.phoneHash);
+          } else {
+            surviving = true;
+          }
+        }
+      }
+      return surviving;
     }
     return true;
   }
@@ -1002,8 +1022,11 @@ export class ExternalProspectCache {
     for (const [dedupeHash, tombstone] of this.tombstones) {
       if (!tombstone.permanent && tombstone.suppressUntilMs !== undefined && nowMs >= tombstone.suppressUntilMs) {
         this.tombstones.delete(dedupeHash);
-        if (tombstone.phoneHash && this.phoneTombstones.get(tombstone.phoneHash)?.dedupeHash === dedupeHash) {
-          this.phoneTombstones.delete(tombstone.phoneHash);
+        if (tombstone.phoneHash) {
+          const storedPhone = this.phoneTombstones.get(tombstone.phoneHash);
+          if (storedPhone && !storedPhone.permanent && storedPhone.suppressUntilMs !== undefined && nowMs >= storedPhone.suppressUntilMs) {
+            this.phoneTombstones.delete(tombstone.phoneHash);
+          }
         }
       }
     }
