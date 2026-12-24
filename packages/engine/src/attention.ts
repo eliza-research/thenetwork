@@ -366,7 +366,16 @@ export function learnSendProfile(replies: readonly number[], tz: string, now: nu
   const T = cfg.sendTime;
   const slotOf = (h: number) => T.slots.findIndex(sl => h >= sl.start && h < sl.end);
   const def = slotOf(T.defaultHour);
-  const okHour = (h: number) => !quietHours || Array.from({ length: Math.max(1, T.minOpenHours) }, (_, i) => (h + i) % 24).every(x => !withinQuietHours(x, ...quietHours));
+  const okHour = (h: number) => {
+    if (!quietHours) return true;
+    const [qs, qe] = quietHours;
+    if (qs === qe || T.minOpenHours <= 0) return true;
+    if (T.minOpenHours >= 24) return false;
+    const quiet: [number, number][] = qs < qe ? [[qs, qe]] : [[qs, 24], [0, qe]];
+    const start = ((h % 24) + 24) % 24, end = start + T.minOpenHours;
+    const open: [number, number][] = end <= 24 ? [[start, end]] : [[start, 24], [0, end - 24]];
+    return !open.some(([a, b]) => quiet.some(([c, d]) => a < d && c < b));
+  };
   const learn = (weekend: boolean) => {
     const w = T.slots.map(() => 0);
     let n = 0;
