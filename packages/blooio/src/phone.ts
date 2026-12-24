@@ -27,7 +27,10 @@ export function toE164(raw: string): string | null {
   if (plus) out = `+${digits}`;
   else if (digits.length === 10) out = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) out = `+${digits}`;
-  else out = `+${digits}`;
+  // A bare international number carries a country code plus a subscriber number; anything
+  // shorter than 11 digits that is not a NANP form is a local/short number, not a country.
+  else if (digits.length >= 11) out = `+${digits}`;
+  else return null;
   return E164.test(out) ? out : null;
 }
 
