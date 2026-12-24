@@ -1581,6 +1581,311 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Cree (Plains Cree, nêhiyawêwin, the
+// Algonquian language of the nêhiyawak)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so "mistahi
+// miywâsin", "pîkiskwêwin miywâsin",
+// "nipîkiskâtin", "mistahi nitâhkosin",
+// "kika-wâpamitin kîhtwâm" and "ana
+// namoya kika-wâpamitin kîhtwâm" land in
+// the same positive / negative / again /
+// decline states as their English forms.
+// The text is NFC normalized first and
+// runs of whitespace collapse to one
+// space, so a double-spaced decline
+// still declines, while the space inside
+// a two-word name is kept. The
+// circumflex long vowels of the standard
+// Roman orthography are read as written
+// (tânisi, kinanâskomitin, miywâsin), as
+// in the standard spelling.
+// Forms are checked against Wolvengrey,
+// nêhiyawêwin: itwêwina / Cree: Words
+// (the itwêwina online Plains Cree
+// dictionary, Alberta Language
+// Technology Lab), Okimāsis, Cree:
+// Language of the Plains, the Online
+// Cree Dictionary (nehiyaw masinahikan)
+// and Omniglot's Plains Cree phrases:
+// tânisi hello / how are you, tawâw
+// welcome, kinanâskomitin I thank you,
+// hay hay thank you, miywâsin it is good
+// / nice, miywâsiw she / he is good,
+// mistahi very / much, iskwêw woman,
+// nimiywêyihtên I am glad / I like it
+// (nimiywêyihtên ka-kî-nakiskâtân,
+// pleased to meet you), kisâkihitin I
+// love you, pîkiskwêwin speech /
+// talking, nipîkiskâtin I am sad,
+// nitâhkosin I am sick, apisîsiw she /
+// he is small, apisîs a little,
+// nêhiyawêwin the Cree language,
+// pahkwêsikan bannock / bread, pîsim sun
+// / moon, wâpakonîw flower, wâskahikan
+// house, nikâwiy my mother, nôhtâwiy my
+// father, kîkisêpâ morning, mwêstas
+// later (parting), ekosi mâka that's it
+// (parting), kika-wâpamitin I will see
+// you, kîhtwâm again, namoya no / not,
+// namoya ninisitohtên I do not
+// understand, mâka but.
+// Grammar is Cree's own and differs from
+// Ojibwe aapiji preposed / gaawiin plus
+// negative verb suffix (-zinoon / -sii)
+// / giga-waabamin miinawaa, Lakota líla
+// wašté / šni postposed / tókša akhé
+// waŋčhíŋyaŋkiŋ kte, Navajo ayóo nizhóní
+// / doo ... da frame / nááná nisin,
+// Hausa mai kyau sosai / ba ... ba frame
+// / sake preposed, Igbo oma nke ukwuu /
+// -ghi suffix / ozo postposed, Yoruba
+// dara pupo / ko preposed / tun
+// preposed, Tongan lelei aupito / oku
+// ikai ke / e toe hau and Samoan matua /
+// e le / toe feiloai: the intensifier
+// "mistahi" (very) stands BEFORE the
+// verb ("mistahi miywâsin", very good;
+// "iskwêw mistahi miywâsiw"), gladness
+// is the inflected verb "nimiywêyihtên"
+// (I am glad) and liking the counterpart
+// is the direct form "kisâkihitin" (I
+// love you, with the ki- ... -itin
+// person marking that also gives
+// "kinanâskomitin", I thank you),
+// sickness is "nitâhkosin" (I am sick),
+// negation is the particle "namoya"
+// BEFORE an unchanged independent-order
+// verb, with no negative suffix on the
+// verb itself ("namoya miywâsin", it is
+// not good; "iskwêw namoya miywâsiw",
+// the woman is not good; "namoya
+// kisâkihitin", I do not love you), a
+// sad heart is "nipîkiskâtin" (I am
+// sad), refusal is the negated want
+// "mistahi namoya ninôhtê-pîkiskwân" (I
+// really do not want to talk, from the
+// preverb "nôhtê-", want to, and
+// "pîkiskwân", I speak), the hedge is
+// "namoya ninisitohtên" (I do not
+// understand), and a repeat is the
+// future direct form plus "kîhtwâm"
+// (again) standing AFTER it, "kika-
+// wâpamitin kîhtwâm" (I will see you
+// again), or "kîhtwâm ninôhtê-pîkiskwân"
+// (again I want to talk), so a repeat is
+// "ana kika-wâpamitin kîhtwâm" (Ana, I
+// will see you again) or "ana kîhtwâm
+// ninôhtê-pîkiskwân" (Ana, again I want
+// to talk), and a decline negates the
+// future verb: "ana namoya kika-
+// wâpamitin kîhtwâm" (Ana, I will not
+// see you again) / "ana namoya kîhtwâm
+// ninôhtê-pîkiskwân", goodbye is
+// "mwêstas" (later, alone) or "ekosi
+// mâka" (that's it), "nimiywêyihtên ka-
+// kî-nakiskâtân" (pleased to meet you --
+// guarded first, so it is a greeting,
+// not praise), "kinanâskomitin, mwêstas"
+// thanks and goodbye, the hellos
+// "tânisi" / "tawâw" are guarded, and
+// the clause linker is "mâka" (but), so
+// a captured name is one or two full
+// Unicode tokens, matched literally and
+// only that name: "jose" is never read
+// as "miywâsin" (good), declining
+// "robin" never declines "rob", and an
+// internal hyphen is part of the name,
+// so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: goodbye ("mwêstas"
+// alone is goodbye, not a repeat;
+// "kinanâskomitin, mwêstas" is thanks
+// and goodbye), the hello, a hedge
+// ("namoya ninisitohtên, kika-wâpamitin
+// kîhtwâm", I do not understand) and a
+// negated negative ("namoya
+// nipîkiskâtin", "namoya apisîsiw") stay
+// unread, matching the English readers;
+// a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes
+// its repeat cue for a named counterpart
+// exactly as for an unnamed one, never
+// swallows a negated decline, and stops
+// at a clause boundary, so "namoya
+// ninisitohtên, mâka kika-wâpamitin
+// kîhtwâm" still reads as a yes. A
+// negated meet-again, with any refusal
+// shape ("namoya kika-wâpamitin
+// kîhtwâm", "iskwêw namoya kîhtwâm
+// ninôhtê-pîkiskwân", "mistahi namoya
+// ninôhtê-pîkiskwân"), is a decline,
+// never an again, and is matched before
+// the generic fallback, so praise plus
+// refusal still declines and declining
+// ana never declines marko. Praise and
+// dislike stay anchored to the meeting
+// or the person, and the unrelated-
+// subject guard runs before any generic
+// reading: the language as subject with
+// a feedback verb ("nêhiyawêwin
+// miywâsin" / "nêhiyawêwin namoya
+// miywâsin", "pahkwêsikan miywâsin") is
+// not counterpart sentiment, and neither
+// are bannock ("pahkwêsikan"), the sun
+// ("pîsim"), a flower ("wâpakonîw"), a
+// house ("wâskahikan", "iskwêw
+// pahkwêsikan wâskahikan miywâsin") or
+// its people, the morning ("kîkisêpâ
+// miywâsin"), and the language or a
+// parent ("nikâwiy namoya kika-wâpamitin
+// kîhtwâm", kin "nikâwiy" my mother and
+// "nôhtâwiy" my father, or the
+// affirmative "nikâwiy kika-wâpamitin
+// kîhtwâm") never flips the counterpart
+// on file. Chemistry praise
+// ("nimiywêyihtên", glad) rewrites to
+// "really enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Cree marker is
+// left untouched. Word boundaries are
+// Unicode lookarounds, since the ASCII
+// boundary never fires around accented
+// letters.
+const CRE_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:cree|nêhiyawêwin|kinanâskomitin, mwêstas|kîkisêpâ miywâsin|nimiywêyihtên ka-kî-nakiskâtân|kika-wâpamitin kîhtwâm|namoya ninisitohtên|namoya nimiywêyihtên|namoya kisâkihitin|nimiywêyihtên|kisâkihitin|mistahi nitâhkosin|namoya miywâsin|kîhtwâm ninôhtê-pîkiskwân|nipîkiskâtin|iskwêw|pahkwêsikan|wâpakonîw|wâskahikan|apisîsiw|miywâsin|miywâsiw|mistahi|pîkiskwêwin|kinanâskomitin|nitâhkosin|namoya|kîhtwâm|tânisi|tawâw)(?![\p{L}\p{M}])/u;
+const CRE_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const CRE_NAME_STOP = String.raw`(?:nikâwiy|nôhtâwiy|nêhiyawêwin|pahkwêsikan|pîsim|wâpakonîw|wâskahikan|kika-wâpamitin|kîhtwâm|mâka|namoya|ninôhtê-pîkiskwân|pîkiskwêwin|iskwêw|mistahi|miywâsin|miywâsiw|nimiywêyihtên|kisâkihitin|nipîkiskâtin|apisîsiw|apisîs|nitâhkosin|kinanâskomitin|tânisi|tawâw|kîkisêpâ|mwêstas|ka-kî-nakiskâtân|ekosi|hay)`;
+const CRE_NAME = String.raw`(?<name>(?!${CRE_NAME_STOP}(?![\p{L}\p{M}]))${CRE_WORD}(?: (?!${CRE_NAME_STOP}(?![\p{L}\p{M}]))${CRE_WORD})?)`;
+const CRE_GUARDED_NAME = String.raw`(?:(?!${CRE_NAME_STOP}(?![\p{L}\p{M}]))${CRE_WORD}(?: (?!${CRE_NAME_STOP}(?![\p{L}\p{M}]))${CRE_WORD})?)`;
+const CRE_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${CRE_NAME} namoya kika-wâpamitin kîhtwâm(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CRE_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${CRE_NAME} namoya kîhtwâm ninôhtê-pîkiskwân(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CRE_REPEAT_CUE = String.raw`(?:${CRE_GUARDED_NAME} kîhtwâm ninôhtê-pîkiskwân|${CRE_GUARDED_NAME} kika-wâpamitin kîhtwâm|iskwêw kîhtwâm ninôhtê-pîkiskwân|kika-wâpamitin kîhtwâm|kîhtwâm ninôhtê-pîkiskwân)`;
+const CRE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "kinanâskomitin,
+  // mwêstas" reads as "thanks again", which
+  // the again reader strips.
+  [/(?<![\p{L}\p{M}])kinanâskomitin, mwêstas(?![\p{L}\p{M}])/gu, "thanks again"],
+  // "nimiywêyihtên ka-kî-nakiskâtân" (pleased to meet
+  // you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])nimiywêyihtên ka-kî-nakiskâtân(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the negation it carries:
+  // "mistahi nitâhkosin" is very sick.
+  [/(?<![\p{L}\p{M}])(?:mistahi nitâhkosin|nitâhkosin)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The morning is not praise.
+  [/(?<![\p{L}\p{M}])kîkisêpâ miywâsin(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The hellos "tânisi" / "tawâw" are
+  // greetings, not praise.
+  [/(?<![\p{L}\p{M}])(?:tânisi|tawâw)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("mâka") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])namoya ninisitohtên,? ${CRE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CRE_REPEAT_CUE},? mâka namoya ninisitohtên(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:nikâwiy|nôhtâwiy) namoya kika-wâpamitin kîhtwâm(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nikâwiy|nôhtâwiy) kika-wâpamitin kîhtwâm(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nikâwiy|nôhtâwiy) namoya kîhtwâm ninôhtê-pîkiskwân(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nikâwiy|nôhtâwiy) kîhtwâm ninôhtê-pîkiskwân(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nêhiyawêwin namoya kika-wâpamitin kîhtwâm|nêhiyawêwin kika-wâpamitin kîhtwâm)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:wâpakonîw namoya kîhtwâm ninôhtê-pîkiskwân|wâpakonîw kîhtwâm ninôhtê-pîkiskwân)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])pîkiskwêwin namoya miywâsin(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])pîkiskwêwin (?:mistahi )?miywâsin(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language
+  // as subject with a feedback adjective
+  // ("nêhiyawêwin miywâsin" /
+  // "nêhiyawêwin namoya
+  // miywâsin", "pahkwêsikan
+  // miywâsin"), bread, the moon, a flower, a
+  // house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:nêhiyawêwin|wâpakonîw|pahkwêsikan|wâskahikan) (?:mistahi miywâsin|miywâsin|namoya miywâsin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:pîsim|pahkwêsikan|wâpakonîw) (?:mistahi miywâsiw|miywâsiw|namoya miywâsiw)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nêhiyawêwin|wâpakonîw|pahkwêsikan|wâskahikan) namoya miywâsin(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])iskwêw pahkwêsikan wâskahikan (?:mistahi miywâsin|miywâsin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])iskwêw pahkwêsikan wâskahikan namoya miywâsin(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the bread, language or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:pahkwêsikan|nêhiyawêwin|wâpakonîw) miywâsin(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:pahkwêsikan|nêhiyawêwin|wâpakonîw) namoya miywâsin(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])namoya nipîkiskâtin(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])namoya apisîsiw(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [CRE_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [CRE_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:iskwêw namoya kika-wâpamitin kîhtwâm|namoya kika-wâpamitin kîhtwâm)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:iskwêw namoya kîhtwâm ninôhtê-pîkiskwân|namoya kîhtwâm ninôhtê-pîkiskwân)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])namoya kika-wâpamitin kîhtwâm(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])namoya kîhtwâm ninôhtê-pîkiskwân(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mistahi namoya ninôhtê-pîkiskwân(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:mistahi nipîkiskâtin|nipîkiskâtin)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])iskwêw apisîsiw(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])namoya nimiywêyihtên(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])iskwêw namoya miywâsiw(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:namoya mistahi miywâsin|namoya miywâsin)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])namoya kisâkihitin(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning
+  // ("kîkisêpâ") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])apisîs miywâsin(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:mistahi nimiywêyihtên|nimiywêyihtên)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:mistahi kisâkihitin|kisâkihitin)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])iskwêw (?:mistahi miywâsiw|miywâsiw)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:iskwêw mistahi miywâsiw|mistahi miywâsin)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mistahi miywâsin|miywâsin)(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CRE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  // Goodbye / thanks alone, after every repeat
+  // and decline containing them has read.
+  [/(?<![\p{L}\p{M}])ekosi mâka(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])mwêstas(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])(?:kinanâskomitin|hay hay)(?![\p{L}\p{M}])/gu, "thanks"],
+];
+function creeFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!CRE_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(CRE_NAMED_DECLINE_SEE, keep);
+    out = out.replace(CRE_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of CRE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1901,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = creeFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1954,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = creeFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
