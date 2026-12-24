@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 const answer = (data: Record<string, unknown>) =>
-  vi.fn(async () => new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } }));
+  vi.fn(() => Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } })));
 
 describe("a photo day that does not exist is not moved to another day", () => {
   it("holdingDayShown leaves a nonexistent day as it is, and still formats a real leap day", () => {

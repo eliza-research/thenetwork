@@ -57,8 +57,8 @@ export function photoDayWellFormed(value: unknown): value is string {
   if (!match) return false;
   const [year, month, day] = match.slice(1).map(Number);
   const date = new Date(0);
-  date.setUTCFullYear(year!, month! - 1, day!);
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day;
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 const shareOf = (value: unknown): HoldingShare | undefined => {
@@ -185,7 +185,7 @@ export function holdingDayShown(addedOn: string): string {
   if (!photoDayWellFormed(addedOn)) return addedOn;
   const [year, month, day] = addedOn.split("-").map(Number);
   const date = new Date(0);
-  date.setUTCFullYear(year!, month! - 1, day!);
+  date.setUTCFullYear(year, month - 1, day);
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(date);
   const rest = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
   return `${weekday} ${rest}`;
