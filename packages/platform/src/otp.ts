@@ -17,7 +17,7 @@ import {
 } from "@thenetwork/core/rules/otpLimits";
 import type { AppId, AppInfo } from "./apps.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
-import { otpConfigProblems, otpCredential } from "./otp-config.ts";
+import { otpConfigProblems, otpCredential, otpProviderName } from "./otp-config.ts";
 import { isSyntheticPhone, keyedHash, maskPhone, safeEqual } from "./phone.ts";
 import type { PeopleStore } from "./store.ts";
 
@@ -77,7 +77,7 @@ export class TwilioVerifyProvider implements OtpProvider {
   private readonly useCustomFriendlyName: boolean;
   private readonly baseUrl: string;
   constructor(env: Env = process.env, private readonly fetchFn: typeof fetch = fetch, private readonly timeoutMs = 10_000) {
-    if (env.OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
+    if (otpProviderName(env) !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
     const sid = otpCredential(env.TWILIO_ACCOUNT_SID);
     const token = otpCredential(env.TWILIO_AUTH_TOKEN);
     const service = otpCredential(env.TWILIO_VERIFY_SERVICE_SID);
@@ -115,7 +115,7 @@ export class BlooioOtpProvider implements OtpProvider {
   private readonly client: BlooioClient;
   private readonly from: string;
   constructor(env: Env = process.env, options: Pick<BlooioClientOptions, "fetch" | "baseUrl" | "timeoutMs"> = {}) {
-    if (env.OTP_PROVIDER !== "blooio") throw new Error("BlooioOtpProvider needs OTP_PROVIDER=blooio");
+    if (otpProviderName(env) !== "blooio") throw new Error("BlooioOtpProvider needs OTP_PROVIDER=blooio");
     const problems = otpConfigProblems(env);
     if (problems.length) throw new Error(`BlooioOtpProvider needs ${problems.join(", ")}`);
     this.from = resolveSenderLine(env)!;
@@ -140,12 +140,13 @@ export class BlooioOtpProvider implements OtpProvider {
 /** Explicit provider selection. No retry or fallback to another provider. The console is dev-only. */
 export function otpProviderFromEnv(env: Env = process.env): OtpProvider {
   const fixedCode = devOtpCodeFromEnv(env);
-  if (fixedCode && env.OTP_PROVIDER && env.OTP_PROVIDER !== "dev_console") {
+  const provider = otpProviderName(env);
+  if (fixedCode && provider && provider !== "dev_console") {
     throw new Error("PLATFORM_DEV_OTP_CODE cannot be combined with a real OTP_PROVIDER");
   }
-  if (env.OTP_PROVIDER === "twilio") return new TwilioVerifyProvider(env);
-  if (env.OTP_PROVIDER === "blooio") return new BlooioOtpProvider(env);
-  if (env.OTP_PROVIDER && env.OTP_PROVIDER !== "dev_console") throw new Error("Unknown OTP_PROVIDER");
+  if (provider === "twilio") return new TwilioVerifyProvider(env);
+  if (provider === "blooio") return new BlooioOtpProvider(env);
+  if (provider && provider !== "dev_console") throw new Error("Unknown OTP_PROVIDER");
   return new DevConsoleProvider(env);
 }
 
