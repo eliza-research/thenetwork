@@ -122,6 +122,9 @@ const individualDepths = [
   [new RegExp(String.raw`(?:^|[.!;,\n])\s*(?:(?:(?:(?:he|she)(?:['’]?s| is)|(?:we|they)(?:['’]?re| are)) )?${likeFamily}|(?:i|we) ${knowInsideOut})[.!]*\s*$`, "i"), "well"],
 ] as const;
 
+const negatedAttainment =
+  /\b(?:(?:nowhere|not\s+anywhere)\s+(?:near|close\s+to)|(?:has|have)(?:n['’]t|\s+not)\s+(?:(?:even|quite|yet|really)\s+)?(?:been|hit|reached|passed|made\s+it\s+to)|yet\s+to\s+(?:reach|hit|pass|make\s+it\s+to))(?:\s+(?:even|quite))?\s*$/i;
+
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
@@ -140,6 +143,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const rest = text.slice(duration.index! + duration[0].length);
   const bound = /(?:(\bno|\bnot|n['’]t)\s+)?\b(?:(?:less|fewer)\s+than|(?:just\s+)?under|below|(?:shy|short)\s+of)(?:\s+a)?\s*$/i.exec(before);
   const lowered = bound ? !bound[1] : /\b(?:almost|nearly|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
+    || negatedAttainment.test(before)
     || (/^\s+yet\b/i.test(rest) && /(?:\bnot\b|n['’]t\b)[^.!?;,]*$/i.test(before));
   const wholeMonths = (total: number) => lowered ? Math.max(0, Math.ceil(total) - 1) : Math.floor(total);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
