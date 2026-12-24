@@ -49,5 +49,13 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
 
 export function ratingQuintiles(overall: ReadonlyMap<string, number>): Map<string, string> {
   const xs = [...overall.entries()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
-  return new Map(xs.map(([id], i) => [id, `q${biasRatingQuintile(i, xs.length)}`]));
+  const out = new Map<string, string>();
+  let rank = 0;
+  for (let i = 0; i < xs.length; i++) {
+    // Equal ratings are the same evidence, so they share the first tied rank's
+    // quintile instead of being split across groups by member id.
+    if (i > 0 && xs[i]![1] !== xs[i - 1]![1]) rank = i;
+    out.set(xs[i]![0], `q${biasRatingQuintile(rank, xs.length)}`);
+  }
+  return out;
 }
