@@ -554,6 +554,112 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
   });
 });
 
+describe("bar/cafe hybrid venues are recorded as bars, not ageMin-0 coffee shops", () => {
+  const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+  const query = { city: "nyc", lat: 40.72, lng: -73.99 };
+
+  test("GooglePlacesProvider: alcohol types win over cafe-like types; plain cafe unchanged, bar+restaurant stays alcohol-centric", async () => {
+    const google = new GooglePlacesProvider({
+      apiKey: "g-key",
+      fetchImpl: async () =>
+        Response.json({
+          places: [
+            { id: "p-bar-cafe", displayName: { text: "Bar Cafe" }, formattedAddress: "1 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["bar", "cafe", "coffee_shop"] },
+            { id: "p-brew-cafe", displayName: { text: "Brew Cafe" }, formattedAddress: "2 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["brewery", "cafe"] },
+            { id: "p-wine-cafe", displayName: { text: "Wine Cafe" }, formattedAddress: "3 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["wine_bar", "cafe"] },
+            { id: "p-club-cafe", displayName: { text: "Club Cafe" }, formattedAddress: "4 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["night_club", "cafe"] },
+            { id: "p-pub-cafe", displayName: { text: "Pub Cafe" }, formattedAddress: "5 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["pub", "cafe", "coffee_shop"] },
+            { id: "p-liquor-cafe", displayName: { text: "Liquor Cafe" }, formattedAddress: "6 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["liquor_store", "cafe"] },
+            { id: "p-plain-cafe", displayName: { text: "Plain Cafe" }, formattedAddress: "7 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["cafe"] },
+            { id: "p-bar-diner", displayName: { text: "Bar Diner" }, formattedAddress: "8 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["bar", "restaurant"] },
+            { id: "p-bar-rest-cafe", displayName: { text: "Bar Rest Cafe" }, formattedAddress: "9 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["bar", "restaurant", "cafe"] },
+            { id: "p-club-rest-cafe", displayName: { text: "Club Rest Cafe" }, formattedAddress: "10 Main St, New York, NY", location: { latitude: 40.72, longitude: -73.99 }, businessStatus: "OPERATIONAL", types: ["night_club", "restaurant", "cafe"] },
+          ],
+        }),
+    });
+    const venues = await google.searchVenues(query, nowMs);
+    expect(venues).toHaveLength(10);
+    const byId = new Map(venues.map(v => [v.id, v]));
+    const barCafe = byId.get("gplaces-p-bar-cafe")!;
+    expect(barCafe.category).toBe("cocktail_bar");
+    expect(barCafe.ageMin).toBe(21);
+    expect(barCafe.isBarOnly).toBe(true);
+    expect(barCafe.isAlcoholCentric).toBe(true);
+    const brewCafe = byId.get("gplaces-p-brew-cafe")!;
+    expect(brewCafe.category).toBe("brewery");
+    expect(brewCafe.ageMin).toBe(21);
+    const wineCafe = byId.get("gplaces-p-wine-cafe")!;
+    expect(wineCafe.category).toBe("wine_bar");
+    expect(wineCafe.ageMin).toBe(21);
+    const clubCafe = byId.get("gplaces-p-club-cafe")!;
+    expect(clubCafe.category).toBe("cocktail_bar");
+    expect(clubCafe.ageMin).toBe(21);
+    expect(clubCafe.isBarOnly).toBe(true);
+    const pubCafe = byId.get("gplaces-p-pub-cafe")!;
+    expect(pubCafe.category).toBe("cocktail_bar");
+    expect(pubCafe.ageMin).toBe(21);
+    expect(pubCafe.isBarOnly).toBe(true);
+    const liquorCafe = byId.get("gplaces-p-liquor-cafe")!;
+    expect(liquorCafe.category).toBe("cocktail_bar");
+    expect(liquorCafe.ageMin).toBe(21);
+    expect(liquorCafe.isBarOnly).toBe(true);
+    const plainCafe = byId.get("gplaces-p-plain-cafe")!;
+    expect(plainCafe.category).toBe("coffee_shop");
+    expect(plainCafe.ageMin).toBe(0);
+    const barDiner = byId.get("gplaces-p-bar-diner")!;
+    expect(barDiner.category).toBe("cocktail_bar");
+    expect(barDiner.ageMin).toBe(21);
+    expect(barDiner.isBarOnly).toBe(false);
+    expect(barDiner.alcoholOptional).toBe(true);
+    const barRestCafe = byId.get("gplaces-p-bar-rest-cafe")!;
+    expect(barRestCafe.category).toBe("cocktail_bar");
+    expect(barRestCafe.ageMin).toBe(21);
+    const clubRestCafe = byId.get("gplaces-p-club-rest-cafe")!;
+    expect(clubRestCafe.category).toBe("cocktail_bar");
+    expect(clubRestCafe.ageMin).toBe(21);
+  });
+
+  test("YelpFusionProvider: alcohol categories win over coffee/cafe; plain coffee unchanged, food_hall+bar stays alcohol-centric", async () => {
+    const yelp = new YelpFusionProvider({
+      apiKey: "y-key",
+      fetchImpl: async () =>
+        Response.json({
+          businesses: [
+            { id: "b-bar-cafe", name: "Bar Cafe", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "bars", title: "Bars" }, { alias: "cafes", title: "Cafes" }], location: { display_address: ["1 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-cocktail-coffee", name: "Cocktail Coffee", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "cocktailbars", title: "Cocktail Bars" }, { alias: "coffee", title: "Coffee & Tea" }], location: { display_address: ["2 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-pub-cafe", name: "Pub Cafe", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "pubs", title: "Pubs" }, { alias: "cafes", title: "Cafes" }], location: { display_address: ["3 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-dance-coffee", name: "Dance Coffee", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "danceclubs", title: "Dance Clubs" }, { alias: "coffee", title: "Coffee & Tea" }], location: { display_address: ["4 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-plain-coffee", name: "Plain Coffee", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "coffee", title: "Coffee & Tea" }], location: { display_address: ["5 Main St", "New York, NY"] }, rating: 4.5 },
+            { id: "b-foodhall-bar", name: "Food Hall Bar", is_closed: false, coordinates: { latitude: 40.72, longitude: -73.99 }, categories: [{ alias: "food_court", title: "Food Court" }, { alias: "bars", title: "Bars" }], location: { display_address: ["6 Main St", "New York, NY"] }, rating: 4.5 },
+          ],
+        }),
+    });
+    const venues = await yelp.searchVenues(query, nowMs);
+    expect(venues).toHaveLength(6);
+    const byId = new Map(venues.map(v => [v.id, v]));
+    const barCafe = byId.get("yelp-b-bar-cafe")!;
+    expect(barCafe.category).toBe("cocktail_bar");
+    expect(barCafe.ageMin).toBe(21);
+    expect(barCafe.isBarOnly).toBe(true);
+    const cocktailCoffee = byId.get("yelp-b-cocktail-coffee")!;
+    expect(cocktailCoffee.category).toBe("cocktail_bar");
+    expect(cocktailCoffee.ageMin).toBe(21);
+    const pubCafe = byId.get("yelp-b-pub-cafe")!;
+    expect(pubCafe.category).toBe("cocktail_bar");
+    expect(pubCafe.ageMin).toBe(21);
+    expect(pubCafe.isBarOnly).toBe(true);
+    const danceCoffee = byId.get("yelp-b-dance-coffee")!;
+    expect(danceCoffee.category).toBe("cocktail_bar");
+    expect(danceCoffee.ageMin).toBe(21);
+    const plainCoffee = byId.get("yelp-b-plain-coffee")!;
+    expect(plainCoffee.category).toBe("coffee_shop");
+    expect(plainCoffee.ageMin).toBe(0);
+    const foodhallBar = byId.get("yelp-b-foodhall-bar")!;
+    expect(foodhallBar.category).toBe("cocktail_bar");
+    expect(foodhallBar.ageMin).toBe(21);
+  });
+});
+
 describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero scraping)", () => {
   test("builds validated Resy and OpenTable deep-links from venue metadata and explicit slugs", () => {
     const nycStart = fromLocal(2026, 11, 20, 19, "America/New_York");
