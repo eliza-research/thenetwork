@@ -1209,7 +1209,11 @@ export class NetworkService implements RuntimeHost {
       where m.state = 'active'
         and m.review is null
         and p.deleted_at is null
-        and coalesce(p.lowest_age, 18) >= 18
+        and p.lowest_age >= 18
+        and not exists (
+          select 1 from platform.age_floor af
+          where p.phone_hash is not null and af.phone_hash = p.phone_hash and af.lowest_age < 18
+        )
         and not exists (
           select 1 from platform.bans b
           where b.person_id = p.id or (p.phone_hash is not null and b.phone_hash = p.phone_hash)
@@ -6540,13 +6544,13 @@ export class NetworkService implements RuntimeHost {
           return "handled" as const;
         }
       }
-      if (qaCmd) {
+      if (qaCmd && !reportReply && rt.app.id === "ntwrk" && !n.memberHeld(memberId)) {
         const e164 = normalizePhone(ev.from);
         const person = e164 && (await this.accounts.personFor(e164));
         const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
         const currentMember = n.memberList().find(m => m.id === memberId);
         const safetyProblem = own
-          ? await exchangeMemberSafetyProblem(this.sql, own.person.id)
+          ? await exchangeMemberSafetyProblem(this.sql, own.person.id, rt.app.id)
           : "safety_held";
         const safetyHeld = safetyProblem === "safety_held" || safetyProblem === "quarantined";
         if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut && !safetyHeld) {
@@ -6622,15 +6626,15 @@ export class NetworkService implements RuntimeHost {
           }
         }
       }
-      if (commandText && !ev.mediaUrls?.length && this.vouching.activeMode() === "soft_priority_vouch") {
-        const simpleInvite = n.consumeSimpleInviteTurn(memberId, ev.text);
+      if (commandText && !reportReply && !ev.mediaUrls?.length && this.vouching.activeMode() === "soft_priority_vouch" && !n.memberHeld(memberId)) {
+        const simpleInvite = n.matchSimpleInviteTurn(memberId, ev.text);
         if (simpleInvite.matched) {
           const e164 = normalizePhone(ev.from);
           const person = e164 && (await this.accounts.personFor(e164));
           const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
           const currentMember = n.memberList().find(m => m.id === memberId);
           const safetyProblem = own
-            ? await exchangeMemberSafetyProblem(this.sql, own.person.id)
+            ? await exchangeMemberSafetyProblem(this.sql, own.person.id, rt.app.id)
             : "safety_held";
           const safetyHeld = safetyProblem === "safety_held" || safetyProblem === "quarantined";
           if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut && !safetyHeld) {
@@ -6639,9 +6643,10 @@ export class NetworkService implements RuntimeHost {
             const adult = !minorSignal && canBeMatched(age);
             const minorNeedsNotice = !adult && currentMember?.minorScopeToldAt === undefined;
             if (!minorNeedsNotice) {
+              n.clearSimpleInviteState(memberId);
               const shareUrl = `https://${rt.app.domain}`;
               const body = !adult
-                ? "Personal invites and vouching are for adults 18+. Friends can still check out The Network on their own."
+                ? `Personal invites and vouching are for adults 18+. Friends can still check out ${rt.app.name} on their own.`
                 : simpleInvite.friendName
                   ? `Easy — just send ${simpleInvite.friendName} ${shareUrl} (or have them text this number), no invite code needed. Want to give them priority matching? Text "vouch" + their number anytime.`
                   : `No invite code or confirmation needed — just send your friend ${shareUrl} (or have them text this number). To vouch someone for priority matching, text "vouch" + their number anytime.`;
@@ -6653,14 +6658,14 @@ export class NetworkService implements RuntimeHost {
           }
         }
       }
-      const dealbreakers = commandText && !ev.mediaUrls?.length ? extractMemberDealbreakers(ev.text) : [];
-      if (dealbreakers.length > 0) {
+      const dealbreakers = commandText && !reportReply && !ev.mediaUrls?.length ? extractMemberDealbreakers(ev.text) : [];
+      if (dealbreakers.length > 0 && !n.memberHeld(memberId)) {
         const e164 = normalizePhone(ev.from);
         const person = e164 && (await this.accounts.personFor(e164));
         const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
         const currentMember = n.memberList().find(m => m.id === memberId);
         const safetyHeld = own
-          ? (await exchangeMemberSafetyProblem(this.sql, own.person.id)) !== undefined
+          ? (await exchangeMemberSafetyProblem(this.sql, own.person.id, rt.app.id)) !== undefined
             || (await this.people.minorSignalOpen(own.person.id))
           : true;
         if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut && !safetyHeld) {
@@ -6672,7 +6677,7 @@ export class NetworkService implements RuntimeHost {
               const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164 });
               if (!binding?.member) return;
               const txAge = await accounts.lowestAge(e164, binding.person);
-              const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id);
+              const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id, rt.app.id);
               const txBlocked = !canBeMatched(txAge)
                 || safetyProblem !== undefined
                 || (await accounts.store.minorSignalOpen(binding.person.id));
@@ -6707,8 +6712,15 @@ export class NetworkService implements RuntimeHost {
                 await tx`update platform.memberships set profile = ${nextProfile}::jsonb where app_id = ${row.app_id} and person_id = ${binding.person.id}::uuid and state = 'active' and review is null`;
               }
               for (const item of newlyAdded) {
-                await tx`insert into network.facets (app_id, id, member_id, kind, value, privacy_scope, provenance, source, tags)
-                  values (${rt.app.id}, ${`db_${randomUUID()}`}, ${memberId}, 'boundary', ${item}, 'matchable', 'said', 'chat', array['dealbreaker'])`;
+                await tx`savepoint sp_dealbreaker_facet`;
+                try {
+                  await tx`insert into network.facets (app_id, id, member_id, kind, value, privacy_scope, provenance, source, tags)
+                    values (${rt.app.id}, ${`db_${randomUUID()}`}, ${memberId}, 'boundary', ${item}, 'matchable', 'said', 'chat', array['dealbreaker'])`;
+                  await tx`release savepoint sp_dealbreaker_facet`;
+                } catch {
+                  await tx`rollback to savepoint sp_dealbreaker_facet`;
+                  await tx`release savepoint sp_dealbreaker_facet`;
+                }
               }
               const shown = dealbreakers.slice(0, 4).join(", ") + (dealbreakers.length > 4 ? ` (+${dealbreakers.length - 4} more)` : "");
               const body = `Noted — saved your dealbreakers (${shown}). I'll filter those out before suggesting anyone. Anything else you want or definitely don't want?`;
