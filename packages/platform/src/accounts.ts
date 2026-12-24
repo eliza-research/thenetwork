@@ -90,9 +90,15 @@ export function homeCityOf(value: unknown): City | undefined {
   if (!city) return undefined;
   if (isCity(city) && LAUNCH_CITIES.includes(city)) return city;
   const aliased = Object.hasOwn(HOME_CITY_ALIASES, city) ? HOME_CITY_ALIASES[city] : undefined;
-  if (aliased) return aliased;
-  const resolved = resolveCity(city);
-  return isCity(resolved) ? resolved : undefined;
+  return aliased;
+}
+
+function coarseCityOf(value: unknown): City | undefined {
+  const explicit = homeCityOf(value);
+  if (explicit) return explicit;
+  if (typeof value !== "string") return undefined;
+  const resolved = resolveCity(value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " "));
+  return isCity(resolved) && LAUNCH_CITIES.includes(resolved) ? resolved : undefined;
 }
 
 export interface HomeInput { homeCity: City; neighborhood?: string }
@@ -104,7 +110,7 @@ export function parseHome(body: Record<string, unknown>): HomeInput | undefined 
   if (!homeCity) return undefined;
   if (body.neighborhood === undefined) return { homeCity };
   if (typeof body.neighborhood !== "string" || !body.neighborhood.trim() || body.neighborhood.trim().length > 80) return undefined;
-  const neighborhood = body.neighborhood.trim(), coarse = homeCityOf(neighborhood);
+  const neighborhood = body.neighborhood.trim(), coarse = coarseCityOf(neighborhood);
   return coarse && coarse !== homeCity ? undefined : { homeCity, neighborhood };
 }
 
@@ -303,7 +309,7 @@ export function parseJoin(body: unknown): JoinInput | undefined {
   })) return undefined;
   const out: JoinInput = { firstName, ...reading, consent: { sms: true, ...(wording ? { wording } : {}), ...(version ? { version } : {}) } };
   if (b.neighborhood !== undefined) { const v = str(b.neighborhood, 80); if (!v) return undefined; out.neighborhood = v; }
-  const coarseHome = homeCityOf(out.neighborhood);
+  const coarseHome = coarseCityOf(out.neighborhood);
   const explicitHome = homeCityOf(b.homeCity);
   if (b.homeCity !== undefined && (!explicitHome || (coarseHome && coarseHome !== explicitHome))) return undefined;
   if (explicitHome || coarseHome) out.homeCity = explicitHome ?? coarseHome;
