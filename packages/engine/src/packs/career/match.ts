@@ -190,6 +190,9 @@ function hireIdfOf(w: World): TagIdfTable | undefined {
 function employerResponsivenessDelta(w: World, jobId: MemberId): number {
   const cache = worldScratch(w, "employerResponsiveness", () => {
     const stats = new Map<MemberId, { sent: number; answered: number }>();
+    // One application can leave several rows (a feedback row per member,
+    // `<opp>:fb:<member>`); count it once, answered if any row answers.
+    const applications = new Map<string, { seat: MemberId; answered: boolean }>();
     for (const r of w.interactions) {
       if (r.at > w.now || w.now - r.at > 60 * DAY) continue;
       const seat = r.participants.find(id => jobOf(w, id) !== null);
@@ -204,10 +207,17 @@ function employerResponsivenessDelta(w: World, jobId: MemberId): number {
         || r.outcome === "completed" || r.hireAcceptedAt !== undefined;
       const countsAsSent = candAccepted || empAnswered;
       if (!countsAsSent) continue;
+      const marker = r.id.indexOf(":fb:");
+      const key = `${seat}\0${cand}\0${r.opportunityId ?? (marker < 0 ? r.id : r.id.slice(0, marker))}`;
+      const seen = applications.get(key);
+      if (seen) seen.answered ||= empAnswered;
+      else applications.set(key, { seat, answered: empAnswered });
+    }
+    for (const { seat, answered } of applications.values()) {
       let cur = stats.get(seat);
       if (!cur) { cur = { sent: 0, answered: 0 }; stats.set(seat, cur); }
       cur.sent++;
-      if (empAnswered) cur.answered++;
+      if (answered) cur.answered++;
     }
     return stats;
   });
