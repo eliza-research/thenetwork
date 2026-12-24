@@ -10,7 +10,7 @@ import { SQL } from "@thenetwork/core/runtime/postgres";
 import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime/calendar-token";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, validAge, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type ParticipationState, type PersonaHealthStatus, type Preferences, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
@@ -160,7 +160,9 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, DOMAIN_IDS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, appForHost, DEFAULT_HOST_MAP, DEFAULT_SLA_HOURS, DEV_HOST_MAP, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, DOMAIN_IDS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { canMatchInApp } from "@thenetwork/platform/age";
+import { verifyProxyHeaders } from "@thenetwork/platform/proxy";
 import { ZIPS } from "../../engine/src/packs/love/zips.ts";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
@@ -4605,7 +4607,15 @@ export class NetworkService implements RuntimeHost {
       if (req.method !== "GET" && req.method !== "HEAD") {
         return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405, headers: { "cache-control": "private, no-store" } });
       }
-      return this.renderCalendarIcs(calMatch[1]!, this.clock.now());
+      const now = this.clock.now();
+      const host = await this.calendarRequestApp(req, now);
+      if (!host.allowed) {
+        return Response.json({ ok: false, error: "not_found" }, {
+          status: 404,
+          headers: { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" },
+        });
+      }
+      return this.renderCalendarIcs(calMatch[1]!, now, host.app);
     }
     return (await this.publicApi.fetch(req, server)) ?? Response.json({ ok: false, error: "not_found" }, { status: 404 });
   };
@@ -5499,7 +5509,26 @@ export class NetworkService implements RuntimeHost {
     return `${this.siteOrigin(app)}/cal/${token}.ics`;
   }
 
-  async renderCalendarIcs(token: string, now = this.clock.now()): Promise<Response> {
+  async calendarRequestApp(req: Request, now = this.clock.now()): Promise<{ allowed: true; app?: AppId } | { allowed: false }> {
+    const dev = this.env.PLATFORM_ENV !== "production";
+    const hostMap: Record<string, AppId> = { ...(this.apiOptions?.hostMap ?? (dev ? DEV_HOST_MAP : DEFAULT_HOST_MAP)) };
+    for (const [id, origin] of Object.entries(stagingSiteOrigins(this.env))) {
+      const app = id as AppId;
+      const stageHost = new URL(origin).host;
+      for (const [key, owner] of Object.entries(hostMap)) if (owner === app) delete hostMap[key];
+      hostMap[stageHost] = app;
+    }
+    const signed = await verifyProxyHeaders(req, this.env.PLATFORM_PROXY_SECRET, Math.floor(now / 1000));
+    const url = new URL(req.url);
+    const host = signed?.host ?? (this.apiOptions?.trustForwardedHost ? req.headers.get("x-forwarded-host") : null) ?? req.headers.get("host") ?? url.host;
+    const resolved = appForHost(host, hostMap);
+    if (resolved) return { allowed: true, app: resolved };
+    const hostname = URL.canParse(`http://${host}`) ? new URL(`http://${host}`).hostname : "";
+    if (dev && isLoopbackHostname(hostname)) return { allowed: true };
+    return { allowed: false };
+  }
+
+  async renderCalendarIcs(token: string, now = this.clock.now(), expectedApp?: AppId): Promise<Response> {
     const securityHeaders = {
       "cache-control": "private, no-store",
       "referrer-policy": "no-referrer",
@@ -5508,14 +5537,83 @@ export class NetworkService implements RuntimeHost {
     const notFound = () => Response.json({ ok: false, error: "not_found" }, { status: 404, headers: securityHeaders });
     const payload = verifyCalendarToken(token, this.calendarTokenKey, now);
     if (!payload || !isAppId(payload.app)) return notFound();
-    const app = this.apps[payload.app];
-    const rt = await this.runtimeOfMember(payload.app, payload.memberId);
+    const appId: AppId = payload.app;
+    if (expectedApp !== undefined && expectedApp !== appId) return notFound();
+    const app = this.apps[appId];
+    const rt = await this.runtimeOfMember(appId, payload.memberId);
     if (!app || !rt) return notFound();
     const event = await rt.readState(net => net.calendarEventFor(payload.oppId, payload.memberId as MemberId));
     if (!event) return notFound();
     if (payload.rev !== undefined && event.revision !== payload.rev) return notFound();
     if (now >= event.startMs + 4 * HOUR) return notFound();
     if (event.videoUrl && !isValidWorkVideoLink(event.videoUrl)) return notFound();
+    const standingOk = await rt.scoped(async tx => {
+      const [memberRow] = await tx<{ person_id: string | null; account_status: string; opted_out: boolean }[]>`
+        select person_id, account_status, opted_out
+        from network.members
+        where app_id = ${appId} and id = ${payload.memberId}
+      `;
+      if (!memberRow?.person_id || memberRow.account_status !== "active" || memberRow.opted_out) return false;
+      const personId = memberRow.person_id;
+      const hold = await currentStaffHold(tx, appId, personId);
+      if (hold.local || hold.global) return false;
+      const [quarantined] = await tx<{ hit: number }[]>`
+        select 1 as hit from platform.person_safety_quarantine
+        where person_id = ${personId} and active = true and cleared_at is null
+        limit 1
+      `;
+      if (quarantined) return false;
+      const [minorSignal] = await tx<{ hit: number }[]>`
+        select 1 as hit from platform.person_minor_signals
+        where person_id = ${personId}::uuid
+        limit 1
+      `;
+      if (minorSignal) return false;
+      const [ageCheckFail] = await tx<{ failed: boolean }[]>`
+        select (
+          exists (
+            select 1 from network.facets f
+            where f.app_id = ${appId} and f.member_id = ${payload.memberId}
+              and f.source = 'staff' and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+          )
+          or exists (
+            select 1 from platform.age_check_carryovers c
+            where c.person_id = ${personId}::uuid
+          )
+          or exists (
+            select 1 from platform.teen_age_failures_for_app tf
+            where tf.app_id = ${appId} and tf.member_id = ${payload.memberId}
+          )
+        ) as failed
+      `;
+      if (ageCheckFail?.failed) return false;
+      const [ma] = await tx<{ banned: boolean; staff_held: boolean; report_held: boolean; minor_signal_at: Date | null; age_check_failed: boolean }[]>`
+        select banned, staff_held, report_held, minor_signal_at, age_check_failed
+        from platform.matching_ages
+        where app_id = ${appId} and member_id = ${payload.memberId}
+      `;
+      if (ma && (ma.banned || ma.staff_held || ma.report_held || ma.minor_signal_at !== null || ma.age_check_failed)) return false;
+      const phones = await tx<{ e164: string; hold: string | null }[]>`
+        select e164, hold from platform.phone_identities
+        where person_id = ${personId}::uuid
+        order by verified_at desc, e164
+      `;
+      if (!phones.length || phones.some(p => p.hold !== null)) return false;
+      const accounts = this.accountsFor(tx);
+      for (const p of phones) {
+        const binding = await accounts.activeMembership(app, { e164: p.e164, personId });
+        if (!binding || binding.membership.memberId !== payload.memberId) continue;
+        const age = await accounts.lowestAge(p.e164, binding.person);
+        if (canMatchInApp(age, app)) return true;
+        const minorFriend = age !== undefined && validAge(age) && isMinor(age) && canJoin(age) && age >= app.minJoinAge && teenFriendApp(app.id);
+        if (!minorFriend || !event.teenRuled) return false;
+        if (app.id === "friendship") return event.category === "friendship" || event.category === "social" || event.category === "hobby";
+        if (app.id === "ntwrk") return event.lane === "Friend" || event.category === "friendship";
+        return false;
+      }
+      return false;
+    });
+    if (!standingOk) return notFound();
     const uid = `${createHash("sha256").update(`${publicAppId(payload.app)}:${payload.oppId}:${payload.memberId}`).digest("hex").slice(0, 32)}@${app.domain}`;
     const summary = event.videoUrl ? `${app.name} video intro` : `${app.name} meetup`;
     const location = event.videoUrl ?? [event.venue, event.venueArea].filter(Boolean).join(", ");
