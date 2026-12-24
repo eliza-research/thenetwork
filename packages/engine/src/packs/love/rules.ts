@@ -1,11 +1,12 @@
 import { DAY, type City, type MemberId } from "@thenetwork/core";
+import { loveDatePairAllowed } from "../../../../core/src/generated/lovePlan.ts";
 import { lovePairConstraintsCurrent } from "../../../../core/src/generated/loveRadius.ts";
 import { mutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
 import type { MatchLane } from "../../../../core/src/generated/matchLane.ts";
 import { memberQualityBandOf, memberReliabilityTier, memberVampireTierOf } from "../../filters.ts";
 import type { CandidateRule, MemberRule, PairRule } from "../../pack.ts";
 import type { EngineInput } from "../../types.ts";
-import { pairKey, type World } from "../../world.ts";
+import { memberIdResolver, pairKey, type World } from "../../world.ts";
 import { verificationPassed } from "../safety.ts";
 import { limitMiles, mutualMarkets } from "./geo.ts";
 import { LOVE_DEFAULT_OPTIONS, type LovePackOptions } from "./options.ts";
@@ -69,14 +70,26 @@ function ageRangeReason(a: LoveProfile, b: LoveProfile, o: LovePackOptions): str
 
 export function loveHardPairCurrent(input: EngineInput, pair: readonly MemberId[], market: City, options: LovePackOptions = LOVE_DEFAULT_OPTIONS): boolean {
   const [first, second] = pair;
-  if (pair.length !== 2 || first === undefined || second === undefined || first === second) return false;
+  if (pair.length !== 2 || first === undefined || second === undefined) return false;
+  const canonical = memberIdResolver(input);
+  const aId = canonical(first), bId = canonical(second);
+  if (aId === bId) return false;
+  const blocked = input.edges.some(edge => {
+    if (edge.type !== "blocked") return false;
+    const from = canonical(edge.from), to = canonical(edge.to);
+    return (from === aId && to === bId) || (from === bId && to === aId);
+  });
+  const held = input.safetyHolds?.some(hold => {
+    const id = canonical(hold.memberId);
+    return (id === aId || id === bId) && hold.from <= input.now && (hold.to === undefined || input.now < hold.to);
+  }) ?? false;
   const profiles = loveProfiles(input);
-  const a = profiles.get(first), b = profiles.get(second);
+  const a = profiles.get(aId), b = profiles.get(bId);
   if (!a || !b) return false;
   return lovePairConstraintsCurrent({
     adults: a.adult && b.adult,
     optedIn: a.optedIn && b.optedIn && !a.paused && !b.paused,
-    safetyClear: !reviewReason(a, options) && !reviewReason(b, options),
+    safetyClear: loveDatePairAllowed(blocked, held) && !reviewReason(a, options) && !reviewReason(b, options),
     complete: missingFields(a, options).length === 0 && missingFields(b, options).length === 0,
     seeksMutually: seekingMatches(a, b),
     agesFit: ageRangeReason(a, b, options) === null,
