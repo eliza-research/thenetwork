@@ -1224,16 +1224,19 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
       const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
       const memberships = person ? await o.store.memberships(person.id) : [];
-      const hasAccount = Boolean(person && memberships.some(m => m.state !== "removed" && m.state !== "invited"));
-      if (phoneHeld || banned || safetyHeld || suppressed) {
-        return { kind: "held" as const, hasAccount };
+      const liveMemberships = person ? memberships.filter(m => m.state !== "removed" && m.state !== "invited" && m.leftAt === null) : [];
+      const reviewOrRestricted = liveMemberships.some(m => m.review !== null || m.state === "restricted");
+      const hasAccount = liveMemberships.some(m => m.review === null && m.state !== "restricted");
+      if (phoneHeld || banned || safetyHeld || suppressed || reviewOrRestricted) {
+        return { kind: "held" as const, hasAccount: liveMemberships.length > 0 };
       }
       if (!person || !hasAccount) {
         return { kind: "not_member" as const };
       }
       const { availableDomains } = await accounts.memberDomains(person.id, who.e164);
       const minorSignal = await o.store.minorSignalOpen(person.id);
-      const isAdult = !minorSignal && availableDomains.includes("career") && availableDomains.includes("love");
+      const ageBlocked = await accounts.hasAgeCheckBlocker(person.id, who.e164);
+      const isAdult = !minorSignal && !ageBlocked && availableDomains.includes("career") && availableDomains.includes("love");
       if (!isAdult) {
         return { kind: "under_age" as const };
       }
