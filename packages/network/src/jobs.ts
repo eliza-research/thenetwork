@@ -701,6 +701,7 @@ export function postingProblem(p: JobPosting): string | undefined {
   if (!/^[A-Za-z0-9_.-]{1,80}$/.test(p.id)) return "invalid_id";
   if (!p.title.trim() || p.title.length > 80) return "invalid_title";
   if (!Number.isInteger(p.openings) || !openingsInRange(p.openings)) return "invalid_openings";
+  if (p.seniority !== undefined && (!Number.isInteger(p.seniority) || p.seniority < 1 || p.seniority > 5)) return "invalid_seniority";
   if (!Number.isFinite(p.payMin) || !Number.isFinite(p.payMax) || !payRangeAllowed(p.payMin, p.payMax)) return "pay_range_required";
   if (!["onsite", "hybrid", "remote"].includes(p.mode)) return "invalid_mode";
   if (!postingJobTypeAllowed(p.jobType !== undefined, p.jobType ?? "")) return "invalid_job_type";
