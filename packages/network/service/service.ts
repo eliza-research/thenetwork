@@ -5048,9 +5048,8 @@ export class NetworkService implements RuntimeHost {
         if (person && await this.accounts.optedIn(app.id, e164)) {
           const m = await this.people.getMembership(person.id, app.id);
           if (m && ["active", "onboarding"].includes(m.state)) {
-            await this.people.putMembership({ ...m, profile: { ...m.profile, about: memberJoinDraft.draft } });
-            await this.submitProfile(person.id, app.id, e164, memberJoinDraft.draft, { allowOnboardingReply: true });
-            return "handled";
+            const submitted = await this.submitProfile(person.id, app.id, e164, memberJoinDraft.draft, { allowOnboardingReply: true });
+            return submitted === "accepted" ? "handled" : "held";
           }
         }
       }
@@ -5242,10 +5241,19 @@ export class NetworkService implements RuntimeHost {
     text: string,
     options?: { allowOnboardingReply?: boolean; extras?: SubmitProfileExtras },
   ): Promise<"accepted" | "not_member"> {
+    const app = this.apps[appId];
     const m = await this.people.getMembership(personId, appId);
     const rt = m && await this.runtimeOfMember(appId, m.memberId);
-    if (!m || !rt || !["active", "onboarding"].includes(m.state)) return "not_member";
-    if (await this.accounts.banned(e164)) return "not_member";
+    if (!app || !m || !rt || !["active", "onboarding"].includes(m.state) || m.review !== null) return "not_member";
+    const phone = await this.people.findPhone(e164);
+    if (!phone || phone.personId !== personId || phone.hold !== null) return "not_member";
+    const person = await this.accounts.personFor(e164);
+    if (!person || person.id !== personId) return "not_member";
+    if (await this.accounts.banned(e164, person)) return "not_member";
+    if (await this.people.isSuppressed(this.accounts.phoneHash(e164))) return "not_member";
+    if (resolveConsent(await this.people.lastConsent(e164, appId)) === "opted_out") return "not_member";
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await this.isMemberHeld(rt, m.memberId as MemberId)) return "not_member";
+    if (!canJoinApp(await this.accounts.lowestAge(e164, person), app)) return "not_member";
     const t = this.clock.now(), rowId = `agent_${randomUUID()}`;
     const redLines = extractRedLineTags(text);
     let storedRedLines: readonly string[] | undefined;
@@ -5403,6 +5411,9 @@ export class NetworkService implements RuntimeHost {
     if (resolveConsent(await this.people.lastConsent(who.e164, appId)) === "opted_out") return { ok: false, error: "stopped" };
     const member = await this.ownMember(personId, appId, who.e164);
     if (!member) return { ok: false, error: "not_member" };
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await this.isMemberHeld(member.rt, member.memberId)) {
+      return { ok: false, error: "not_member" };
+    }
     const now = this.clock.now();
     const res = await member.rt.unitOfWork(net => net.setMemberAvailability(member.memberId, input, now));
     if (!res.ok) return { ok: false, error: res.error ?? "invalid_availability" };
@@ -5444,6 +5455,9 @@ export class NetworkService implements RuntimeHost {
     if (resolveConsent(await this.people.lastConsent(who.e164, appId)) === "opted_out") return { ok: false, error: "stopped" };
     const member = await this.ownMember(personId, appId, who.e164);
     if (!member) return { ok: false, error: "not_member" };
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await this.isMemberHeld(member.rt, member.memberId)) {
+      return { ok: false, error: "not_member" };
+    }
     const mode = input.mode === "replace" ? "replace" : "merge";
     const now = this.clock.now();
     const res = await member.rt.unitOfWork(net => net.setMemberRedLines(member.memberId, input.redLines ?? [], mode));
@@ -5574,7 +5588,16 @@ export class NetworkService implements RuntimeHost {
     const app = this.apps[appId];
     if (!person || person.id !== personId || !app || !PHOTO_APPS.includes(appId) || await this.accounts.banned(e164, person)) return undefined;
     if (resolveConsent(await this.people.lastConsent(e164, appId)) === "opted_out") return undefined;
-    return (await this.accounts.activeMembership(app, { e164, personId }))?.membership.memberId;
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await this.people.minorSignalOpen(personId)) return undefined;
+    const own = await this.accounts.activeMembership(app, { e164, personId });
+    if (!own) return undefined;
+    const rt = await this.runtimeOfMember(appId, own.membership.memberId);
+    if (!rt || await this.isMemberHeld(rt, own.membership.memberId as MemberId)) return undefined;
+    return own.membership.memberId;
+  }
+
+  private isMemberHeld(rt: NetworkRuntime, memberId: MemberId): Promise<boolean> {
+    return rt.readState(n => n.isMemberHeld(memberId));
   }
 
   async photoHoldings(personId: string, appId: AppId, e164: string): Promise<PhotoHoldingsView | undefined> {
