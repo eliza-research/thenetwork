@@ -25,6 +25,15 @@ export interface TaskToken {
 
 export function newToken(rand: (max: number) => number = randomInt): string {
   let s = "";
-  for (let i = 0; i < TOKEN_LENGTH; i++) s += ALPHABET[rand(ALPHABET.length)];
+  for (let i = 0; i < TOKEN_LENGTH; i++) {
+    const index = rand(ALPHABET.length);
+    // An injected random source that answers outside [0, max) would otherwise index
+    // past the alphabet and spell "undefined" into the token, which then never
+    // matches TOKEN_PATTERN and can never be redeemed.
+    if (!Number.isInteger(index) || index < 0 || index >= ALPHABET.length) {
+      throw new RangeError(`token random source returned ${index}, outside [0, ${ALPHABET.length})`);
+    }
+    s += ALPHABET[index];
+  }
   return `T-${s}`;
 }
