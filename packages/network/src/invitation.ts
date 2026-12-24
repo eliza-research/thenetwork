@@ -36,6 +36,7 @@ const personalRelationships = {
   "sister-in-law": "family", "brother-in-law": "family", "mother-in-law": "family", "father-in-law": "family",
   "daughter-in-law": "family", "son-in-law": "family", stepmother: "family", stepfather: "family", stepdaughter: "family", stepson: "family",
   granddaughter: "family", grandson: "family", grandparent: "family", grandchild: "family",
+  teammate: "friend", "team mate": "friend", "team-mate": "friend",
   "flat mate": "roommate", workmate: "coworker", "work mate": "coworker", "work-mate": "coworker",
 } as const satisfies Record<string, InviteRelationship>;
 
