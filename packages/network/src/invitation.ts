@@ -191,5 +191,5 @@ export function memberInvitationLink(app: { id: AppId; domain: string }, token: 
 export function isMemberInvitationLink(app: { id: AppId; domain: string }, url: string): boolean {
   const prefix = invitationLinkPrefix(app);
   const token = url.slice(prefix.length);
-  return url.startsWith(prefix) && token.length === 43 && /^[A-Za-z0-9_-]+$/.test(token);
+  return url.startsWith(prefix) && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(token);
 }
