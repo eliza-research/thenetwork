@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -1854,6 +1854,86 @@ export class NetworkService implements RuntimeHost {
     return c;
   }
   private phoneKey(e164: string) { return keyedHash(this.hashKey, `phone:${e164}`); }
+  private async memberCommandSafetyStanding(
+    tx: SQL,
+    rt: NetworkRuntime,
+    accounts: Accounts,
+    binding: { person: { id: string; lowestAge: number | null; deletedAt: number | null }; membership: { review: string | null } },
+    memberId: MemberId,
+    e164: string,
+  ): Promise<{ age: number | undefined; safetyBlocked: boolean; ageBlocked: boolean }> {
+    const now = this.clock.now();
+    await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+    const age = await accounts.lowestAge(e164, binding.person as Parameters<Accounts["lowestAge"]>[1]);
+    const standing = await accounts.store.ageStanding(binding.person.id, this.phoneKey(e164));
+    const ageRec = ageRecordOf(standing, now, false);
+    const baseAge = age !== undefined && ageRec.age !== undefined ? Math.min(age, ageRec.age) : (age ?? ageRec.age);
+    const hold = await currentStaffHold(tx, rt.app.id, binding.person.id);
+    const [safetyQuarantine, minorSignal, [flags]] = await Promise.all([
+      accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id),
+      accounts.store.minorSignalOpen(binding.person.id),
+      tx<{
+        matching_age: number | null;
+        minor_signal: boolean;
+        banned: boolean;
+        staff_held: boolean;
+        report_held: boolean;
+        age_check_failed: boolean;
+        age_conflict: boolean;
+        report_carryover: boolean;
+        age_carryover: boolean;
+        verify_age_fail: boolean;
+      }[]>`
+        select
+          a.age as matching_age,
+          (a.minor_signal_at is not null) as minor_signal,
+          coalesce(a.banned, false) as banned,
+          coalesce(a.staff_held, false) as staff_held,
+          coalesce(a.report_held, false) as report_held,
+          coalesce(a.age_check_failed, false) as age_check_failed,
+          (greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+          exists (
+            select 1 from platform.report_safety_carryovers rc
+            where rc.person_id = ${binding.person.id}::uuid and rc.app_id = ${rt.app.id}
+          ) as report_carryover,
+          exists (
+            select 1 from platform.age_check_carryovers ac
+            where ac.person_id = ${binding.person.id}::uuid
+          ) as age_carryover,
+          exists (
+            select 1 from network.facets f
+            where f.app_id = ${rt.app.id} and f.member_id = ${memberId}
+              and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+          ) as verify_age_fail
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${rt.app.id} and m.id = ${memberId}
+        limit 1
+      `,
+    ]);
+    const safetyBlocked = hold.local !== null
+      || hold.global !== null
+      || binding.membership.review != null
+      || safetyQuarantine
+      || rt.net.trust.level(memberId) === "hold"
+      || flags?.banned === true
+      || flags?.staff_held === true
+      || flags?.report_held === true
+      || flags?.report_carryover === true;
+    const ageBlocked = minorSignal
+      || ageRec.ageConflict
+      || flags?.minor_signal === true
+      || flags?.age_check_failed === true
+      || flags?.age_conflict === true
+      || flags?.age_carryover === true
+      || flags?.verify_age_fail === true;
+    const resolvedAge = flags?.matching_age != null && baseAge !== undefined
+      ? Math.min(baseAge, Number(flags.matching_age))
+      : (baseAge ?? (flags?.matching_age != null ? Number(flags.matching_age) : undefined));
+    return { age: resolvedAge, safetyBlocked, ageBlocked };
+  }
   private siteOrigin(app: AppInfo): string { return stagingSiteOrigins(this.env)[app.id] ?? `https://${app.domain}`; }
 
   /** Check the schema, then let each network deliver what a restart left waiting. */
@@ -6049,12 +6129,12 @@ export class NetworkService implements RuntimeHost {
           const owner = { app: rt.app, memberId, e164: signedDirect.from };
           const binding = await memberCommandOwner(tx, accounts, owner);
           if (!binding?.member) return;
-          const age = await accounts.lowestAge(signedDirect.from, binding.person);
-          if (age === undefined) return;
+          const standing = await this.memberCommandSafetyStanding(tx, rt, accounts, binding, memberId, signedDirect.from);
+          if (standing.safetyBlocked || standing.ageBlocked || standing.age === undefined) return;
           const reply = await this.fallback.handleSmsCommand(tx, {
             appId: rt.app.id,
             memberId,
-            memberAge: age,
+            memberAge: standing.age,
             command: fallbackCmd,
           });
           if (!reply) return;
@@ -6071,8 +6151,10 @@ export class NetworkService implements RuntimeHost {
           const owner = { app: rt.app, memberId, e164: tagSender };
           const binding = await memberCommandOwner(tx, accounts, owner);
           if (!binding?.member) return;
-          const age = await accounts.lowestAge(tagSender, binding.person);
-          const minor = age === undefined || !canBeMatched(age);
+          const standing = await this.memberCommandSafetyStanding(tx, rt, accounts, binding, memberId, tagSender);
+          if (standing.safetyBlocked) return;
+          const minor = standing.ageBlocked || standing.age === undefined || !canBeMatched(standing.age);
+          const age = minor ? (standing.age !== undefined && standing.age < 18 ? standing.age : undefined) : standing.age;
           const lane: TagLaneContext = rt.app.id === "love" ? "Love" : rt.app.id === "career" ? "Hire" : "Friend";
           const nowDate = new Date(this.clock.now());
           const capReply = `You already have ${maxActiveTagsPerMember} saved tags, the most you can keep. Remove one first, e.g. "remove tag <name>".`;
@@ -6279,10 +6361,15 @@ export class NetworkService implements RuntimeHost {
       const soloEvents = signedDirect ? soloConciergeRequest(ev.text) : undefined;
       if (travel || travelCancel || soloEvents) {
         const reason = travel || travelCancel ? "travel_presence" : "solo_events";
-        const e164 = normalizePhone(ev.from);
-        if (e164) rt.unit.memberCommand = async tx => {
+        if (!signedDirect || !rt.signedMemberTurn(memberId, rowId)) return reason;
+        const e164 = signedDirect.from;
+        rt.unit.memberCommand = async tx => {
           const owner = { app: rt.app, memberId, e164 };
           const accounts = this.accountsFor(tx);
+          const binding = await memberCommandOwner(tx, accounts, owner);
+          if (!binding?.member) return;
+          const standing = await this.memberCommandSafetyStanding(tx, rt, accounts, binding, memberId, e164);
+          if (standing.safetyBlocked) return;
           const now = this.clock.now();
           if (travel) {
             const body = await saveTravelPresence(tx, accounts, owner, travel, now);
@@ -6297,6 +6384,7 @@ export class NetworkService implements RuntimeHost {
             rt.unit.atomicReply = "travel_presence";
             rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "travel_presence");
           } else if (soloEvents) {
+            if (standing.ageBlocked) return;
             const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
               ? this.fallback
               : undefined;
@@ -9384,7 +9472,15 @@ export class NetworkService implements RuntimeHost {
       if (handled.reason === "travel_presence" && handled.replies.length) {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
-        const authorized = rt && memberId && await rt.scoped(tx => travelOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }));
+        const authorized = rt && memberId && await rt.scoped(async tx => {
+          const accounts = this.accountsFor(tx);
+          const owner = { app: rt.app, memberId, e164: input.from };
+          if (!await travelOwner(tx, accounts, owner)) return false;
+          const binding = await memberCommandOwner(tx, accounts, owner);
+          if (!binding?.member) return false;
+          const standing = await this.memberCommandSafetyStanding(tx, rt, accounts, binding, memberId, input.from);
+          return !standing.safetyBlocked;
+        });
         if (!authorized) return json({error: "turn_travel_account_changed", retryable: false}, 409);
       }
       if (handled.reason === "participation_controls" && handled.replies.length) {
@@ -9419,16 +9515,24 @@ export class NetworkService implements RuntimeHost {
         const period = soloConciergeRequest(input.text);
         const useFallback = this.externalFallbackEnabled() ? this.fallback : undefined;
         const live = rt && memberId && period && await rt.readState(n => n.exportState().members.find(m => m.id === memberId)?.learned.area)
-          .then(statedArea => rt.scoped(tx => soloConciergeReply(
-          tx,
-          this.accountsFor(tx),
-          { app: rt.app, memberId, e164: input.from },
-          period,
-          this.clock.now(),
-          input.receivedAt,
-          useFallback,
-          { replay: true, statedArea, excludeMessageId: `sys:in:${input.channel}:${input.messageId}` },
-        ))).catch(() => null);
+          .then(statedArea => rt.scoped(async tx => {
+            const accounts = this.accountsFor(tx);
+            const owner = { app: rt.app, memberId, e164: input.from };
+            const binding = await memberCommandOwner(tx, accounts, owner);
+            if (!binding?.member) return undefined;
+            const standing = await this.memberCommandSafetyStanding(tx, rt, accounts, binding, memberId, input.from);
+            if (standing.safetyBlocked || standing.ageBlocked) return undefined;
+            return soloConciergeReply(
+              tx,
+              accounts,
+              owner,
+              period,
+              this.clock.now(),
+              input.receivedAt,
+              useFallback,
+              { replay: true, statedArea, excludeMessageId: `sys:in:${input.channel}:${input.messageId}` },
+            );
+          })).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
