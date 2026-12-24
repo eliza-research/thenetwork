@@ -428,6 +428,9 @@ export function tagComplementPostings(
   const offers = new Set<string>();
   const seeks = new Set<string>();
   for (const t of filtered) {
+    // An avoided tag is not offered or sought: it must not post a complement token
+    // (directedTagAffinityPm likewise drops avoids records before scoring).
+    if (t.polarity === "avoids") continue;
     if (t.polarity === "offers") offers.add(`comp:direct:${t.tagId}`);
     if (t.polarity === "seeks") seeks.add(`comp:direct:${t.tagId}`);
     if (t.facet === "language") {
