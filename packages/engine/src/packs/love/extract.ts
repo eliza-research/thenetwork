@@ -776,7 +776,7 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
 
 type Values = LoveOnboarding["values"];
 type ValueCands = { [K in keyof Values]?: Cand<NonNullable<Values[K]>["value"]> };
-interface DbReading { add: Cand<Dealbreaker>[]; remove: Dealbreaker[]; none?: Cand<true> }
+interface DbReading { add: Cand<Dealbreaker>[]; remove: { value: Dealbreaker; start: number }[]; none?: Cand<true> }
 
 const DB_HEAD = "(?:no|not into|not a fan of|can'?t (?:do|date|stand)|cannot date|won'?t date|wont date|hate|not with|nope to|no to|avoid|not dating|don'?t (?:want|date)(?: to date)?|dont (?:want|date)|swipe left on|pass on|no thanks to|absolutely no|hard pass on)";
 const DB_RULES: [RegExp, Dealbreaker][] = [
@@ -809,14 +809,14 @@ function readDealbreakers(t: string, asked: OnboardField | undefined): DbReading
       const off = list.index + list[0].length - list[1]!.length;
       for (const [rx, id] of DB_LIST_TERMS) {
         const m = rx.exec(list[1]!);
-        if (m && !out.add.some(a => a.value === id)) out.add.push({ value: id, start: s.start + off + m.index, end: s.start + off + m.index + m[0].length, conf: 0.9 });
+        if (m && !out.add.some(a => a.value === id && a.start >= s.start)) out.add.push({ value: id, start: s.start + off + m.index, end: s.start + off + m.index + m[0].length, conf: 0.9 });
       }
     }
     for (const m of all(/\b(?:no (?:real )?deal ?breakers?|(?:i )?don'?t (?:really )?have (?:any )?deal ?breakers?|deal ?breakers?\s*(?::|-|=|are|is)?\s*(?:none|nothing|n\/a)|no hard nos?|nothing'?s? a dealbreaker)\b/, s.text)) out.none = cand(true as const, s, m, 0.95);
     if (asked === "dealbreakers" && /^\s*(?:none|nothing|nope|nah|not really|no(?:t)? (?:really )?any|nothing really|n\/a|no)\s*(?:lol|tbh|honestly|really)?\s*[.!]*\s*$/.test(s.text)) out.none = cand(true as const, s, { index: 0, 0: s.text }, 0.9);
     for (const m of all(/\b(smok\w*?|drink\w*?|kids|religio\w*?|politics|faith)(?:\s+(?:is|are)|'s)\s+(?:fine|ok|okay|not a (?:dealbreaker|deal breaker|big deal)|no big deal|whatever|cool)\b|\b(?:drop|remove|forget|scratch|ignore)\s+(?:the\s+)?(smok\w*|drink\w*|kids?|religio\w*|politics?)\b|\bi (?:don'?t|dont) (?:mind|care about)\s+(smok\w*|drink\w*|kids|religio\w*|politics)\b/, s.text)) {
       const w = (m[1] ?? m[2] ?? m[3])!;
-      for (const [rx, ids] of DB_REMOVE) if (rx.test(w)) out.remove.push(...ids);
+      for (const [rx, ids] of DB_REMOVE) if (rx.test(w)) out.remove.push(...ids.map(value => ({ value, start: s.start + m.index })));
     }
   }
   return out;
@@ -1151,10 +1151,20 @@ function mergeReading(p0: LoveOnboarding, r: Reading, text: string): LoveOnboard
   if (r.location && (r.location.value.known || !p.location?.value.known || r.location.value.zip)) p.location = field(r.location, turn, text);
   if (r.goal) p.goal = field(r.goal, turn, text);
   for (const k of Object.keys(r.values) as (keyof Values)[]) { const c = r.values[k]; if (c) (p.values as Record<string, unknown>)[k] = field(c as Cand<unknown>, turn, text); }
-  p.dealbreakers = p.dealbreakers.filter(d => !r.dealbreakers.remove.includes(d.value));
-  for (const c of r.dealbreakers.add) if (!p.dealbreakers.some(d => d.value === c.value)) p.dealbreakers.push(field(c, turn, text));
-  if (r.dealbreakers.none && !r.dealbreakers.add.length) { p.noDealbreakers = field(r.dealbreakers.none, turn, text); p.dealbreakers = []; }
-  else if (r.dealbreakers.add.length) delete p.noDealbreakers;
+  // Apply dealbreaker statements in the order they were said, so a retraction
+  // later in the same message withdraws one stated just before it.
+  const dbEvents = [
+    ...r.dealbreakers.add.map(c => ({ start: c.start, add: c })),
+    ...r.dealbreakers.remove.map(c => ({ start: c.start, remove: c.value })),
+    ...(r.dealbreakers.none ? [{ start: r.dealbreakers.none.start, none: r.dealbreakers.none }] : []),
+  ].sort((a, b) => a.start - b.start);
+  for (const e of dbEvents) {
+    if ("add" in e) {
+      if (!p.dealbreakers.some(d => d.value === e.add.value)) p.dealbreakers.push(field(e.add, turn, text));
+      delete p.noDealbreakers;
+    } else if ("remove" in e) p.dealbreakers = p.dealbreakers.filter(d => d.value !== e.remove);
+    else { p.noDealbreakers = field(e.none, turn, text); p.dealbreakers = []; }
+  }
   for (const c of r.interests) if (!p.interests.some(x => x.value === c.value)) p.interests.push(field(c, turn, text));
   for (const c of r.activities) if (!p.activities.some(x => x.value === c.value)) p.activities.push(field(c, turn, text));
   p.free = p.free.filter(f => !r.free.remove.includes(f.value));
