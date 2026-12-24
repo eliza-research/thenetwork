@@ -202,6 +202,16 @@ const DIRECT_AGREEMENT = new RegExp(
 /** A complete reply can answer an offer with a common affirmative phrase. */
 export const directAgreementIdiom = (text: string): boolean => DIRECT_AGREEMENT.test(normalize(text).trim());
 
+/**
+ * A complete agreement whose only other clause turns down every offered time ("I'd be up for it, but none
+ * of those times work."). It is not a qualified agreement: the probe reader reads it as a yes that needs
+ * other times, like "Yes, but none of those times work".
+ */
+const AGREEMENT_REFUSING_EVERY_TIME = new RegExp(
+  String.raw`^(?:(?:yes|yeah)[\s,]+)?${OFFER_AGREEMENT.source}[\s,]+but (?:(?:none|neither) of (?:those|them|these)(?: times| days| options| slots)? works?|neither(?: one)? works?|(?:those|these) (?:times|options|slots) (?:don't|do not|won't) work)(?: for me)?(?: this week)?(?:,? sorry)?[.!]*$`,
+);
+export const agreementRefusingEveryTime = (text: string): boolean => AGREEMENT_REFUSING_EVERY_TIME.test(normalize(text).trim());
+
 function readNormalizedWithdrawal(text: string) {
   const direct = DIRECT_WITHDRAWAL.test(text) || SHORT_REFUSAL.test(text);
   const hasShortRefusal = (body: string) => body.split(SHORT_REFUSAL_CLAUSES).some(clause => SHORT_REFUSAL.test(clause.trim()));
@@ -458,7 +468,8 @@ export function parseReply(text: string): ParsedReply {
   const timeNegs = sig.filter(s => s.kind === "timeNeg");
   const conds = sig.filter(s => s.kind === "cond");
 
-  if ((DESCRIPTIVE_IN.test(t) || !counter && OFFER_AGREEMENT.test(t)) && !decisive.some(s => s.kind === "no" || s.kind === "timeNeg")) {
+  if ((DESCRIPTIVE_IN.test(t) || !counter && OFFER_AGREEMENT.test(t) && !AGREEMENT_REFUSING_EVERY_TIME.test(t))
+    && !decisive.some(s => s.kind === "no" || s.kind === "timeNeg")) {
     return done("unsure", "qualified_agreement");
   }
   if (!decisive.length) {

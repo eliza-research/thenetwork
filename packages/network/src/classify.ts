@@ -7,7 +7,7 @@
 //
 // The rules were rebuilt against hand-written corpora (packages/sim/evals/network), not the simulator's own
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
-import { AGE_AND_CLAUSE, SPANISH_AGE_END, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
+import { AGE_AND_CLAUSE, SPANISH_AGE_END, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, agreementRefusingEveryTime, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
 import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "@thenetwork/core/rules/memberAge";
 import { absenceAboutDifferentPerson, attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
@@ -1751,7 +1751,7 @@ const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 function consentScan(body: string): Consent & { separateYes?: boolean } {
   const withdrawal = readParticipationWithdrawal(body);
   if (withdrawal.reading === "DirectWithdrawal") return { answer: "no", why: "refusal" };
-  if (directAgreementIdiom(withdrawal.text)) return { answer: "yes", why: "affirm" };
+  if (directAgreementIdiom(withdrawal.text) || agreementRefusingEveryTime(withdrawal.text)) return { answer: "yes", why: "affirm" };
   const qualifiedWithdrawal = withdrawal.reading === "QualifiedWithdrawal";
   const t = normalizeReplyText(withdrawal.text)
     .replace(HARMLESS_NO, " ")

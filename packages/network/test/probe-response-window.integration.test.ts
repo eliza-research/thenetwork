@@ -136,4 +136,44 @@ describe("probeDispatch: A reply or an expired deadline settles the probe", () =
     await w.say(other, "yes");
     expect(w.meetings).toEqual([]);
   });
+
+  // spec/probeReply.md, "A model reading cannot replace a definite or qualified answer": a complete agreement
+  // whose only other clause turns down every offered time is a yes that needs other times.
+  test.each([
+    "I'd be up for it, but none of those times work.", "I'd be up for it, but neither of those works for me.",
+    "I'm up for it but none of those work for me", "Yes, I'd be up for that, but those times don't work for me.",
+    "I'm so in, but neither works this week, sorry.", "I’D BE UP FOR IT, BUT NONE OF THOSE SLOTS WORK!",
+    "I'd be up for it, but those times won't work.",
+  ])("%j keeps the yes and offers other times", async text => {
+    const { w, id, other } = await probedPair("ntwrk");
+    const offered = (lastAsk(w, id, "probe").meta.timeOptions ?? []).map(o => o.start);
+    const mark = w.mark();
+    await w.say(id, text);
+    expect(w.to(id, mark).map(s => s.meta.type)).toEqual(["scheduling"]);
+    expect(w.log("probe_answer").filter(l => l.detail.memberId === id).map(l => [l.detail.yes, l.detail.picked])).toEqual([[true, []]]);
+    expect(w.probed(other)).toBe(false);
+    await w.say(id, "Yes");
+    expect(w.probed(other)).toBe(true);
+    const opp = [...w.net.opps.values()][0]!;
+    expect(opp.declinedTimes).toEqual(offered);
+    expect(opp.picks?.[id]?.some(t => offered.includes(t))).toBe(false);
+    await w.say(other, "Yes");
+    await w.run(HOUR);
+    expect(w.meetings).toHaveLength(1);
+    expect(offered).not.toContain(w.meetings[0]!.at);
+  });
+
+  test.each([
+    "She said she'd be up for it, but none of those times work.", "I was up for it, but none of those times work.",
+    "I'd be up for this job, but none of those times work.", "I'd be up for it, but none of those times work?",
+    "I'd be up for it if none of those times work", "I'd be up for it, but none of those times work. Can we do Friday?",
+    "I'd be up for it, but those days don't work.", "I'd be up for it, but these times will not work for me.",
+  ])("%j stays open", async text => {
+    const { w, id, other } = await probedPair("ntwrk");
+    const mark = w.mark();
+    await w.say(id, text);
+    expect(w.to(id, mark).map(s => s.meta.type)).toEqual(["question"]);
+    expect(w.log("probe_answer").filter(l => l.detail.memberId === id)).toEqual([]);
+    expect(w.probed(other)).toBe(false);
+  });
 });
