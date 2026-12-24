@@ -971,7 +971,9 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   };
 }
 
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const isoDay = (ms: number, timeZone?: string) => timeZone
+  ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms))
+  : new Date(ms).toISOString().slice(0, 10);
 
 const PHOTO_WORDS_MAX = 300;
 const ADDED_ON = /^\d{4}-\d{2}-\d{2}$/;
@@ -1005,15 +1007,15 @@ function shownPhotos(view: PhotoHoldingsView, forbidden: string[]) {
   };
 }
 
-const lookingForItem = (e: LookingForEntry) => ({
-  ref: e.ref, number: e.number, kind: e.kind, summary: e.summary, status: e.status, in_progress: e.inProgress, ends_on: e.endsAt === null ? null : isoDay(e.endsAt),
+const lookingForItem = (e: LookingForEntry, timeZone?: string) => ({
+  ref: e.ref, number: e.number, kind: e.kind, summary: e.summary, status: e.status, in_progress: e.inProgress, ends_on: e.endsAt === null ? null : isoDay(e.endsAt, timeZone),
 });
 
 function shownLookingFor(view: LookingForView | undefined, forbidden: string[]) {
   const safe = (e: { ref: string; summary: string }) => STANDING_REF.test(e.ref) && outputLeaks(e.summary, { forbidden, contacts: false, sensitiveTerms: false }).length === 0;
   return {
-    looking_for: (view?.entries ?? []).filter(safe).map(lookingForItem),
-    closed_recently: (view?.closedRecently ?? []).filter(safe).map(e => ({ ref: e.ref, summary: e.summary, closed_on: isoDay(e.closedAt) })),
+    looking_for: (view?.entries ?? []).filter(safe).map(e => lookingForItem(e, view?.timeZone)),
+    closed_recently: (view?.closedRecently ?? []).filter(safe).map(e => ({ ref: e.ref, summary: e.summary, closed_on: isoDay(e.closedAt, view?.timeZone) })),
     check_with_person: (view?.checkWithPerson ?? []).filter(safe).map(e => ({ ref: e.ref, summary: e.summary, reason: e.reason })),
   };
 }
@@ -1573,7 +1575,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         return { kind: "ok", data: { app: a.id, changed: false, item: null, reason: result.reason, next_step: LOOKING_FOR_REFUSED[result.reason](a) } };
       const lc = await resolveLeakContext(c, g);
       const [item] = resultShowsLookingFor(c.scopes.includes("profile:read"))
-        ? shownLookingFor({ entries: [result.entry], closedRecently: [], checkWithPerson: [] }, lc.forbidden).looking_for : [];
+        ? shownLookingFor({ entries: [result.entry], closedRecently: [], checkWithPerson: [], timeZone: result.timeZone }, lc.forbidden).looking_for : [];
       const changed = callLookingForTool(connection, connectorTool[name], true, result.kind === "applied").lastResult === "LookingForChanged";
       return { kind: "ok", data: { app: a.id, changed, item: item ?? null, reason: null,
         next_step: result.kind === "unchanged" ? "No change: it was already in that state."

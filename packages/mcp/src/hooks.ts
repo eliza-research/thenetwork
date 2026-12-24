@@ -145,13 +145,15 @@ export interface LookingForView {
   entries: LookingForEntry[];
   closedRecently: { ref: string; summary: string; closedAt: number }[];
   checkWithPerson: { ref: string; summary: string; reason: "said_not_wanted" | "ended_recently" }[];
+  /** The member's time zone: dates are shown on the member's own day, as in the app's texts. */
+  timeZone?: string;
 }
 
 type LookingForChange = "pause" | "resume";
 
 export type LookingForResult =
-  | { kind: "applied"; entry: LookingForEntry; notice: string }
-  | { kind: "unchanged"; entry: LookingForEntry }
+  | { kind: "applied"; entry: LookingForEntry; notice: string; timeZone?: string }
+  | { kind: "unchanged"; entry: LookingForEntry; timeZone?: string }
   | { kind: "refused"; reason: "unknown_ref" | "daily_limit" | "closed" | "posting" | "adults_only" | "texts_off" | "not_member" };
 
 export interface PhotoHolding {

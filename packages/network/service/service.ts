@@ -5634,6 +5634,7 @@ export class NetworkService implements RuntimeHost {
         return { ok: true as const, item: existing };
       });
       if (!found.ok) return { kind: "refused", reason: refuseExchange(found.reason) };
+      const timeZone = await rt.readState(n => n.memberZone(memberId));
       const entryOf = (status: "paused" | "active") => ({
         ref: found.item.ref,
         number: 1,
@@ -5644,7 +5645,7 @@ export class NetworkService implements RuntimeHost {
         endsAt: found.item.expiresAt,
       });
       if (found.item.status === "draft") return { kind: "refused", reason: "posting" };
-      if (found.item.status === target) return { kind: "unchanged", entry: entryOf(target) };
+      if (found.item.status === target) return { kind: "unchanged", entry: entryOf(target), timeZone };
       if (found.item.status !== "active" && found.item.status !== "paused") return { kind: "refused", reason: "closed" };
       const body = change === "pause"
         ? `Your assistant paused listing ${exRef}. Reply "resume ${exRef}" to turn it back on.`
@@ -5666,10 +5667,10 @@ export class NetworkService implements RuntimeHost {
             const updated = await updateExchangeItemStatus(tx, exRef, memberId, target, now, qualityBand);
             if (!updated.ok) throw new AgentStandingRefused(refuseExchange(updated.reason));
           };
-          return { kind: "applied", entry: entryOf(target), notice: body } as const;
+          return { kind: "applied", entry: entryOf(target), notice: body, timeZone } as const;
         });
       } catch (e) {
-        if (e instanceof AgentStandingUnchanged) return { kind: "unchanged", entry: entryOf(target) };
+        if (e instanceof AgentStandingUnchanged) return { kind: "unchanged", entry: entryOf(target), timeZone };
         if (e instanceof AgentStandingRefused) return { kind: "refused", reason: e.reason };
         throw e;
       }

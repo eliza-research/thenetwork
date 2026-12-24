@@ -39,11 +39,13 @@ export interface StandingView {
   entries: StandingEntry[];
   closedRecently: { ref: string; summary: string; closedAt: number }[];
   checkWithPerson: { ref: string; summary: string; reason: "said_not_wanted" | "ended_recently" }[];
+  /** The member's time zone, which the text list uses for its dates. */
+  timeZone: string;
 }
 
 export type AgentStandingResult =
-  | { kind: "applied"; entry: StandingEntry; notice: string }
-  | { kind: "unchanged"; entry: StandingEntry }
+  | { kind: "applied"; entry: StandingEntry; notice: string; timeZone: string }
+  | { kind: "unchanged"; entry: StandingEntry; timeZone: string }
   | { kind: "refused"; reason: "unknown_ref" | "daily_limit" | "closed" | "posting" | "adults_only" };
 
 const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", unpause: "ResumeIntent", keep: "KeepIntent" } as const;
