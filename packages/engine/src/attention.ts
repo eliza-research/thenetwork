@@ -379,7 +379,11 @@ export function learnSendProfile(replies: readonly number[], tz: string, now: nu
       n++;
       w[k] += Math.pow(2, -(now - t) / (T.halfLifeDays * DAY));
     }
-    const fallback = okHour(T.defaultHour) ? T.defaultHour : T.slots.find(sl => okHour(sl.send))?.send ?? T.defaultHour;
+    // No configured slot clears quiet hours (e.g. a night-shift member quiet 08:00-20:00): fall
+    // back to the hour quiet hours end, never to a default hour inside them, or the send window
+    // can close before quiet hours do and slot-timed sends never go out.
+    const fallback = okHour(T.defaultHour) ? T.defaultHour
+      : T.slots.find(sl => okHour(sl.send))?.send ?? (quietHours ? quietHours[1] % 24 : T.defaultHour);
     if (n < T.minSamples) return { hour: fallback, n, learned: false };
     const total = w.reduce((a, b) => a + b, 0);
     const order = w.map((x, i) => ({ x, i })).filter(o => okHour(T.slots[o.i]!.send)).sort((a, b) => (b.x - a.x) || (a.i - b.i));
