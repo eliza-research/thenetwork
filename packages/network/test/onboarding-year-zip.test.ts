@@ -212,6 +212,10 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(extractMemberDealbreakers("Dealbreakers: none, smokers are fine")).toEqual([]);
     expect(extractMemberDealbreakers("Dealbreakers: nothing \u2014 drinkers welcome")).toEqual([]);
     expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs")).toEqual(["no smokers", "loud clubs"]);
+    // A colon typed without a following space still introduces the dealbreaker list
+    expect(extractMemberDealbreakers("Dealbreakers:smokers, loud clubs")).toEqual(["smokers", "loud clubs"]);
+    expect(extractMemberDealbreakers("hard no:smokers")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("dealbreakerssmokers")).toEqual([]);
   });
 });
 
