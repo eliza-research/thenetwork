@@ -144,7 +144,7 @@ export function reliabilityDisputeCommand(text: string): { kind: "dispute" | "st
   if (/^(?:dispute (?:my )?(?:no[- ]?show|strike|strikes|reliability)|mistaken no[- ]?show|i (?:actually |really )?(?:showed up|attended|was there)(?:,| )?(?: that no[- ]?show was a mistake)?|that no[- ]?show was a mistake|appeal (?:my )?(?:no[- ]?show|strike|cool[- ]?off))$/.test(words)) {
     return { kind: "dispute" };
   }
-  if (/^(?:(?:my )?reliability(?: status)?|how many strikes do i have|when do my strikes expire|why am i in cool[- ]?off)$/.test(words)) {
+  if (/^(?:(?:my )?reliability(?: status)?|how many strikes do i have|do i have any strikes|what(?:'s| is) my reliability(?: status)?|when do my strikes expire|why am i in cool[- ]?off)$/.test(words)) {
     return { kind: "status" };
   }
   return undefined;
