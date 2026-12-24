@@ -12,5 +12,7 @@ test("a gig area refused after its name is not the gig area", () => {
 
 test("a plainly stated gig area still reads as stated", () => {
   expect(parseGigPosting("need a mover, Brooklyn is an option, $50/hr").area).toBe("brooklyn");
+  expect(parseGigPosting("need a mover, Brooklyn is not only an option, Queens, $50/hr").area).toBe("brooklyn");
+  expect(parseGigPosting("need a mover, Brooklyn is not merely an option, Queens, $50/hr").area).toBe("brooklyn");
   expect(parseGigPosting("need a mover, not Brooklyn, Queens, $50/hr").area).toBe("queens");
 });
