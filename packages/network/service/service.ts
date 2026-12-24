@@ -1299,7 +1299,6 @@ export class NetworkService implements RuntimeHost {
     });
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
-    this.stripeIdentityStore = createPgStripeIdentityStore({ networkSql: this.sql, platformSql: this.sql });
     this.connectedSources = new ConnectedSourcesService({
       sql: this.sql,
       env: this.env,
@@ -1457,6 +1456,11 @@ export class NetworkService implements RuntimeHost {
       },
     });
     this.accounts = new Accounts(this.people, { hashKey: this.hashKey, now: () => this.clock.now(), apps: id => this.apps[id], hooks: this.hooks(), sql: this.sql });
+    this.stripeIdentityStore = createPgStripeIdentityStore({
+      networkSql: this.sql,
+      platformSql: this.sql,
+      onVerifiedAge: (personId, verifiedAge) => this.recordStripeVerifiedAge(personId, verifiedAge),
+    });
     if (o.notify !== false) this.notify = new Notifier(o.notify ?? new PgNotifyStore(this.sql), { get: personId => this.notifyRecipient(personId) });
     const hasDedicatedLaneRuntimes = specs.some(s => s.app !== "ntwrk");
     for (const { id, app, city, matchingEnabled } of specs) {
@@ -3732,6 +3736,27 @@ export class NetworkService implements RuntimeHost {
           .map(a => a.age);
       },
     };
+  }
+
+  private async recordStripeVerifiedAge(personId: string, verifiedAge: number) {
+    const person = await this.people.getPerson(personId);
+    if (!person || person.deletedAt !== null) return;
+    const [phoneHash] = await this.people.phoneHashesOf(personId);
+    const phone = phoneHash ? await this.people.findPhoneByHash(phoneHash) : undefined;
+    if (phone) {
+      await this.accounts.recordAge(phone.e164, person, verifiedAge);
+      return;
+    }
+    if (phoneHash) {
+      const effective = await this.people.recordAgeReading(personId, phoneHash, { kind: "age", age: verifiedAge }, this.clock.now());
+      if (effective !== undefined) await this.ageLowered(personId, effective);
+      return;
+    }
+    await this.sql`
+      update platform.people
+      set lowest_age = case when lowest_age is null then ${verifiedAge} else least(lowest_age, ${verifiedAge}) end
+      where id = ${personId}::uuid and deleted_at is null`;
+    await this.ageLowered(personId, verifiedAge);
   }
 
   private async ageLowered(personId: string, age: number) {
