@@ -700,7 +700,9 @@ function metroHomeOf(raw: string): { city: City; neighborhood?: string } | undef
 const JOIN_ZIP_TOKEN_RX = /(?:^|[\s,.;:(])(?:zip(?:\s*code)?\s*[:#-]?\s*)?(\d{5})(?:-\d{4})?(?=$|[\s,.;:!)])/gi;
 const JOIN_BIRTH_YEAR_RX = /(?<![\w/.-])(?:(born(?:\s+in)?)\s+)?((?:19[2-9]\d|20[0-2]\d))(?![\w/-]|\.\d)/gi;
 const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?|since(?:\s+(?:about|around|like|early|mid|late|at\s+least))*|graduated|class\s+of|started|living\s+here\s+since|in(?:\s+(?:about|around|like|early|mid|late))*|the)\s*$/i;
-const BIRTH_WORD_RX = /\b(?:born|birth\w*|b-?day|dob)\b/i;
+// "my birthday is in 2012" gives a birth year. "my birthday party was in 2020" does not.
+const BIRTH_WORD_RX = /\b(?:born|birth(?:[\s-]?(?:year|date))?|dob|(?:birth|b)-?day(?:['\u2019]?s)?(?=\s*(?:$|[^\p{L}\s]|(?:is|was|in|on)\b)))(?!\p{L})/iu;
+const RELATIVE_BORN_RX = /\bmy\s+(?:(?!i\b)[\p{L}'\u2019-]+\s+){1,3}(?:was|were)\s+born(?:\s+in)?\s*$/iu;
 
 /** The words around `index`, up to the nearest punctuation or "and": "moved here in 2019" in "born in 1996 and moved here in 2019". */
 function clauseAt(text: string, index: number): string {
@@ -718,6 +720,7 @@ function birthYearIn(text: string, dayKey: number): { year?: number; worstAge?: 
     if (year < 1920 || year > currentYear) continue;
     const before = text.slice(Math.max(0, (m.index ?? 0) - 32), m.index ?? 0);
     // "moved to NYC in 2012" dates an event. Reading it as a birth year records an adult as a child.
+    if (m[1] && RELATIVE_BORN_RX.test(before + m[1])) continue;
     if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before) && !BIRTH_WORD_RX.test(clauseAt(text, m.index ?? 0))) continue;
     hits.push({ year, raw: m[0], index: m.index ?? 0 });
   }

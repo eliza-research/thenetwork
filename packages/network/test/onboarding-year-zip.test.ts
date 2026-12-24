@@ -115,6 +115,10 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     "Maya, 29. I graduated from NYU in 2019",
     "Maya, 29, started my company in 2020",
     "Maya, 29, ran the 2025 marathon",
+    "Maya, 29, my birthday party was in 2020",
+    "Maya, 29, MY BIRTHDAY PARTY WAS IN 2020",
+    "Maya, 29, my daughter was born in 2012",
+    "Maya, 29, my twin boys were born in 2012",
   ])("a year that dates an event is not a birth year: %s", text => {
     expect(parseJoinText(text, [], true, DAY_KEY)).toEqual({ name: "Maya" });
   });
@@ -131,6 +135,10 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     "Kid, in 2012 I was born",
     "Kid, I was born here in 2012",
     "Kid, birthday in early 2012",
+    "Kid, my birthday is in 2012",
+    "Kid, my bday's in 2012",
+    "Kid, in 2012 is my birthday",
+    "Kid, my mom says I was born in 2012",
     "Kid, from 2012",
   ])("a minor's birth year still counts: %s", text => {
     expect(parseJoinText(text, [], true, DAY_KEY).age).toBe(13);
