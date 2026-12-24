@@ -5,6 +5,7 @@ import {
   memberReliabilityMultiplier,
   RELIABILITY_TIME_DECAY_DAYS,
   recordReliabilityChange,
+  reduceReliabilityStrikes,
   reliabilityNoticeMessage,
   reliabilityRecoveryInfo,
   reliabilityTierOf,
@@ -128,5 +129,72 @@ describe("rolling 30-day reliability decay, notice, and dispute recovery", () =>
     expect(cleared.lastStrikeAt).toBeUndefined();
     expect(reliabilityTierOf(cleared, T0 + DAY)).toBe("RelOk");
     expect(memberReliabilityMultiplier(cleared, T0 + DAY)).toBe(1);
+  });
+});
+
+describe("expired strikes stay expired after a new adverse event", () => {
+  const T0 = Date.UTC(2026, 9, 1, 12);
+  const clean = { noShows: 0, completedSinceLastNoShow: 0 };
+
+  test("control: with no history one 24h cancellation is one strike", () => {
+    const evidence = recordReliabilityChange(clean, "late_cancel_24h", T0);
+    expect(effectiveReliabilityStrikes(evidence, T0)).toBe(1);
+    expect(reliabilityTierOf(evidence, T0)).toBe("RelOk");
+  });
+
+  test("two late cancellations that fully expired do not return", () => {
+    let evidence = recordReliabilityChange(clean, "late_cancel_4h", T0);
+    evidence = recordReliabilityChange(evidence, "late_cancel_4h", T0 + DAY);
+    const later = T0 + 200 * DAY;
+    expect(effectiveReliabilityStrikes(evidence, later)).toBe(0);
+    evidence = recordReliabilityChange(evidence, "late_cancel_24h", later);
+    expect(evidence.strikes).toBe(1);
+    expect(effectiveReliabilityStrikes(evidence, later)).toBe(1);
+    expect(reliabilityTierOf(evidence, later)).toBe("RelOk");
+  });
+
+  test("a no-show that fully expired does not return", () => {
+    let evidence = recordReliabilityChange(clean, "confirmed_no_show", T0);
+    const later = T0 + 100 * DAY;
+    expect(effectiveReliabilityStrikes(evidence, later)).toBe(0);
+    evidence = recordReliabilityChange(evidence, "late_cancel_24h", later);
+    expect(evidence.strikes).toBe(1);
+    expect(effectiveReliabilityStrikes(evidence, later)).toBe(1);
+    expect(reliabilityTierOf(evidence, later)).toBe("RelOk");
+  });
+
+  test("partially decayed strikes keep only the unexpired remainder", () => {
+    let evidence = recordReliabilityChange(clean, "late_cancel_4h", T0);
+    evidence = recordReliabilityChange(evidence, "late_cancel_4h", T0 + DAY);
+    evidence = recordReliabilityChange(evidence, "late_cancel_24h", T0 + 2 * DAY);
+    expect(effectiveReliabilityStrikes(evidence, T0 + 2 * DAY)).toBe(5);
+    const afterOnePeriod = recordReliabilityChange(evidence, "late_cancel_24h", T0 + 32 * DAY);
+    expect(effectiveReliabilityStrikes(afterOnePeriod, T0 + 32 * DAY)).toBe(5);
+    const afterTwoPeriods = recordReliabilityChange(evidence, "late_cancel_24h", T0 + 62 * DAY);
+    expect(effectiveReliabilityStrikes(afterTwoPeriods, T0 + 62 * DAY)).toBe(4);
+  });
+
+  test("reversing a provisional no-show after decay returns to the decayed baseline", () => {
+    let evidence = recordReliabilityChange(clean, "late_cancel_4h", T0);
+    evidence = recordReliabilityChange(evidence, "late_cancel_4h", T0 + DAY);
+    evidence = recordReliabilityChange(evidence, "late_cancel_24h", T0 + 2 * DAY);
+    const later = T0 + 32 * DAY;
+    const provisional = recordReliabilityChange(evidence, "provisional_no_show", later);
+    expect(effectiveReliabilityStrikes(provisional, later)).toBe(6);
+    const reversed = recordReliabilityChange(provisional, "reverse_provisional_no_show", later);
+    expect(effectiveReliabilityStrikes(reversed, later)).toBe(4);
+    expect(reversed.provisionalNoShow).toBe(false);
+  });
+
+  test("staff reduce_strikes lowers the effective count from late-cancellation strikes", () => {
+    let evidence = recordReliabilityChange(clean, "late_cancel_4h", T0);
+    evidence = recordReliabilityChange(evidence, "late_cancel_4h", T0 + DAY);
+    evidence = recordReliabilityChange(evidence, "late_cancel_24h", T0 + 2 * DAY);
+    const reduced = reduceReliabilityStrikes(evidence, 2);
+    expect(reduced.strikes).toBe(3);
+    expect(effectiveReliabilityStrikes(reduced, T0 + 2 * DAY)).toBe(3);
+    expect(reliabilityTierOf(reduced, T0 + 2 * DAY)).toBe("RelConfirmRequired");
+    const next = recordReliabilityChange(reduced, "late_cancel_24h", T0 + 3 * DAY);
+    expect(effectiveReliabilityStrikes(next, T0 + 3 * DAY)).toBe(4);
   });
 });
