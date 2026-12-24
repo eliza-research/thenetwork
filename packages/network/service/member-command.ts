@@ -175,7 +175,7 @@ export function vouchMemberCommand(text: string): MemberVouchCommand | undefined
     .replace(/[?!.]+$/, "")
     .trim()
     .replace(/\s+/g, " ");
-  if (/^(?:my\s+vouches|vouches|my\s+vouch(?:\s+(?:status|balance|allowance|code))?|vouch\s+status)$/.test(lowerWords)) {
+  if (/^(?:my\s+vouches|vouches|my\s+vouch(?:\s+(?:status|balance|allowance|code))?|vouch\s+status|what(?:'s| is) my vouch (?:balance|allowance|status))$/.test(lowerWords)) {
     return { kind: "status" };
   }
 
