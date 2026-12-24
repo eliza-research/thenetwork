@@ -453,7 +453,7 @@ export class OutboundQueue {
     const out: StatusChange[] = [];
     for (const r of rows as any[]) {
       const row = this.rowOf(r);
-      if (this.tooOld(row)) out.push(await this.end(row, "expired", "held past its time"));
+      if (this.tooOld(row)) { const ended = await this.end(row, "expired", "held past its time", undefined, [row.status]); if (ended) out.push(ended); }
     }
     return out;
   }
@@ -514,9 +514,10 @@ export class OutboundQueue {
    * and found nothing to release, so the row is due again at once instead. `written`: the caller already
    * stored the held status.
    */
-  private async hold(row: QueueRow, note: string, seenInbound: unknown, written = false): Promise<StatusChange> {
+  private async hold(row: QueueRow, note: string, seenInbound: unknown, written = false, from?: readonly string[]): Promise<StatusChange> {
     const held = written ? { id: row.id, app: row.app, memberId: row.memberId, status: "held_awaiting_reply" }
-      : await this.wait(row, "held_awaiting_reply", this.now, note);
+      : from ? await this.wait(row, "held_awaiting_reply", this.now, note, from) : await this.wait(row, "held_awaiting_reply", this.now, note);
+    if (!held) return this.currentStatus(row);
     const now = await this.conversation(row.to);
     if (holdForReply(ms(now?.last_inbound_at) !== ms(seenInbound)) === "AwaitingReply") return held;
     const at = new Date(this.now);
@@ -573,19 +574,19 @@ export class OutboundQueue {
     // A stale check that throws is not "current": the error goes to drain(), and the row waits and runs every
     // check again (it is never sent, and never ended, on a check that did not answer).
     const stale = this.tooOld(row) || await (c.stale?.(row) ?? false);
-    if (duePolicy(stale) === "Expired") return this.end(row, "expired");
-    if (livePolicy(await this.guarded(() => c.live(), false)) === "DryRunLine") return this.end(row, "refused_not_approved");
+    if (duePolicy(stale) === "Expired") return this.end(row, "expired", undefined, undefined, [row.status]);
+    if (livePolicy(await this.guarded(() => c.live(), false)) === "DryRunLine") return this.end(row, "refused_not_approved", undefined, undefined, [row.status]);
     if (!compliance) {
-      if (consentPolicy(compliance, await this.guarded(() => c.optedOut?.(row) ?? false, true)) === "OptedOut") return this.end(row, "refused_opted_out");
+      if (consentPolicy(compliance, await this.guarded(() => c.optedOut?.(row) ?? false, true)) === "OptedOut") return this.end(row, "refused_opted_out", undefined, undefined, [row.status]);
       const check = await this.guarded<RecipientCheck>(() => c.recipient?.(row, agent) ?? { ok: true }, { ok: false, reason: "recipient_check_error" });
-      if (recipientPolicy(compliance, check.ok) === "RecipientIneligible") return this.end(row, "suppressed_ineligible", check.ok ? undefined : check.reason);
+      if (recipientPolicy(compliance, check.ok) === "RecipientIneligible") return this.end(row, "suppressed_ineligible", check.ok ? undefined : check.reason, undefined, [row.status]);
     }
     const conv = await this.conversation(row.to);
     // spec/outboundAdmission.md, "Replies, quiet hours and unanswered messages limit when a send can go out"
     const last = ms(conv?.last_inbound_at);
     if (replyPolicy(row.kind === "reply", last !== undefined && !(now - last > this.opt("replyWindowMs", HOUR))) === "ReplyTooOld") {
       this.o.onAlert?.(row.id, "reply_without_recent_inbound");
-      return this.end(row, "suppressed_ineligible", "reply without a recent inbound");
+      return this.end(row, "suppressed_ineligible", "reply without a recent inbound", undefined, [row.status]);
     }
     if (agent && !notice) {
       const member = row.memberId ? await this.sql.begin(async tx => {
@@ -594,14 +595,14 @@ export class OutboundQueue {
         return this.memberDeliverySettings(tx, row);
       }) : undefined;
       const timing = this.quietTiming(row, member, now);
-      if (timing.kind === "invalid_zone") return this.end(row, "parked_invalid_timezone");
+      if (timing.kind === "invalid_zone") return this.end(row, "parked_invalid_timezone", undefined, undefined, [row.status]);
       if (timing.kind === "quiet") return this.wait(row, "deferred_quiet_hours", timing.until, "quiet hours", [row.status]);
     }
     const quietFor = now - (ms(conv?.last_outbound_at) ?? -Infinity);
     const conversation = conversationPolicy(compliance || notice, !!conv && conv.unanswered >= this.opt("maxUnanswered", 3),
       agent, !!conv?.reengagement_used, quietFor >= this.opt("reengageAfterMs", 14 * DAY));
     if (conversation.decision === "AwaitingReply") {
-      return this.hold(row, conv?.reengagement_used ? "unanswered cap: re-engagement used" : "unanswered cap", conv?.last_inbound_at);
+      return this.hold(row, conv?.reengagement_used ? "unanswered cap: re-engagement used" : "unanswered cap", conv?.last_inbound_at, false, [row.status]);
     }
     // spec/outboundAdmission.md, "Apply line controls and sending caps before checking the text"
     const isNew = !conv;
@@ -609,7 +610,7 @@ export class OutboundQueue {
     const action = safety?.action as string | undefined;
     if (linePolicy(action ?? "", agent, isNew) === "LinePaused") {
       this.o.onAlert?.(row.id, `line_safety_${action}`);
-      return this.wait(row, "retry_scheduled", now + HOUR, `line safety ${action}`);
+      return this.wait(row, "retry_scheduled", now + HOUR, `line safety ${action}`, [row.status]);
     }
     if (!compliance) {
       const cutoff = new Date(now - HOUR);
@@ -623,13 +624,13 @@ export class OutboundQueue {
         from platform.outbound where line = ${this.line} and sent_at > ${new Date(now - DAY)}`;
       const decision = lineCaps(compliance, agent && !notice, isNew, counts.recipient >= this.opt("perRecipientPerHour", 10),
         counts.line >= this.opt("perLinePerDay", 200), counts.new_chats >= this.opt("newChatsPerLinePerDay", 20));
-      if (decision === "RecipientCap") return this.wait(row, "retry_scheduled", now + 5 * MINUTE, "per-recipient hourly cap");
-      if (decision === "LineCap") return this.wait(row, "retry_scheduled", now + HOUR, "per-line daily cap");
-      if (decision === "NewConversationCap") return this.wait(row, "retry_scheduled", now + HOUR, "per-line new conversation cap");
+      if (decision === "RecipientCap") return this.wait(row, "retry_scheduled", now + 5 * MINUTE, "per-recipient hourly cap", [row.status]);
+      if (decision === "LineCap") return this.wait(row, "retry_scheduled", now + HOUR, "per-line daily cap", [row.status]);
+      if (decision === "NewConversationCap") return this.wait(row, "retry_scheduled", now + HOUR, "per-line new conversation cap", [row.status]);
     }
     // 9. The person cap (proactive only, at send time; a redelivered id is never counted twice).
     if (row.kind === "proactive" && c.capTake) {
-      if (personPolicy(await this.guarded(() => c.capTake!(row), false)) === "PersonCap") return this.end(row, "refused_person_cap");
+      if (personPolicy(await this.guarded(() => c.capTake!(row), false)) === "PersonCap") return this.end(row, "refused_person_cap", undefined, undefined, [row.status]);
       if (!row.personCap) { row.personCap = true; await this.sql`update platform.outbound set person_cap = true where id = ${row.id}`; }
     }
     // 10. The leak guard, right before the send: only hashed labels are stored, never the text or the match.
@@ -637,8 +638,8 @@ export class OutboundQueue {
     const leaks = row.leakReleased ? [] : await this.leakReasons(row);
     if (textPolicy(leaks.length > 0) === "LeakReview") {
       this.o.onAlert?.(row.id, "leak_blocked");
-      if (c.privatePayload?.(row)) return this.end(row, "dropped_leak_review", "private payload refused");
-      return this.end(row, "parked_leak_review", `leak: ${leaks.join(",")}`);
+      if (c.privatePayload?.(row)) return this.end(row, "dropped_leak_review", "private payload refused", undefined, [row.status]);
+      return this.end(row, "parked_leak_review", `leak: ${leaks.join(",")}`, undefined, [row.status]);
     }
     return this.send(row, isNew, conversation.reengage, conv?.last_inbound_at);
   }
@@ -784,14 +785,14 @@ export class OutboundQueue {
     });
     if (typeof admission==="object") {
       if (admission.kind === "busy") return {id:row.id,app:row.app,memberId:row.memberId,status:admission.busy};
-      return this.end(row, admission.ended, admission.note);
+      return this.end(row, admission.ended, admission.note, undefined, [row.status]);
     }
     if (admission==="stale_view") return undefined;
     if (admission === "deferred_quiet_hours" || admission === "retry_scheduled") {
       if (row.personCap) await this.o.checks.capRelease?.(row).catch(() => {});
       return { id: row.id, app: row.app, memberId: row.memberId, status: admission };
     }
-    if (admission!=="admitted") return this.end(row,admission);
+    if (admission!=="admitted") return this.end(row, admission, undefined, undefined, [row.status]);
     const attempts = row.attempts + 1;
     try {
       return await settleClaimedSend(attempts < this.opt("maxAttempts", 6), {
@@ -1136,7 +1137,7 @@ export class OutboundQueue {
     const [r] = await this.sql`select * from platform.outbound where id = ${id} and app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review'`;
     if (!r) return undefined;
     const row = this.rowOf(r);
-    if (decision === "drop") return this.end(row, "dropped_leak_review", `leak review: dropped by ${actor}`.slice(0, 300));
+    if (decision === "drop") return this.end(row, "dropped_leak_review", `leak review: dropped by ${actor}`.slice(0, 300), undefined, [row.status]);
     // A parked text to a non-member keeps no text or address (end()): there is nothing left to release.
     if (r.body == null || r.to_address == null) return undefined;
     const now = new Date(this.now);
