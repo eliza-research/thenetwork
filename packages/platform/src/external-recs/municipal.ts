@@ -145,7 +145,11 @@ function extractMunicipalTags(
     }
   }
   for (const cat of rawCategories.slice(0, 5)) {
-    out.add(cat);
+    // Category labels arrive as display text ("All Ages", "Arts & Culture");
+    // every other tag here is a slug, so slugify instead of emitting a
+    // spaced tag that duplicates "all_ages" and matches no query tag.
+    const slug = cat.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    if (slug) out.add(slug);
   }
   return [...out];
 }
