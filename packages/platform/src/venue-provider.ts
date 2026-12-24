@@ -79,6 +79,7 @@ export interface VenueExternalProvider {
 
 const DEFAULT_MAX_VERIFY_CALLS = 5;
 const DEFAULT_UNKNOWN_COOLDOWN_MS = 15 * MINUTE;
+const EMPTY_SEARCH_CACHE_TTL_MS = 15 * MINUTE;
 
 function reportedVenueLocation(city: CityId, lat: unknown, lng: unknown) {
   if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)
@@ -850,7 +851,11 @@ export class CompositeVenueProvider {
       payload: discovered.map(v => v.id),
       resultCount: discovered.length,
       fetchedAt: resolvedNow,
-      expiresAt: resolvedNow + this.cacheTtlMs,
+      // Providers report a failed search (429, 5xx, network error) as an empty result, so an
+      // empty search must not hold the cache for the full TTL and block discovery for a day.
+      expiresAt: resolvedNow + (discovered.length === 0
+        ? Math.min(this.cacheTtlMs, EMPTY_SEARCH_CACHE_TTL_MS)
+        : this.cacheTtlMs),
     });
 
     if (savedDiscovered.length === 0) {
