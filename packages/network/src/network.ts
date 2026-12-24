@@ -8533,6 +8533,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       now, city, tz, evidence, venues: cityPlanVenues, exclude, carry: this.planCarry, lastPlannedAt: this.lastPlannedAt,
       hints: new Map([...this.members.values()].filter(m => m.hints?.length && m.stated && m.stated.until > now).map(m => [m.id, m.hints!] as [MemberId, string[]])),
       busyAt: (id, slot) => this.bookedNear(id, slot.start),
+      venueRejectedBy: (venueId, id) => this.memberRejectedVenue(id, venueId),
       travelMinutes: (id, destination) => {
         const memberArea = this.members.get(id)?.area;
         const home = memberArea ? findCityNeighborhood(memberArea, city)?.neighborhood : undefined;
@@ -9491,7 +9492,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const venue = planVenuesForCity(isCity(crew.city) ? crew.city : this.networkCity()).find(x => x.id === crew.venueId);
       const activity = plans.activityById.get(crew.activityId);
       if (!venue || !activity) continue;
-      const eligible = crew.members.filter(id => { const m = this.members.get(id); return !!m && this.planSeatOk(m); });
+      const eligible = crew.members.filter(id => { const m = this.members.get(id); return !!m && this.planSeatOk(m) && !this.memberRejectedVenue(id, venue.id); });
       const host = crew.hostRotation[crew.sessions.length % crew.hostRotation.length];
       const ordered = host && eligible.includes(host) ? [host, ...eligible.filter(id => id !== host)] : eligible;
       const selected = new Set<MemberId>();
@@ -13875,6 +13876,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (byId) return byId;
     const nameKey = candidate.name.trim().toLowerCase();
     return pool.find(v => v.name.trim().toLowerCase() === nameKey);
+  }
+
+  private memberRejectedVenue(id: MemberId, venueId: string): boolean {
+    return this.venues.rejectedBy(id).includes(venueId) || !!this.venueRuntimeCtx.memberVenueHistory?.get(id)?.rejected.includes(venueId);
   }
 
   private memberVenuePrefsOf(
