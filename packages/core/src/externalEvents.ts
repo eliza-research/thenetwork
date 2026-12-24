@@ -946,13 +946,18 @@ export function normalizeMeetupRsvpPoll(
         )
         .trim().length >= 3;
     const safeAnswer = rawAnswer ? rawAnswer.slice(0, 240) : undefined;
+    // A guest with no usable provider id cannot be tracked: recording it under
+    // a blank id would collapse distinct guests into one RSVP row, so a later
+    // waitlist promotion or decline would overwrite another guest's state.
+    const guestExternalId = String(member.id ?? node.id ?? "").trim();
+    if (!guestExternalId) continue;
 
     rsvps.push({
       kind: "rsvp",
       platform: "meetup",
       source: "official_api",
       eventExternalId,
-      guestExternalId: String(member.id ?? node.id ?? ""),
+      guestExternalId,
       firstName: extractFirstName(member.name),
       status: mapMeetupRsvpStatus(node.status),
       confirmedAdult18Plus,
