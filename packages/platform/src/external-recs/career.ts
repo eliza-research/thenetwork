@@ -292,16 +292,18 @@ function compensationUnit(unit: string | undefined): string {
   if (u === "wk" || u === "weekly") return "week";
   if (/^(?:bi[- ]?weekly|(?:every )?(?:two|2) weeks)$/.test(u)) return "biweekly";
   if (u === "mo" || u === "monthly") return "month";
+  if (u === "quarter" || u === "quarterly") return "quarter";
   if (u === "yr" || u === "yearly" || u === "annually" || u === "annum") return "year";
   return u;
 }
 
-const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
-const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
+const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|quarterly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
+const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|quarter|yr|year|annum|${COMP_ADVERB})\b)?`;
 
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
   if (unit === "week") return Math.round((dollars * 100 * 52) / 12);
   if (unit === "biweekly") return Math.round((dollars * 100 * 26) / 12);
+  if (unit === "quarter") return Math.round((dollars * 100) / 3);
   const isAnnual = unit === "year"
     || (unit !== "hour" && unit !== "day" && unit !== "month" && impliedAnnual);
   return isAnnual ? Math.round((dollars * 100) / 12) : Math.round(dollars * 100);
@@ -380,6 +382,7 @@ function extractDepartmentName(job: Record<string, unknown>, categories?: { team
 function structuredCompCents(midDollars: number, interval: string): number {
   const unit = /bi[-_ ]?week|(?:^|[^a-z0-9])(?:two|2)[-_ ]*(?:weeks?|w)(?:[^a-z]|$)/.test(interval) ? "biweekly"
     : /week|(?:^|[^a-z])1w(?:[^a-z]|$)/.test(interval) ? "week"
+    : /quarter/.test(interval) ? "quarter"
     : /month|(?:^|[^a-z])1m(?:[^a-z]|$)/.test(interval) ? "month"
     : /hour|(?:^|[^a-z])1h(?:[^a-z]|$)/.test(interval) ? "hour"
     : /day|(?:^|[^a-z])1d(?:[^a-z]|$)/.test(interval) ? "day"
