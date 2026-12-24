@@ -27,7 +27,7 @@ const personalRelationships = {
   "work friend": "friend", "college friend": "friend", "school friend": "friend", "university friend": "friend",
   "childhood best friend": "friend", "long-time best friend": "friend", "long time best friend": "friend", "close childhood friend": "friend",
   friend: "friend", "best friend": "friend", "close friend": "friend", "old friend": "friend", "childhood friend": "friend", "good friend": "friend", "dear friend": "friend", "longtime friend": "friend", "long-time friend": "friend", "long time friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", "co-worker": "coworker", colleague: "coworker", roommate: "roommate", housemate: "roommate", "house-mate": "roommate", flatmate: "roommate", "flat-mate": "roommate",
-  cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
+  cousin: "family", sister: "family", brother: "family", sibling: "family", mother: "family", mom: "family", father: "family", dad: "family",
   parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
   "great-grandmother": "family", "great-grandfather": "family", "great-grandma": "family", "great-grandpa": "family",
   "great-aunt": "family", "great-uncle": "family", "great aunt": "family", "great uncle": "family",
@@ -41,7 +41,7 @@ const personalRelationships = {
 
 const relationshipNames = Object.keys(personalRelationships).join("|");
 const namedVouch = new RegExp(
-  String.raw`\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother|cousin) ))?(${relationshipNames}) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])`,
+  String.raw`\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother|cousin|sibling) ))?(${relationshipNames}) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])`,
   "u",
 );
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for|(?:i (?:want|would like)|i['’]d like) an invite(?: link)? for|(?:can|could) i (?:get|have) an invite(?: link)? for|get me an invite(?: link)? for)\s*$/i;
