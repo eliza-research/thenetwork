@@ -46,7 +46,13 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
     } catch {
       throw new Error(`Console ${name} must be a PostgreSQL connection URL`);
     }
-    if (!["postgres:", "postgresql:"].includes(database.protocol) || database.hostname.endsWith(".railway.internal")) {
+    // A trailing dot names the same host to DNS, so strip it before the suffix checks:
+    // postgres.railway.internal. is still the internal host this guard refuses.
+    const host = database.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+    const internal = !host || host === "railway.internal" || host.endsWith(".railway.internal")
+      || host === "localhost" || host.endsWith(".localhost")
+      || host === "::1" || host === "0.0.0.0" || /^127\.\d+\.\d+\.\d+$/.test(host);
+    if (!["postgres:", "postgresql:"].includes(database.protocol) || internal) {
       throw new Error(`Console ${name} must be externally reachable PostgreSQL`);
     }
   }
