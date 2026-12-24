@@ -297,7 +297,33 @@ function compensationUnit(unit: string | undefined): string {
 }
 
 const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
-const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
+const COMP_UNIT_NAME = String.raw`hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB}`;
+const COMP_NON_USD_CODE = String.raw`CAD|AUD|SGD|NZD|HKD|MXN|BRL|TWD|ARS|CLP|COP|UYU|JMD|TTD|DOP|XCD|EUR|GBP|CHF|JPY|INR|CNY|RMB|KRW|SEK|NOK|DKK|PLN|CZK|ILS|AED|ZAR`;
+const COMP_CURRENCY_CODE = String.raw`USD|${COMP_NON_USD_CODE}`;
+const COMP_PREFIX_CODE = String.raw`USD?|${COMP_NON_USD_CODE}`;
+const COMP_LABEL = String.raw`(?<label>\b(?:salary|compensation|budget|payout|reward|pay)(?:\s*:\s*|\s+))`;
+
+function compPrefixPattern(slot: "1" | "2"): string {
+  return String.raw`(?:(?<![A-Za-z])(?<p${slot}a>[A-Za-z]+)\$|\b(?<p${slot}s>${COMP_PREFIX_CODE})(?::[ \t]*|[ \t]+)\$|\$)`;
+}
+
+function compTrailingCurrencyPattern(slot: "1" | "2", pos: "a" | "b"): string {
+  return String.raw`(?:[ \t]*\(\s*(?<c${slot}p${pos}>${COMP_CURRENCY_CODE})\s*\)|[ \t]*(?<![A-Za-z])(?<c${slot}b${pos}>${COMP_CURRENCY_CODE})\b(?!\s*[:$]))?`;
+}
+
+function compAmountPattern(slot: "1" | "2"): string {
+  const unit = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(?<u${slot}>${COMP_UNIT_NAME})\b)?`;
+  return String.raw`\s*(?<n${slot}>[\d,]+(?:\.\d+)?)(?:\s*(?<k${slot}>[km])(?![a-z]))?${compTrailingCurrencyPattern(slot, "a")}${unit}${compTrailingCurrencyPattern(slot, "b")}`;
+}
+
+const COMP_TOKEN = new RegExp(
+  String.raw`(?:${COMP_LABEL})?${compPrefixPattern("1")}${compAmountPattern("1")}(?:\s*(?:-|–|—|to)\s*(?:${compPrefixPattern("2")})?${compAmountPattern("2")})?`,
+  "gi",
+);
+
+function isUsdCurrencyTag(tag: string | undefined): boolean {
+  return !tag || /^usd?$/i.test(tag);
+}
 
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
   if (unit === "week") return Math.round((dollars * 100 * 52) / 12);
@@ -307,44 +333,58 @@ function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean)
   return isAnnual ? Math.round((dollars * 100) / 12) : Math.round(dollars * 100);
 }
 
-const COMP_AMOUNT = String.raw`\s*([\d,]+(?:\.\d+)?)(?:\s*([km])(?![a-z]))?${COMP_UNIT}`;
-const COMP_RANGE_END = String.raw`\s*(?:-|–|—|to)\s*\$?${COMP_AMOUNT}`;
-const COMP_LABELED = new RegExp(
-  String.raw`\b(?:salary|compensation|budget|payout|reward|pay)\s*:?\s*\$${COMP_AMOUNT}(?:${COMP_RANGE_END})?`,
-  "i",
-);
-const COMP_RANGE = new RegExp(String.raw`\$${COMP_AMOUNT}${COMP_RANGE_END}`, "i");
-const COMP_SINGLE = new RegExp(String.raw`\$${COMP_AMOUNT}`, "i");
-
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const labeled = COMP_LABELED.exec(text);
-  const rangeMatch = labeled ? (labeled[4] ? labeled : null) : COMP_RANGE.exec(text);
+  let labeledMatch: RegExpExecArray | undefined;
+  let rangeMatch: RegExpExecArray | undefined;
+  let singleMatch: RegExpExecArray | undefined;
+  for (const match of text.matchAll(COMP_TOKEN)) {
+    const g = match.groups!;
+    if (
+      !isUsdCurrencyTag(g.p1a) || !isUsdCurrencyTag(g.p1s)
+      || !isUsdCurrencyTag(g.c1pa) || !isUsdCurrencyTag(g.c1ba)
+      || !isUsdCurrencyTag(g.c1pb) || !isUsdCurrencyTag(g.c1bb)
+      || !isUsdCurrencyTag(g.p2a) || !isUsdCurrencyTag(g.p2s)
+      || !isUsdCurrencyTag(g.c2pa) || !isUsdCurrencyTag(g.c2ba)
+      || !isUsdCurrencyTag(g.c2pb) || !isUsdCurrencyTag(g.c2bb)
+    ) {
+      continue;
+    }
+    if (g.label) {
+      labeledMatch ??= match;
+      break;
+    }
+    if (g.n2) {
+      rangeMatch ??= match;
+    } else {
+      singleMatch ??= match;
+    }
+  }
+  const chosen = labeledMatch ?? rangeMatch ?? singleMatch;
+  if (!chosen) return undefined;
+  const g = chosen.groups!;
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
-  if (rangeMatch) {
-    const suffix2 = rangeMatch[5]?.toLowerCase();
-    const suffix1 = rangeMatch[2]?.toLowerCase() ?? (suffix2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000 ? suffix2 : undefined);
-    const low = parseDollarToken(rangeMatch[1]!, suffix1);
-    const high = parseDollarToken(rangeMatch[4]!, suffix2);
-    const firstUnit = compensationUnit(rangeMatch[3]);
-    const secondUnit = compensationUnit(rangeMatch[6]);
+  if (g.n2) {
+    const suffix2 = g.k2?.toLowerCase();
+    const suffix1 = g.k1?.toLowerCase() ?? (suffix2 && !g.n1!.includes(",") && Number(g.n1) < 1000 ? suffix2 : undefined);
+    const low = parseDollarToken(g.n1!, suffix1);
+    const high = parseDollarToken(g.n2!, suffix2);
+    const firstUnit = compensationUnit(g.u1);
+    const secondUnit = compensationUnit(g.u2);
     if (low !== undefined && high !== undefined && high >= low && (!firstUnit || !secondUnit || firstUnit === secondUnit)) {
       midpointDollars = (low + high) / 2;
       unit = secondUnit || firstUnit;
       impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleMatch = labeled ?? COMP_SINGLE.exec(text);
-    if (singleMatch) {
-      const suffix = singleMatch[2]?.toLowerCase();
-      const val = parseDollarToken(singleMatch[1]!, suffix);
-      if (val !== undefined) {
-        midpointDollars = val;
-        unit = compensationUnit(singleMatch[3]);
-        impliedK = Boolean(suffix);
-      }
+    const suffix = g.k1?.toLowerCase();
+    const val = parseDollarToken(g.n1!, suffix);
+    if (val !== undefined) {
+      midpointDollars = val;
+      unit = compensationUnit(g.u1);
+      impliedK = Boolean(suffix);
     }
   }
   if (midpointDollars === undefined || midpointDollars <= 0) return undefined;
