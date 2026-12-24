@@ -297,7 +297,7 @@ function compensationUnit(unit: string | undefined): string {
 }
 
 const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
-const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
+const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?|every|each)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
 
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
   if (unit === "week") return Math.round((dollars * 100 * 52) / 12);
