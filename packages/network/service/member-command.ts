@@ -139,9 +139,18 @@ export function networkQaCommand(text: string): NetworkQaCommand | undefined {
   return undefined;
 }
 
+/** What a dispute names: "no-show", "strike", or both words together ("reliability strike", "no-show strikes"). */
+const NO_SHOW_RECORD = "(?:no[- ]?shows?|(?:(?:no[- ]?show|reliability) )?strikes?)";
+
+/** The reliability notice asks for DISPUTE NO-SHOW. These are the same request, or the notice's own "recorded by mistake". */
+const NO_SHOW_DISPUTE = new RegExp(
+  `^(?:(?:please |(?:i want|i need|i would like|i'd like) to )?dispute (?:(?:my|the|this|that|these|those) )?(?:${NO_SHOW_RECORD}|reliability)`
+  + `|(?:my|the|this|that|these|those) ${NO_SHOW_RECORD} (?:is|was|are|were) (?:a mistake|wrong|incorrect|(?:recorded )?by mistake|recorded (?:incorrectly|wrongly)))(?:,? (?:please|thanks|thank you))?$`,
+);
+
 export function reliabilityDisputeCommand(text: string): { kind: "dispute" | "status" } | undefined {
   const words = text.normalize("NFKC").trim().toLowerCase().replace(/’/g, "'").replace(/[?!.]+$/, "").trim().replace(/\s+/g, " ");
-  if (/^(?:dispute (?:my )?(?:no[- ]?show|strike|strikes|reliability)|mistaken no[- ]?show|i (?:actually |really )?(?:showed up|attended|was there)(?:,| )?(?: that no[- ]?show was a mistake)?|that no[- ]?show was a mistake|appeal (?:my )?(?:no[- ]?show|strike|cool[- ]?off))$/.test(words)) {
+  if (NO_SHOW_DISPUTE.test(words) || /^(?:mistaken no[- ]?show|i (?:actually |really )?(?:showed up|attended|was there)(?:,| )?(?: that no[- ]?show was a mistake)?|appeal (?:my )?(?:no[- ]?show|strike|cool[- ]?off))$/.test(words)) {
     return { kind: "dispute" };
   }
   if (/^(?:(?:my )?reliability(?: status)?|how many strikes do i have|when do my strikes expire|why am i in cool[- ]?off)$/.test(words)) {
