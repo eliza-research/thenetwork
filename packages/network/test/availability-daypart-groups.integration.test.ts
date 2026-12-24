@@ -15,6 +15,20 @@ test("a stated day part stays with its own day group in availability tags", () =
   expect(availabilityTags("free evenings on Tuesday and mornings on Saturday")).toEqual(["evening:Tue", "morning:Sat"]);
   expect(availabilityTags("evenings on Tue and Thu")).toEqual(["evening:Tue", "evening:Thu"]);
   expect(availabilityTags("mornings and evenings on weekends")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday evenings")).toEqual(["evening:Sun", "morning:Sat"]);
+  expect(availabilityTags("free mornings on Tuesday and Thursday evenings")).toEqual(["morning:Tue", "evening:Thu"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday evenings and Monday mornings")).toEqual(["evening:Sun", "morning:Mon", "morning:Sat"]);
+  expect(availabilityTags("free mornings on weekends evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free mornings on weekends and evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free evenings on weekends and mornings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free mornings on weekends, not evenings")).toEqual(["morning:Sun", "morning:Sat"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday, not evenings")).toEqual(["morning:Sun", "morning:Sat"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday and evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday, and evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free mornings on weekdays and evenings")).toEqual([
+    "morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "morning:Wed", "evening:Wed",
+    "morning:Thu", "evening:Thu", "morning:Fri", "evening:Fri",
+  ]);
 });
 
 test("a weekly check-in with two day-part groups stores each part with its own days", async () => {
