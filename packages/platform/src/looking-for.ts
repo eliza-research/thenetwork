@@ -43,7 +43,7 @@ export function enrollmentReading(text: string): LookingForReading {
   );
   if (!input || /[?？"“”\x60]/u.test(input)) return emptyReading();
   input = input
-    .replace(/(?:,? (?:please|thanks|thank you|that's all|only))?[.!]*$/u, "")
+    .replace(/(?:,? (?:please|thanks|thank you|that's all))?[.!]*$/u, "")
     .replace(/^(?:i work at [a-z]+(?: [a-z]+)?|i'm dating someone), (?:so )?(?=just |looking for )/, "")
     .replace(/^(?:yes,? |yeah,? |sure,? |please )?(?:i (?:want|choose|only want)|i'd (?:like|love) to|i'd like|sign me up for|give me|looking (?:for|to)|(?:i'm|i am|im) (?:looking (?:for|to)|open to|down for|interested in|into)|open to|down for|interested in|into|both) /, "")
     .replace(/^(?:yes,? |yeah,? |sure,? |please )/, "")
@@ -61,8 +61,9 @@ export function enrollmentReading(text: string): LookingForReading {
   for (const [index, raw] of parts.entries()) {
     const part = raw.replace(/[.;]$/, "");
     if (index && /[.;]$/.test(parts[index - 1]!) && !part.startsWith("or ")) previousNegative = false;
-    const explicitChoice = /^(?:so )?(?:only|just) (?!no |not |never )/.test(part) || / would be great$/.test(part);
-    let clause = part.replace(/^(?:so )?(?:only|just|mostly|mainly) /, "").replace(/ (?:would be great|too|for now)$/, "");
+    const explicitChoice = /^(?:so )?(?:only|just) (?!no |not |never )/.test(part)
+      || (!REFUSAL_PREFIX_RE.test(part) && /(?: only| would be great)$/.test(part));
+    let clause = part.replace(/^(?:so )?(?:only|just|mostly|mainly) /, "").replace(/ (?:only|would be great|too|for now)$/, "");
     if (/^(?:all (?:three|3)|all (?:of (?:them|these|it|the apps|the above)|apps)|(?:a )?mix|a (?:little )?bit of everything|everything(?: else)?)$/.test(clause)) {
       if (previousNegative && clause !== "everything else") return emptyReading();
       result.everything = true;
