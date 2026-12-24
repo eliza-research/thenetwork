@@ -556,6 +556,28 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(badMethod.status).toBe(405);
   });
 
+  test("/r/* refuses a same-host mapped target carrying credentials", async () => {
+    const { run } = setup({
+      SHORTLINK_TARGETS: {
+        userinfo: "https://member:secret@slop.date/join",
+        user_only: "https://member@slop.date/join",
+        plain: "https://slop.date/join",
+        relative: "/join",
+      },
+    });
+    for (const slug of ["userinfo", "user_only"]) {
+      const res = await run(`/r/${slug}`);
+      expect(res.status, slug).toBe(400);
+      expect(res.headers.get("location"), slug).toBeNull();
+    }
+    const plain = await run("/r/plain");
+    expect(plain.status).toBe(302);
+    expect(plain.headers.get("location")).toBe("https://slop.date/join");
+    const relative = await run("/r/relative");
+    expect(relative.status).toBe(302);
+    expect(relative.headers.get("location")).toBe("/join");
+  });
+
   test("/_t accepts canonical analytics event names (site_visit, signup_started, signup_verified, join_underage_declined)", async () => {
     const pipelineEvents: Record<string, unknown>[] = [];
     const pending: Promise<unknown>[] = [];
