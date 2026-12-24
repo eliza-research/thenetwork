@@ -361,39 +361,304 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Punjabi arrival cues, one table per state, read in the
+ * same priority order as the English grammar below (venue,
+ * met, cannot-find, seated, arrived, en route), mirroring
+ * the Spanish/Portuguese arrival tables. "main ithe han",
+ * "main a gia han", "main rste vich han",
+ * "ds mint vich", "tun dikhai nhin dinda",
+ * "tun kithe hain", "mainu tun mil gia",
+ * "tebl mil gia", "ih jgha bnd hai" and
+ * "ithe bhria hoia hai"
+ * read as their English equivalents instead of falling
+ * through. Cues are first-person or impersonal venue
+ * reports. A cue denied in its clause ("main ithe nhin" never matches, "ih jgha
+ * bnd nhin"),
+ * conditioned ("said main
+ * a gia han"), tied to a past/future day
+ * ("main klh ithe han"), asked as a question or only almost true
+ * ("lgbhg a gia han" reads en route, never arrived) is not
+ * a current update; the where-are-you cue is the one
+ * question that is itself the cue. JavaScript \b is
+ * ASCII-only, so Punjabi is folded to its Latin consonant
+ * skeleton inside this reader (consonants and vowel signs
+ * to their Latin letters, virama dropped, Punjabi digits
+ * to ASCII) before the cue tables run.
+ */
+const PA_FOLD: Record<string, string> = {
+  "ਅ": "a", "ਆ": "a", "ਇ": "i", "ਈ": "i", "ਉ": "u", "ਊ": "u",
+  "ਏ": "e", "ਐ": "ai", "ਓ": "o", "ਔ": "au", "ਕ": "k", "ਖ": "kh",
+  "ਗ": "g", "ਘ": "gh", "ਙ": "ng", "ਚ": "ch", "ਛ": "chh", "ਜ": "j",
+  "ਝ": "jh", "ਞ": "ny", "ਟ": "t", "ਠ": "th", "ਡ": "d", "ਢ": "dh",
+  "ਣ": "n", "ਤ": "t", "ਥ": "th", "ਦ": "d", "ਧ": "dh", "ਨ": "n",
+  "ਪ": "p", "ਫ": "ph", "ਬ": "b", "ਭ": "bh", "ਮ": "m", "ਯ": "y",
+  "ਰ": "r", "ਲ": "l", "ਵ": "v", "ਸ": "s", "ਹ": "h", "ੜ": "r",
+  "ਸ਼": "sh", "ਖ਼": "kh", "ਗ਼": "g", "ਜ਼": "j", "ਫ਼": "ph", "ਲ਼": "l",
+  "ਾ": "a", "ਿ": "i", "ੀ": "i", "ੁ": "u", "ੂ": "u", "ੇ": "e",
+  "ੈ": "ai", "ੋ": "o", "ੌ": "au", "ਂ": "n", "ੰ": "n", "ੱ": "",
+  "਼": "", "੍": "", "ਃ": "h",
+};
+const PA_AMOUNT =
+  String.raw`(?:\d{1,3}|chaudan|atharan|giaran|pndran|staran|chauvi|painti|pntali|baran|teran|solan|chhbi|chali|pnjah|tinn|char|chhe|naun|pchi|pnj|ath|uni|vih|iki|bai|tei|tih|sth|str|asi|nbe|ik|do|st|ds)`;
+const PA_ETA_RX = new RegExp(
+  String.raw`\b(?:adhe\s+ghnte\s+vich|ik\s+ghnte\s+vich|(?:${PA_AMOUNT})\s+(?:mint\s+vich|ghnte\s+vich))\b`,
+  "g",
+);
+const PA_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bih\s+jgha\s+bnd\s+hai\b|\bkaiphe\s+bnd\s+hai\b|\braistoraint\s+bnd\s+hai\b|\bbar\s+bnd\s+hai\b|\baj\s+bnd\s+hai\b|\baje\s+khulhia\s+nhin\b|\bdrvaje\s+te\s+tala\s+hai\b|\bbord\s+te\s+bnd\s+hai\s+likhia\s+hai\b|\bbnd\s+hai\b/g],
+  ["venue_full", /\bithe\s+bhria\s+hoia\s+hai\b|\bih\s+jgha\s+bhri\s+hoi\s+hai\b|\bkoi\s+tebl\s+khali\s+nhin\b|\bsare\s+tebl\s+bhre\s+hn\b|\blnmi\s+lain\s+hai\b|\bik\s+ghnta\s+udik\s+krni\s+pvegi\b/g],
+  ["met", /\bmainun\s+tun\s+mil\s+gia\b|\bmain\s+tere\s+nal\s+han\b|\basin\s+ikthe\s+han\b|\basin\s+sare\s+ikthe\s+han\b|\basin\s+ikthe\s+baithe\s+han\b|\bsare\s+ithe\s+hn\b|\bsare\s+a\s+ge\s+hn\b|\basin\s+sare\s+ithe\s+han\b/g],
+  ["cannot_find", /\btun\s+dikhai\s+nhin\s+dinda\b|\bmainun\s+tun\s+dikhai\s+nhin\s+dinda\b|\bkoi\s+dikhai\s+nhin\s+dinda\b|\bprves\s+duar\s+nhin\s+mil\s+riha\b|\bmain\s+tainun\s+lbh\s+riha\s+han\b/g],
+  ["cannot_find", /\btun\s+kithe\s+hain\b|\btusin\s+kithe\s+ho\b/g, true],
+  ["seated", /\btebl\s+mil\s+gia\b|\bsade\s+kol\s+tebl\s+hai\b|\bmain\s+baitha\s+han\b|\basin\s+bahr\s+baithe\s+han\b|\basin\s+baithe\s+han\b/g],
+  ["arrived", /\bmain\s+a\s+gia\s+han\b|\basin\s+a\s+ge\s+han\b|\bmain\s+ithe\s+han\b|\basin\s+ithe\s+han\b|\bmain\s+teri\s+udik\s+kr\s+riha\s+han\b|\bmain\s+prves\s+duar\s+de\s+sahmne\s+han\b|\bmain\s+andr\s+han\b|\bmain\s+bahr\s+han\b/g],
+  ["en_route", /\bmain\s+rste\s+vich\s+han\b|\basin\s+rste\s+vich\s+han\b|\blgbhg\s+a\s+gia\s+han\b|\blgbhg\s+uthe\s+han\b|\blgbhg\s+ithe\s+han\b|\bmain\s+hune\s+niklia\s+han\b|\bmain\s+taiksi\s+vich\s+han\b|\bmain\s+taiksi\s+lai\s+li\s+hai\b|\bmain\s+jldi\s+avanga\b|\bmain\s+a\s+riha\s+han\b/g],
+];
+const PA_WHOLE_ROSTER_RX = /\bsare\s+ithe\s+hn\b|\bsare\s+a\s+ge\s+hn\b|\basin\s+sare\s+ithe\s+han\b/g;
+const PA_AMOUNT_VALUES: Record<string, number> = { "ik": 1, "do": 2, "tinn": 3, "char": 4, "pnj": 5, "chhe": 6, "st": 7, "ath": 8, "naun": 9, "ds": 10, "giaran": 11, "baran": 12, "teran": 13, "chaudan": 14, "pndran": 15, "solan": 16, "staran": 17, "atharan": 18, "uni": 19, "vih": 20, "iki": 21, "bai": 22, "tei": 23, "chauvi": 24, "pchi": 25, "chhbi": 26, "tih": 30, "painti": 35, "chali": 40, "pntali": 45, "pnjah": 50, "sth": 60, "str": 70, "asi": 80, "nbe": 90 };
+
+function punjabiCueBlocked(s: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    s.lastIndexOf(".", index - 1), s.lastIndexOf("!", index - 1),
+    s.lastIndexOf("?", index - 1), s.lastIndexOf(";", index - 1),
+    s.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = s.slice(clauseStart, index);
+  const tail = s.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = s.slice(index, end);
+  const negativeCue = /^(?:aje\s+khulhia\s+nhin|koi\s+tebl\s+khali\s+nhin|tun\s+dikhai\s+nhin\s+dinda|mainun\s+tun\s+dikhai\s+nhin\s+dinda|koi\s+dikhai\s+nhin\s+dinda|prves\s+duar\s+nhin\s+mil\s+riha)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:nhin|kde)\b/.test(lastSegment)) return true;
+  if (/^\s+(?:nhin)\b/.test(tail)) return true;
+  if (/\blgbhg\s*$/.test(lastSegment)) return true;
+  if (/\b(?:uh|uhnan)\b/.test(lastSegment)) return true;
+  if (/\bsaid\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:klh|agle\s+hphte|pichhle\s+hphte)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+(?:\S+\s+)?${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function punjabiArrivalEta(s: string): number | undefined {
+  for (const match of s.matchAll(PA_ETA_RX)) {
+    if (punjabiCueBlocked(s, match.index, match.index + match[0].length, false)) continue;
+    if (/^adhe\s+ghnte\s+vich$/.test(match[0])) return 30;
+    if (/^ikk\s+ghnte\s+vich$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${PA_AMOUNT})\s+(mint\s+vich|ghnte\s+vich)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : PA_AMOUNT_VALUES[amountText];
+    if (!amount) continue;
+    const minutes = amountMatch[2]!.startsWith("ghnte") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function punjabiArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const s = t
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[\u0a66-\u0a6f]/g, ch => String(ch.charCodeAt(0) - 0xa66))
+    .replace(/[\u0a00-\u0a7f]/g, ch => PA_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of PA_ARRIVAL_CUES) {
+    for (const match of s.matchAll(cue)) {
+      if (punjabiCueBlocked(s, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // An arrival phrase with an ETA tail is en route.
+      if (state === "arrived" &&
+        (/^\s*,?\s+(?:\S+\s+){0,3}?(?:mint\s+vich|ghnte\s+vich)\b/.test(s.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}(?:mint\s+vich|ghnte\s+vich)\s*,\s*$/.test(s.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...s.matchAll(PA_WHOLE_ROSTER_RX)]
+          .some(m => !punjabiCueBlocked(s, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: punjabiArrivalEta(s) } : { state };
+    }
+  }
+  for (const match of s.matchAll(PA_WHOLE_ROSTER_RX)) {
+    if (!punjabiCueBlocked(s, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = punjabiArrivalEta(s);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Gujarati arrival cues, one table per state, read in the
+ * same priority order as the English grammar below (venue,
+ * met, cannot-find, seated, arrived, en route), mirroring
+ * the Spanish/Portuguese arrival tables. "hun ahin chhun",
+ * "hun avi gyo chhun", "hun rstaman chhun",
+ * "ds minitman", "tme dekhata nthi",
+ * "tun kyan chhe", "mne tme mli gya",
+ * "tebl mli gyun", "a jgya bndh chhe" and
+ * "ahin bhrelun chhe"
+ * read as their English equivalents instead of falling
+ * through. Cues are first-person or impersonal venue
+ * reports. A cue denied in its clause ("hun ahin nthi" never matches, "a jgya
+ * bndh nthi"),
+ * conditioned ("kdach hun
+ * avi gyo chhun"), tied to a past/future day
+ * ("hun kale ahin chhun"), asked as a question or only almost true
+ * ("lgbhg avi gyo chhun" reads en route, never arrived) is not
+ * a current update; the where-are-you cue is the one
+ * question that is itself the cue. JavaScript \b is
+ * ASCII-only, so Gujarati is folded to its Latin consonant
+ * skeleton inside this reader (consonants and vowel signs
+ * to their Latin letters, virama dropped, Gujarati digits
+ * to ASCII) before the cue tables run.
+ */
+const GU_FOLD: Record<string, string> = {
+  "અ": "a", "આ": "a", "ઇ": "i", "ઈ": "i", "ઉ": "u", "ઊ": "u",
+  "ઋ": "ri", "એ": "e", "ઐ": "ai", "ઓ": "o", "ઔ": "au", "ક": "k",
+  "ખ": "kh", "ગ": "g", "ઘ": "gh", "ઙ": "ng", "ચ": "ch", "છ": "chh",
+  "જ": "j", "ઝ": "jh", "ઞ": "ny", "ટ": "t", "ઠ": "th", "ડ": "d",
+  "ઢ": "dh", "ણ": "n", "ત": "t", "થ": "th", "દ": "d", "ધ": "dh",
+  "ન": "n", "પ": "p", "ફ": "ph", "બ": "b", "ભ": "bh", "મ": "m",
+  "ય": "y", "ર": "r", "લ": "l", "વ": "v", "શ": "sh", "ષ": "sh",
+  "સ": "s", "હ": "h", "ળ": "l", "ા": "a", "િ": "i", "ી": "i",
+  "ુ": "u", "ૂ": "u", "ૃ": "ri", "ે": "e", "ૈ": "ai", "ો": "o",
+  "ૌ": "au", "ં": "n", "ઁ": "n", "ઃ": "h", "્": "", "઼": "",
+};
+const GU_AMOUNT =
+  String.raw`(?:\d{1,3}|pistalis|pchchis|chhvvis|pantris|agiyar|chovis|chalis|sitter|panch|chaud|adhar|ognis|ekvis|bavis|tevis|pchas|nevun|char|pndr|sttr|tris|sath|ensi|trn|chh|sat|ath|bar|ter|sol|vis|ek|be|nv|ds)`;
+const GU_ETA_RX = new RegExp(
+  String.raw`\b(?:addha\s+klakman|ek\s+klakman|(?:${GU_AMOUNT})\s+(?:minitman|klakman))\b`,
+  "g",
+);
+const GU_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\ba\s+jgya\s+bndh\s+chhe\b|\bkephe\s+bndh\s+chhe\b|\brestornt\s+bndh\s+chhe\b|\bbar\s+bndh\s+chhe\b|\baje\s+bndh\s+chhe\b|\bhji\s+khulyun\s+nthi\b|\bdrvaja\s+pr\s+talun\s+chhe\b|\bbord\s+pr\s+bndh\s+chhe\s+em\s+lkhyun\s+chhe\b|\bbndh\s+chhe\b/g],
+  ["venue_full", /\bahin\s+bhrelun\s+chhe\b|\ba\s+jgya\s+bhreli\s+chhe\b|\bek\s+pn\s+tebl\s+khali\s+nthi\b|\bbdha\s+tebl\s+bhrela\s+chhe\b|\blanbi\s+lain\s+chhe\b|\bek\s+klak\s+rah\s+jovi\s+pdshe\b/g],
+  ["met", /\bmne\s+tme\s+mli\s+gya\b|\bhun\s+tmari\s+sathe\s+chhun\b|\bapne\s+sathe\s+chhie\b|\bapne\s+bdha\s+sathe\s+chhie\b|\bapne\s+sathe\s+betha\s+chhie\b|\bbdha\s+ahin\s+chhe\b|\bbdha\s+avi\s+gya\s+chhe\b|\bapne\s+bdha\s+ahin\s+chhie\b/g],
+  ["cannot_find", /\btme\s+dekhata\s+nthi\b|\bmne\s+tun\s+dekhato\s+nthi\b|\bkoi\s+dekhatun\s+nthi\b|\bprveshdvar\s+mlto\s+nthi\b|\bhun\s+tne\s+shodhi\s+rhyo\s+chhun\b/g],
+  ["cannot_find", /\btun\s+kyan\s+chhe\b|\btme\s+kyan\s+chho\b/g, true],
+  ["seated", /\btebl\s+mli\s+gyun\b|\bapni\s+pase\s+tebl\s+chhe\b|\bhun\s+betho\s+chhun\b|\bapne\s+bhar\s+betha\s+chhie\b|\bapne\s+betha\s+chhie\b/g],
+  ["arrived", /\bhun\s+avi\s+gyo\s+chhun\b|\bapne\s+avi\s+gya\s+chhie\b|\bhun\s+ahin\s+chhun\b|\bapne\s+ahin\s+chhie\b|\bhun\s+tari\s+rah\s+joun\s+chhun\b|\bhun\s+prveshdvar\s+same\s+chhun\b|\bhun\s+andr\s+chhun\b|\bhun\s+bhar\s+chhun\b/g],
+  ["en_route", /\bhun\s+rstaman\s+chhun\b|\bapne\s+rstaman\s+chhie\b|\blgbhg\s+avi\s+gyo\s+chhun\b|\blgbhg\s+tyan\s+chhun\b|\blgbhg\s+ahin\s+chhun\b|\bhun\s+hmnan\s+j\s+niklyo\s+chhun\b|\bhun\s+teksiman\s+chhun\b|\bmen\s+teksi\s+lidhi\s+chhe\b|\bhun\s+jldi\s+avish\b|\bhun\s+avi\s+rhyo\s+chhun\b/g],
+];
+const GU_WHOLE_ROSTER_RX = /\bbdha\s+ahin\s+chhe\b|\bbdha\s+avi\s+gya\s+chhe\b|\bapne\s+bdha\s+ahin\s+chhie\b/g;
+const GU_AMOUNT_VALUES: Record<string, number> = { "ek": 1, "be": 2, "trn": 3, "char": 4, "panch": 5, "chh": 6, "sat": 7, "ath": 8, "nv": 9, "ds": 10, "agiyar": 11, "bar": 12, "ter": 13, "chaud": 14, "pndr": 15, "sol": 16, "sttr": 17, "adhar": 18, "ognis": 19, "vis": 20, "ekvis": 21, "bavis": 22, "tevis": 23, "chovis": 24, "pchchis": 25, "chhvvis": 26, "tris": 30, "pantris": 35, "chalis": 40, "pistalis": 45, "pchas": 50, "sath": 60, "sitter": 70, "ensi": 80, "nevun": 90 };
+
+function gujaratiCueBlocked(s: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    s.lastIndexOf(".", index - 1), s.lastIndexOf("!", index - 1),
+    s.lastIndexOf("?", index - 1), s.lastIndexOf(";", index - 1),
+    s.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = s.slice(clauseStart, index);
+  const tail = s.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = s.slice(index, end);
+  const negativeCue = /^(?:hji\s+khulyun\s+nthi|ek\s+pn\s+tebl\s+khali\s+nthi|tme\s+dekhata\s+nthi|mne\s+tun\s+dekhato\s+nthi|koi\s+dekhatun\s+nthi|prveshdvar\s+mlto\s+nthi)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:nthi|nhin)\b/.test(lastSegment)) return true;
+  if (/^\s+(?:nthi)\b/.test(tail)) return true;
+  if (/\blgbhg\s*$/.test(lastSegment)) return true;
+  if (/\b(?:te|teo)\b/.test(lastSegment)) return true;
+  if (/\bkdach\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:kale|avta\s+athvadiye|gya\s+athvadiye)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+(?:\S+\s+)?${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function gujaratiArrivalEta(s: string): number | undefined {
+  for (const match of s.matchAll(GU_ETA_RX)) {
+    if (gujaratiCueBlocked(s, match.index, match.index + match[0].length, false)) continue;
+    if (/^addha\s+klakman$/.test(match[0])) return 30;
+    if (/^ek\s+klakman$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${GU_AMOUNT})\s+(minitman|klakman)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : GU_AMOUNT_VALUES[amountText];
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "klakman" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function gujaratiArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const s = t
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[\u0ae6-\u0aef]/g, ch => String(ch.charCodeAt(0) - 0xae6))
+    .replace(/[\u0a80-\u0aff]/g, ch => GU_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of GU_ARRIVAL_CUES) {
+    for (const match of s.matchAll(cue)) {
+      if (gujaratiCueBlocked(s, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // An arrival phrase with an ETA tail is en route.
+      if (state === "arrived" &&
+        (/^\s*,?\s+(?:\S+\s+){0,3}?(?:minitman|klakman)\b/.test(s.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}(?:minitman|klakman)\s*,\s*$/.test(s.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...s.matchAll(GU_WHOLE_ROSTER_RX)]
+          .some(m => !gujaratiCueBlocked(s, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: gujaratiArrivalEta(s) } : { state };
+    }
+  }
+  for (const match of s.matchAll(GU_WHOLE_ROSTER_RX)) {
+    if (!gujaratiCueBlocked(s, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = gujaratiArrivalEta(s);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const paArrival = punjabiArrival(t);
+  const guArrival = gujaratiArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = paArrival?.wholeRoster === true || guArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    paArrival?.state === "venue_closed" || guArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    paArrival?.state === "venue_full" || guArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || paArrival?.state === "met" || guArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    paArrival?.state === "cannot_find" || guArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    paArrival?.state === "seated" || guArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    paArrival?.state === "arrived" || guArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +691,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (paArrival?.state === "en_route" || guArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? paArrival?.etaMinutes ?? guArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
