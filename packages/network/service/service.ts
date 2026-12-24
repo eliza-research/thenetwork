@@ -3736,6 +3736,7 @@ export class NetworkService implements RuntimeHost {
 
   private async ageLowered(personId: string, age: number) {
     if (!canBeMatched(age)) {
+      await this.disconnectConnectedSources(personId);
       await this.photoRelay.endFor(personId);
       await this.photos.deleteFor(personId);
       await this.dropRatings(personId);
@@ -3796,8 +3797,18 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
+  // Connected sources are adults-only: an age downgrade disconnects them and purges
+  // the derived suggestions instead of leaving the daily refresh scanning.
+  private async disconnectConnectedSources(personId: string): Promise<void> {
+    for (const source of await this.connectedSources.listSources(personId).catch(() => [])) {
+      await this.connectedSources.disconnectSource(personId, source.id, true)
+        .catch(e => this.log(`[age-lowered] connected source disconnect failed: ${(e as Error).message}`));
+    }
+  }
+
   private async finishUnderageCleanup(personId: string): Promise<void> {
     const at = this.clock.now();
+    await this.disconnectConnectedSources(personId);
     await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`.catch(() => {});
     const memberships = await new PgPeopleStore(this.sql).beginUnderageCleanup(personId, at);
     if (!memberships.length) return;

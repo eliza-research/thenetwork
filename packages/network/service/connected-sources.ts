@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { fold, isDevLoopbackAllowed, isLoopbackHostname, isSensitiveTerm, publicAppId, type AppId } from "@thenetwork/core";
+import { canBeMatched, fold, isDevLoopbackAllowed, isLoopbackHostname, isSensitiveTerm, publicAppId, type AppId } from "@thenetwork/core";
 import { observedTimeAllowed } from "@thenetwork/core/rules/profileSuggestionReview";
 import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
+import { personLedgerOptedOut } from "@thenetwork/platform/postgres";
+import { effectiveAgesOf } from "./snapshot.ts";
 
 export type ConnectedSourceProvider = "google" | "github" | "spotify" | "strava" | "discord" | "linkedin";
 export type ConnectedSourceSyncMode = "manual_once" | "continuous_proposals" | "scheduling_freebusy";
@@ -464,6 +466,35 @@ export class ConnectedSourcesService {
     return sources.find(s => s.provider === provider) ?? null;
   }
 
+  // The same eligibility ProfileSuggestions.memberRow requires before it collects
+  // (spec/profileSuggestionSource.md): an active adult member with no ban, suppression,
+  // phone hold, review hold or consent-ledger opt-out.
+  private async eligibleMember(
+    tx: SQL,
+    personId: string,
+    app: AppId,
+    lock: boolean,
+  ): Promise<{ memberId: string; homeCity: string | null } | null> {
+    await tx`select set_config('app.app_id', ${app}, true)`;
+    const [row] = await tx<{ id: string; home_city: string | null; eligible: boolean }[]>`
+      select n.id, n.home_city,
+        (n.account_status = 'active' and not n.opted_out
+          and m.state in ('active', 'onboarding') and m.review is null
+          and not exists (select 1 from platform.bans b where b.person_id = p.id or b.phone_hash = p.phone_hash)
+          and not exists (select 1 from platform.suppression s where s.phone_hash = p.phone_hash)
+          and not exists (select 1 from platform.phone_identities ph where ph.person_id = p.id and ph.hold is not null)) as eligible
+      from network.members n
+      join platform.people p on p.id = n.person_id
+      join platform.memberships m on m.person_id = p.id and m.app_id = n.app_id
+      where n.app_id = ${app} and p.id = ${personId}::uuid and p.deleted_at is null
+        and m.state <> 'removed'
+      ${lock ? tx`for update of n, m` : tx``}`;
+    if (!row?.eligible) return null;
+    const adult = canBeMatched((await effectiveAgesOf(tx, app, [row.id], this.now())).get(row.id));
+    if (!adult || await personLedgerOptedOut(tx, personId, app)) return null;
+    return { memberId: row.id, homeCity: row.home_city };
+  }
+
   private async resolveMemberForStaging(
     personId: string,
     preferredApp: AppId,
@@ -473,19 +504,8 @@ export class ConnectedSourcesService {
     try {
       return await this.sql.begin(async tx => {
         for (const candidateApp of apps) {
-          await tx`select set_config('app.app_id', ${candidateApp}, true)`;
-          const [row] = await tx<{ id: string; home_city: string | null }[]>`
-            select n.id, n.home_city
-            from network.members n
-            join platform.memberships m on m.person_id = n.person_id and m.app_id = n.app_id
-            where n.app_id = ${candidateApp}
-              and n.person_id = ${personId}::uuid
-              and n.account_status not in ('invited', 'removed')
-              and not n.opted_out
-              and m.state in ('active', 'onboarding')
-              and m.review is null
-            limit 1`;
-          if (row) return { app: candidateApp, memberId: row.id, homeCity: row.home_city };
+          const member = await this.eligibleMember(tx, personId, candidateApp, false);
+          if (member) return { app: candidateApp, ...member };
         }
         return null;
       });
@@ -503,6 +523,7 @@ export class ConnectedSourcesService {
     batchId: string | null;
     suggestionCount: number;
     scanError?: string;
+    revoked?: boolean;
     scannedConnectionId?: string;
   }> {
     const fail = (scanError: string) => ({ source, batchId: null, suggestionCount: 0, scanError });
@@ -620,15 +641,6 @@ export class ConnectedSourcesService {
 
     const scannedConnectionId = data.connectionId.trim();
     const syncedAt = this.now();
-    const updatedSource = await this.upsertSource({
-      personId: source.personId,
-      provider: "google",
-      cloudConnectionId: scannedConnectionId,
-      scopes: [...GOOGLE_CONNECT_CAPABILITIES],
-      syncMode: DEFAULT_SYNC_MODE,
-      status: "connected",
-      lastSyncedAt: syncedAt,
-    });
 
     const proposalWindowStart = typeof proposal.windowStart === "number" && Number.isSafeInteger(proposal.windowStart)
       ? proposal.windowStart
@@ -716,13 +728,55 @@ export class ConnectedSourcesService {
       });
     }
 
-    if (!sanitized.length || !this.sql || !member) {
+    if (!this.sql || !member) {
+      const updatedSource = await this.upsertSource({
+        personId: source.personId,
+        provider: "google",
+        cloudConnectionId: scannedConnectionId,
+        scopes: [...GOOGLE_CONNECT_CAPABILITIES],
+        syncMode: DEFAULT_SYNC_MODE,
+        status: "connected",
+        lastSyncedAt: syncedAt,
+      });
       return { source: updatedSource, batchId: null, suggestionCount: 0, scannedConnectionId };
     }
 
     try {
+      // The owner must still be eligible when the source authorization returns, and a
+      // disconnect that committed during the scan is not undone
+      // (spec/profileSuggestionSource.md). Recheck both under the row locks, in the
+      // same transaction that marks the source synced and stages the batch.
       const staged = await this.sql.begin(async tx => {
         await tx`select set_config('app.app_id', ${targetApp}, true)`;
+        await tx`select id from platform.people where id = ${source.personId}::uuid for update`;
+        const [sourceRow] = await tx<Record<string, unknown>[]>`
+          select id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                 created_at, updated_at, last_synced_at, revoked_at
+          from platform.connected_sources
+          where person_id = ${source.personId}::uuid and provider = 'google'
+          for update`;
+        if (!sourceRow || sourceRow.revoked_at !== null) {
+          return { kind: "revoked" as const, source: sourceRow ? this.mapRow(sourceRow) : source };
+        }
+        const stillEligible = await this.eligibleMember(tx, source.personId, targetApp, true);
+        if (!stillEligible || stillEligible.memberId !== member.memberId) {
+          return { kind: "ineligible" as const, source: this.mapRow(sourceRow) };
+        }
+        const [updatedRow] = await tx<Record<string, unknown>[]>`
+          update platform.connected_sources
+          set cloud_connection_id = ${scannedConnectionId},
+              scopes = ${tx.array([...GOOGLE_CONNECT_CAPABILITIES], "TEXT")},
+              sync_mode = ${DEFAULT_SYNC_MODE},
+              status = 'connected',
+              updated_at = ${new Date(syncedAt)},
+              last_synced_at = ${new Date(syncedAt)}
+          where id = ${String(sourceRow.id)}::uuid and revoked_at is null
+          returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                    created_at, updated_at, last_synced_at, revoked_at`;
+        if (!updatedRow) return { kind: "revoked" as const, source: this.mapRow(sourceRow) };
+        const updatedSource = this.mapRow(updatedRow);
+        if (!sanitized.length) return { kind: "staged" as const, source: updatedSource, batchId: null, count: 0 };
+
         const existingFacets = await tx<{ kind: string; value: string }[]>`
           select kind, value from network.facets
           where app_id = ${targetApp} and member_id = ${member.memberId} and status = 'confirmed' and valid_to is null`;
@@ -739,7 +793,7 @@ export class ConnectedSourcesService {
         const seenHashes = new Set(existingHashes.map(r => r.original_value_hash));
 
         const fresh = sanitized.filter(s => !existingFacetKeys.has(s.dedupeKey) && !seenHashes.has(s.valueHash));
-        if (!fresh.length) return { batchId: null, count: 0 };
+        if (!fresh.length) return { kind: "staged" as const, source: updatedSource, batchId: null, count: 0 };
 
         const batchId = randomUUID();
         const createdAtDate = new Date(syncedAt);
@@ -773,20 +827,26 @@ export class ConnectedSourcesService {
                ${observedAtDate}, ${new Date(sourceAuthorizedAt)}, ${item.kind}, ${item.confidence},
                null, '{}'::text[], ${item.valueHash}, ${item.scope}, 'accepted', ${factId})`;
         }
-        return { batchId, count: fresh.length };
+        return { kind: "staged" as const, source: updatedSource, batchId, count: fresh.length };
       });
+      if (staged.kind === "revoked") {
+        return { source: staged.source, batchId: null, suggestionCount: 0, scanError: "source_revoked", revoked: true, scannedConnectionId };
+      }
+      if (staged.kind === "ineligible") {
+        return { source: staged.source, batchId: null, suggestionCount: 0, scanError: "member_not_eligible", scannedConnectionId };
+      }
       return {
-        source: updatedSource,
+        source: staged.source,
         batchId: staged.batchId,
         suggestionCount: staged.count,
         scannedConnectionId,
       };
     } catch (e) {
       if (isMissingTable(e)) {
-        return { source: updatedSource, batchId: null, suggestionCount: 0, scannedConnectionId };
+        return { source, batchId: null, suggestionCount: 0, scannedConnectionId };
       }
       return {
-        source: updatedSource,
+        source,
         batchId: null,
         suggestionCount: 0,
         scanError: "stage_failed",
@@ -817,6 +877,7 @@ export class ConnectedSourcesService {
       e164: input.e164,
       timezone: input.timezone,
     });
+    if (scan.revoked) return { ok: false, error: "not_connected" };
     return {
       ok: true,
       status: "connected",
@@ -839,7 +900,7 @@ export class ConnectedSourcesService {
       e164: input.e164,
       timezone: input.timezone,
     });
-    if (existing.status !== "connected" && scan.scanError) {
+    if (scan.revoked || (existing.status !== "connected" && scan.scanError)) {
       return { ok: false, error: "not_connected" };
     }
     return {
