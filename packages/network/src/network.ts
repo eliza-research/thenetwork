@@ -5078,18 +5078,24 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!offer) return;
     // Plans buddy: someone else who asked for plans in the last 3 days, nearby. Asking for plans is
     // not consent to meet a stranger, so neither is primed: both are asked first (and it is reviewed).
+    const sharedVenue = (id: MemberId) => {
+      const excluded = this.venues.excludedIdsFor([id]);
+      return venues.find(v => !excluded.has(v.id));
+    };
     const other = this.requests.find(r => r.kind === "plans" && r.memberId !== m.id && now - r.at < 3 * DAY && !r.oppId
       && !this.members.get(r.memberId)?.minor && this.eligible(r.memberId) && this.allowsMatchCategory(r.memberId, "events")
       && this.pairAllowed(m.id, r.memberId) && !this.pairHistory(m.id, r.memberId, 60)
       && this.member(r.memberId).first.toLowerCase() !== m.first.toLowerCase()
-      && (this.minutesBetween(m.area, this.member(r.memberId).area) ?? Infinity) <= 35);
-    if (other && venues[0]) {
+      && (this.minutesBetween(m.area, this.member(r.memberId).area) ?? Infinity) <= 35
+      && sharedVenue(r.memberId) !== undefined);
+    const venue = other && sharedVenue(other.memberId);
+    if (other && venue) {
       const o = this.newOpp({
-        origin: "plans", kind: "event_coattend", category: "events", objective: `go to ${venues[0].name} together`, detail: `going to ${venues[0].name} with someone`,
+        origin: "plans", kind: "event_coattend", category: "events", objective: `go to ${venue.name} together`, detail: `going to ${venue.name} with someone`,
         participants: [m.id, other.memberId], alternates: [], primed: [], explanations: { [m.id]: "you were both looking for plans nearby", [other.memberId]: "you were both looking for plans nearby" },
         score: 0.5, generator: "plans_buddy", tags,
       });
-      o.fixedVenue = venues[0];
+      o.fixedVenue = venue;
       req.oppId = o.id; other.oppId = o.id;
       this.submit(o);
     }
@@ -5826,6 +5832,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.close(o, "repeat preferences changed");
       return;
     }
+    if (o.origin === "plans" && o.fixedVenue && this.venues.excludedIdsFor(o.participants).has(o.fixedVenue.id)) return this.close(o, "plan did not come together");
     // A hiring manager asked for candidates (their posting), or a 3->2 booked-group pivot recovery: not an initial cold invite.
     const invite = !o.pivotFromGroup && probeIsInvite(o.requester === id, o.seat?.manager === id);
     const timing: Timing = invite ? "slot" : "logistics";
