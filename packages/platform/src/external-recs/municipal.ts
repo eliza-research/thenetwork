@@ -201,7 +201,15 @@ export function parseMunicipalOpenDataRows(
     const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.event_name ?? row.name, 140));
     if (!title) continue;
 
-    const rawDesc = cleanExternalSnippet(row.description ?? row.summary ?? row.categories ?? "", 220);
+    const rawDesc =
+      cleanExternalSnippet(row.description ?? "", 220) ||
+      cleanExternalSnippet(row.summary ?? "", 220) ||
+      cleanExternalSnippet(row.categories ?? "", 220);
+    const fullDesc =
+      stripInlineContacts(cleanExternalSnippet(row.description ?? "", 8192)) ||
+      stripInlineContacts(cleanExternalSnippet(row.summary ?? "", 8192)) ||
+      stripInlineContacts(cleanExternalSnippet(row.categories ?? "", 8192));
+    const summaryText = stripInlineContacts(cleanExternalSnippet(row.summary ?? "", 8192));
     const parkNames = cleanExternalSnippet(row.parknames ?? "", 120);
     const venue = stripInlineContacts(
       cleanExternalSnippet(row.location ?? row.parknames ?? row.venue ?? row.site_name ?? "", 120),
@@ -217,8 +225,11 @@ export function parseMunicipalOpenDataRows(
     const rawCategories = typeof row.categories === "string"
       ? row.categories.split(/[|,]/).map(s => s.trim().toLowerCase()).filter(Boolean)
       : [];
-    const minAge = listedEventMinimumAge({ title, description: summary, venue, tags: rawCategories });
-    const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(combined) && venue.length > 0;
+    // Safety checks read the same full text used for tagging, so an age/alcohol
+    // cue past the 220-char summary cut cannot slip through as all-ages.
+    const safetyText = `${title} ${fullDesc} ${summaryText} ${venue}`;
+    const minAge = listedEventMinimumAge({ title, description: `${fullDesc} ${summaryText}`, venue, tags: rawCategories });
+    const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(safetyText) && venue.length > 0;
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
 
     const stableId = idPart || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48);
@@ -234,7 +245,7 @@ export function parseMunicipalOpenDataRows(
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(endsAt !== undefined && startsAt !== undefined && endsAt > startsAt ? { endsAt } : {}),
       priceCents: 0,
-      tags: extractMunicipalTags([title, summary, venue, parkNames, rawCategories.join(" ")], rawCategories, isAllAgesSafe),
+      tags: extractMunicipalTags([title, fullDesc, summaryText, venue, parkNames, rawCategories.join(" ")], rawCategories, isAllAgesSafe),
       vettedAllAges: isAllAgesSafe,
       ttlMs: 24 * HOUR,
     });
