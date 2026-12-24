@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -4355,21 +4355,64 @@ export class NetworkService implements RuntimeHost {
     return { state: w ? w.state : base, from: w?.from ?? null, until: w?.until ?? null, ...(quietHours ? { quietHours } : {}) };
   }
 
+  private async meSettingMemberEligible(tx: SQL, ctx: MemberHookContext, homeCity: string, now: number): Promise<boolean> {
+    const accounts = this.accountsFor(tx);
+    const hold = await currentStaffHold(tx, ctx.app.id, ctx.personId);
+    if (hold.local || hold.global || await accounts.activeSafetyQuarantine(ctx.personId)
+      || await accounts.store.minorSignalOpen(ctx.personId)) return false;
+    const [blocker] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.report_safety_carryovers where person_id = ${ctx.personId}::uuid and app_id = ${ctx.app.id}
+      union all
+      select 1 as hit from platform.age_check_carryovers where person_id = ${ctx.personId}::uuid and app_id = ${ctx.app.id}
+      union all
+      select 1 as hit from network.facets where app_id = ${ctx.app.id} and member_id = ${ctx.memberId} and status = 'confirmed' and 'verify:age:fail' = any(tags)
+      limit 1`;
+    if (blocker) return false;
+    const standing = await accounts.store.ageStanding(ctx.personId, accounts.phoneHash(ctx.e164));
+    if (ageRecordOf(standing, now, false).ageConflict) return false;
+    const owner = this.runtimeForHome(ctx.app.id, homeCity);
+    if (owner) {
+      const [stored] = await tx`select state from network.network_state where id=${owner.id}`;
+      const raw = stored?.state;
+      if (raw) {
+        const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as NetworkState;
+        if (state.declinedIds?.includes(ctx.memberId)) return false;
+        if (state.trust?.some(t => t.id === ctx.memberId && t.level !== "ok")) return false;
+        if (state.reports?.some(r => r.subjectId === ctx.memberId && (r.status === "open" || r.status === "held"))) return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Resume from the site's Settings: the availability pause ends now (the window is cleared, and a
    * paused participation state goes back to normal). Messaging consent does not change: a member who
    * texted STOP stays stopped until they text START. The request is an event, like the agent's.
    */
-  private async resumeMember(app: AppInfo, memberId: MemberId): Promise<void> {
-    const rt = this.runtimeFor(app.id);
-    if (!rt) return;
-    await rt.scoped(async tx => {
-      const [row] = await tx`select participation_state, participation_window from network.members where app_id = ${app.id} and id = ${memberId} for update`;
-      if (!row || (row.participation_window === null && row.participation_state !== "paused")) return;
+  private async resumeMember(ctx: MemberHookContext): Promise<boolean> {
+    const rt = this.runtimeFor(ctx.app.id);
+    if (!rt) return false;
+    return rt.scoped(async tx => {
+      const [row] = await tx<{ home_city: string; participation_state: string; participation_window: unknown }[]>`
+        select m.home_city, m.participation_state, m.participation_window
+        from network.members m
+        join platform.memberships pm on pm.app_id=m.app_id and pm.member_id=m.id and pm.person_id=m.person_id
+        join platform.people p on p.id=m.person_id
+        join platform.phone_identities ph on ph.person_id=p.id and ph.e164=${ctx.e164}
+        where m.app_id = ${ctx.app.id} and m.id = ${ctx.memberId} and m.person_id = ${ctx.personId}::uuid
+          and pm.state in ('active','onboarding') and pm.review is null and p.deleted_at is null and ph.hold is null
+          and m.account_status not in ('invited','removed','restricted')
+          and not exists(select 1 from platform.bans b where b.person_id=p.id or b.phone_hash=${this.phoneKey(ctx.e164)})
+        for update of m, pm, p, ph`;
+      if (!row) return false;
+      const now = this.clock.now();
+      if (!await this.meSettingMemberEligible(tx, ctx, row.home_city, now)) return false;
+      if (row.participation_window === null && row.participation_state !== "paused") return true;
       await tx`update network.members set participation_window = null,
-        participation_state = case when participation_state = 'paused' then 'normal' else participation_state end where app_id = ${app.id} and id = ${memberId}`;
+        participation_state = case when participation_state = 'paused' then 'normal' else participation_state end where app_id = ${ctx.app.id} and id = ${ctx.memberId}`;
       await tx`insert into network.events(app_id, at, actor_type, actor_id, type, object_type, object_id, payload)
-        values (${app.id}, ${new Date(this.clock.now())}, 'member', ${memberId}, 'member_state_requested', 'member', ${memberId}, ${{ state: "open", from: null, until: null, source: "site" }}::jsonb)`;
+        values (${ctx.app.id}, ${new Date(now)}, 'member', ${ctx.memberId}, 'member_state_requested', 'member', ${ctx.memberId}, ${{ state: "open", from: null, until: null, source: "site" }}::jsonb)`;
+      return true;
     });
   }
 
@@ -4397,6 +4440,7 @@ export class NetworkService implements RuntimeHost {
             and not exists(select 1 from platform.bans b where b.person_id=p.id or b.phone_hash=${this.phoneKey(ctx.e164)})
           for update of m, pm, p, ph`;
         if (!member) return null;
+        if (!await this.meSettingMemberEligible(tx, ctx, member.home_city as string, this.clock.now())) return null;
         // Moving between existing runtime stores needs a full conversation-state transfer. Never
         // silently abandon that state; an unserved home still uses the same default runtime.
         if (this.runtimeForHome(ctx.app.id, member.home_city) !== this.runtimeForHome(ctx.app.id, input.homeCity)) return "runtime_change_unsupported";
@@ -4425,7 +4469,7 @@ export class NetworkService implements RuntimeHost {
       hashKey: this.hashKey, apps: this.apps, env: this.env,
       now: () => this.clock.now(), log: this.log, ...this.apiOptions, ...this.hooks(), photos: this.photos, photoLinks: this.photoLinks, photoPages: this.photoPages,
       participation: ctx => this.memberParticipation(ctx.app, ctx.memberId),
-      onResume: ctx => this.resumeMember(ctx.app, ctx.memberId),
+      onResume: ctx => this.resumeMember(ctx),
       onManageDomains: ctx => this.manageMemberDomains(ctx),
       home: ctx => this.memberHome(ctx),
       onHome: (ctx, input) => this.correctHome(ctx, input),
