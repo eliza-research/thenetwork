@@ -140,6 +140,11 @@ const LOOSE_END = `(?=\\s+(?:${AGE_LOOSE_TAIL}))`;
 const SELF_CURRENT_AGE = `\\b${ME}\\s+${AGE_CURRENT_ADVERB}(?:(?:only|just|literally|barely|like|about)\\s+)?`;
 const SELF_AGE = `(?:${SELF_CURRENT_AGE}|${AGE_STATED_BIRTHDAY})(\\d{1,2}${AGE_NUMBER_END}|${NUM_WORD_RX}\\b(?!-(?:one|two|three|four|five|six|seven|eight|nine)\\b))`;
 const NOT_UPCOMING_AGE = `(?!${AGE_BIRTHDAY_AFTER_AGE}|${AGE_DISTANT_BIRTHDAY_AFTER_AGE})`;
+// A tens word followed by a spelled unit is one compound numeral
+// ("thirty-five", "thirty five"), never the tens word alone. Without
+// this, a guard that rejects the compound (an upcoming birthday)
+// backtracks to the tens word and reads it as the age.
+const NO_SPELLED_UNIT_AFTER = "(?![- ](?:one|two|three|four|five|six|seven|eight|nine)\\b)";
 const KIN_AFTER = /^\s*(?:son|daughter|kid|kids|boy|girl|child|dog|cat|nephew|niece|brother|sister|cousin|whisky|whiskey|scotch|car|laptop)/;
 const readNumericPhrase = (value: string) => /^\d/.test(value) ? Number(value) : wordNum(value);
 const LETTER_FIRST_AGE = /(?:^|[\s,(])(f|m)\s*\/?\s*(\d{2})(?![\d'])(?!\s*(?:mi|miles|km|min))/;
@@ -177,9 +182,13 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
     const age = readNumericPhrase(m[1] ?? "");
     return canJoin(age) ? age : NaN;
   }, strict: true },
-  { rx: new RegExp(`^\\s*(?:(?:hi|hey|hello)[\\s,!]+)?(\\d{1,2})${NOT_UPCOMING_AGE}\\s*${YEARS_OLD}`), age: m => Number(m[1]), strict: true },
+  // The spelled twins of the two digit-only stated-age frames below:
+  // "thirty years old" and "my age is thirty" state the sender's age
+  // exactly as "30 years old" and "my age is 30" do, so they read
+  // under the same guards (upcoming-birthday exclusion included).
+  { rx: new RegExp(`^\\s*(?:(?:hi|hey|hello)[\\s,!]+)?(\\d{1,2}|${NUM_WORD_RX}|one|two|three|four|five|six|seven|eight|nine)${NO_SPELLED_UNIT_AFTER}${NOT_UPCOMING_AGE}\\s*${YEARS_OLD}`), age: m => readNumericPhrase(m[1] ?? ""), strict: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}an?\\s+(\\d{1,2}|${NUM_WORD_RX})${NOT_UPCOMING_AGE}[\\s-]*${YEARS_OLD}${ARTICLE_AGE_END}`), age: m => readNumericPhrase(m[1] ?? ""), strict: true },
-  { rx: new RegExp(`(?:\\b(?:my age is|age\\s*[:=-]|age is)\\s*|(?:^|[,.(]\\s*)age\\s+)(\\d{1,2})\\b${NOT_UPCOMING_AGE}`), age: m => Number(m[1]), strict: true },
+  { rx: new RegExp(`(?:\\b(?:my age is|age\\s*[:=-]|age is)\\s*|(?:^|[,.(]\\s*)age\\s+)(\\d{1,2}|${NUM_WORD_RX}|one|two|three|four|five|six|seven|eight|nine)\\b${NO_SPELLED_UNIT_AFTER}${NOT_UPCOMING_AGE}`), age: m => readNumericPhrase(m[1] ?? ""), strict: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}(\\d{1,2}|${NUM_WORD_RX})\\b${AGE_BIRTHDAY_AFTER_AGE}${AGE_BIRTHDAY_END}`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
   { rx: new RegExp(`\\b(?:${ME}\\s+)?(?:almost|nearly|turning|about to (?:be|turn))\\s+(\\d{1,2}|${NUM_WORD_RX})\\b${NOT_DISTANT_BIRTHDAY}(?!\\s*(?:minutes|mins?|hours|hrs|blocks|miles|mi\\b|km|percent|%|feet|ft|times))`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
   { rx: new RegExp(`\\bi(?:(?:'ll| will) be| turn)\\s+(\\d{1,2}|${NUM_WORD_RX})\\b${NOT_DISTANT_BIRTHDAY}\\s+(?:in|on|next|this|soon)\\b`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
