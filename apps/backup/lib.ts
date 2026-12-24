@@ -68,7 +68,11 @@ export async function rowCounts(q: SQL, schemas = SCHEMAS): Promise<Record<strin
 
 export function manifestCountSummary(manifest: Manifest): { tables: number; rows: number } {
   const counts = [...Object.values(manifest.rowCounts), ...Object.values(manifest.additionalRowCounts ?? {})];
-  return { tables: counts.length, rows: counts.reduce((total, count) => total + count, 0) };
+  // Row counts are whole and non-negative; a manifest value that is not (a hand-edited or
+  // corrupt manifest can carry a fraction, a negative, or 1e999) contributes no rows
+  // instead of poisoning the total the restore check reports.
+  const rows = counts.reduce((total, count) => total + (Number.isFinite(count) && count > 0 ? Math.floor(count) : 0), 0);
+  return { tables: counts.length, rows };
 }
 
 /** The tables whose counts differ (or that one side lacks). Empty: the restore matches the manifest. */
