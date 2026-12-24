@@ -597,7 +597,7 @@ export class AnalyticsEngine {
       {
         id: "first_proposal_48h",
         label: "First proposal within 48h",
-        test: m => m.firstProposalAt !== undefined && m.firstProposalAt - m.joinedAt <= 48 * HOUR,
+        test: m => m.firstProposalAt !== undefined && m.firstProposalAt >= m.joinedAt && m.firstProposalAt - m.joinedAt <= 48 * HOUR,
       },
       {
         id: "positive_first_meetup",
@@ -612,7 +612,7 @@ export class AnalyticsEngine {
       {
         id: "no_match_7d",
         label: "No proposal in first 7 days",
-        test: m => m.firstProposalAt === undefined || m.firstProposalAt - m.joinedAt > 7 * DAY,
+        test: m => m.firstProposalAt === undefined || m.firstProposalAt < m.joinedAt || m.firstProposalAt - m.joinedAt > 7 * DAY,
       },
     ];
 
