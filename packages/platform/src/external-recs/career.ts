@@ -198,10 +198,13 @@ function matchesCityOrRemote(locationText: string, cityId: SanitizedExternalQuer
   if (!lower) return false;
   // Hybrid still needs presence in its named city, and "not remote" / "remote-friendly" name no anywhere-remote role:
   // only an unqualified "remote" passes every city, anything else must name the query city below.
-  const unqualified = lower
-    .replace(/\b(?:hybrid[-\s]+remote|remote[-\s]+hybrid|partial[-\s]+remote|not\s+fully\s+remote)\b/g, " ")
-    .replace(/\b(?:not|no|never|non|semi|partly|partially)[-\s]+remote\b/g, " ")
-    .replace(/\bremote[-\s]+friendly\b/g, " ");
+  let unqualified = lower
+    .replace(/\b(?:hybrid[-\s,/()]+remote|remote[-\s,/()]+hybrid|partial[-\s,/()]+remote|not[-\s,/()]+fully[-\s,/()]+remote)\b/g, " ")
+    .replace(/\b(?:not|no|never|non|semi|partly|partially)[-\s,/()]+remote\b/g, " ")
+    .replace(/\bremote[-\s,/()]+friendly\b/g, " ");
+  // "Hybrid, remote possible" / "Remote / Hybrid" name hybrid and remote separately:
+  // the remote there is qualified by the hybrid presence, whatever separator joins them.
+  if (/\bhybrid\b/.test(lower)) unqualified = unqualified.replace(/\bremote\b/g, " ");
   if (/\bremote\b/.test(unqualified)) return true;
   return cityMatchTerms(cityId).some(
     (term) => term.length >= 2 && new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower),
