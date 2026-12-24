@@ -87,4 +87,16 @@ describe("staff posting seniority", () => {
     expect(res?.status).toBe(200);
     expect(saved[0]!.seniority).toBe(5);
   });
+  test("a stated seniority outside 1-5 falls back to mid-level instead of saving an invisible posting", async () => {
+    for (const seniority of [0, 6, -1]) {
+      const saved: JobPosting[] = [];
+      const res = await save(staffRoutes(saved), {
+        managerId: "manager-1", title: "barista", openings: 1, payMin: 30, payMax: 35, mode: "remote", seniority,
+      });
+      expect(res?.status).toBe(200);
+      expect(saved[0]!.seniority).toBe(3);
+      const tags = postingFacts(saved[0]!).facets.flatMap(f => f.tags);
+      expect(tags).toContain("career:seniority:3");
+    }
+  });
 });
