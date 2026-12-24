@@ -110,6 +110,32 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     });
   });
 
+  test.each([
+    "Maya, 29, moved to NYC in 2012",
+    "Maya, 29. I graduated from NYU in 2019",
+    "Maya, 29, started my company in 2020",
+    "Maya, 29, ran the 2025 marathon",
+  ])("a year that dates an event is not a birth year: %s", text => {
+    expect(parseJoinText(text, [], true, DAY_KEY)).toEqual({ name: "Maya" });
+  });
+
+  test("a birth year still counts beside an event year", () => {
+    expect(parseJoinText("Maya, born 1996, graduated college in 2018", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+    expect(parseJoinText("Maya, 1996, been here since about 2015", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+  });
+
+  test.each([
+    "Kid, 2012, 10012",
+    "I was born in 2012 and moved here in 2019",
+    "Kid, my birth year is in 2012",
+    "Kid, in 2012 I was born",
+    "Kid, I was born here in 2012",
+    "Kid, birthday in early 2012",
+    "Kid, from 2012",
+  ])("a minor's birth year still counts: %s", text => {
+    expect(parseJoinText(text, [], true, DAY_KEY).age).toBe(13);
+  });
+
   test("prefixedAppDomain routes explicit domain prefixes without false positives on ordinary sentences", () => {
     expect(prefixedAppDomain("peon.biz hello")).toEqual({ app: "career", rest: "hello" });
     expect(prefixedAppDomain("slop.date: hey there")).toEqual({ app: "love", rest: "hey there" });
@@ -355,6 +381,24 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const connectedReply = (await outboundBodies(ntwrkMember.id)).at(-1)!;
     expect(connectedReply).toContain("Yes — your Google account (Gmail & Calendar) is connected");
     expect(connectedReply).toContain("/connect");
+  }, T);
+
+  test("an adult who says when they moved here is asked for an age again, not declined as a minor for good", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock, ["career:nyc", "friendship:nyc", "love:nyc"]);
+    await s.start();
+
+    const maya = newPhone();
+    expect(await sendText(s, clock, maya, "hey")).toBe("join_asked");
+    expect(await sendText(s, clock, maya, "Maya, 29, moved to NYC in 2012")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("birth year");
+    expect(await sendText(s, clock, maya, "Maya, 1996, 10012")).toBe("joined");
+    expect((await memberRow("ntwrk", maya))!.age).toBe(29);
+
+    const kid = newPhone();
+    expect(await sendText(s, clock, kid, "hey")).toBe("join_asked");
+    expect(await sendText(s, clock, kid, "Kid, born in 2012, moved to NYC in 2019")).toBe("under_age");
+    expect(await sendText(s, clock, kid, "Kid, 1996, 10012")).toBe("under_age");
   }, T);
 
   test("exact 18-year boundary birth year fails closed and requires exact birthday; minor year is declined", async () => {

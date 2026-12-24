@@ -699,7 +699,15 @@ function metroHomeOf(raw: string): { city: City; neighborhood?: string } | undef
 
 const JOIN_ZIP_TOKEN_RX = /(?:^|[\s,.;:(])(?:zip(?:\s*code)?\s*[:#-]?\s*)?(\d{5})(?:-\d{4})?(?=$|[\s,.;:!)])/gi;
 const JOIN_BIRTH_YEAR_RX = /(?<![\w/.-])(?:(born(?:\s+in)?)\s+)?((?:19[2-9]\d|20[0-2]\d))(?![\w/-]|\.\d)/gi;
-const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?(?:\s+in)?|since|graduated(?:\s+in)?|class\s+of|started(?:\s+in)?|living\s+here\s+since)\s*$/i;
+const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?|since(?:\s+(?:about|around|like|early|mid|late|at\s+least))*|graduated|class\s+of|started|living\s+here\s+since|in(?:\s+(?:about|around|like|early|mid|late))*|the)\s*$/i;
+const BIRTH_WORD_RX = /\b(?:born|birth\w*|b-?day|dob)\b/i;
+
+/** The words around `index`, up to the nearest punctuation or "and": "moved here in 2019" in "born in 1996 and moved here in 2019". */
+function clauseAt(text: string, index: number): string {
+  const start = Math.max(0, ...[...text.slice(0, index).matchAll(/[.,;:!?\n]|\band\b/gi)].map(m => m.index + m[0].length));
+  const end = text.slice(index).search(/[.,;:!?\n]|\band\b/i);
+  return text.slice(start, end < 0 ? undefined : index + end);
+}
 const TRAILING_KNOWN_CITY_RX = /\s+(new york city|new york|san francisco|los angeles|bay area|south florida|chicago|miami|brooklyn|manhattan|queens|oakland|berkeley|napa|nyc|sf|la|chi)[.!?]?\s*$/i;
 
 function birthYearIn(text: string, dayKey: number): { year?: number; worstAge?: number; bestAge?: number; rest: string } {
@@ -709,7 +717,8 @@ function birthYearIn(text: string, dayKey: number): { year?: number; worstAge?: 
     const year = Number(m[2]);
     if (year < 1920 || year > currentYear) continue;
     const before = text.slice(Math.max(0, (m.index ?? 0) - 32), m.index ?? 0);
-    if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before)) continue;
+    // "moved to NYC in 2012" dates an event. Reading it as a birth year records an adult as a child.
+    if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before) && !BIRTH_WORD_RX.test(clauseAt(text, m.index ?? 0))) continue;
     hits.push({ year, raw: m[0], index: m.index ?? 0 });
   }
   const uniqueYears = new Set(hits.map(h => h.year));
