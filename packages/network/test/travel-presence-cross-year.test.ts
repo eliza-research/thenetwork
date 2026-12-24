@@ -86,3 +86,32 @@ describe("travelPresenceCommand the-day end after an explicit month", () => {
     expect(reversed?.dates).toBeUndefined();
   });
 });
+
+describe("travelPresenceCommand leap-day natural dates without a year", () => {
+  const dec2026 = Date.UTC(2026, 11, 14, 17, 0, 0);
+
+  it("reads a Feb 29 range in the next leap year", () => {
+    const cmd = travelPresenceCommand("I'll be in NYC Feb 29 to Mar 2", dec2026);
+    expect(cmd?.dates?.from).toBe("2028-02-29");
+    expect(cmd?.dates?.to).toBe("2028-03-03");
+
+    const ending = travelPresenceCommand("I'll be in NYC Feb 27 to Feb 29", dec2026);
+    expect(ending?.dates?.from).toBe("2028-02-27");
+    expect(ending?.dates?.to).toBe("2028-03-01");
+
+    const wrapping = travelPresenceCommand("I'll be in NYC Dec 28 to Feb 29", Date.UTC(2026, 10, 30, 17, 0, 0));
+    expect(wrapping?.dates?.from).toBe("2027-12-28");
+    expect(wrapping?.dates?.to).toBe("2028-03-01");
+  });
+
+  it("rolls a finished leap-day range to the following leap year", () => {
+    const cmd = travelPresenceCommand("I'll be in NYC Feb 29 to Mar 2", Date.UTC(2028, 2, 10, 17, 0, 0));
+    expect(cmd?.dates?.from).toBe("2032-02-29");
+    expect(cmd?.dates?.to).toBe("2032-03-03");
+  });
+
+  it("still asks for dates for a Feb 29 in a named non-leap year or a day that never exists", () => {
+    expect(travelPresenceCommand("I'll be in NYC Feb 29 to Mar 2, 2027", dec2026)?.dates).toBeUndefined();
+    expect(travelPresenceCommand("I'll be in NYC Apr 31 to May 2", dec2026)?.dates).toBeUndefined();
+  });
+});
