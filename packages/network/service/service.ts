@@ -3126,6 +3126,32 @@ export class NetworkService implements RuntimeHost {
     return sent;
   }
 
+  /** Cancel the Luma or Meetup copy of events The Network cancelled, so external guests do not see a live page. */
+  private async cancelExternalEventsOnProvider(events: readonly { platform: string; externalEventId: string | null }[]) {
+    const lumaKey = this.env.LUMA_API_KEY?.trim();
+    const meetupToken = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
+    for (const event of events) {
+      if (!event.externalEventId) continue;
+      if (event.platform === "luma" && lumaKey) {
+        await dispatchLumaCancelEvent({
+          apiKey: lumaKey,
+          eventId: event.externalEventId,
+          env: this.env,
+          fetchFn: this.externalEventFetch,
+          allowLiveNetwork: true,
+        }).catch(() => {});
+      } else if (event.platform === "meetup" && meetupToken) {
+        await dispatchMeetupCancelEvent({
+          accessToken: meetupToken,
+          eventId: event.externalEventId,
+          env: this.env,
+          fetchFn: this.externalEventFetch,
+          allowLiveNetwork: true,
+        }).catch(() => {});
+      }
+    }
+  }
+
   async runExternalEventT24QuorumHook(now = this.clock.now()): Promise<{ checked: number; cancelledNoAnchor: string[]; cancelledLowQuorum: string[]; kept: string[] }> {
     if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
     const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
@@ -3134,32 +3160,11 @@ export class NetworkService implements RuntimeHost {
 
     const newlyCancelled = [...new Set([...swept.cancelledNoAnchor, ...swept.cancelledLowQuorum])];
     if (newlyCancelled.length > 0) {
-      const lumaKey = this.env.LUMA_API_KEY?.trim();
-      const meetupToken = this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim();
-      const extRows = await this.sql<{ id: string; platform: string; external_event_id: string | null }[]>`
-        select id, platform, external_event_id from platform.external_events
+      const extRows = await this.sql<{ platform: string; external_event_id: string | null }[]>`
+        select platform, external_event_id from platform.external_events
         where id in ${this.sql(newlyCancelled)} and external_event_id is not null
       `.catch(() => []);
-      for (const row of extRows) {
-        if (!row.external_event_id) continue;
-        if (row.platform === "luma" && lumaKey) {
-          await dispatchLumaCancelEvent({
-            apiKey: lumaKey,
-            eventId: row.external_event_id,
-            env: this.env,
-            fetchFn: this.externalEventFetch,
-            allowLiveNetwork: true,
-          }).catch(() => {});
-        } else if (row.platform === "meetup" && meetupToken) {
-          await dispatchMeetupCancelEvent({
-            accessToken: meetupToken,
-            eventId: row.external_event_id,
-            env: this.env,
-            fetchFn: this.externalEventFetch,
-            allowLiveNetwork: true,
-          }).catch(() => {});
-        }
-      }
+      await this.cancelExternalEventsOnProvider(extRows.map(r => ({ platform: r.platform, externalEventId: r.external_event_id })));
     }
 
     if (!this.notify) return swept;
@@ -4231,6 +4236,7 @@ export class NetworkService implements RuntimeHost {
   async handleExternalEventAnchorDrop(appId: AppId, memberId: MemberId) {
     const at = this.clock.now();
     const outcomes = await this.meetup.handleExternalEventAnchorDrop(appId, memberId, at).catch(() => []);
+    if (this.externalEventsEnabled()) await this.cancelExternalEventsOnProvider(outcomes.filter(o => o.action === "cancelled_no_anchor"));
     for (const outcome of outcomes) {
       if (outcome.action === "cancelled_no_anchor") {
         await this.notifyExternalEventCancellation(
