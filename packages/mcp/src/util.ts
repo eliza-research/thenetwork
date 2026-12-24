@@ -68,6 +68,13 @@ export function cookieValue(header: string | null, name: string): string | undef
 
 export const isLoopbackHost = (hostname: string) => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
-  return host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
-    || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  if (host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
+    || host === "127.0.0.1" || host === "[::1]" || host === "::1") return true;
+  // An IPv4-mapped loopback literal: a URL parser canonicalizes
+  // [::ffff:127.0.0.1] to the hostname [::ffff:7f00:1], which is the same
+  // loopback address and must pass the same http-only-on-loopback gates.
+  const unbracketed = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (/^(?:::|(?:0{1,4}:){5})ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(unbracketed)) return true;
+  const dotted = /^(?:::|(?:0{1,4}:){5})ffff:127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(unbracketed);
+  return dotted !== null && dotted.slice(1).every(octet => Number(octet) <= 255);
 };
