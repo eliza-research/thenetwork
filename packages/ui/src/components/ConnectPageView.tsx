@@ -17,6 +17,25 @@ export type ConnectPageViewProps = Omit<ComponentProps<"div">, "children"> & Con
 };
 
 const DEFAULT_MESSAGES_HREF = "sms:+18087881821";
+const ALLOWED_MESSAGES_PROTOCOLS = new Set(["sms:", "https:", "http:", "mailto:", "tel:"]);
+
+function safeMessagesHref(raw: string | undefined): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return DEFAULT_MESSAGES_HREF;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return DEFAULT_MESSAGES_HREF;
+  }
+  if (trimmed.startsWith("/")) {
+    return trimmed.startsWith("//") || trimmed.startsWith("/\\") ? DEFAULT_MESSAGES_HREF : trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return ALLOWED_MESSAGES_PROTOCOLS.has(parsed.protocol) ? trimmed : DEFAULT_MESSAGES_HREF;
+  } catch {
+    return DEFAULT_MESSAGES_HREF;
+  }
+}
 
 const help: ReactNode = (
   <>
@@ -60,7 +79,9 @@ export function ConnectPageView({
   ...props
 }: ConnectPageViewProps) {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const google = sources.find((s) => s.provider === "google");
+  const google = sources.find((s) => s.provider === "google" && s.status === "connected")
+    ?? sources.find((s) => s.provider === "google");
+  const resolvedMessagesHref = safeMessagesHref(messagesHref);
   const isConnected = google?.status === "connected";
   const promptText = agentPrompt.trim();
 
@@ -179,7 +200,7 @@ export function ConnectPageView({
                 {isConnected ? (
                   <>
                     <Button asChild>
-                      <a href={messagesHref}>Open Messages</a>
+                      <a href={resolvedMessagesHref}>Open Messages</a>
                     </Button>
                     {google ? (
                       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onDisconnect(google.id)}>
