@@ -75,7 +75,11 @@ export function manifestCountSummary(manifest: Manifest): { tables: number; rows
 export function compareCounts(want: Record<string, number>, got: Record<string, number>): { table: string; want: number | null; got: number | null }[] {
   const out: { table: string; want: number | null; got: number | null }[] = [];
   for (const k of [...new Set([...Object.keys(want), ...Object.keys(got)])].sort()) {
-    if (want[k] !== got[k]) out.push({ table: k, want: want[k] ?? null, got: got[k] ?? null });
+    // Own properties only: a table named "constructor" or "toString" that one side
+    // lacks is absent (null), not the inherited Object member.
+    const w = Object.hasOwn(want, k) ? want[k]! : null;
+    const g = Object.hasOwn(got, k) ? got[k]! : null;
+    if (w !== g) out.push({ table: k, want: w, got: g });
   }
   return out;
 }
