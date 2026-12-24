@@ -1175,8 +1175,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           }
           return json(grants);
         }),
-        POST: guard(async (req, u, app) => {
-          const readMode = mode, revision = modeRevision;
+        POST: guard(async (req, u, app, seen) => {
+          const readMode = seen, revision = modeRevision;
           const parsed = await readJsonBody<{ memberId?: string; reason?: string; minutes?: number }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -1185,18 +1185,18 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const s = await source(readMode, app);
           if (revision !== modeRevision) return modeChanged();
           if (!s.state().members.some(m => m.id === memberId)) {
-            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "unknown_member" } });
+            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "unknown_member" } }, readMode);
             if (no) return no;
             return json({ ok: false, error: "unknown member" }, 404);
           }
           const minutes = b.minutes === undefined ? REVEAL_MAX_MINUTES : typeof b.minutes === "number" && Number.isInteger(b.minutes) ? b.minutes : 0;
           if (!staffRevealMinutesAccepted(minutes)) {
-            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "bad_minutes" } });
+            const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: false, detail: { refused: "bad_minutes" } }, readMode);
             if (no) return no;
             return json({ ok: false, error: "a reveal lasts 5, 10 or 15 minutes", code: "bad_minutes" }, 400);
           }
           const at = clock.now(), grant: RevealGrant = { memberId, reason, at, until: at + minutes * 60_000 };
-          const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: true, detail: { minutes } });
+          const no = await record(u, app, { action: "reveal", targetType: "member", targetId: memberId, reason, ok: true, detail: { minutes } }, readMode);
           if (no) return no;
           if (revision !== modeRevision) return modeChanged();
           if (!revealCurrent(u, app, readMode, grant.until)) return forbidden("the reveal is no longer active");
@@ -1300,13 +1300,16 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       },
       "/api/safety/ts-incidents": {
         GET: guard(async (_req, u, app, seen) => {
+          const revision = modeRevision;
           const no = await record(u, app, { action: "read_ts_incidents", ok: true }, seen);
           if (no) return no;
-          return json({ ok: true, ...tsRunbook.snapshot() });
+          if (revision !== modeRevision) return modeChanged();
+          return json({ ok: true, ...tsRunbook.snapshot({ app, mode: seen }) });
         }, ["safety"]),
       },
       "/api/safety/age-conflict": {
         POST: guard(async (req, u, app, seen) => {
+          const revision = modeRevision;
           const parsed = await readJsonBody<{
             memberId?: unknown;
             personId?: unknown;
@@ -1335,6 +1338,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
               400,
             );
           }
+          if (revision !== modeRevision) return modeChanged();
           const no = await record(
             u,
             app,
@@ -1349,10 +1353,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             seen,
           );
           if (no) return no;
+          // Audit row for (app, seen) is now durable; commit the mode-scoped quarantine record
+          // even if mode flipped during the audit write so audit and runbook cannot diverge.
           const incident = tsRunbook.quarantineAgeConflict({
             app,
+            mode: seen,
             memberId,
-            personId,
+            ...(personId ? { personId } : {}),
             conflictSignals,
             triggerTeenStop,
             officerName,
@@ -1364,6 +1371,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       },
       "/api/safety/ncmec": {
         POST: guard(async (req, u, app, seen) => {
+          const revision = modeRevision;
           const parsed = await readJsonBody<{
             memberId?: unknown;
             personId?: unknown;
@@ -1391,10 +1399,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
               400,
             );
           }
+          if (revision !== modeRevision) return modeChanged();
           const prepared = tsRunbook.prepareNcmecEscalation({
             app,
+            mode: seen,
             memberId,
-            personId,
+            ...(personId ? { personId } : {}),
             severity: b.severity,
             evidenceSummary,
             triggerTeenStop,
@@ -1426,6 +1436,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             seen,
           );
           if (no) return no;
+          // Audit row for (app, seen) is now durable; commit the mode-scoped prepared record
+          // even if mode flipped during the audit write so audit and runbook cannot diverge.
           const incident = tsRunbook.commitNcmecEscalation(prepared);
           return json({ ok: true, incident }, 201);
         }, ["safety"]),
@@ -1477,7 +1489,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (queue !== "leak" && queue !== "relay") return json({ ok: false, error: "queue must be leak or relay", code: "bad_queue" }, 400);
           const src = await source(seen, app);
           if (!src.held) return json({ ok: false, error: "held texts exist on real data only", code: "real_only" }, 404);
-          const no = await record(u, app, { action: "read_held_texts", ok: true, detail: { queue } });
+          const no = await record(u, app, { action: "read_held_texts", ok: true, detail: { queue } }, seen);
           if (no) return no;
           if (revision !== modeRevision) return modeChanged();
           const r = await src.held(queue, u.id);
@@ -1532,7 +1544,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/ops/cost": guard(async (req, u, app, seen) => {
         const revision = modeRevision;
         if (seen !== "real") return json({ ok: false, error: "costs are recorded on real data only", code: "real_only" }, 404);
-        const days = Number(new URL(req.url).searchParams.get("days")) || 14;
+        const rawDays = Number(new URL(req.url).searchParams.get("days"));
+        const days = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(365, Math.trunc(rawDays)) : 14;
         const r = await costs.summary(app, clock.now(), { days, everyApp: hasEverywhere(u, "admin") || hasEverywhere(u, "analyst") });
         if (revision !== modeRevision) return modeChanged();
         return r ? json({ ok: true, ...r }) : json({ ok: false, error: "no database configured", code: "not_configured" }, 503);
@@ -1544,12 +1557,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }, ["analyst"]),
       "/api/gatherings": { GET: gatheringRoute("list"), POST: gatheringRoute("draft") },
       "/api/gatherings/:id/review": { POST: gatheringRoute("review") },
-      "/api/audit": guard(async (req, u, app) => {
+      "/api/audit": guard(async (req, u, app, seen) => {
         const q = new URL(req.url).searchParams;
-        const no = await record(u, app, { action: "read_audit", ok: true });
+        const no = await record(u, app, { action: "read_audit", ok: true }, seen);
         if (no) return no;
         const every = hasEverywhere(u, "admin") && !q.get("app");
-        const rows = await audit.list({ limit: Math.min(1000, Number(q.get("limit")) || 200), actor: q.get("actor") ?? undefined, targetType: q.get("targetType") ?? undefined, targetId: q.get("targetId") ?? undefined, ...(every ? {} : { apps: [app] }) });
+        const rawLimit = Number(q.get("limit"));
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(1000, Math.trunc(rawLimit)) : 200;
+        const rows = await audit.list({ limit, actor: q.get("actor") ?? undefined, targetType: q.get("targetType") ?? undefined, targetId: q.get("targetId") ?? undefined, ...(every ? {} : { apps: [app] }) });
         return json({ sink: audit.kind, entries: rows });
       }, []),
       "/api/search": domainGuard(async (req, u, app, seen, domains) => {
