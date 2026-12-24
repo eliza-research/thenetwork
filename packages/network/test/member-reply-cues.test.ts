@@ -4,6 +4,7 @@ import { extractProfile, extractRedLineTags, feedbackOf, isPitchSlapMessage } fr
 test.each([
   "I'm not selling my services.", "I'm not asking you to book a demo.", "I'm not looking for clients.",
   "I don't pitch my services.", "Please don't book a demo.", "I'm no longer hunting for buyers.",
+  "I'm not, in any way, selling my services.",
 ])("does not flag a disavowed pitch in %j", text => {
   expect(isPitchSlapMessage(text)).toBe(false);
 });
@@ -11,7 +12,8 @@ test.each([
 test.each([
   "Book a demo with me.", "I'm not selling my services, but book a demo with me.",
   "I am not free now so book a demo.", "I'm not only looking for clients.",
-  "I'm not selling my services. Use my promo code.",
+  "I'm not selling my services. Use my promo code.", "Why not book a demo with me?",
+  "not " + "really ".repeat(60) + "hi book a demo",
 ])("continues to identify a real pitch in %j", text => {
   expect(isPitchSlapMessage(text)).toBe(true);
 });
