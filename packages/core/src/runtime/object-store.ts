@@ -19,7 +19,7 @@ export class ObjectStore {
   async write(key: string, value: string | Uint8Array | Blob, options?: { type?: string }) {
     const content = value instanceof Blob ? nodeReadable(value.stream()) : value;
     const length = value instanceof Blob ? value.size : typeof value === "string" ? Buffer.byteLength(value) : value.byteLength;
-    const params = { Bucket: this.bucket, Key: key, Body: content, ContentType: options?.type, ContentLength: length };
+    const params = { Bucket: this.bucket, Key: key, Body: content, ContentType: options?.type ?? (value instanceof Blob && value.type ? value.type : undefined), ContentLength: length };
     if (value instanceof Blob && value.size > 8 * 1024 * 1024) {
       await new Upload({ client: this.client, params, partSize: 8 * 1024 * 1024 }).done();
     } else await this.client.send(new PutObjectCommand(params));
