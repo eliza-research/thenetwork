@@ -11,6 +11,7 @@ import { skillsConfig, DEFAULT_TEXT_LINE, doorTextEntry } from "../skills.config
 import { enrichLandingLinks } from "../src/telemetry.ts";
 import { renderConnect, renderJoin } from "./render.tsx";
 import { initial as joinStart, step as joinStep } from "../../../packages/core/src/generated/browserJoin.ts";
+import { signInStart, type StepSignIn } from "../../../packages/core/src/generated/oneStepPage.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 
@@ -157,10 +158,13 @@ describe("unified UX regression tests", () => {
     expect(readyHtml).not.toContain("Review before saving");
     expect(readyHtml).not.toContain('type="checkbox"');
 
-    const signInHtml = renderConnect({ screen: "SignIn" });
+    const signInState: StepSignIn = { ...signInStart, auth: "SignInOtp" };
+    const signInHtml = renderConnect({ screen: "SignIn", signIn: signInState });
     expect(signInHtml).toContain("Fill from your AI");
     expect(signInHtml).toContain("Copy AI prompt");
     expect(signInHtml).toContain("Connect Google (Gmail &amp; Calendar)");
+    expect(signInHtml).toContain("Mobile number");
+    expect(signInHtml).toContain("Text me a code");
   });
 
   test("18+ ProfileStep never renders the 13-18 minor-only LanePicker banner when typing a 2011 birthday, and apiMessages.under_age says 18+", () => {
