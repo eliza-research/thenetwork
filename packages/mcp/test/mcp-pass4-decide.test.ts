@@ -117,6 +117,15 @@ describe("Pass 4 [DECIDE-1]: direct finish_signup_url step-up re-entry", () => {
     expect(body).not.toContain("SecretName");
     // PHONE_A's draft was NOT consumed or leaked by PHONE_B's failed open.
     expect([...(env.store as MemoryOAuthStore).signupDrafts.values()].some(d => d.fields.firstName === "SecretName")).toBe(true);
+
+    // The 403 tells the member to open this same link in a private window, so
+    // the refused open must not burn it: reopening without a session cookie
+    // reaches the phone form instead of the expired page.
+    const reopened = await env.fetch(new Request(finishUrl));
+    expect(reopened.status).toBe(200);
+    const reopenedHtml = await reopened.text();
+    expect(reopenedHtml).toContain('action="/oauth/authorize/phone"');
+    expect(reopenedHtml).not.toContain("SecretName");
   });
 
   test("finish_signup_url without browser session runs PhoneView -> CodeView OTP, rejects wrong phone, and completes signup for matching phone", async () => {
