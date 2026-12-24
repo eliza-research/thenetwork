@@ -21,6 +21,11 @@ describe("apps/observatory/deploy/settings", () => {
     expect(deploy({ ...good, NETWORK_DATABASE_URL: "postgres://u:p@db.example.com.:5432/n" }).PORT).toBe("4747");
   });
 
+  it("accepts a numeric external database host", () => {
+    expect(deploy({ ...good, NETWORK_DATABASE_URL: "postgres://u:p@134744072:5432/n" }).NETWORK_DATABASE_URL)
+      .toBe("postgres://u:p@134744072:5432/n");
+  });
+
   it("rejects internal, loopback and hostless database URLs however they are spelled", () => {
     for (const url of [
       "postgres://u:p@postgres.railway.internal:5432/n",
@@ -32,6 +37,17 @@ describe("apps/observatory/deploy/settings", () => {
       "postgres://u:p@localhost.:5432/n",
       "postgres://u:p@127.0.0.1:5432/n",
       "postgres://u:p@[::1]:5432/n",
+      // IPv4-mapped loopback and inet_aton spellings of 127.0.0.1: the postgres:
+      // scheme is non-special, so the URL parser leaves these un-normalized.
+      "postgres://u:p@[::ffff:127.0.0.1]:5432/n",
+      "postgres://u:p@[::ffff:7f00:1]:5432/n",
+      "postgres://u:p@2130706433:5432/n",
+      "postgres://u:p@0x7f000001:5432/n",
+      "postgres://u:p@017700000001:5432/n",
+      "postgres://u:p@127.1:5432/n",
+      "postgres://u:p@0x7f.1:5432/n",
+      "postgres://u:p@0177.1:5432/n",
+      "postgres://u:p@0:5432/n",
       "postgres:///n",
     ]) {
       expect(() => deploy({ ...good, NETWORK_DATABASE_URL: url }), url).toThrow(/externally reachable PostgreSQL/);
