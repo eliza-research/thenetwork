@@ -46,13 +46,17 @@ function readState(input: unknown): NetworkState | undefined {
 
 /** Resolve the exact signed sender before any direct owner command or response replay. */
 export async function boundedHomeHelpSenderCurrent(
-  accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store">, app: AppInfo, sender: { memberId: string; e164: string },
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store" | "hasActiveSafetyHoldOrQuarantine" | "ageRecord">,
+  app: AppInfo,
+  sender: { memberId: string; e164: string },
 ): Promise<boolean> {
   if (!ALLOWED_CATEGORIES[app.id]?.includes("help")) return false;
   const bound = await accounts.activeMembership(app, { e164: sender.e164, personId: null });
   return bound?.membership.memberId === sender.memberId
     && canBeMatched(await accounts.lowestAge(sender.e164, bound.person))
-    && !(await accounts.store.minorSignalOpen(bound.person.id));
+    && !(await accounts.store.minorSignalOpen(bound.person.id))
+    && !(await accounts.hasActiveSafetyHoldOrQuarantine(bound.person.id))
+    && !(await accounts.ageRecord(sender.e164, bound.person)).ageConflict;
 }
 
 function permitsHelp(prefs: unknown): prefs is { categoriesOptIn: unknown[]; formats?: unknown; onlyWhenAsked?: unknown } {
@@ -95,10 +99,18 @@ function hasCapacity(party: Party, requester: boolean, now: number, ongoingConse
 export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDeps): HomeHelpAuthority {
   async function currentParties(tx: SQL, app: AppId, ids: MemberId[], now: number): Promise<Party[] | undefined> {
     if (!ALLOWED_CATEGORIES[app]?.includes("help")) return;
+    const asOf = new Date(now).toISOString();
     const rows = await tx<PartyRow[]>`select m.id,m.person_id,m.home_city,m.prefs,m.participation_state,m.participation_window,m.opted_out,
       (select ph.e164 from platform.phone_identities ph where ph.person_id=m.person_id and ph.hold is null
         order by ph.last_seen_at desc nulls last,ph.e164 limit 1) as e164
-      from network.members m where m.app_id=${app} and m.id in ${tx(ids)} and m.account_status='active' and not m.opted_out`;
+      from network.members m
+      left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
+      where m.app_id=${app} and m.id in ${tx(ids)} and m.account_status='active' and not m.opted_out
+        and not coalesce(a.banned, false) and not coalesce(a.staff_held, false) and not coalesce(a.report_held, false)
+        and not coalesce(a.age_check_failed, false)
+        and not exists (select 1 from platform.person_safety_quarantine q where q.person_id=m.person_id::text and q.active=true and q.cleared_at is null)
+        and not exists (select 1 from network.facets f where f.app_id=m.app_id and f.member_id=m.id and f.source='staff' and f.status='confirmed'
+          and 'verify:age:fail'=any(f.tags) and (f.valid_from is null or f.valid_from<=${asOf}::timestamptz) and (f.valid_to is null or f.valid_to>=${asOf}::timestamptz))`;
     if (rows.length !== ids.length) return;
     const routes = rows.map(row => row.home_city && deps.routeOfMember(app, row.home_city));
     if (routes.some(route => !route)) return;
@@ -116,6 +128,7 @@ export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDep
       if (
         binding?.membership.memberId !== row.id
         || !canBeMatched(await accounts.lowestAge(row.e164, binding.person))
+        || (await accounts.ageRecord(row.e164, binding.person)).ageConflict
         || await accounts.store.minorSignalOpen(binding.person.id)
       ) return;
       parties.push({ row, state, member });
