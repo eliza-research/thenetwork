@@ -1581,6 +1581,325 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Cheyenne (Tsėhésenėstsestȯtse, the
+// Plains Algonquian language of the
+// Tsétsėhéstȧhese / Tsitsistas)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so
+// "éma'xepėhéva'e",
+// "héstó'anéstotse épėhéva'e",
+// "náhávėsévetano", "námá'xeó'eta",
+// "nêstaévâhósevóomâtse" and "ana
+// násáastaévahósevóomatséhe" land in
+// the same positive / negative / again /
+// decline states as their English forms.
+// The text is NFC normalized first and
+// runs of whitespace collapse to one
+// space, so a double-spaced decline
+// still declines, while the space inside
+// a two-word name is kept. Pitch and
+// voiceless-vowel marks are read as
+// written (épėhéva'e, néa'ėšemeno,
+// tsėhésenėstsestȯtse), as in the
+// official Northern Cheyenne spelling.
+// Forms are checked against Fisher,
+// Holliman, Leman, Pine & Sanchez, the
+// Cheyenne Dictionary (Chief Dull Knife
+// College, cheyennelanguage.org), Leman,
+// A Reference Grammar of the Cheyenne
+// Language, native-languages.org's
+// Cheyenne words and Omniglot's
+// Cheyenne phrases: haáahe hello
+// (said by men), héehe hello (said by
+// women), épėhéva'e tséxho'ėhneto it is
+// good you came, néa'ėšemeno thank you,
+// épėhéva'e it is good, épėhévahe she /
+// he is good, má'xe- very / much
+// (preverb), hé'e woman, nápėhévetano I
+// feel good / am glad, néméhotatse I
+// love you, héstó'anéstotse speech /
+// talking, náhávėsévetano I feel bad /
+// am sad, náó'eta I am sick,
+// étsėhe'kėstahe she / he is small,
+// tsėhe'ke a little,
+// tsėhésenėstsestȯtse the Cheyenne
+// language, kóhkonȯheo'o bread, éše'he
+// sun, hóohtsėstse flower, mȧhéó'o
+// house, náhko'éehe my mother,
+// ného'éehe my father, pėhévevóonā'o
+// good morning, náto'seévahóó'óhtse I
+// am going back home (parting),
+// nêstaévâhósevóomâtse I will see you
+// again, évahóse- again (preverb),
+// násáa'ėstónéhe I do not understand,
+// naa and / but.
+// Grammar is Cheyenne's own and differs
+// from Cree mistahi preposed / namoya
+// preposed before an unchanged verb /
+// kika-wâpamitin kîhtwâm, Ojibwe aapiji
+// preposed / gaawiin plus negative verb
+// suffix (-zinoon / -sii) /
+// giga-waabamin miinawaa, Lakota líla
+// wašté / šni postposed / tókša akhé
+// waŋčhíŋyaŋkiŋ kte, Navajo ayóo
+// nizhóní / doo ... da frame / nááná
+// nisin, Hausa mai kyau sosai /
+// ba ... ba frame / sake preposed, Igbo
+// oma nke ukwuu / -ghi suffix / ozo
+// postposed, Yoruba dara pupo / ko
+// preposed / tun preposed, Tongan lelei
+// aupito / oku ikai ke / e toe hau and
+// Samoan matua / e le / toe feiloai:
+// the intensifier "má'xe-" (very) is a
+// preverb INSIDE the verb word
+// ("éma'xepėhéva'e", it is very good;
+// "hé'e éma'xepėhévahe"), gladness is
+// the inflected verb "nápėhévetano" (I
+// feel good) and liking the counterpart
+// is "néméhotatse" (I love you),
+// sickness is "náó'eta" (I am sick),
+// and negation is a frame INSIDE the
+// verb: "sáa-" before the stem plus a
+// negative suffix at the end of the
+// word ("ésáapėhéva'ėhe", it is not
+// good; "hé'e ésáapėhévahehe", the
+// woman is not good;
+// "násáaméhotatséhe", I do not love
+// you), a sad heart is
+// "náhávėsévetano" (I feel bad),
+// refusal is the negated want
+// "námá'xesáahó'hehéstó'anéhe" (I
+// really do not want to talk, from the
+// preverb "hó'he-", want to, and
+// "héstó'ane", speak), the hedge is
+// "násáa'ėstónéhe" (I do not
+// understand), and a repeat carries
+// "évahóse-" (again) as a preverb
+// inside the future verb,
+// "nêstaévâhósevóomâtse" (I will see
+// you again), or
+// "ná'évahósehó'hehéstó'ane" (again I
+// want to talk), so a repeat is "ana
+// nêstaévâhósevóomâtse" (Ana, I will
+// see you again) or "ana
+// ná'évahósehó'hehéstó'ane", and a
+// decline negates the future verb with
+// the same sáa- ... -he frame: "ana
+// násáastaévahósevóomatséhe" (Ana, I
+// will not see you again) / "ana
+// násáa'évahósehó'hehéstó'anéhe",
+// goodbye is "náto'seévahóó'óhtse" (I
+// am going back home, alone),
+// "épėhéva'e tséxho'ėhneto" (it is good
+// you came -- guarded first, so it is
+// a greeting, not praise),
+// "néa'ėšemeno, náto'seévahóó'óhtse"
+// thanks and goodbye, the hellos
+// "haáahe" / "héehe" are guarded, and
+// the clause linker is "naa" (and /
+// but), so a captured name is one or
+// two full Unicode tokens, matched
+// literally and only that name: "jose"
+// is never read as "épėhéva'e" (good),
+// declining "robin" never declines
+// "rob", and an internal hyphen is part
+// of the name, so declining
+// "alpha-beta" never declines "beta"
+// (or "alpha") alone.
+// Guards run first: goodbye
+// ("náto'seévahóó'óhtse" alone is
+// goodbye, not a repeat;
+// "néa'ėšemeno, náto'seévahóó'óhtse"
+// is thanks and goodbye), the hello, a
+// hedge ("násáa'ėstónéhe,
+// nêstaévâhósevóomâtse", I do not
+// understand) and a negated negative
+// ("násáahávėsévetanóhe",
+// "ésáatsėhe'kėstahéhe") stay unread,
+// matching the English readers; a hedge
+// prefix before a meet-again cue never
+// sets again, the hedge consumes its
+// repeat cue for a named counterpart
+// exactly as for an unnamed one, never
+// swallows a negated decline, and stops
+// at a clause boundary, so
+// "násáa'ėstónéhe, naa
+// nêstaévâhósevóomâtse" still reads as
+// a yes. A negated meet-again, with any
+// refusal shape
+// ("násáastaévahósevóomatséhe", "hé'e
+// násáa'évahósehó'hehéstó'anéhe",
+// "námá'xesáahó'hehéstó'anéhe"), is a
+// decline, never an again, and is
+// matched before the generic fallback,
+// so praise plus refusal still declines
+// and declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: the language as subject with
+// a feedback verb
+// ("tsėhésenėstsestȯtse épėhéva'e" /
+// "tsėhésenėstsestȯtse
+// ésáapėhéva'ėhe", "kóhkonȯheo'o
+// épėhéva'e") is not counterpart
+// sentiment, and neither are bread
+// ("kóhkonȯheo'o"), the sun ("éše'he"),
+// a flower ("hóohtsėstse"), a house
+// ("mȧhéó'o", "hé'e kóhkonȯheo'o
+// mȧhéó'o épėhéva'e") or its people,
+// the morning ("pėhévevóonā'o"), and
+// the language or a parent
+// ("náhko'éehe
+// násáastaévahósevóomatséhe", kin
+// "náhko'éehe" my mother and
+// "ného'éehe" my father, or the
+// affirmative "náhko'éehe
+// nêstaévâhósevóomâtse") never flips
+// the counterpart on file. Chemistry
+// praise ("nápėhévetano", glad)
+// rewrites to "really enjoyed", never
+// "we clicked", which the again reader
+// reads as a repeat. A body with no
+// Cheyenne marker is left untouched.
+// Word boundaries are Unicode
+// lookarounds, since the ASCII boundary
+// never fires around accented letters.
+const CHY_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:cheyenne|tsėhésenėstsestȯtse|néa'ėšemeno, náto'seévahóó'óhtse|pėhévevóonā'o|épėhéva'e tséxho'ėhneto|nêstaévâhósevóomâtse|násáa'ėstónéhe|násáapėhévetanóhe|násáaméhotatséhe|nápėhévetano|néméhotatse|námá'xeó'eta|ésáapėhéva'ėhe|ná'évahósehó'hehéstó'ane|náhávėsévetano|hé'e|kóhkonȯheo'o|hóohtsėstse|mȧhéó'o|étsėhe'kėstahe|épėhéva'e|épėhévahe|éma'xepėhéva'e|héstó'anéstotse|néa'ėšemeno|náó'eta|násáastaévahósevóomatséhe|haáahe|héehe|námá'xepėhévetano|námá'xeméhotatse|námá'xehávėsévetano|násáa'évahósehó'hehéstó'anéhe|námá'xesáahó'hehéstó'anéhe|ésáamá'xepėhéva'ėhe|éma'xepėhévahe|ésáapėhévahehe|ésáatsėhe'kėstahéhe|násáahávėsévetanóhe|tsėhe'ke|náto'seévahóó'óhtse)(?![\p{L}\p{M}])/u;
+const CHY_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const CHY_NAME_STOP = String.raw`(?:náhko'éehe|ného'éehe|tsėhésenėstsestȯtse|kóhkonȯheo'o|éše'he|hóohtsėstse|mȧhéó'o|nêstaévâhósevóomâtse|násáastaévahósevóomatséhe|naa|sáa|ná'évahósehó'hehéstó'ane|násáa'ėstónéhe|héstó'anéstotse|hé'e|má'xe|épėhéva'e|épėhévahe|éma'xepėhéva'e|nápėhévetano|néméhotatse|náhávėsévetano|étsėhe'kėstahe|tsėhe'ke|náó'eta|néa'ėšemeno|haáahe|héehe|pėhévevóonā'o|náto'seévahóó'óhtse|tséxho'ėhneto)`;
+const CHY_NAME = String.raw`(?<name>(?!${CHY_NAME_STOP}(?![\p{L}\p{M}]))${CHY_WORD}(?: (?!${CHY_NAME_STOP}(?![\p{L}\p{M}]))${CHY_WORD})?)`;
+const CHY_GUARDED_NAME = String.raw`(?:(?!${CHY_NAME_STOP}(?![\p{L}\p{M}]))${CHY_WORD}(?: (?!${CHY_NAME_STOP}(?![\p{L}\p{M}]))${CHY_WORD})?)`;
+const CHY_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}'’])${CHY_NAME} násáastaévahósevóomatséhe(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CHY_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}'’])${CHY_NAME} násáa'évahósehó'hehéstó'anéhe(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CHY_REPEAT_CUE = String.raw`(?:${CHY_GUARDED_NAME} ná'évahósehó'hehéstó'ane|${CHY_GUARDED_NAME} nêstaévâhósevóomâtse|hé'e ná'évahósehó'hehéstó'ane|nêstaévâhósevóomâtse|ná'évahósehó'hehéstó'ane)`;
+const CHY_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "néa'ėšemeno,
+  // náto'seévahóó'óhtse" reads as "thanks again", which
+  // the again reader strips.
+  [/(?<![\p{L}\p{M}])néa'ėšemeno, náto'seévahóó'óhtse(?![\p{L}\p{M}])/gu, "thanks again"],
+  // "épėhéva'e tséxho'ėhneto" (pleased to meet
+  // you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])épėhéva'e tséxho'ėhneto(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the negation it carries:
+  // "námá'xeó'eta" is very sick.
+  [/(?<![\p{L}\p{M}])(?:námá'xeó'eta|náó'eta)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The morning is not praise.
+  [/(?<![\p{L}\p{M}])pėhévevóonā'o(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The hellos "haáahe" / "héehe" are
+  // greetings, not praise.
+  [/(?<![\p{L}\p{M}])(?:haáahe|héehe)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("naa") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])násáa'ėstónéhe,? ${CHY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}'’])${CHY_REPEAT_CUE},? naa násáa'ėstónéhe(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:náhko'éehe|ného'éehe) násáastaévahósevóomatséhe(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:náhko'éehe|ného'éehe) nêstaévâhósevóomâtse(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:náhko'éehe|ného'éehe) násáa'évahósehó'hehéstó'anéhe(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:náhko'éehe|ného'éehe) ná'évahósehó'hehéstó'ane(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tsėhésenėstsestȯtse násáastaévahósevóomatséhe|tsėhésenėstsestȯtse nêstaévâhósevóomâtse)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:hóohtsėstse násáa'évahósehó'hehéstó'anéhe|hóohtsėstse ná'évahósehó'hehéstó'ane)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])héstó'anéstotse ésáapėhéva'ėhe(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])héstó'anéstotse (?:éma'xepėhéva'e|épėhéva'e)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language
+  // as subject with a feedback adjective
+  // ("tsėhésenėstsestȯtse épėhéva'e" /
+  // "tsėhésenėstsestȯtse sáa
+  // épėhéva'e", "kóhkonȯheo'o
+  // épėhéva'e"), bread, the moon, a flower, a
+  // house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:tsėhésenėstsestȯtse|hóohtsėstse|kóhkonȯheo'o|mȧhéó'o) (?:éma'xepėhéva'e|épėhéva'e|ésáapėhéva'ėhe)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:éše'he|kóhkonȯheo'o|hóohtsėstse) (?:éma'xepėhévahe|épėhévahe|ésáapėhévahehe)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tsėhésenėstsestȯtse|hóohtsėstse|kóhkonȯheo'o|mȧhéó'o) ésáapėhéva'ėhe(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hé'e kóhkonȯheo'o mȧhéó'o (?:éma'xepėhéva'e|épėhéva'e)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hé'e kóhkonȯheo'o mȧhéó'o ésáapėhéva'ėhe(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the bread, language or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:kóhkonȯheo'o|tsėhésenėstsestȯtse|hóohtsėstse) épėhéva'e(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kóhkonȯheo'o|tsėhésenėstsestȯtse|hóohtsėstse) ésáapėhéva'ėhe(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])násáahávėsévetanóhe(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ésáatsėhe'kėstahéhe(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [CHY_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [CHY_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:hé'e násáastaévahósevóomatséhe|násáastaévahósevóomatséhe)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:hé'e násáa'évahósehó'hehéstó'anéhe|násáa'évahósehó'hehéstó'anéhe)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])násáastaévahósevóomatséhe(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])násáa'évahósehó'hehéstó'anéhe(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])námá'xesáahó'hehéstó'anéhe(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:námá'xehávėsévetano|náhávėsévetano)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])hé'e étsėhe'kėstahe(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])násáapėhévetanóhe(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])hé'e ésáapėhévahehe(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ésáamá'xepėhéva'ėhe|ésáapėhéva'ėhe)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])násáaméhotatséhe(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning
+  // ("pėhévevóonā'o") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])tsėhe'ke épėhéva'e(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:námá'xepėhévetano|nápėhévetano)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:námá'xeméhotatse|néméhotatse)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])hé'e (?:éma'xepėhévahe|épėhévahe)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:hé'e éma'xepėhévahe|éma'xepėhéva'e)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:éma'xepėhéva'e|épėhéva'e)(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}'’])${CHY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  // Goodbye / thanks alone, after every repeat
+  // and decline containing them has read.
+  [/(?<![\p{L}\p{M}])náto'seévahóó'óhtse(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])náto'seévahóó'óhtse(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])(?:néa'ėšemeno|néa'ėšemeno)(?![\p{L}\p{M}])/gu, "thanks"],
+];
+function cheyenneFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!CHY_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(CHY_NAMED_DECLINE_SEE, keep);
+    out = out.replace(CHY_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of CHY_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1915,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = cheyenneFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1968,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = cheyenneFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
