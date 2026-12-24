@@ -37,7 +37,14 @@ export function assistantLink(a: Assistant, prompt: string): string {
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  return base.replace(/\/$/, "") + updateHandoffPrefix + token;
+  // The token belongs in the path. A configured base carrying a query or fragment
+  // (or several trailing slashes) would otherwise strand it after the "?" or "#",
+  // where the button page never reads it, while still passing assertSendableUrl.
+  const url = new URL(base);
+  url.search = "";
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  return url.toString().replace(/\/$/, "") + updateHandoffPrefix + token;
 }
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
