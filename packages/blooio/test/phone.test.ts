@@ -35,4 +35,19 @@ describe("phone normalization", () => {
     }
     expect(normalizeAddress("555+0101")).not.toBe("+5550101");
   });
+
+  test("a NANP area or exchange code starting with 0 or 1 is not a plausible number", () => {
+    for (const raw of ["012-555-0101", "112-555-0101", "212-055-0101", "212-155-0101", "+1 (212) 055-0101", "0012120550101", "00 1 212 055 0101"]) {
+      expect(toE164(raw)).toBeNull();
+      expect(normalizeAddress(raw)).not.toMatch(/^\+\d+$/);
+    }
+    // Every spelling of the same implausible number shares one canonical key.
+    const key = normalizeAddress("212-055-0101");
+    expect(normalizeAddress("+12120550101")).toBe(key);
+    expect(normalizeAddress("0012120550101")).toBe(key);
+    expect(normalizeAddress("12120550101")).toBe(key);
+    // Valid NANP and non-NANP numbers are unchanged.
+    expect(toE164("212-555-0101")).toBe("+12125550101");
+    expect(normalizeAddress("+44 (0)20 7946 0958")).toBe("+442079460958");
+  });
 });
