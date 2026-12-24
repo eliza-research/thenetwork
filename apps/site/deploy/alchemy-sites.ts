@@ -167,7 +167,14 @@ export function resolveStateLayer(prefix: string) {
 }
 
 export function validateBackendOrigin(raw: string): string {
-  const url = new URL(raw);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    // Never echo the raw value: a rejected origin may carry credentials or a
+    // token in its query, and this error reaches deploy logs.
+    throw new Error("Invalid declared HTTPS BACKEND_ORIGIN: expected an https origin with no credentials, path, query, or fragment");
+  }
   if (
     url.protocol !== "https:" ||
     url.username ||
@@ -176,7 +183,7 @@ export function validateBackendOrigin(raw: string): string {
     url.hash ||
     url.pathname !== "/"
   ) {
-    throw new Error(`Invalid declared HTTPS BACKEND_ORIGIN: ${raw}`);
+    throw new Error("Invalid declared HTTPS BACKEND_ORIGIN: expected an https origin with no credentials, path, query, or fragment");
   }
   return url.origin;
 }

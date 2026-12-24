@@ -245,6 +245,20 @@ test(
     expect(validateBackendOrigin("https://api.ntwrk.party")).toBe("https://api.ntwrk.party");
     expect(() => validateBackendOrigin("http://api.ntwrk.party")).toThrow();
     expect(() => validateBackendOrigin("https://api.ntwrk.party/sub")).toThrow();
+    for (const bad of [
+      "https://svc:s3cr3t-value@api.ntwrk.party/",
+      "https://api.ntwrk.party/?token=s3cr3t-value",
+      "https://svc:s3cr3t-value@",
+    ]) {
+      let message = "";
+      try {
+        validateBackendOrigin(bad);
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toContain("BACKEND_ORIGIN");
+      expect(message).not.toContain("s3cr3t-value");
+    }
     const devPolicy = resolveDeployPolicy("dev_alice_work");
     expect(devPolicy.stageTarget.kind).toBe("dev");
     expect(devPolicy.stageSlug).toMatch(/^[a-z0-9-]+$/);
