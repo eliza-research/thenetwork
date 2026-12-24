@@ -227,7 +227,10 @@ export class BlooioClient {
    */
   async send(req: SendRequest): Promise<SendReceipt> {
     if (!req.idempotencyKey) throw new ChannelSendError("idempotencyKey is required", "invalid");
-    const chatId = req.to.startsWith("chat:") ? req.to.slice(5) : null;
+    // normalizeAddress (phone.ts) keys chat targets case-insensitively, so routing must too:
+    // "CHAT:<id>" is the same chat, not a direct message to the literal target.
+    const chatId = /^chat:/i.test(req.to) ? req.to.slice(5).trim() : null;
+    if (chatId === "") throw new ChannelSendError("chat: target needs a chat id", "invalid");
     const body: Record<string, unknown> = {};
     if (req.text) body.text = req.text;
     if (req.mediaUrls?.length) body.attachments = req.mediaUrls;
