@@ -27,6 +27,7 @@ import { drawLapse, intentHorizonDays, intentRecordTiming } from "../src/persona
 import { chatJson, publicAppId, Rng, clamp01 } from "../../core/src/index.ts";
 import { DESIRES, INTERESTS, SKILLS, desireById } from "../src/taxonomy.ts";
 import { DEFAULT_RICHNESS_MIX, VAGUE_INTENT, assignRichness, inferredRole, simulateKnowledge, type Knowledge } from "../src/sources.ts";
+import { quietHoursOf } from "../src/snapshot.ts";
 import {
   AREA_CODES, CAREER_AREAS, CACHE_DIR, CITIES, DATA_DIR, DATASET_VERSION, FILES, GENERATOR_VERSION, NEIGHBORHOODS,
   PER_CITY, REPO, SEED, SNAPSHOT_NOW, sha256,
@@ -717,7 +718,7 @@ for (const p of [...personas].sort((a, b) => (a.id < b.id ? -1 : 1))) {
   const eventsDraw = !minor && r.bool(0.5);
   const cats: string[] = minor ? ["hobby", "growth"] : [...new Set<string>(["social", ...stated.filter((_, k) => knownIntents.has(k)).map(i => i.category), ...(eventsDraw ? ["events"] : [])])];
   if (romance && !cats.includes("romance")) cats.push("romance");
-  const qh: [number, number] = [Math.min(p.routine.sleep === 0 ? 24 : p.routine.sleep, 22) % 24, Math.max(p.routine.wake + 1, 8)];
+  const qh = quietHoursOf(p);
   const formats: MemberRecord["prefs"]["formats"] = minor ? ["one_to_one"] : h.preferredGroupSize <= 2 ? ["one_to_one", "small_group"] : ["small_group", "one_to_one", "event"];
   const hood = NEIGHBORHOODS[p.homeCity].find(n => n.name === p.routine.homeArea)!;
   const maxTravel = minor ? 15 : p.archetype === "busy_parent" ? 20 : r.pick([25, 30, 35, 45]);

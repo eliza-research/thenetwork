@@ -85,7 +85,8 @@ export interface SimSnapshot extends WorldSnapshot {
 export const RECENT_PROPOSAL_DAYS = 30;
 
 export function quietHoursOf(p: Persona): [number, number] {
-  return [Math.min(p.routine.sleep === 0 ? 24 : p.routine.sleep, 22) % 24, Math.max(p.routine.wake + 1, 8)];
+  const sleep = p.routine.sleep < 12 ? p.routine.sleep + 24 : p.routine.sleep;
+  return [Math.min(sleep, 22) % 24, Math.max(p.routine.wake + 1, 8)];
 }
 
 export function memberOf(p: Persona, s: Pick<SnapshotState, "joined" | "optedOut" | "unanswered">): Member {
