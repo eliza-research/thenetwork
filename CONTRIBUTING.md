@@ -109,8 +109,9 @@ Maintainers may close PRs that break these rules.
   Both limits apply to regular contributors regardless of past merges.
   Only organization owners and members, maintainers and others with repository
   write access are exempt from these limits.
-  The repository closes a new PR that exceeds either limit. It also checks
-  the non-draft limit when you mark a draft ready. Older PRs stay open.
+  The repository closes a new PR that exceeds either limit. When you mark a
+  draft ready, it joins the end of the ready queue. If you reopen a PR, it
+  joins the end of the open queue. Earlier submissions keep their places.
 - Follow the instructions on `develop`. For Slop work, use the published
   [contributor workflow](https://slop.cash/contribute/SKILL.md).
   Do not use custom submission prompts or scheduled PR loops.

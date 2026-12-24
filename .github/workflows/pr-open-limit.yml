@@ -104,9 +104,25 @@ jobs:
                   raise ValueError("Cannot verify current access")
               return response["permission"] in ("admin", "maintain", "write")
 
+          def admission(item, events):
+              opened = (datetime.fromisoformat(item["created_at"]), 0, number(item["number"]))
+              ready = opened
+              for event in events:
+                  if event["event"] in ("reopened", "ready_for_review"):
+                      key = (datetime.fromisoformat(event["created_at"]), number(event["id"]), item["number"])
+                      if event["event"] == "reopened":
+                          opened = max(opened, key)
+                      ready = max(ready, key)
+              return opened, ready
+
           def overflow(pr):
               user = pr["user"]
               target = number(pr["number"])
+              events = api(f"issues/{target}/events?per_page=100")
+              if len(events) == 100 or any(e["event"] == "reopened" and (e.get("actor") or {}).get("id") != user["id"] for e in events):
+                  return None
+              opened_at, ready_at = admission(pr, events)
+              last = opened_at if pr["draft"] else ready_at
               seen = set()
               ready = 0
               total = 0
@@ -119,18 +135,27 @@ jobs:
                       if n in seen or item["state"] != "open" or item["user"]["id"] != user["id"]:
                           raise ValueError("Author queue changed")
                       seen.add(n)
-                      if "pull_request" not in item or n >= target:
+                      if "pull_request" not in item or n == target:
                           continue
                       if item["html_url"].lower() != f"https://github.com/{REPO}/pull/{n}".lower():
                           raise ValueError("Repository mismatch")
-                      total += 1
-                      if item.get("draft") is False:
+                      if datetime.fromisoformat(item["created_at"]) > last[0]:
+                          continue
+                      history = []
+                      if datetime.fromisoformat(item["updated_at"]) >= opened_at[0]:
+                          history = api(f"issues/{n}/events?per_page=100")
+                          if len(history) == 100:
+                              continue
+                      opened, became_ready = admission(item, history)
+                      if opened < opened_at:
+                          total += 1
+                      if item.get("draft") is False and became_ready < ready_at:
                           ready += 1
                       if total >= LIMIT:
                           return "50 open PRs, including drafts"
                       if READY_LIMIT and pr["draft"] is False and ready >= READY_LIMIT:
                           return f"{READY_LIMIT} open non-draft PRs"
-                  if target in seen or len(batch) < 100:
+                  if len(batch) < 100 or datetime.fromisoformat(batch[-1]["created_at"]) > last[0]:
                       return None
               raise ValueError("Author inventory incomplete")
 
@@ -146,9 +171,6 @@ jobs:
                   return
               if EVENT == "workflow_dispatch":
                   print(f"#{n} would exceed {reason}. No write in manual mode.")
-                  return
-              events = api(f"issues/{n}/events?per_page=100")
-              if len(events) == 100 or any(e["event"] == "reopened" and (e.get("actor") or {}).get("id") != pr["user"]["id"] for e in events):
                   return
               live = api(f"pulls/{n}")
               if (not outside(live) or live["id"] != pr["id"] or live["user"]["id"] != pr["user"]["id"]
