@@ -446,7 +446,7 @@ export const POSTING_COPY = {
 export function postingsOf(snap: Pick<WorldSnapshot, "members" | "intents" | "facets">, managerId: MemberId): PostingRef[] {
   const out: PostingRef[] = [];
   for (const m of snap.members) {
-    if (seatOwnerOf(m) !== managerId) continue;
+    if (!isSeatId(m.id) || seatOwnerOf(m) !== managerId) continue;
     const i = snap.intents.find(x => x.memberId === m.id && (x.details ?? "").startsWith(JOB_INTENT));
     const openings = Number(snap.facets.find(f => f.id === `${m.id}:openings`)?.tags.find(t => t.startsWith(T.openings))?.slice(T.openings.length) ?? 0);
     out.push({ id: postingIdOf(m.id), seat: m.id, title: (i?.objective ?? "").replace(/^Hire:\s*/i, "") || "your job", active: i?.status === "active", openings });
