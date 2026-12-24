@@ -41,18 +41,47 @@ const isDim = (x: unknown): x is Dim => x === "face" || x === "body" || x === "o
  * {a, b, winner: "a"|"b"|<photo id>, dim?, rater?} and {flag: <photo id>, reason?, rater?}; skips
  * ("can't tell") and malformed lines return null.
  */
+function ownProp(r: Record<string, unknown>, k: string): unknown {
+  return Object.hasOwn(r, k) ? r[k] : undefined;
+}
+
+function featureVal(row: Record<string, number>, f: string): number {
+  if (!Object.hasOwn(row, f)) return 0;
+  const v = row[f];
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
 export function parseLabel(o: unknown): LabelledPair | PhotoFlag | null {
-  if (!o || typeof o !== "object") return null;
+  if (!o || typeof o !== "object" || Array.isArray(o)) return null;
   const r = o as Record<string, unknown>;
-  if (typeof r.flag === "string") return { flag: r.flag, ...(typeof r.reason === "string" ? { reason: r.reason } : {}), ...(typeof r.rater === "string" ? { rater: r.rater } : {}) };
-  const a = r.a, b = r.b;
-  if (typeof a !== "string" || typeof b !== "string" || !a || !b || a === b || r.skip) return null;
-  const w = r.winner ?? r.choice;
+  const flag = ownProp(r, "flag");
+  if (typeof flag === "string") {
+    const trimmed = flag.trim();
+    if (!trimmed) return null;
+    const rawReason = ownProp(r, "reason");
+    const reason = typeof rawReason === "string" ? rawReason.trim() : "";
+    const rawRater = ownProp(r, "rater");
+    const rater = typeof rawRater === "string" ? rawRater.trim() : "";
+    return {
+      flag: trimmed,
+      ...(reason ? { reason } : {}),
+      ...(rater ? { rater } : {}),
+    };
+  }
+  const rawA = ownProp(r, "a"), rawB = ownProp(r, "b");
+  if (typeof rawA !== "string" || typeof rawB !== "string") return null;
+  const a = rawA.trim(), b = rawB.trim();
+  if (!a || !b || a === b || ownProp(r, "skip")) return null;
+  const rawW = ownProp(r, "winner") ?? ownProp(r, "choice");
+  const w = typeof rawW === "string" ? rawW.trim() : rawW;
   const winner = w === "a" || w === a ? "a" : w === "b" || w === b ? "b" : null;
   if (!winner) return null;
-  const dim = r.dim === undefined || r.dim === null || r.dim === "" ? undefined : r.dim;
+  const rawDim = ownProp(r, "dim");
+  const dim = rawDim === undefined || rawDim === null || rawDim === "" ? undefined : rawDim;
   if (dim !== undefined && !isDim(dim)) return null;
-  return { a, b, winner, ...(dim ? { dim } : {}), ...(typeof r.rater === "string" && r.rater ? { rater: r.rater } : {}), ...(r.repeat ? { repeat: true } : {}) };
+  const rawRater = ownProp(r, "rater");
+  const rater = typeof rawRater === "string" ? rawRater.trim() : "";
+  return { a, b, winner, ...(dim ? { dim } : {}), ...(rater ? { rater } : {}), ...(ownProp(r, "repeat") ? { repeat: true } : {}) };
 }
 
 /** The features a head uses: every non-gate feature, minus body-type one-hots unless asked. */
@@ -74,7 +103,7 @@ function design(rows: FeatureRows, pairs: readonly LabelledPair[], F: readonly s
   for (const p of pairs) {
     const xa = rows.get(p.a), xb = rows.get(p.b);
     if (!xa || !xb) continue;
-    d.push(Float64Array.from(F, f => (xa[f] ?? 0) - (xb[f] ?? 0)));
+    d.push(Float64Array.from(F, f => featureVal(xa, f) - featureVal(xb, f)));
     y.push(p.winner === "a" ? 1 : 0);
   }
   return { d, y: Uint8Array.from(y) };
@@ -133,10 +162,15 @@ export function evalHead(head: ClefHead, rows: FeatureRows, pairs: readonly Labe
     const xa = rows.get(p.a), xb = rows.get(p.b);
     if (!xa || !xb) continue;
     let z = 0;
-    for (const [f, k] of Object.entries(head.w)) z += k * ((xa[f] ?? 0) - (xb[f] ?? 0));
+    for (const [f, k] of Object.entries(head.w)) {
+      if (!Number.isFinite(k)) continue;
+      z += k * (featureVal(xa, f) - featureVal(xb, f));
+    }
+    if (!Number.isFinite(z)) continue;
     const pa = sig(z), y = p.winner === "a" ? 1 : 0, pf = Math.max(pa, 1 - pa), favWon = (pa >= 0.5) === (y === 1) ? 1 : 0;
     n++; right += favWon; ll -= Math.log(Math.max(1e-12, y ? pa : 1 - pa)); br += (pa - y) ** 2;
-    const bin = bins[Math.min(4, Math.floor((pf - 0.5) * 10))]!;
+    const binIdx = Math.max(0, Math.min(4, Math.floor((pf - 0.5) * 10)));
+    const bin = bins[binIdx]!;
     bin.n++; bin.predicted += pf; bin.observed += favWon;
   }
   for (const b of bins) if (b.n) { b.predicted /= b.n; b.observed /= b.n; }
@@ -159,6 +193,9 @@ export function pickL2(cv: readonly { l2: number; logLoss: number }[]): number {
 /** Fit one head on pairs (one dimension's labels). `l2: "auto"` = 4-fold CV over L2_GRID. */
 export function fitHead(rows: FeatureRows, pairs: readonly LabelledPair[], o: { l2?: number | "auto"; features?: readonly string[]; seed?: number } = {}): { head: ClefHead; l2: number; cv?: { l2: number; logLoss: number }[] } {
   const F = o.features ?? headFeatures();
+  if (typeof o.l2 === "number" && (!Number.isFinite(o.l2) || o.l2 < 0)) {
+    throw new RangeError(`fitHead: l2 must be a finite non-negative number, got ${o.l2}`);
+  }
   let l2 = typeof o.l2 === "number" ? o.l2 : 0.01, cv: { l2: number; logLoss: number }[] | undefined;
   if (o.l2 === "auto" && pairs.length >= 40) {
     const fold = (p: LabelledPair) => hash32("clef-cv", o.seed ?? 1, pairKey(p)) % 4;
@@ -204,7 +241,7 @@ export function groupResiduals(head: ClefHead, rows: FeatureRows, pairs: readonl
 }
 
 /** Raw (uncalibrated) head output for one feature row. */
-export const rawHead = (h: ClefHead, x: Record<string, number>) => Object.entries(h.w).reduce((s, [f, k]) => s + k * (x[f] ?? 0), h.b);
+export const rawHead = (h: ClefHead, x: Record<string, number>) => Object.entries(h.w).reduce((s, [f, k]) => s + (Number.isFinite(k) ? k * featureVal(x, f) : 0), Number.isFinite(h.b) ? h.b : 0);
 
 /** Recalibrate weights on a population of feature rows: mean and SD of each head's raw output. */
 export function calibrateClefWeights(w: ClefWeights, population: Iterable<Record<string, number>>): ClefWeights {
@@ -245,9 +282,10 @@ export interface AgreementReport {
 export function krippendorffAlphaBinary(units: readonly (readonly number[])[]): number | null {
   let o01 = 0, n0 = 0, n1 = 0;
   for (const u of units) {
-    const m = u.length;
+    const valid = u.filter(v => v === 0 || v === 1);
+    const m = valid.length;
     if (m < 2) continue;
-    const c1 = u.filter(v => v === 1).length, c0 = m - c1;
+    const c1 = valid.filter(v => v === 1).length, c0 = m - c1;
     o01 += (c0 * c1) / (m - 1); n0 += c0; n1 += c1;
   }
   const n = n0 + n1;
@@ -366,6 +404,12 @@ export interface FitReport {
 /** Fit all three heads from labels, evaluate on the held-out split, calibrate, and record provenance. */
 export function fitClefWeights(rows: FeatureRows, labels: readonly (LabelledPair | PhotoFlag)[], o: FitOptions): { weights: ClefWeights; report: FitReport } {
   const base = o.base ?? DEFAULT_CLEF_WEIGHTS, seed = o.seed ?? 1, holdout = o.holdout ?? 0.2, split = o.split ?? "pair", minPairs = o.minPairs ?? 50;
+  if (!Number.isFinite(holdout) || holdout < 0 || holdout >= 1) {
+    throw new RangeError(`fitClefWeights: holdout must be in [0, 1), got ${holdout}`);
+  }
+  if (!Number.isInteger(minPairs) || minPairs < 0) {
+    throw new RangeError(`fitClefWeights: minPairs must be a non-negative integer, got ${minPairs}`);
+  }
   const F = headFeatures({ includeBodyType: o.includeBodyType }).filter(f => !(o.excludeFeatures ?? []).includes(f));
   const flagged = new Set(labels.flatMap(l => ("flag" in l ? [l.flag] : [])));
   const usable = new Map<string, Record<string, number>>();
@@ -439,7 +483,11 @@ const round = (x: number) => Number(x.toFixed(4));
 
 /** Kendall's tau-b between two score maps over their shared keys. */
 export function kendallTau(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): number {
-  const ids = [...a.keys()].filter(k => b.has(k));
+  const ids = [...a.keys()].filter(k => {
+    const va = a.get(k);
+    const vb = b.get(k);
+    return va !== undefined && vb !== undefined && Number.isFinite(va) && Number.isFinite(vb);
+  });
   let c = 0, d = 0, ta = 0, tb = 0;
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     const x = Math.sign(a.get(ids[i]!)! - a.get(ids[j]!)!), y = Math.sign(b.get(ids[i]!)! - b.get(ids[j]!)!);
