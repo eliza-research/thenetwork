@@ -524,6 +524,9 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "sf-remote", location: "Remote" },
         { id: "sf-hybrid", location: "Hybrid - Austin, TX" },
         { id: "sf-hybrid-local", location: "Hybrid - San Francisco, CA" },
+        { id: "sf-not-remote", location: "Not remote - hybrid, Austin, TX" },
+        { id: "sf-remote-friendly", location: "Hybrid (remote-friendly), Austin, TX" },
+        { id: "sf-non-remote", location: "Non-remote - Austin, TX" },
       ])),
     );
     expect(sfRes.ok).toBe(true);
@@ -541,6 +544,9 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "nyc-full", location: "New York, NY" },
         { id: "nyc-queens", location: "Queens, NY" },
         { id: "nyc-remote", location: "Remote" },
+        { id: "nyc-hybrid", location: "Hybrid - Austin, TX" },
+        { id: "nyc-hybrid-local", location: "Hybrid - New York, NY" },
+        { id: "nyc-not-remote", location: "Not remote - hybrid, Austin, TX" },
       ])),
     );
     expect(nycRes.ok).toBe(true);
@@ -548,6 +554,7 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:nyc:nyc-full",
       "rentahuman:nyc:nyc-queens",
       "rentahuman:nyc:nyc-remote",
+      "rentahuman:nyc:nyc-hybrid-local",
     ]);
   });
 });

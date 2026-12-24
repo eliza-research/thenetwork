@@ -196,7 +196,10 @@ function cityMatchTerms(cityId: SanitizedExternalQuery["city"]): readonly string
 function matchesCityOrRemote(locationText: string, cityId: SanitizedExternalQuery["city"]): boolean {
   const lower = locationText.toLowerCase();
   if (!lower) return false;
-  if (/\bremote\b/.test(lower)) return true;
+  const unqualified = lower
+    .replace(/\b(?:not|no|never|non|semi|partly|partially)[-\s]+remote\b/g, " ")
+    .replace(/\bremote[-\s]+friendly\b/g, " ");
+  if (/\bremote\b/.test(unqualified)) return true;
   return cityMatchTerms(cityId).some(
     (term) => term.length >= 2 && new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower),
   );
