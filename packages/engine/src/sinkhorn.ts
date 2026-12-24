@@ -36,7 +36,9 @@ export function solveChooSiowIPFP(
   iters = 25,
   damping = 0.5,
 ): MarketEquilibrium {
-  const temp = Math.max(0.02, Number.isFinite(beta) ? beta : 0.25);
+  // Cap the temperature too: at beta ~1e308, -2 * temp overflows to -Infinity and every
+  // shadow price becomes Infinity or NaN, although beta itself is finite.
+  const temp = Math.min(10, Math.max(0.02, Number.isFinite(beta) ? beta : 0.25));
   const maxIter = Number.isFinite(iters) ? Math.max(1, Math.min(200, Math.floor(iters))) : 25;
   const damp = Math.max(0.05, Math.min(1, Number.isFinite(damping) ? damping : 0.5));
   const inv2Temp = 1 / (2 * temp);
