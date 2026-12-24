@@ -275,7 +275,7 @@ export function extractMemberDealbreakers(text: string): string[] {
   if (!match?.[1]) return [];
   // "Dealbreakers: none, smokers are fine" states there are none; the rest is
   // explanation, not a list to save as boundaries.
-  if (/^\s*(?:none(?:\s+(?:at all|really))?|nothing|no|nah|nope|not really)\s*(?:[,;.!\u2014\u2013-]|$)/i.test(match[1])) return [];
+  if (/^\s*(?:none(?:\s+(?:at all|really))?|nothing|no|nah|nope|not really|i (?:don't|do not) have any(?: deal[\s-]?breakers?)?|i have (?:none|no deal[\s-]?breakers?))\s*(?:[,;.!\u2014\u2013-]|$)/i.test(match[1])) return [];
   // The list ends where a contrast clause about the member begins:
   // "dealbreakers: smokers, but I love dogs" must not save "but I love dogs"
   // as a dealbreaker. A bare "anything but smokers" has no pronoun clause
