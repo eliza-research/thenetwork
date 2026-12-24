@@ -1045,20 +1045,26 @@ export async function reviewExternalEvent(
     `;
     if (!current) return { ok: false, reason: "not_found" };
     if (!externalEventOpenForReview(current.status)) return { ok: false, reason: "event_not_open" };
-    if (externalEventAlreadyPublished(current.status) && current.review_approved === approved) {
+    if (approved && externalEventAlreadyPublished(current.status) && current.review_approved === approved) {
       return { ok: true, event: mapExternalEventRow(current), reviewer };
     }
+    // A rejection cancels every open status, published and active included: leaving a
+    // published event unapproved would break external_events_publish_gate_check, so the
+    // update failed and staff had no way to take a published event down.
     const [row] = await tx`
       update platform.external_events
       set review_approved = ${approved},
           status = case
-            when ${!approved} and status in ('draft', 'pending_review') then 'cancelled'
+            when ${!approved} and status in ('draft', 'pending_review', 'published', 'active') then 'cancelled'
             else status
           end,
           updated_at = now()
       where app_id = ${appId} and id = ${eventId}
       returning *
     `;
+    if (!approved && externalEventAlreadyPublished(current.status)) {
+      await releaseVenueConcurrentHold(tx, `ext_event:${eventId}`);
+    }
     return { ok: true, event: mapExternalEventRow(row!), reviewer };
   });
 }
