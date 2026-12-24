@@ -35,7 +35,8 @@ export function summarizeRun(log: MatchingRunLog, proposals: EngineProposal[], o
     key: s.key, generator: s.generator, participants: s.participants as MemberId[], score: s.score, eligible: s.eligible,
     reason: s.reason, selected: chosen.has([...s.participants].sort().join(",")), components: s.components,
   }));
-  const emptyStatesByReason: Record<string, number> = {};
+  // A reason named "__proto__" must be counted as data, not set as the record's prototype and lost.
+  const emptyStatesByReason: Record<string, number> = Object.create(null);
   for (const e of log.emptyStates) emptyStatesByReason[e.reason] = (emptyStatesByReason[e.reason] ?? 0) + 1;
   const fair = log.fairness;
   return {
