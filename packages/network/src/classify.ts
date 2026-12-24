@@ -1581,6 +1581,267 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Hawaiian ('olelo Hawai'i, the
+// Polynesian language of Hawai'i)
+// counterpart feedback, read from
+// one table: every cue is rewritten
+// to the canonical English shape
+// the readers below already read,
+// so "maika'i loa", "wahine 'olelo
+// maika'i", "'a'ole kanaka", "ma'i",
+// "hele mai hou" and "'a'ole hele
+// mai hou ana" land in the same
+// positive / negative / again /
+// decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside
+// a two-word name is kept. Forms
+// are checked against Pukui &
+// Elbert, Hawaiian Dictionary
+// (1986), and Elbert & Pukui,
+// Hawaiian Grammar (1979):
+// maika'i good/well, loa very
+// (postposed: maika'i loa, very
+// good), hau'oli happy, nani
+// beautiful, wahahe'e liar/false,
+// ma'i sick, wela hot, li'ili'i
+// little, wahine woman, kanaka
+// person, makuahine mother,
+// makuakane father, 'olelo speak /
+// language, 'ai food, mahina moon,
+// pua flower, hale house,
+// kakahiaka morning, aloha
+// greeting/love, 'a'ole no/not,
+// 'ae yes, hele mai come (hele go/
+// come + mai toward the speaker),
+// hou again (hana hou, do again),
+// makemake want, maopopo know/
+// understand ('a'ole maopopo, I
+// don't understand), mahalo thanks,
+// a hui hou until we meet again
+// (goodbye), aka but. Grammar is
+// Hawaiian's own and differs from
+// Cacaopera yala bacaca / waka and
+// Rama malima / taama / -atkar:
+// the intensifier "loa" follows
+// the adjective ("maika'i loa",
+// "wahine nani loa"), the adjective
+// follows the noun in person praise
+// ("wahine maika'i", "wahine
+// hau'oli", distinct from "wahine
+// nani"), feeling well is "maika'i
+// hau'oli" and shared gladness
+// "maika'i nani" (good and
+// beautiful), sickness is "ma'i",
+// negation is preposed "'a'ole"
+// ("'a'ole maika'i" not good;
+// "'a'ole kanaka" no person), the
+// hedge is "'a'ole maopopo" (I
+// don't know), refusal is "'a'ole
+// makemake" (I don't want), and a
+// repeat is verb-first with "hou"
+// (again) after the verb and the
+// name after it, so a repeat is
+// "hele mai hou ana" (come again,
+// Ana) or "'olelo hou ana" (speak
+// again, Ana) and a decline puts
+// "'a'ole" before the verb:
+// "'a'ole hele mai hou ana" /
+// "'a'ole 'olelo hou ana", goodbye
+// is "a hui hou" (until we meet
+// again -- guarded first, so it is
+// a goodbye, not a repeat cue),
+// "mahalo a hui hou" thanks and
+// goodbye, and the clause linker
+// is "aka" (but), so a captured
+// name is one or two full Unicode
+// tokens, matched literally and
+// only that name: "jose" is never
+// read as "wahahe'e" (liar),
+// declining "robin" never declines
+// "rob", and an internal hyphen is
+// part of the name, so declining
+// "alpha-beta" never declines
+// "beta" (or "alpha") alone.
+// Guards run first: goodbye ("a hui
+// hou" is goodbye, not a repeat;
+// "mahalo a hui hou" is thanks and
+// goodbye), a hedge ("'a'ole
+// maopopo, hele mai hou", I don't
+// know) and a negated negative
+// ("'a'ole ma'i", "wahine 'a'ole
+// wahahe'e") stay unread, matching
+// the English readers; a hedge
+// prefix before a meet-again cue
+// never sets again, the hedge
+// consumes its repeat cue for a
+// named counterpart exactly as for
+// an unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "'a'ole
+// maopopo, aka hele mai hou" still
+// reads as a yes. A negated
+// meet-again, with any refusal
+// frame ("'a'ole hele mai hou",
+// "'a'ole 'olelo hou wahine",
+// "'a'ole makemake"), is a decline,
+// never an again, and is matched
+// before the generic fallback, so
+// praise plus refusal still
+// declines and declining ana never
+// declines marko. Praise and
+// dislike stay anchored to the
+// meeting or the person, and the
+// unrelated-subject guard runs
+// before any generic reading: the
+// language as subject with a
+// feedback adjective ("'olelo
+// maika'i" / "'olelo 'a'ole
+// maika'i", "'ai maika'i") is not
+// counterpart sentiment, and
+// neither are food ("'ai"), the
+// moon ("mahina"), a flower
+// ("pua"), a house ("hale",
+// "wahine 'ai hale") or its
+// people, the morning greeting
+// ("aloha kakahiaka"), and the
+// language or a parent ("'a'ole
+// hele mai hou makuahine", kin
+// "makuahine" mother and
+// "makuakane" father, or the
+// affirmative "hele mai hou
+// makuahine") never flips the
+// counterpart on file. Chemistry
+// praise ("maika'i nani", glad
+// together) rewrites to "really
+// enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Hawaiian
+// marker is left untouched. Word
+// boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const HAW_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:hawaiian|mahalo a hui hou|a hui hou|maika'i nani|maika'i hau'oli|hele mai hou|'olelo hou|hau'oli|kakahiaka|aloha|pua|loa|maika'i|'olelo|'ai|mahina|ma'i|kanaka|maopopo|wahine|hale|wela|wahahe'e|li'ili'i|makemake|'a'ole|nani|aka|mahalo|'ae|makuahine|makuakane)(?![\p{L}\p{M}])/u;
+const HAW_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const HAW_NAME_STOP = String.raw`(?:makuahine|makuakane|'olelo|'ai|mahina|pua|hui|hou|aka|hele|mai|maika'i|wahine|loa|wahahe'e|hau'oli|nani|maopopo|ma'i|makemake|kanaka|hale|wela|li'ili'i|aloha|kakahiaka|mahalo|'a'ole|'ae)`;
+const HAW_NAME = String.raw`(?<name>(?!${HAW_NAME_STOP}(?![\p{L}\p{M}]))${HAW_WORD}(?: (?!${HAW_NAME_STOP}(?![\p{L}\p{M}]))${HAW_WORD})?)`;
+const HAW_GUARDED_NAME = String.raw`(?:(?!${HAW_NAME_STOP}(?![\p{L}\p{M}]))${HAW_WORD}(?: (?!${HAW_NAME_STOP}(?![\p{L}\p{M}]))${HAW_WORD})?)`;
+const HAW_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])'a'ole hele mai hou ${HAW_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const HAW_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])'a'ole 'olelo hou ${HAW_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const HAW_REPEAT_CUE = String.raw`(?:'olelo hou ${HAW_GUARDED_NAME}|hele mai hou ${HAW_GUARDED_NAME}|'olelo hou wahine|hele mai hou|'olelo hou)`;
+const HAW_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "a hui hou"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])mahalo a hui hou(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])a hui hou(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("aka") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])'a'ole maopopo,? ${HAW_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HAW_REPEAT_CUE},? aka 'a'ole maopopo(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])'a'ole hele mai hou (?:makuahine|makuakane)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hele mai hou (?:makuahine|makuakane)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])'a'ole 'olelo hou (?:makuahine|makuakane)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])'olelo hou (?:makuahine|makuakane)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:'a'ole hele mai hou 'olelo|hele mai hou 'olelo)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:'a'ole 'olelo hou pua|'olelo hou pua)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wahine 'olelo 'a'ole maika'i(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])wahine 'olelo (?:maika'i loa|maika'i)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("'olelo maika'i" / "'olelo 'a'ole maika'i
+  //", "'ai maika'i"), food, the moon,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])('olelo|pua|'ai|mahina|hale) (?:maika'i loa|'a'ole maika'i|maika'i|hau'oli|ma'i)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wahine 'ai hale (?:maika'i loa|'a'ole maika'i|maika'i)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])maika'i (?:'ai|'olelo|mahina|pua)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])'a'ole maika'i (?:'ai|'olelo|mahina|pua)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])'a'ole ma'i(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])wahine 'a'ole wahahe'e(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [HAW_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [HAW_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:'a'ole hele mai hou wahine|'a'ole hele mai hou)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:'a'ole 'olelo hou wahine|'a'ole 'olelo hou)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])'a'ole hele mai hou(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])'a'ole 'olelo hou(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])'a'ole makemake(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])'a'ole kanaka(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])li'ili'i kanaka(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])'a'ole maika'i nani(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])wahine 'a'ole maika'i(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])wahine wahahe'e(?: loa)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:'a'ole maika'i hau'oli|'a'ole maika'i)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])'a'ole hau'oli(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning sun
+  // ("kakahiaka") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:ma'i loa|ma'i)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:ma'i loa|ma'i)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:wela loa|wela)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])li'ili'i maika'i(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])maika'i nani(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:maika'i loa hau'oli|maika'i hau'oli)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:wahine maika'i loa|wahine maika'i)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:wahine hau'oli loa|wahine hau'oli)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:maika'i loa|maika'i)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:wahine nani loa|wahine nani)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HAW_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function hawaiianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!HAW_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(HAW_NAMED_DECLINE_SEE, keep);
+    out = out.replace(HAW_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of HAW_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1857,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = hawaiianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1910,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = hawaiianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
