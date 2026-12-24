@@ -1,7 +1,7 @@
 import { setTimeout as waitForMs } from "node:timers/promises";
 import { fileAt } from "@thenetwork/core/runtime/files";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ObjectStore } from "@thenetwork/core/runtime/object-store";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
@@ -299,8 +299,12 @@ export class LocalDiskPhotoStorage implements PhotoStorage {
   private path(key: string) { return join(this.dir, checkKey(key)); }
   async put(key: string, bytes: Uint8Array) {
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
-    await writeFile(this.path(key), bytes, { mode: 0o600 });
-    await chmod(this.path(key), 0o600);
+    // A mode option applies only when the directory or file is created, so one left
+    // over with wider permissions would stay that way — the file for the whole write,
+    // since the chmod used to run after it. Tighten both before any bytes land.
+    await chmod(this.dir, 0o700);
+    const fh = await open(this.path(key), "w", 0o600);
+    try { await fh.chmod(0o600); await fh.writeFile(bytes); } finally { await fh.close(); }
   }
   async get(key: string) { try { return new Uint8Array(await readFile(this.path(key))); } catch { return undefined; } }
   async delete(key: string) { await rm(this.path(key), { force: true }); }
