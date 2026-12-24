@@ -16,6 +16,8 @@ test("a cancelled one-to-one booking notifies the other member and leaves the ar
   const meetingAt = booked.meetingAt!;
   expect(meetingAt).toBeGreaterThan(w.clock.now() + 2 * HOUR);
 
+  await w.say("a", "My friend can't attend tonight");
+  expect(w.net.exportState().opps.find(item => item.id === id)?.stage).toBe("scheduled");
   const beforeCancel = w.mark();
   await w.say("a", "I can't make it anymore");
 

@@ -9,16 +9,16 @@ import { canonicalInput } from "../src/engine.ts";
 import { poolCircles, poolGraph } from "../src/group.ts";
 import { buildCircles, repeatTables, type Circle, type CircleOptions } from "../src/match/circles.ts";
 import type { MatchProfile } from "../src/match/profile.ts";
-import { friendsPack } from "../src/packs/friends/index.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 const plantedWorld = (seed: number, n = 200): { input: EngineInput; w: World } => {
-  const input = canonicalInput(plantedEngineInput({ seed: `circles-${seed}`, n, lanes: ["Friend"], app: "friends" }).input);
-  return { input, w: new World(input, resolveConfig({ seed }), localEmbed, friendsPack) };
+  const input = canonicalInput(plantedEngineInput({ seed: `circles-${seed}`, n, lanes: ["Friend"], app: "friendship" }).input);
+  return { input, w: new World(input, resolveConfig({ seed }), localEmbed, friendshipPack) };
 };
 
-const friends = laneLimits("Friend");
+const friendship = laneLimits("Friend");
 
 test("the run's circles value every pair at the floor and stay within the circle maximum", () => {
   for (const seed of [1, 2, 3]) {
@@ -27,9 +27,9 @@ test("the run's circles value every pair at the floor and stay within the circle
     expect(circles.length).toBeGreaterThan(0);
     for (const circle of circles) {
       const members = circle.members.map(id => w.match.profile(id)!);
-      expect(members.length).toBeLessThanOrEqual(friends.circleMaximum);
+      expect(members.length).toBeLessThanOrEqual(friendship.circleMaximum);
       for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
-        expect(w.match.value(members[i]!, members[j]!)).toBeGreaterThanOrEqual(friends.circlePairFloor);
+        expect(w.match.value(members[i]!, members[j]!)).toBeGreaterThanOrEqual(friendship.circlePairFloor);
       }
     }
   }
@@ -49,10 +49,10 @@ test.each(Object.entries(pastTableRecords))("a past table whose members would me
     const together = (ids: readonly MemberId[], world: World) => {
       const own = world.match.profiles.filter(p => p.lane === "Friend").map(p => p.memberId);
       const graph = poolGraph(world, "Friend", own, (x, y) => { const v = world.match.value(x, y); return v >= 0 ? v : undefined; });
-      return poolCircles(graph, [], friends.circleMinimum, friends.circleMaximum).some(c => ids.every(id => c.members.includes(id)));
+      return poolCircles(graph, [], friendship.circleMinimum, friendship.circleMaximum).some(c => ids.every(id => c.members.includes(id)));
     };
     const own = w.match.profiles.filter(p => p.lane === "Friend").sort((x, y) => x.ordinal - y.ordinal);
-    const fits = (x: (typeof own)[number], y: (typeof own)[number]) => w.match.value(x, y) >= friends.circlePairFloor;
+    const fits = (x: (typeof own)[number], y: (typeof own)[number]) => w.match.value(x, y) >= friendship.circlePairFloor;
     let table: MemberId[] | undefined;
     for (let i = 0; i < own.length && !table; i++) {
       const group = [own[i]!];
@@ -69,11 +69,11 @@ test.each(Object.entries(pastTableRecords))("a past table whose members would me
         id: `f-${seed}-${from}-${about}`, from, about, opportunityId: `table-${seed}`, at, sentiment: "positive" as const, wouldMeetAgain: true,
       })))],
     };
-    const after = new World(met, resolveConfig({ seed }), localEmbed, friendsPack);
+    const after = new World(met, resolveConfig({ seed }), localEmbed, friendshipPack);
     const tables = repeatTables(after, id => after.match.profileIn(id, "Friend"));
     expect(tables).toHaveLength(1);
     const members = table.map(id => after.match.profileIn(id, "Friend")!);
-    if (!members.every((x, i) => members.slice(i + 1).every(y => after.match.value(x, y) >= friends.circlePairFloor))) continue;
+    if (!members.every((x, i) => members.slice(i + 1).every(y => after.match.value(x, y) >= friendship.circlePairFloor))) continue;
     expect(together(table, after)).toBe(true);
     kept++;
   }
@@ -95,10 +95,22 @@ test("a member whose own check-in record is a no-show is not seated in the past 
       id: `f-e-${from}-${about}`, from, about, opportunityId: "table-e", at, sentiment: "positive" as const, wouldMeetAgain: true,
     })))],
   };
-  const after = new World(met, resolveConfig({ seed: 1 }), localEmbed, friendsPack);
+  const after = new World(met, resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
   const profileId = (id: MemberId) => after.match.profileIn(id, "Friend")!.id;
   expect(repeatTables(after, id => after.match.profileIn(id, "Friend")).map(ids => [...ids].sort()))
     .toEqual([table.filter(id => id !== absent).map(profileId).sort()]);
+  const changed = table[0]!;
+  const updated = new World({
+    ...met,
+    feedback: [
+      ...met.feedback!.filter(f => f.from === changed && f.opportunityId === "table-e")
+        .map(f => ({ ...f, id: `revised-${f.id}`, at: input.now, wouldMeetAgain: false })),
+      ...met.feedback!,
+    ],
+  }, resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
+  expect(repeatTables(updated, id => updated.match.profileIn(id, "Friend")).map(ids => [...ids].sort()))
+    .toEqual([table.filter(id => id !== absent && id !== changed).map(profileId).sort()]);
+  expect(repeatTables(updated, id => id === table[3] ? undefined : updated.match.profileIn(id, "Friend"))).toEqual([]);
 });
 
 const closeProfiles = (count: number): { w: World; profiles: MatchProfile[] } => {
@@ -107,7 +119,7 @@ const closeProfiles = (count: number): { w: World; profiles: MatchProfile[] } =>
   for (let i = 0; i + count <= own.length; i++) {
     const group = own.slice(i, i + count);
     const low = group[0]!, high = group[count - 1]!;
-    if (new Set(group.map(p => p.memberId)).size === count && high.standing - low.standing <= friends.rules.parityBand + low.uncertainty + high.uncertainty) return { w, profiles: group };
+    if (new Set(group.map(p => p.memberId)).size === count && high.standing - low.standing <= friendship.rules.parityBand + low.uncertainty + high.uncertainty) return { w, profiles: group };
   }
   throw new Error(`no ${count} Friend profiles within the standing band`);
 };
@@ -120,7 +132,7 @@ const edgesOf = (profiles: readonly MatchProfile[], values: Readonly<Record<stri
 const buildWith = (
   profiles: readonly MatchProfile[], values: Readonly<Record<string, number>>, options: CircleOptions,
 ): readonly { readonly members: readonly string[]; readonly evidence: Circle["evidence"] }[] =>
-  buildCircles(edgesOf(profiles, values), new Map(profiles.map(p => [p.id, p] as const)), friends, () => 1, options)
+  buildCircles(edgesOf(profiles, values), new Map(profiles.map(p => [p.id, p] as const)), friendship, () => 1, options)
     .map(c => ({ ...c, members: c.members.map(nameOf(profiles)).sort() }));
 
 const everyPair = (names: string, value: number): Record<string, number> => {
@@ -134,8 +146,8 @@ test("a past table larger than the maximum is skipped, and a past table at the m
   const ids = profiles.map(p => p.id);
   const circles = buildWith(profiles, everyPair("ABCDEFGH", 900), { incumbents: [ids] });
   expect(circles.length).toBeGreaterThan(0);
-  for (const c of circles) expect(c.members.length).toBeLessThanOrEqual(friends.circleMaximum);
-  const seeded = buildWith(profiles, { ...everyPair("ABCDEF", 400), ...everyPair("CDEFGH", 900) }, { incumbents: [ids, ids.slice(0, friends.circleMaximum)] });
+  for (const c of circles) expect(c.members.length).toBeLessThanOrEqual(friendship.circleMaximum);
+  const seeded = buildWith(profiles, { ...everyPair("ABCDEF", 400), ...everyPair("CDEFGH", 900) }, { incumbents: [ids, ids.slice(0, friendship.circleMaximum)] });
   expect(seeded.map(c => c.members.join(""))).toContain("ABCDEF");
 });
 

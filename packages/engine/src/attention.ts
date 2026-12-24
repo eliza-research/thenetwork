@@ -1,5 +1,5 @@
 // Attention budget, digest assembly, hold queue and consent-first probes (Phase 1 of
-// docs/design/2026-10-07-experience-design.md, section 1; founder defaults D1-D18).
+// archived 2026-10-07 experience design report, section 1; founder defaults D1-D18).
 //
 // The scarce resource is the member's attention and the thing that spends it is an INTERRUPTION:
 // a message the Network starts that the member did not ask for (D1). One message (a digest) can
@@ -20,7 +20,7 @@
 //
 // Everything here is a deterministic pure function of its inputs (no clock reads, no randomness,
 // no LLM calls). The Network runtime owns the state (hold queues, ledger, conversation streaks)
-// and calls these functions; see docs/results/2026-10-07-attention-budget.md for the integration note.
+// and calls these functions; see archived 2026-10-07 attention budget report for the integration note.
 import type { Category, Facet, MemberId, ParticipationState } from "@thenetwork/core";
 import { canBeMatched, DAY, fromLocal, HOUR, inQuietHours, localParts, MINUTE, withinQuietHours } from "@thenetwork/core";
 import { unansweredInvitePause } from "../../core/src/generated/outreachPolicy.ts";
@@ -175,7 +175,7 @@ export type Calibrator = (score: number, category: Category) => number;
 /**
  * Isotonic (pool-adjacent-violators) fit of persona "worth a text?" judgments on the engine score,
  * engine-v1.2.0 defaults, simulator seeds 101-104 (disjoint from the evaluation seeds 1-8), 1,650
- * labels, base rate 58.7%: `node --import tsx packages/engine/experiments/attention.ts --fit`. Knots are
+ * labels, base rate 58.7%. Fit from the archived attention harness. Knots are
  * (score, P(worthwhile)); linear in between, flat outside. Per-category knots where n >= 100. A
  * prior to be replaced by the weekly per-category refit on production labels (5.3).
  */
@@ -507,6 +507,10 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
     if (why) { res.skipped.push({ itemId: it.id, reason: why }); continue; }
+    if (it.involvesMember && cfg.maxMemberItems <= 0) {
+      res.skipped.push({ itemId: it.id, reason: "not_packed" });
+      continue;
+    }
     eligible.push({ it, v: itemValue(it, m.prefs, cfg, next) });
   }
   eligible.sort((a, b) => (b.v - a.v) || (a.it.urgency.expiresAt - b.it.urgency.expiresAt) || (a.it.id < b.it.id ? -1 : 1));
@@ -533,6 +537,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     return { xs, cost, value: xs.reduce((s, x) => s + x.v, 0), utility: messageUtility(xs.map(x => x.v), cost, price) };
   };
 
+  const qualityBar = cfg.qualityBar[m.state];
   const options: ReturnType<typeof evaluate>[] = [];
   if (inp.mode === "break_in") {
     const bar = cfg.breakIn.valueRatio * (inp.medianDigestValue ?? cfg.breakIn.defaultMedianValue);
@@ -544,18 +549,29 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     const romanceAlone = lane !== undefined && !(m.prefs.romanceInDigest);
     const rom = eligible.filter(x => x.it.category === lane);
     const rest = romanceAlone ? eligible.filter(x => x.it.category !== lane) : eligible;
-    if (rest.length) options.push(evaluate(pack(rest, maxItems)));
+    if (rest.length && maxItems > 0) {
+      const greedy = pack(rest, maxItems);
+      options.push(evaluate(greedy));
+      let seed: typeof rest[number] | undefined;
+      for (const candidate of rest) {
+        if (candidate.it.enjoy < qualityBar) continue;
+        if (!seed || marginal(candidate) > marginal(seed)) seed = candidate;
+      }
+      if (seed && !greedy.includes(seed)) {
+        const alternate = pack([seed, ...rest.filter(x => x !== seed)], maxItems);
+        options.push(evaluate(rest.filter(x => alternate.includes(x))));
+      }
+    }
     if (romanceAlone && rom.length) options.push(evaluate([rom[0]!]));
   }
   if (!options.length || options.every(o => !o.xs.length)) return { ...no(atCap && !eligible.length ? "cap" : eligible.length ? "no_urgent_item" : "nothing_eligible"), price };
   options.sort((a, b) => (b.utility - a.utility) || (b.xs.length - a.xs.length));
-  const best = options[0]!;
+  const best = options.find(option => option.xs.some(x => x.it.enjoy >= qualityBar)) ?? options[0]!;
   const out = {
     ...res, price, items: best.xs.map(x => x.it), values: best.xs.map(x => x.v), value: best.value, cost: best.cost, utility: best.utility,
   };
   for (const x of eligible) if (!best.xs.includes(x)) out.skipped.push({ itemId: x.it.id, reason: "not_packed" });
-  const bar = cfg.qualityBar[m.state];
-  if (Math.max(...best.xs.map(x => x.it.enjoy)) < bar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
+  if (Math.max(...best.xs.map(x => x.it.enjoy)) < qualityBar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
   if (!(best.utility > 0)) return { ...out, items: [], values: [], reason: "below_send_value" };
   return { ...out, send: true, reason: "ok", kind: inp.mode === "break_in" ? "break_in" : "digest", countsAgainstCap: countsAgainstCap(best.xs.map(x => x.it), cfg) };
 }
@@ -880,9 +896,9 @@ export function warmMention(w: World, via: MemberId | undefined, recipient: Memb
   const mv = w.get(via);
   if (!mv || isMinor(mv.m.age) || mv.m.state === "paused" || w.holds.has(via)) return null;
   if (!consented(via) || !consented(others[0]!)) return null;
-  const friends = w.positive.get(via);
-  if (!friends?.has(recipient) || !friends.has(others[0]!)) return null;
-  if ([...friends.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
+  const friendship = w.positive.get(via);
+  if (!friendship?.has(recipient) || !friendship.has(others[0]!)) return null;
+  if ([...friendship.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
   return mv.m.name.trim().split(/\s+/)[0] || null;
 }
 

@@ -232,7 +232,7 @@ describe("TimeSeriesChart, DrawerTabs, and LanesPageView a11y & age-prop contrac
           page={{ ...lanesInitial, screen: "LanesEdit", signIn: { ...signInStart, auth: "SignInOtp" } }}
           siteKey=""
           selectedDomains={["friendship"]}
-          availableDomains={["dating", "friendship", "business"]}
+          availableDomains={["love", "friendship", "career"]}
           isMinor={true}
           exchangeEnabled={true}
           selectedTags={["interest:bouldering", "skill:gtm_operator"]}

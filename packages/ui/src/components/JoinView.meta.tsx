@@ -1,5 +1,5 @@
 import { expect, within } from "storybook/test";
-import { initial, type JoinPage } from "../../../core/src/generated/browserJoin.ts";
+import { initial, type JoinPage } from "@thenetwork/core/rules/browserJoin";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { JoinViewProps } from "./JoinView.tsx";
 
@@ -16,14 +16,14 @@ export const meta: ComponentMeta<JoinViewProps> = {
     code: "",
     phoneShown: "(•••) •••-0123",
     firstName: "Ana",
-    minJoinAge: 13,
+    minJoinAge: 18,
     failure: undefined,
     checkRound: 0,
     siteKey: "",
     consentText,
     homeLabel: "Back to peon.biz",
     blockedMessages: {
-      UnderAge: "You must be 13 or older to join peon.biz. We did not save your details.",
+      UnderAge: "You must be 18 or older to join peon.biz. We did not save your details.",
       InviteOnly: "peon.biz is not open to new members right now. Please try again later.",
     },
   },

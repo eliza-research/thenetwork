@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { appearanceFacet, parseAppearance } from "../src/packs/dating/appearance.ts";
+import { appearanceFacet, parseAppearance } from "../src/packs/love/appearance.ts";
 
 describe("appearance score ranges", () => {
   test("parseAppearance clamps stored z-scores and confidences to their documented ranges", () => {

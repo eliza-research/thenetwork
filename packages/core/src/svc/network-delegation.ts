@@ -1,10 +1,11 @@
+import { toAppId, type PublicAppId } from "../types.ts";
 import { cloudIdentityTimesValid } from "../generated/cloudSignIn.ts";
 
 /** Domain-separated Network login contract. This grants membership login, never Google/history access. */
 export const NETWORK_LOGIN_PATH = "/api/auth/sso-bridge/network";
-export const NETWORK_SITES = Object.freeze({ ntwrk: "https://ntwrk.party", slop: "https://slop.date", friends: "https://friends.help", peon: "https://peon.biz" });
+export const NETWORK_SITES = Object.freeze({ ntwrk: "https://ntwrk.party", love: "https://slop.date", friendship: "https://friends.help", career: "https://peon.biz" });
 export type NetworkLoginApp = keyof typeof NETWORK_SITES;
-export const NETWORK_FRESH_PERSON_SITES = Object.freeze({ ntwrk: "https://fresh-person.ntwrk-party-eliza.pages.dev", slop: "https://fresh-person.slop-date-eliza-stage.pages.dev", friends: "https://fresh-person.friends-help-eliza-stage.pages.dev", peon: "https://fresh-person.peon-biz-eliza-stage.pages.dev" });
+export const NETWORK_FRESH_PERSON_SITES = Object.freeze({ ntwrk: "https://fresh-person.ntwrk-party-eliza.pages.dev", love: "https://fresh-person.slop-date-eliza-stage.pages.dev", friendship: "https://fresh-person.friends-help-eliza-stage.pages.dev", career: "https://fresh-person.peon-biz-eliza-stage.pages.dev" });
 export type NetworkLoginRealm = "canonical" | "fresh-person-20261015";
 export const networkSitesForRealm = (realm: NetworkLoginRealm) => realm === "canonical" ? NETWORK_SITES : realm === "fresh-person-20261015" ? NETWORK_FRESH_PERSON_SITES : undefined;
 
@@ -17,7 +18,7 @@ export interface NetworkDelegation extends NetworkLoginTarget {
 }
 /** Network-sealed authority for one OAuth resource; no raw Cloud bearer or phone is stored here. */
 export interface CloudGrantAuthority {
-  version: 1; app: NetworkLoginApp; resource: string; phoneKey: string; issuedAt: number; expiresAt: number; sealed: string;
+  version: 1; app: NetworkLoginApp | PublicAppId; resource: string; phoneKey: string; issuedAt: number; expiresAt: number; sealed: string;
 }
 export const networkTarget = (app: NetworkLoginApp, realm: NetworkLoginRealm = "canonical"): NetworkLoginTarget => {
   const sites=networkSitesForRealm(realm);if(!sites || !Object.hasOwn(sites,app))throw Error("Unknown exact Network app/realm");
@@ -26,19 +27,21 @@ export const networkTarget = (app: NetworkLoginApp, realm: NetworkLoginRealm = "
 export function parseNetworkTarget(value: unknown): NetworkLoginTarget | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const x = value as Record<string, unknown>;
-  if (Object.keys(x).sort().join() !== "app,audience,callback,origin,realm,resource" || typeof x.app !== "string" || !Object.hasOwn(NETWORK_SITES, x.app) || (x.realm!=="canonical" && x.realm!=="fresh-person-20261015")) return undefined;
-  const target = networkTarget(x.app as NetworkLoginApp, x.realm as NetworkLoginRealm);
-  return Object.entries(target).every(([key, v]) => x[key] === v) ? target : undefined;
+  const app = toAppId(x.app);
+  if (Object.keys(x).sort().join() !== "app,audience,callback,origin,realm,resource" || !app || (x.realm!=="canonical" && x.realm!=="fresh-person-20261015")) return undefined;
+  const target = networkTarget(app, x.realm);
+  return Object.entries(target).every(([key, v]) => key === "app" || x[key] === v) ? target : undefined;
 }
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
 export function parseNetworkDelegation(value: unknown, expected: NetworkLoginTarget, now: number): NetworkDelegation | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const x = value as Record<string, unknown>;
+  const target = parseNetworkTarget(expected);
   if (Object.keys(x).sort().join() !== "agentId,app,audience,callback,e164,expiresAt,issuedAt,organizationId,origin,realm,resource,stewardUserId,userId,version"
-    || x.version !== 1 || !parseNetworkTarget(expected) || Object.entries(expected).some(([k,v]) => x[k] !== v)
+    || x.version !== 1 || !target || Object.entries(target).some(([k,v]) => (k === "app" ? toAppId(x[k]) : x[k]) !== v)
     || !uuid(x.userId) || !uuid(x.organizationId) || typeof x.stewardUserId !== "string" || !x.stewardUserId.trim() || x.stewardUserId.length > 256
     || typeof x.e164 !== "string" || !/^\+[1-9]\d{6,14}$/u.test(x.e164) || typeof x.agentId !== "string" || !/^personal:[0-9a-f-]{36}$/iu.test(x.agentId)
     || !Number.isSafeInteger(now) || !Number.isSafeInteger(x.issuedAt) || !Number.isSafeInteger(x.expiresAt)
     || !cloudIdentityTimesValid((x.issuedAt as number)*1000, x.expiresAt as number, now)) return undefined;
-  return value as NetworkDelegation;
+  return { ...value as NetworkDelegation, app: target.app };
 }

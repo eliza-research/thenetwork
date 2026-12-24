@@ -5,27 +5,27 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("console age view after a read error (Postgres)", () => {
   let url: string;
   let sql: SQL;
   let real: RealSource;
-  const VIEW = "network.network_state_console_slop";
-  // The console's own login for slop (network_observatory_slop): since migration 0010 it cannot read the shared view.
-  const LOGIN = `obs_age_slop_${process.pid}`;
+  const VIEW = "network.network_state_console_love";
+  // The console's own login for love (network_observatory_love): since migration 0010 it cannot read the shared view.
+  const LOGIN = `obs_age_love_${process.pid}`;
 
   beforeAll(async () => {
     url = await testDb();
     sql = new SQL(url);
     await sql.begin(async tx => {
-      await tx`set local app.app_id = 'slop'`;
-      await tx`insert into network.members (id, name, home_city, account_status, age, joined_at) values ('s1', 'Sam Slop', 'nyc', 'active', 30, now())`;
-      await tx`insert into network.network_state (id, version, state) values ('slop:nyc', 1, ${{ matchingEnabled: false, trust: [], cases: [], members: [{ id: "s1", minor: true }] }}::jsonb)`;
+      await tx`set local app.app_id = 'love'`;
+      await tx`insert into network.members (id, name, home_city, account_status, age, joined_at) values ('s1', 'Sam Love', 'nyc', 'active', 30, now())`;
+      await tx`insert into network.network_state (id, version, state) values ('love:nyc', 1, ${{ matchingEnabled: false, trust: [], cases: [], members: [{ id: "s1", minor: true }] }}::jsonb)`;
     });
     await sql.unsafe(`drop role if exists ${LOGIN}`);
-    await sql.unsafe(`create role ${LOGIN} login in role network_observatory_slop`);
-    real = new RealSource({ url, app: "slop", appUrl: url.replace(/\/\/[^@]+@/, `//${LOGIN}@`), pollMs: 3_600_000, pushMs: 3_600_000, service: false });
+    await sql.unsafe(`create role ${LOGIN} login in role network_observatory_love`);
+    real = new RealSource({ url, app: "love", appUrl: url.replace(/\/\/[^@]+@/, `//${LOGIN}@`), pollMs: 3_600_000, pushMs: 3_600_000, service: false });
     await real.init();
   }, 120_000);
 

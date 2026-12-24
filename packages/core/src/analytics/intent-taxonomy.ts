@@ -9,7 +9,7 @@ export const CORE_INTENT_LANES = [
 
 export const EXTENSIBLE_INTENT_LANES = [
   "cofounder_venture",
-  "peon_gigs",
+  "career_gigs",
   "investors_patrons",
   "mentorship_mastery",
   "creative_collab",
@@ -43,8 +43,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "money_work",
     label: "Money & Work",
-    defaultAppId: "peon",
-    compatibleApps: ["peon", "ntwrk"],
+    defaultAppId: "career",
+    compatibleApps: ["career", "ntwrk"],
     networkCategories: ["professional", "growth"],
     teenEligible: false,
     subTags: ["job_search", "hiring_talent", "freelance_clients", "contract_work", "career_switch"],
@@ -53,22 +53,22 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "ideal_friends",
     label: "Ideal Friends",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk"],
     networkCategories: ["social", "hobby", "events", "help"],
     teenEligible: true,
     subTags: ["new_in_city", "dinner_crew_3x3", "weekend_hangout", "board_games", "quiet_1on1"],
-    keywords: ["friend", "friends", "hangout", "meetup", "new in town", "supper club", "trivia", "board game"],
+    keywords: ["friend", "friendship", "hangout", "meetup", "new in town", "supper club", "trivia", "board game"],
   },
   {
     id: "soulmate_dating",
     label: "Soulmate & Dating",
-    defaultAppId: "slop",
-    compatibleApps: ["slop"],
+    defaultAppId: "love",
+    compatibleApps: ["love"],
     networkCategories: ["romance"],
     teenEligible: false,
     subTags: ["serious_relationship", "casual_dates", "shared_values_match", "first_drink"],
-    keywords: ["dating", "date", "romance", "soulmate", "single", "partner", "relationship"],
+    keywords: ["love", "date", "romance", "soulmate", "single", "partner", "relationship"],
   },
   {
     id: "elite_serendipity",
@@ -83,8 +83,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "cofounder_venture",
     label: "Co-Founders & Venture",
-    defaultAppId: "peon",
-    compatibleApps: ["peon", "ntwrk"],
+    defaultAppId: "career",
+    compatibleApps: ["career", "ntwrk"],
     networkCategories: ["professional", "growth"],
     teenEligible: false,
     subTags: ["technical_cofounder", "commercial_cofounder", "founding_engineer", "hackathon_team"],
@@ -94,7 +94,7 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
     id: "investors_patrons",
     label: "Investors & Patrons",
     defaultAppId: "ntwrk",
-    compatibleApps: ["ntwrk", "peon"],
+    compatibleApps: ["ntwrk", "career"],
     networkCategories: ["professional"],
     teenEligible: false,
     subTags: ["angel_investor", "seed_round", "grant_patron", "lp_intro"],
@@ -104,7 +104,7 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
     id: "mentorship_mastery",
     label: "Mentorship & Mastery",
     defaultAppId: "ntwrk",
-    compatibleApps: ["ntwrk", "peon", "friends"],
+    compatibleApps: ["ntwrk", "career", "friendship"],
     networkCategories: ["growth", "help", "professional"],
     teenEligible: false,
     subTags: ["domain_mentor", "peer_study_group", "skill_exchange", "career_advisor"],
@@ -113,8 +113,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "creative_collab",
     label: "Creative Collaboration",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk", "peon"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk", "career"],
     networkCategories: ["hobby", "social", "professional"],
     teenEligible: false,
     subTags: ["film_video_crew", "music_jam", "writing_circle", "design_collab"],
@@ -123,8 +123,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "sport_wellness_crew",
     label: "Sport & Wellness Crew",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk"],
     networkCategories: ["hobby", "social"],
     teenEligible: false,
     subTags: ["running_club", "climbing_partner", "tennis_pickleball", "cycling_group"],
@@ -133,8 +133,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "shared_living_home",
     label: "Shared Living & Home",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk"],
     networkCategories: ["help", "social"],
     teenEligible: false,
     subTags: ["roommate_match", "coliving_house", "sublet_trust"],
@@ -143,8 +143,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "travel_expedition",
     label: "Travel & Expeditions",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk"],
     networkCategories: ["events", "social", "hobby"],
     teenEligible: false,
     subTags: ["weekend_trip", "ski_surf_crew", "remote_work_trip"],
@@ -154,17 +154,17 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
     id: "bespoke_irl_experience",
     label: "Bespoke IRL Experiences",
     defaultAppId: "ntwrk",
-    compatibleApps: ["ntwrk", "friends"],
+    compatibleApps: ["ntwrk", "friendship"],
     networkCategories: ["events", "social"],
     teenEligible: false,
     subTags: ["private_tasting", "gallery_night", "secret_supper"],
     keywords: ["tasting", "gallery", "concert", "theatre", "museum", "experience", "private event"],
   },
   {
-    id: "peon_gigs",
-    label: "Peon Short-Term Gigs",
-    defaultAppId: "peon",
-    compatibleApps: ["peon", "ntwrk"],
+    id: "career_gigs",
+    label: "Career Short-Term Gigs",
+    defaultAppId: "career",
+    compatibleApps: ["career", "ntwrk"],
     networkCategories: ["professional", "help"],
     teenEligible: false,
     subTags: ["event_staff", "design_sprint", "dev_contract", "photo_shoot", "local_gig"],
@@ -184,7 +184,7 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
     id: "local_services",
     label: "Local Adult Services",
     defaultAppId: "ntwrk",
-    compatibleApps: ["ntwrk", "peon"],
+    compatibleApps: ["ntwrk", "career"],
     networkCategories: ["help", "professional"],
     teenEligible: false,
     subTags: ["moving_help", "handyman", "tutoring", "skill_swap", "pet_sitting"],
@@ -203,8 +203,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "community_classes_events",
     label: "Community Classes & Events",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk"],
     networkCategories: ["events", "hobby", "social"],
     teenEligible: true,
     subTags: ["parks_workshop", "library_event", "all_ages_class", "public_lecture"],
@@ -213,8 +213,8 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
   {
     id: "community_volunteers",
     label: "Community Volunteering",
-    defaultAppId: "friends",
-    compatibleApps: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleApps: ["friendship", "ntwrk"],
     networkCategories: ["help", "events", "social"],
     teenEligible: true,
     subTags: ["park_cleanup", "food_pantry", "civic_volunteer", "youth_service"],
@@ -270,9 +270,9 @@ export function resolveDesireLane(input: {
     }
     if (best) return best.id;
   }
-  if (input.category === "romance" || input.appId === "slop") return "soulmate_dating";
-  if (input.category === "professional" || input.appId === "peon") return "money_work";
-  if (input.appId === "friends") return "ideal_friends";
+  if (input.category === "romance" || input.appId === "love") return "soulmate_dating";
+  if (input.category === "professional" || input.appId === "career") return "money_work";
+  if (input.appId === "friendship") return "ideal_friends";
   if (input.category === "events" || input.appId === "ntwrk") return "elite_serendipity";
   return "ideal_friends";
 }

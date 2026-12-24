@@ -4,7 +4,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewJudge, type ReviewJudgeReply } from "../../engine/src/reviewJudge.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { createServer } from "../../../apps/observatory/src/server.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { START } from "./mini.ts";

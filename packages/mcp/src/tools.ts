@@ -1,3 +1,4 @@
+import { toAppId } from "../../core/src/types.ts";
 // The tools. app_info and start_signup need no sign-in and return public facts only.
 // check_status and get_updates need membership:read and return only the signed-in person's own state
 // or updates in the one app the client is bound to. No tool takes a phone number, a code or an age, and every
@@ -5,17 +6,17 @@
 import {
   initial as initialDraftPreparation, signupDraftDeadline, signupDraftLifetimeMs,
   signupDraftRequestAllowed, step as stepDraftPreparation,
-} from "../../core/src/generated/mcpSignupDraft.ts";
+} from "@thenetwork/core/rules/mcpSignupDraft";
 import {
   type Connection, type GrantOwnerDecision, type MemberStatus, type NextStep, type Scope as ConnectorScope, type ToolName as ConnectorTool,
   callGetContext, callLookingForTool, callPhotoTool, callPreferenceTool, canCallCheckStatus, canCallGetContext, canCallGetUpdates, canCallLookingForTool, canCallPhotoTool, canCallPreferenceTool, canCallPrepareSignup, canCallPublicTool, canCallReadProfile, canCallSubmitProfile, grantCovers,
   decideGrantOwner, initial as connectionInitial, nextStepFor, resultShowsContextProfile, resultShowsLookingFor, scopeFor, signInSite, toolAllowedFor, toolListed,
-} from "../../core/src/generated/connectorTools.ts";
-import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { minorNoticeFor, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { photoSlotsMax } from "../../core/src/generated/photoRelayItem.ts";
-import { profileSubmissionAccepted } from "../../core/src/generated/mcpProfileSubmission.ts";
-import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
+} from "@thenetwork/core/rules/connectorTools";
+import { publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
+import { minorNoticeFor, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
+import { photoSlotsMax } from "@thenetwork/core/rules/photoRelayItem";
+import { profileSubmissionAccepted } from "@thenetwork/core/rules/mcpProfileSubmission";
+import { appsOn, connectorApp, connectorSurface, LOVE_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, TEEN_FRIEND_RULE, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
 import { checkChildcareOrRideshareBoundary, exchangeCategoryMatchesSubCategory, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
@@ -23,7 +24,8 @@ import { validateExternalUrl, type ExternalRecFeedbackAction } from "../../core/
 import { detectExternalPromptInjection } from "../../core/src/externalEvents.ts";
 import { CONTACT_PATTERNS, contactVariants } from "../../core/src/guard.ts";
 import { isCity, LAUNCH_CITIES, type MemberWorkModes } from "../../core/src/types.ts";
-import { outputLeaks, passesOutputGate } from "./leaks.ts";
+import { outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
+import { TOKEN_PATTERN as UPDATE_TOKEN } from "@thenetwork/notify/reference";
 
 export const TOOL_NAMES = ["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
   "list_looking_for", "pause_looking_for", "resume_looking_for", "my_photos", "photo_request"] as const;
@@ -82,7 +84,7 @@ const EXTERNAL_FEEDBACK_ACTIONS: readonly ExternalRecFeedbackAction[] = ["liked"
 const WORK_MODE_KEYS: readonly (keyof MemberWorkModes)[] = ["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"];
 
 /** An update reference from a Network text (packages/notify task tokens): a pointer, never a credential. */
-export const UPDATE_TOKEN = /^T-[2-9A-HJKMNP-TV-Z]{6}$/;
+export { UPDATE_TOKEN };
 /** The longest profile text the assistant may submit (a few short paragraphs). */
 export const PROFILE_MAX_CHARS = 1200;
 
@@ -150,7 +152,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
   const updateItem = { type: "object", properties: { summary: text, at: text, kind: text }, required: ["summary", "at", "kind"] };
   const changeAnnotations = (title: string) => ({ title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   const supportsListing = host.id === "ntwrk";
-  const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
+  const supportsWorkModes = host.id === "career" || host.id === "ntwrk";
   return [
     {
       name: "app_info",
@@ -184,7 +186,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
       name: "check_status",
       description: `Status; allows access on ${signIn.domain}.`,
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
-      outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr }, ["app", "status", "next_step", "manage_url"]),
+      outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr, google_connected: bool, google_last_synced_at: text, connect_url: text }, ["app", "status", "next_step", "manage_url"]),
       annotations: annotations("Status"),
       ...schemes("check_status"),
     },
@@ -209,6 +211,9 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
         available_domains: arr,
         ...(supportsWorkModes ? { work_modes: obj } : {}),
         ...(host.id === "ntwrk" ? { exchange_enabled: bool } : {}),
+        google_connected: bool,
+        google_last_synced_at: text,
+        connect_url: text,
       }, ["app", "status", "next_step", "profile_read_granted", "profile", "looking_for", "updates"]),
       annotations: { title: "Context", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("get_context"),
@@ -501,10 +506,12 @@ function formatAvailabilitySummary(input: SetAvailabilityInput): string {
 export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp): { ok: true; app?: string; about?: string; profileExtras?: SubmitProfileExtras; token?: string; feedback?: ExternalFeedbackInput; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
-  const a = args as Record<string, unknown>;
+  const fields = args as Record<string, unknown>;
+  const app = toAppId(fields.app);
+  const a: Record<string, unknown> = app ? { ...fields, app } : fields;
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
-  const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
+  const supportsWorkModes = host.id === "career" || host.id === "ntwrk";
   const extra = Object.keys(a).filter(k =>
     k !== "app"
     && !(name === "submit_profile" && (k === "about" || k === "tags" || k === "remove_tags" || (supportsListing && k === "listing")))
@@ -812,7 +819,7 @@ function invitationGuidance(a: McpApp): string {
     `Already a member? Confirm your phone during connector authorization, then return to your agent.`;
 }
 
-function publicInfo(a: McpApp, dating: boolean) {
+function publicInfo(a: McpApp, love: boolean) {
   return {
     id: a.id, name: a.name, site: a.links.site, what: a.what,
     powered_by: "All of these apps are powered by The Network (https://ntwrk.party).",
@@ -825,10 +832,10 @@ function publicInfo(a: McpApp, dating: boolean) {
       how: a.joinMode === "invite" ? invitationGuidance(a) : a.keyword
         ? `The person texts "${a.keyword}" as their first message to The Network's line. ` + (publicSignupUsesBrowser(a.id)
           ? `They can also open ${publicSignupUrl(a)} and verify their own phone there.` : skillSignup(a))
-        : `The person texts The Network's line with no keyword. The agent asks what they are looking for (${dating ? "friends, dating or work" : "friends or work"}) and adds the right apps. For a person aged 13 to 17, the agent never adds ${dating ? "dating or work" : "work"}, and the only introductions for people under 18 are friendship introductions on friends.help and ntwrk.party. ${skillSignup(a)}`,
+        : `The person texts The Network's line with no keyword. The agent asks what they are looking for (${love ? "friendship, love or work" : "friendship or work"}) and adds the right apps. For a person aged 13 to 17, the agent never adds ${love ? "love or work" : "work"}, and the only introductions for people under 18 are friendship introductions on friends.help and ntwrk.party. ${skillSignup(a)}`,
     },
     ages: { join: a.ages.join, matching: a.ages.match },
-    adults_only: dating ? a.adultsOnly : a.adultsOnly.map(rule => rule === DATING_AGE_RULE ? WORK_AGE_RULE : rule),
+    adults_only: love ? a.adultsOnly : a.adultsOnly.map(rule => rule === LOVE_AGE_RULE ? WORK_AGE_RULE : rule),
     stop: `Texting STOP on the shared line stops every app. To stop this app only, text "leave ${a.domain}".`,
     consent_rules: [
       "Nobody is introduced unless both people say yes.",
@@ -847,12 +854,14 @@ const textKeyword = (a: McpApp) => (a.keyword ? ` Or text "${a.keyword}" as your
 
 const MINOR_SINGLE_PLAYER = "You are signed up. Since you're under 18, I won't introduce you to other members, but I can suggest public places and events.";
 
+const MINOR_WAITING = "You are signed up. I can suggest public places and events now.";
 const MINOR_SIGNED_UP: Record<MinorNotice, string> = {
-  MinorTeenFriendNotice: "You are signed up. People under 18 are introduced only for friendship, to people close to their age.",
-  MinorBirthdayNotice: `${MINOR_SINGLE_PLAYER} If you tell me your birthday (month, day and year), I can look for friends close to your age.`,
+  MinorTeenFriendNotice: `You are signed up. ${TEEN_FRIEND_RULE}`,
+  MinorAgeCheckNotice: `${MINOR_WAITING} Before a friendship introduction, we need to verify everyone's age.`,
+  MinorBirthdayNotice: `${MINOR_WAITING} For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.`,
   MinorSinglePlayerNotice: MINOR_SINGLE_PLAYER,
-  MinorSlopNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
-  MinorPeonNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
+  MinorLoveNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
+  MinorCareerNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
 };
 
 const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) => string> = {
@@ -862,7 +871,7 @@ const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) =>
   AcceptInvitation: a => `Invited. Reply to the invitation text or ${publicSignupUsesBrowser(a.id) ? `open ${publicSignupUrl(a)}.` : connectAgain(a)}`,
   ReplyToLastText: () => "Joining is not finished. Reply to the last text from the agent to finish.",
   AlreadySignedUp: (_a, minor) => (minor ? MINOR_SIGNED_UP[minor] : "You are signed up."),
-  TextStart: () => `Messages are stopped. To start again, text START to the line.`,
+  TextStart: () => `Messages are stopped. To start again, text start to the line.`,
   EmailSupport: a => `On hold. The person should email ${a.links.support.replace("mailto:", "")}.`,
 };
 
@@ -922,8 +931,12 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const about = safeText(fields.about, PROFILE_MAX_CHARS);
   const neighborhood = safeText(fields.neighborhood, 100);
   const home_region = isCity(fields.homeCity) ? fields.homeCity : null;
+  const waitlist_city = safeText(fields.waitlistCity, 80);
   const interests = Array.isArray(fields.interests)
     ? fields.interests.slice(0, 20).flatMap(value => { const text = safeText(value, 100); return text ? [text] : []; })
+    : [];
+  const dealbreakers = Array.isArray(fields.dealbreakers)
+    ? fields.dealbreakers.slice(0, 12).flatMap(value => { const text = safeText(value, 80); return text ? [text] : []; })
     : [];
   const red_lines = Array.isArray(fields.redLines)
     ? fields.redLines.slice(0, 20).flatMap(value => { const text = safeText(value, 60); return text ? [text] : []; })
@@ -946,9 +959,11 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const work_modes = fields.workModes && typeof fields.workModes === "object" && !Array.isArray(fields.workModes)
     ? fields.workModes : undefined;
   const exchange_enabled = typeof fields.exchangeEnabled === "boolean" ? fields.exchangeEnabled : undefined;
-  if (!first_name && !about && !neighborhood && !home_region && !interests.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
+  if (!first_name && !about && !neighborhood && !home_region && !waitlist_city && !interests.length && !dealbreakers.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
   return {
     first_name, about, interests, neighborhood, home_region,
+    ...(waitlist_city ? { waitlist_city } : {}),
+    ...(dealbreakers.length ? { dealbreakers } : {}),
     ...(red_lines.length ? { red_lines } : {}),
     ...(tags.length ? { tags } : {}),
     ...(work_modes ? { work_modes } : {}),
@@ -1056,13 +1071,13 @@ const LOOKING_FOR_REFUSED: Record<LookingForRefusal, (a: McpApp) => string> = {
 export async function callTool(name: ToolName, args: unknown, c: CallContext): Promise<ToolOutcome> {
   const listed = appsOn(c.apps, c.surface, c.host.id);
   const enumIds = listed.map(a => a.id);
-  const dating = enumIds.includes("slop");
+  const love = enumIds.includes("love");
   const chk = checkArgs(name, args, enumIds, c.host);
   if (!chk.ok) return { kind: "error", message: chk.message };
   switch (name) {
     case "app_info": {
-      if (chk.app) return { kind: "ok", data: publicInfo(c.apps[chk.app as McpAppId], dating) };
-      return { kind: "ok", data: { apps: listed.map(a => publicInfo(a, dating)) } };
+      if (chk.app) return { kind: "ok", data: publicInfo(c.apps[chk.app as McpAppId], love) };
+      return { kind: "ok", data: { apps: listed.map(a => publicInfo(a, love)) } };
     }
     case "start_signup": {
       const a = c.apps[chk.app as McpAppId];
@@ -1133,7 +1148,8 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const status: PublicStatus = g.personId === null ? "not_joined" : await c.hooks.status(g.personId, g.app, g.phoneKey);
       const a = c.apps[g.app];
       const personId = g.personId;
-      const notice = personId !== null && await c.hooks.minorMember(personId, g.phoneKey)
+      const isMinor = personId !== null ? await c.hooks.minorMember(personId, g.phoneKey) : false;
+      const notice = personId !== null && isMinor
         ? (await c.hooks.minorNotice?.(personId, g.app, g.phoneKey)) ?? minorNoticeFor(a.id, false, false, false, true)
         : undefined;
       const finishSignupUrl = status === "not_joined" || status === "invited" ? await c.mintFinishSignupUrl?.() : undefined;
@@ -1143,6 +1159,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
+      const google = personId !== null && !isMinor && status === "active" && c.hooks.googleConnection
+        ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
+        : undefined;
       return {
         kind: "ok",
         data: {
@@ -1151,6 +1170,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           manage_url: a.links.support,
           ...(finishSignupUrl ? { finish_signup_url: finishSignupUrl } : {}),
           ...(domains ? { enabled_domains, available_domains } : {}),
+          ...(google ? {
+            google_connected: google.connected,
+            ...(google.lastSyncedAt ? { google_last_synced_at: google.lastSyncedAt } : {}),
+            connect_url: google.connectUrl,
+          } : {}),
         },
       };
     }
@@ -1214,8 +1238,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
-      const showWorkModes = !isMinor && (g.app === "peon" || g.app === "ntwrk") && domains?.workModes !== undefined;
+      const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && domains?.workModes !== undefined;
       const showExchangeEnabled = !isMinor && g.app === "ntwrk" && typeof domains?.exchangeEnabled === "boolean";
+      const google = personId !== null && !isMinor && status === "active" && c.hooks.googleConnection
+        ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
+        : undefined;
       return {
         kind: "ok",
         data: {
@@ -1230,6 +1257,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           ...(domains ? { enabled_domains, available_domains } : {}),
           ...(showWorkModes ? { work_modes: domains!.workModes } : {}),
           ...(showExchangeEnabled ? { exchange_enabled: domains!.exchangeEnabled } : {}),
+          ...(google ? {
+            google_connected: google.connected,
+            ...(google.lastSyncedAt ? { google_last_synced_at: google.lastSyncedAt } : {}),
+            connect_url: google.connectUrl,
+          } : {}),
         },
       };
     }
@@ -1433,7 +1465,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const minorBlocked = isMinor
         ? [
             ...reqEnable.filter(d => d !== "friendship").map(domain => ({ domain, reason: "minor_restricted" as const })),
-            ...(reqWorkModes && !reqEnable.includes("business") ? [{ domain: "business" as const, reason: "minor_restricted" as const }] : []),
+            ...(reqWorkModes && !reqEnable.includes("career") ? [{ domain: "career" as const, reason: "minor_restricted" as const }] : []),
           ]
         : [];
       const safeEnable = isMinor ? reqEnable.filter(d => d === "friendship") : reqEnable;
@@ -1467,7 +1499,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         const blocked = [...minorBlocked, ...res.blocked.filter(b => !minorBlocked.some(m => m.domain === b.domain))];
         const enabled_domains = res.enabledDomains.filter(d => surfaceDomains.includes(d));
         const available_domains = res.availableDomains.filter(d => surfaceDomains.includes(d));
-        const showWorkModes = !isMinor && (g.app === "peon" || g.app === "ntwrk") && res.workModes !== undefined;
+        const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && res.workModes !== undefined;
         return {
           kind: "ok",
           data: {

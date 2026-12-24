@@ -1,5 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
+import { DAY } from "@thenetwork/core";
+import {
+  effectiveReliabilityStrikes,
+  memberReliabilityMultiplier,
+  RELIABILITY_TIME_DECAY_DAYS,
+  recordReliabilityChange,
+  reliabilityNoticeMessage,
+  reliabilityRecoveryInfo,
+  reliabilityTierOf,
+} from "../src/member-reliability.ts";
 
 describe("first no-show grace", () => {
   test("first no-show adds two strikes even with late-cancel strikes", () => {
@@ -50,5 +59,74 @@ describe("first no-show grace", () => {
     expect(Number.isFinite(multiplier)).toBe(true);
     expect(multiplier).toBeGreaterThanOrEqual(0.5);
     expect(multiplier).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("rolling 30-day reliability decay, notice, and dispute recovery", () => {
+  const T0 = Date.UTC(2026, 9, 1, 12);
+
+  test("RelCoolOff (>=5 strikes) decays by 1 strike every 30 clean days so members are never permanently deadlocked", () => {
+    const first = recordReliabilityChange({ noShows: 0, completedSinceLastNoShow: 0 }, "confirmed_no_show", T0);
+    const coolOff = recordReliabilityChange(first, "confirmed_no_show", T0 + DAY);
+    expect(coolOff.strikes).toBe(5);
+    expect(coolOff.lastStrikeAt).toBe(T0 + DAY);
+
+    // Day 29 after last strike: still in RelCoolOff
+    const day29 = T0 + DAY + 29 * DAY;
+    expect(effectiveReliabilityStrikes(coolOff, day29)).toBe(5);
+    expect(reliabilityTierOf(coolOff, day29)).toBe("RelCoolOff");
+    expect(memberReliabilityMultiplier(coolOff, day29)).toBeLessThan(1);
+
+    // Day 30 after last strike: steps down 5 -> 4 (RelConfirmRequired; deadlock broken!)
+    const day30 = T0 + DAY + RELIABILITY_TIME_DECAY_DAYS * DAY;
+    expect(effectiveReliabilityStrikes(coolOff, day30)).toBe(4);
+    expect(reliabilityTierOf(coolOff, day30)).toBe("RelConfirmRequired");
+
+    // Day 90: steps down 5 -> 2 (RelOk)
+    const day90 = T0 + DAY + 3 * RELIABILITY_TIME_DECAY_DAYS * DAY;
+    expect(effectiveReliabilityStrikes(coolOff, day90)).toBe(2);
+    expect(reliabilityTierOf(coolOff, day90)).toBe("RelOk");
+
+    // Day 150: fully cleared back to 0 strikes and 1.00 multiplier
+    const day150 = T0 + DAY + 5 * RELIABILITY_TIME_DECAY_DAYS * DAY;
+    expect(effectiveReliabilityStrikes(coolOff, day150)).toBe(0);
+    expect(reliabilityTierOf(coolOff, day150)).toBe("RelOk");
+    expect(memberReliabilityMultiplier(coolOff, day150)).toBe(1);
+  });
+
+  test("reliabilityNoticeMessage explains cool-off duration, 30-day decay, and DISPUTE NO-SHOW", () => {
+    const coolOff = { noShows: 2, completedSinceLastNoShow: 0, strikes: 5, lastStrikeAt: T0 };
+    const info = reliabilityRecoveryInfo(coolOff, T0);
+    expect(info).toMatchObject({
+      rawStrikes: 5,
+      effectiveStrikes: 5,
+      tier: "RelCoolOff",
+      inCoolOff: true,
+      daysUntilNextDecay: 30,
+      daysUntilCoolOffLifts: 30,
+    });
+    const notice = reliabilityNoticeMessage(info);
+    expect(notice).toBeTruthy();
+    expect(notice).toMatch(/cool-off/i);
+    expect(notice).toMatch(/30 days/i);
+    expect(notice).toMatch(/DISPUTE NO-SHOW/);
+
+    const okInfo = reliabilityRecoveryInfo({ noShows: 0, completedSinceLastNoShow: 0, strikes: 0 }, T0);
+    expect(reliabilityNoticeMessage(okInfo)).toBeNull();
+  });
+
+  test("reverse_confirmed_no_show and staff_clear restore standing immediately", () => {
+    const coolOff = { noShows: 2, completedSinceLastNoShow: 0, strikes: 5, lastStrikeAt: T0 };
+    const reversed = recordReliabilityChange(coolOff, "reverse_confirmed_no_show", T0 + DAY);
+    expect(reversed.noShows).toBe(1);
+    expect(reversed.strikes).toBe(2);
+    expect(reliabilityTierOf(reversed, T0 + DAY)).toBe("RelOk");
+
+    const cleared = recordReliabilityChange(coolOff, "staff_clear", T0 + DAY);
+    expect(cleared.strikes).toBe(0);
+    expect(cleared.noShows).toBe(0);
+    expect(cleared.lastStrikeAt).toBeUndefined();
+    expect(reliabilityTierOf(cleared, T0 + DAY)).toBe("RelOk");
+    expect(memberReliabilityMultiplier(cleared, T0 + DAY)).toBe(1);
   });
 });

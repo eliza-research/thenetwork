@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { devLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../../core/src/llm.ts";
-import { ratingMaxBytes } from "../../core/src/generated/photoPolicy.ts";
-import { ClefError, clefRun, type ClefFetch, type ClefQuestion } from "../../engine/src/packs/slop/clef.ts";
+import { ratingMaxBytes } from "@thenetwork/core/rules/photoPolicy";
+import { ClefError, clefRun, type ClefFetch, type ClefQuestion } from "@thenetwork/engine/photos";
 import type { AppId } from "./apps.ts";
 import type { PhotoType } from "./photos.ts";
 

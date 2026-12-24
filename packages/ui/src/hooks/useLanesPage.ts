@@ -7,7 +7,7 @@ import {
   initial,
   type LanesPage,
   step,
-} from "../../../core/src/generated/lanesPage.ts";
+} from "@thenetwork/core/rules/lanesPage";
 import { isProtectedCulturalFacet, TAG_BY_ID, TAG_FACET_TO_SPEC } from "../../../core/src/tags/ontology.ts";
 import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type DomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { readLanes, saveLanes } from "../api/lanes.ts";
@@ -15,7 +15,7 @@ import { takeCloudReturn } from "../lib/stepLink.ts";
 import { createSignIn, emptySignInFields, type SignInFields, type SignInHandlers } from "./stepSignIn.ts";
 
 const isMinorAvailable = (availableDomains: readonly DomainId[]): boolean =>
-  !availableDomains.includes("business") && !availableDomains.includes("dating");
+  !availableDomains.includes("career") && !availableDomains.includes("love");
 
 const resolveIsMinor = (explicit: boolean | undefined, availableDomains: readonly DomainId[]): boolean =>
   explicit ?? isMinorAvailable(availableDomains);
@@ -54,7 +54,7 @@ export interface LanesController extends SignInFields, Omit<SignInHandlers, "rea
   availableDomains: DomainId[];
   /** Explicit minor status when provided by the server; falls back to domain inference when omitted. */
   isMinor?: boolean;
-  /** Adult-only Peon work sub-modes (Jobs, Gigs, Cofounders). Omitted for minors. */
+  /** Adult-only Career work sub-modes (Jobs, Gigs, Cofounders). Omitted for minors. */
   workModes?: MemberWorkModes;
   /** Adult-only Local Exchange opt-in. Omitted for minors. */
   exchangeEnabled?: boolean;

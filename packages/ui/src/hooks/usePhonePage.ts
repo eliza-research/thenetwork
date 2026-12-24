@@ -1,6 +1,6 @@
 // spec/phonePage.md, "The page reads the session when it opens"
 import { useEffect, useRef, useState } from "react";
-import { retryMinutesShown } from "../../../core/src/generated/oneStepPage.ts";
+import { retryMinutesShown } from "@thenetwork/core/rules/oneStepPage";
 import {
   canAnswerChangeResend,
   canAnswerNumberConfirm,
@@ -10,7 +10,7 @@ import {
   initial,
   type PhonePage,
   step,
-} from "../../../core/src/generated/phonePage.ts";
+} from "@thenetwork/core/rules/phonePage";
 import { maskPhone, toE164 } from "../api/join.ts";
 import { confirmNumberChange, type PhoneStartResult, startNumberChange } from "../api/phone.ts";
 import { readStepSession } from "../api/stepPages.ts";

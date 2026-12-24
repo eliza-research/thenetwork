@@ -1,7 +1,7 @@
 // spec/browserJoin.md, "The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked"
 import { type ComponentProps, type FormEvent, useId } from "react";
-import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
+import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "@thenetwork/core/rules/authorizationPages";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import type { DomainId } from "../../../core/src/types.ts";
 import { Button } from "./Button.tsx";
 import { Checkbox } from "./Checkbox.tsx";
@@ -17,6 +17,7 @@ import { StepFrame } from "./StepFrame.tsx";
 export interface ProfileValues {
   firstName: string;
   birthdate: string;
+  about?: string;
   domains?: DomainId[];
   consent: boolean;
 }
@@ -58,7 +59,7 @@ function minorAgeFromBirthdate(text: string, today: CalendarDate): boolean {
  * @model spec/browserJoin.md
  */
 export function ProfileStep({
-  app = "Peon",
+  app = "Career",
   values,
   onValuesChange,
   minJoinAge,
@@ -75,7 +76,7 @@ export function ProfileStep({
   const consentId = useId();
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
-  const minorOnly = minorAgeFromBirthdate(values.birthdate, clockToday);
+  const minorOnly = minJoinAge < 18 && minorAgeFromBirthdate(values.birthdate, clockToday);
   const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
   const startingLane = primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -89,7 +90,13 @@ export function ProfileStep({
         <Field label="First name">
           <Input name="firstName" type="text" autoComplete="given-name" required data-focus readOnly={loading} value={values.firstName} onChange={(event) => onValuesChange({ firstName: event.target.value })} />
         </Field>
-        <Field label="Birthday" description={`Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`} error={birthdateError}>
+        <Field
+          label="Birthday"
+          description={minJoinAge >= 18
+            ? `Join at ${minJoinAge}+. Matching is for adults 18 and older.`
+            : `Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`}
+          error={birthdateError}
+        >
           <Input name="birthdate" type="date" autoComplete="off" required readOnly={loading} value={values.birthdate} onChange={(event) => onValuesChange({ birthdate: event.target.value })} />
         </Field>
         <LanePicker
@@ -100,6 +107,18 @@ export function ProfileStep({
           loading={loading}
           onChange={(domains) => onValuesChange({ domains })}
         />
+        <Field label="Profile draft (optional)" description="Paste a profile drafted in your AI chat or write a couple lines about what you're looking for. Leave out birthdays and private contact details.">
+          <textarea
+            name="about"
+            rows={4}
+            maxLength={1200}
+            readOnly={loading}
+            value={values.about ?? ""}
+            onChange={(event) => onValuesChange({ about: event.target.value })}
+            placeholder="Paste your chat-drafted profile here…"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          />
+        </Field>
         <div className="flex items-start gap-3">
           <Checkbox
             id={consentId}

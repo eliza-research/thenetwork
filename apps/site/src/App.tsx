@@ -1,6 +1,7 @@
 // spec/sitePages.md, "Every site serves public pages and each special page has one site"
 import { useEffect, useRef } from "react";
 import {
+  ConnectPageView,
   HomeHelpPageView,
   JoinView,
   type LegalText,
@@ -13,6 +14,7 @@ import {
   PhotosMinePageView,
   PhotosViewPageView,
   PhotoUploadPageView,
+  useConnectPage,
   useHomeHelpPage,
   useJoin,
   useLanesPage,
@@ -21,7 +23,7 @@ import {
   usePhotosMinePage,
   usePhotosViewPage,
   usePhotoUploadPage,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/site";
 import type { Brand } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { SitePage } from "../../../packages/core/src/generated/sitePages.ts";
 import { LandingPageClient } from "./LandingPage.tsx";
@@ -79,6 +81,12 @@ export function App({ brand, view, site }: AppProps) {
       return (
         <PageShell brand={brand}>
           <Lanes brand={brand} site={site} />
+        </PageShell>
+      );
+    case "ConnectPage":
+      return (
+        <PageShell brand={brand}>
+          <Connect site={site} />
         </PageShell>
       );
     case "HomeHelpPage":
@@ -157,7 +165,7 @@ function Join({ brand, site }: PartProps) {
       consentText={site.consentText}
       homeLabel={`Back to ${brand.name}`}
       blockedMessages={{
-        UnderAge: `You must be ${site.minJoinAge} or older to join ${brand.name}. We did not save your details.`,
+        UnderAge: `You must be ${join.minJoinAge} or older to join ${brand.name}. We did not save your details.`,
         InviteOnly: `${brand.name} is not open to new members right now. Please try again later.`,
       }}
     />
@@ -180,6 +188,20 @@ function PhoneChange({ site }: StepPartProps) {
  */
 function Lanes({ brand, site }: PartProps) {
   return <LanesPageView app={brand.app} {...useLanesPage({ siteKey: site.turnstileSiteKey })} />;
+}
+
+/**
+ * Profile-building hub (`/connect`): copy the AI agent prompt or connect Google in one tap.
+ */
+function Connect({ site }: StepPartProps) {
+  return (
+    <ConnectPageView
+      {...useConnectPage({ siteKey: site.turnstileSiteKey })}
+      agentPrompt={site.links.prompt}
+      skillUrl={site.links.skillUrl}
+      messagesHref={site.links.messagesHref || undefined}
+    />
+  );
 }
 
 /**

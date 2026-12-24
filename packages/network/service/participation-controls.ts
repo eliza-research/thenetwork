@@ -3,13 +3,13 @@ import {
   changeParticipationCategory, controlRomanceOptIn, pauseUntilWeekdayDaysAhead,
   participationCategoryAllowed, participationControlAllowed, participationControlState,
   quietHoursCommandComplete, quietHoursEmpty, quietHoursOffHour,
-} from "../../core/src/generated/participationControls.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { canMatchInApp } from "../../platform/src/age.ts";
+} from "@thenetwork/core/rules/participationControls";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { canMatchInApp } from "@thenetwork/platform/age";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
-type ParticipationCommand = { kind: "mode"; pause: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }
+type ParticipationCommand = { kind: "mode"; pause: boolean; walk?: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }
   | { kind: "quiet"; hours?: [number, number]; start?: number; end?: number; ask?: "scoped" | "whole" }
   | { kind: "category"; category: Category; enable: boolean };
 
@@ -19,11 +19,11 @@ const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "
 const CATEGORY_NAMES = new Map<string, Category>([
   ["social", "social"], ["friend", "social"], ["friends", "social"], ["friendship", "social"],
   ["professional", "professional"], ["work", "professional"], ["jobs", "professional"], ["career", "professional"], ["networking", "professional"],
-  ["romance", "romance"], ["dating", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
+  ["romance", "romance"], ["love", "romance"], ["dating", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
   ["help", "help"], ["event", "events"], ["events", "events"], ["growth", "growth"], ["invitations", "growth"],
 ]);
 const CATEGORY_LABELS: Record<Category, string> = {
-  social: "Friendship", professional: "Work", romance: "Dating", hobby: "Hobby", help: "Help", events: "Event", growth: "Growth",
+  social: "Friendship", professional: "Work", romance: "Love", hobby: "Hobby", help: "Help", events: "Event", growth: "Growth",
 };
 
 function hourOf(text: string): number | undefined {
@@ -54,6 +54,8 @@ export function participationCommand(text: string): ParticipationCommand | undef
   // One mark may also come before a closing please or thanks ("Pause matching. Thanks!").
   const line = text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim().replace(/ ?[.!]$/, "").replace(/^please /, "")
     .replace(/(?: ?[.!]|,)? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
+  const decline = /^(?:(i (?:only )?want (?:a )?(?:quiet |solo |photo )?walk (?:alone|by myself|on my own))[.,!]? (?:please )?)?(?:don['’]t|do not) (?:introduce me to anyone|match me with anyone)(?: please)?$/.exec(line);
+  if (decline) return { kind: "mode", pause: true, walk: !!decline[1] };
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
   const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
@@ -67,7 +69,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
       ...(durationDays !== undefined ? { durationDays } : {}),
       ...(untilWord === "tomorrow" ? { untilTomorrow: true } : untilWord ? { untilWeekday: WEEKDAYS[untilWord] } : {}) };
   }
-  if (/^(?:unpause(?: me| my matching| matching)?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
+  if (/^(?:unpause(?: me| my matching| matching| my introductions| introductions| my matches| matches)?|resume(?: me| my matching| matching| my introductions| introductions| my matches| matches)?)$/.test(line)) return { kind: "mode", pause: false };
   if (/^(?:quiet hours off|(?:turn off|clear) (?:my )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
   const quiet = /^(?:set )?(?:my )?quiet hours(?: (.*))?$/.exec(line);
   if (quiet) {
@@ -123,6 +125,7 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
       const resumeDay = command.untilTomorrow ? "tomorrow" : WEEKDAY_NAMES[command.untilWeekday!];
       return `Matching is paused for this app until ${resumeDay}. Say ‘resume matching’ when you're ready.`;
     }
+    if (command.pause && command.walk) return "Matching is paused for this app. For a quiet walk, choose a familiar public path in daylight and look for three details in one color. Say ‘resume matching’ when you’re ready.";
     return command.pause ? "Matching is paused for this app. Say ‘resume matching’ when you're ready." : "Matching is no longer paused for this app. Your category choices and quiet hours still apply.";
   }
 

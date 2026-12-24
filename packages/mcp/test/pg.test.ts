@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { APPS, createPublicApi, PgPeopleStore } from "@thenetwork/platform";
 import { migrate } from "../../db/migrate.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { PgOAuthStore } from "../src/pg-store.ts";
 import type { AuthRequest, ConsentGrantWrites } from "../src/store.ts";
 import { createMcpHandler } from "../src/handler.ts";
@@ -52,7 +52,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     const at = env.clock.t;
     const pending: AuthRequest = {
       id: `approval_${randomUUID()}`, browserHash: sha256hex("browser-cookie"),
-      clientId: client.body.client_id, app: "peon", redirectUri: "https://client.example/callback",
+      clientId: client.body.client_id, app: "career", redirectUri: "https://client.example/callback",
       state: "state", codeChallenge: sha256hex("challenge"), scopes: ["membership:read"],
       resource: "https://peon.biz/mcp", e164: PHONE_A, personId: null,
       step: "consent", createdAt: at, expiresAt: at + 60_000,
@@ -147,8 +147,8 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
   test("consent issuance over HTTP rolls back when the final audit fails", async () => {
     const env = setup({ store });
     const domain = "peon.biz";
-    const personId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const session = await env.sessions.create("peon", PHONE_A, personId);
+    const personId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const session = await env.sessions.create("career", PHONE_A, personId);
     const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: env.handler.fetch });
     env.fetch = async req => {
       const original = new URL(req.url);
@@ -166,13 +166,13 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
         response_type: "code", client_id: client.body.client_id, redirect_uri: redirectUri,
         code_challenge: CHALLENGE, code_challenge_method: "S256", scope: "membership:read",
       });
-      const start = await env.fetch(new Request(`${origin(domain)}/oauth/authorize?${query}`, { headers: { cookie: `sid_peon=${session.token}` } }));
+      const start = await env.fetch(new Request(`${origin(domain)}/oauth/authorize?${query}`, { headers: { cookie: `sid_career=${session.token}` } }));
       const rid = /name="rid" value="([^"]+)"/.exec(await start.text())?.[1];
       const browser = /((?:__Host-)?mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie") ?? "")?.[1];
       const pending = rid && await store.getAuthRequest(rid);
       const approve = () => env.fetch(new Request(`${origin(domain)}/oauth/authorize/consent`, {
         method: "POST", headers: {
-          cookie: `${browser}; sid_peon=${session.token}`, origin: origin(domain), "content-type": "application/x-www-form-urlencoded",
+          cookie: `${browser}; sid_career=${session.token}`, origin: origin(domain), "content-type": "application/x-www-form-urlencoded",
         }, body: new URLSearchParams({ rid: rid ?? "", decision: "approve" }),
       }));
       const grants = () => store.sql`select id from oauth.grants where client_id = ${client.body.client_id}`;
@@ -208,7 +208,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
 
   test("full flow, refresh rotation and replay, with hashes only at rest", async () => {
     const env = setup({ store });
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     const c = await connect(env, "peon.biz", PHONE_A);
     expect(c.tokenRes.status).toBe(200);
     const url = `${origin("peon.biz")}/mcp`;
@@ -226,7 +226,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
   test("an authorization code cannot issue tokens after its grant is revoked in flight", async () => {
     const env = setup({ store });
     const domain = "peon.biz";
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     const client = await register(env, domain);
     const flow = await browserFlow(env, domain, client.body.client_id, PHONE_A);
     const exchangeCode = new URL(flow.location!).searchParams.get("code")!;
@@ -356,54 +356,54 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     const phone = "+12125550191";
     try {
       const person = await web.accounts.createPerson(phone, "otp_sms", 32);
-      await people.putMembership({ app: "friends", personId: person.id, memberId: `friends_${person.id}`, state: "onboarding",
+      await people.putMembership({ app: "friendship", personId: person.id, memberId: `friendship_${person.id}`, state: "onboarding",
         review: null, firstName: "Rae", profile: {}, joinedAt: now(), leftAt: null });
-      await people.putMembership({ app: "peon", personId: person.id, memberId: `peon_${person.id}`, state: "active",
+      await people.putMembership({ app: "career", personId: person.id, memberId: `career_${person.id}`, state: "active",
         review: null, firstName: "Rae", profile: {}, joinedAt: now(), leftAt: null });
       const scope = "membership:read profile:write";
-      const friends = await connect(env, "friends.help", phone, { scope });
+      const friendship = await connect(env, "friends.help", phone, { scope });
       harness.clock.t += 60_000;
-      const peon = await connect(env, "peon.biz", phone, { scope });
-      expect([friends.tokenRes.status, peon.tokenRes.status]).toEqual([200, 200]);
-      const friendsTool = (tool: "check_status" | "submit_profile", args = {}) =>
-        call(env, "https://friends.help/mcp", tool, args, { token: friends.token.access_token });
-      const peonTool = (tool: "check_status" | "submit_profile", args = {}) =>
-        call(env, "https://peon.biz/mcp", tool, args, { token: peon.token.access_token });
-      expect((await friendsTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "friends", status: "onboarding" });
-      expect((await peonTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
+      const career = await connect(env, "peon.biz", phone, { scope });
+      expect([friendship.tokenRes.status, career.tokenRes.status]).toEqual([200, 200]);
+      const friendshipTool = (tool: "check_status" | "submit_profile", args = {}) =>
+        call(env, "https://friends.help/mcp", tool, args, { token: friendship.token.access_token });
+      const careerTool = (tool: "check_status" | "submit_profile", args = {}) =>
+        call(env, "https://peon.biz/mcp", tool, args, { token: career.token.access_token });
+      expect((await friendshipTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "friendship", status: "onboarding" });
+      expect((await careerTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "career", status: "active" });
 
       // Exercise the exact carrier ledger commit before any app membership projection finishes.
-      await web.accounts.stop(APPS.friends, { e164: phone, personId: person.id }, "keyword:stop");
-      expect((await people.getMembership(person.id, "friends"))?.state).toBe("onboarding");
-      expect((await people.getMembership(person.id, "peon"))?.state).toBe("active");
-      expect((await friendsTool("check_status")).body?.result.structuredContent)
-        .toMatchObject({ app: "friends", status: "stopped", next_step: expect.stringContaining("text START") });
+      await web.accounts.stop(APPS.friendship, { e164: phone, personId: person.id }, "keyword:stop");
+      expect((await people.getMembership(person.id, "friendship"))?.state).toBe("onboarding");
+      expect((await people.getMembership(person.id, "career"))?.state).toBe("active");
+      expect((await friendshipTool("check_status")).body?.result.structuredContent)
+        .toMatchObject({ app: "friendship", status: "stopped", next_step: expect.stringContaining("text start") });
       const profile = { about: "I would like a hiking group." };
-      expect((await friendsTool("submit_profile", profile)).body?.result.structuredContent)
-        .toMatchObject({ app: "friends", submitted: false, status: "stopped" });
-      expect((await peonTool("submit_profile", profile)).body?.result.structuredContent)
-        .toMatchObject({ app: "peon", submitted: false, status: "stopped" });
+      expect((await friendshipTool("submit_profile", profile)).body?.result.structuredContent)
+        .toMatchObject({ app: "friendship", submitted: false, status: "stopped" });
+      expect((await careerTool("submit_profile", profile)).body?.result.structuredContent)
+        .toMatchObject({ app: "career", submitted: false, status: "stopped" });
       expect(submitted).toEqual([]);
 
       harness.clock.t += 1000;
-      await web.accounts.recordConsent({ e164: phone, app: "peon", state: "opted_in", source: "keyword:start", at: now() });
-      expect((await peonTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
-      expect((await peonTool("submit_profile", profile)).body?.result.structuredContent).toMatchObject({ app: "peon", submitted: true });
-      expect((await friendsTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "friends", status: "stopped" });
-      expect(submitted).toEqual(["peon"]);
+      await web.accounts.recordConsent({ e164: phone, app: "career", state: "opted_in", source: "keyword:start", at: now() });
+      expect((await careerTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "career", status: "active" });
+      expect((await careerTool("submit_profile", profile)).body?.result.structuredContent).toMatchObject({ app: "career", submitted: true });
+      expect((await friendshipTool("check_status")).body?.result.structuredContent).toMatchObject({ app: "friendship", status: "stopped" });
+      expect(submitted).toEqual(["career"]);
 
       const originalClaim = store.claimProfileSubmission.bind(store);
       const claim = vi.spyOn(store, "claimProfileSubmission").mockImplementationOnce(async (...args) => {
         const result = await originalClaim(...args);
         expect(result).toBe("ProfileClaimStart");
         harness.clock.t += 1000;
-        await web.accounts.stop(APPS.peon, { e164: phone, personId: person.id }, "keyword:stop");
+        await web.accounts.stop(APPS.career, { e164: phone, personId: person.id }, "keyword:stop");
         return result;
       });
       try {
-        expect((await peonTool("submit_profile", { about: "I am learning ceramics." })).body?.result.structuredContent)
-          .toMatchObject({ app: "peon", submitted: false, status: "stopped" });
-        expect(submitted).toEqual(["peon"]);
+        expect((await careerTool("submit_profile", { about: "I am learning ceramics." })).body?.result.structuredContent)
+          .toMatchObject({ app: "career", submitted: false, status: "stopped" });
+        expect(submitted).toEqual(["career"]);
       } finally { claim.mockRestore(); }
     } finally { await people.close(); }
   }, 120_000);
@@ -461,7 +461,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
       expect(await store.getGrant(currentAccess.grantId)).toMatchObject({ revokedAt: null });
       expect(await web.accounts.clearHold(phone, "same_owner")).toBe(true);
       expect((await currentStatus()).res.status).toBe(200);
-      expect((await call(env, `https://${host}/mcp`, "app_info", { app: "friends" })).res.status).toBe(200);
+      expect((await call(env, `https://${host}/mcp`, "app_info", { app: "friendship" })).res.status).toBe(200);
     } finally {
       await server.stop(true);
       await people.close();
@@ -472,40 +472,40 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     // spec/accountPrivacy.md, "The service completes each operation in its own scope"
     const env = setup({ store });
     const previousNumber = "+12125550188", currentNumber = "+12125550189";
-    const oldOwner = await addMember(env, currentNumber, [{ app: "friends", state: "active" }, { app: "peon", state: "active" }]);
-    const newOwner = await addMember(env, previousNumber, [{ app: "friends", state: "active" }]);
-    const oldFriends = await connect(env, "friends.help", currentNumber);
+    const oldOwner = await addMember(env, currentNumber, [{ app: "friendship", state: "active" }, { app: "career", state: "active" }]);
+    const newOwner = await addMember(env, previousNumber, [{ app: "friendship", state: "active" }]);
+    const oldFriendship = await connect(env, "friends.help", currentNumber);
     env.clock.t += 60_000;
-    const oldPeon = await connect(env, "peon.biz", currentNumber);
-    const newFriends = await connect(env, "friends.help", previousNumber);
-    for (const connection of [oldFriends, oldPeon, newFriends]) expect(connection.tokenRes.status).toBe(200);
-    const getAccess = (connection: typeof oldFriends) => store.getToken(sha256hex(connection.token.access_token));
-    const oldGrant = await store.getGrant((await getAccess(oldFriends))!.grantId);
+    const oldCareer = await connect(env, "peon.biz", currentNumber);
+    const newFriendship = await connect(env, "friends.help", previousNumber);
+    for (const connection of [oldFriendship, oldCareer, newFriendship]) expect(connection.tokenRes.status).toBe(200);
+    const getAccess = (connection: typeof oldFriendship) => store.getToken(sha256hex(connection.token.access_token));
+    const oldGrant = await store.getGrant((await getAccess(oldFriendship))!.grantId);
     const previousGrantId = `older_${randomUUID()}`;
     if (!oldGrant) throw new Error("missing old owner's grant");
     await store.putGrant({ ...oldGrant, id: previousGrantId, phoneKey: env.accounts.phoneHash(previousNumber) });
 
-    const pending: AuthRequest = { id: `pending_${randomUUID()}`, browserHash: sha256hex("browser-cookie"), clientId: oldFriends.client.client_id,
-      app: "friends", redirectUri: "https://client.example/callback", state: null, codeChallenge: CHALLENGE,
+    const pending: AuthRequest = { id: `pending_${randomUUID()}`, browserHash: sha256hex("browser-cookie"), clientId: oldFriendship.client.client_id,
+      app: "friendship", redirectUri: "https://client.example/callback", state: null, codeChallenge: CHALLENGE,
       scopes: ["membership:read"], resource: "https://friends.help/mcp", step: "consent", e164: currentNumber,
       personId: oldOwner, createdAt: env.clock.t, expiresAt: env.clock.t + 60_000 };
-    const newPending = { ...pending, id: `pending_${randomUUID()}`, clientId: newFriends.client.client_id, e164: previousNumber, personId: newOwner };
+    const newPending = { ...pending, id: `pending_${randomUUID()}`, clientId: newFriendship.client.client_id, e164: previousNumber, personId: newOwner };
     await store.putAuthRequest(pending);
     await store.putAuthRequest(newPending);
 
-    expect(await env.handler.forgetPerson(oldOwner, "friends")).toBe(2);
+    expect(await env.handler.forgetPerson(oldOwner, "friendship")).toBe(2);
     expect(await store.getGrant(previousGrantId)).toBeUndefined();
-    expect(await getAccess(oldFriends)).toBeUndefined();
-    expect(await store.getToken(sha256hex(oldFriends.token.refresh_token))).toBeUndefined();
+    expect(await getAccess(oldFriendship)).toBeUndefined();
+    expect(await store.getToken(sha256hex(oldFriendship.token.refresh_token))).toBeUndefined();
     expect(await store.getAuthRequest(pending.id)).toBeUndefined();
     expect(await store.getAuthRequest(newPending.id)).toEqual(newPending);
-    const canCheck = (host: string, connection: typeof oldFriends) => call(env, `https://${host}/mcp`, "check_status", {}, { token: connection.token.access_token });
-    expect((await canCheck("friends.help", newFriends)).res.status).toBe(200);
-    expect((await canCheck("peon.biz", oldPeon)).res.status).toBe(200);
+    const canCheck = (host: string, connection: typeof oldFriendship) => call(env, `https://${host}/mcp`, "check_status", {}, { token: connection.token.access_token });
+    expect((await canCheck("friends.help", newFriendship)).res.status).toBe(200);
+    expect((await canCheck("peon.biz", oldCareer)).res.status).toBe(200);
 
     expect(await env.handler.forgetPerson(oldOwner)).toBe(1);
-    expect(await getAccess(oldPeon)).toBeUndefined();
-    expect((await canCheck("friends.help", newFriends)).res.status).toBe(200);
+    expect(await getAccess(oldCareer)).toBeUndefined();
+    expect((await canCheck("friends.help", newFriendship)).res.status).toBe(200);
   });
 
   test("a code commits one token pair under a race; rate windows count and reset", async () => {
@@ -611,12 +611,12 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
 
   test("SD-390: sweep keeps a registered client that once got a grant even after the revoked grant is purged", async () => {
     const env = setup({ store });
-    const personId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    const personId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     expect(personId).toBeTruthy();
     const { client } = await connect(env, "peon.biz", PHONE_A);
     const grants = await store.sql<{ id: string }[]>`select id from oauth.grants where client_id = ${client.client_id}`;
     expect(grants).toHaveLength(1);
-    await env.handler.revokeAllFor(PHONE_A, "peon");
+    await env.handler.revokeAllFor(PHONE_A, "career");
     await store.sweep(env.clock.t + 31 * 24 * 3_600_000);
     expect(await store.getGrant(grants[0]!.id)).toBeUndefined();
     expect(await store.getClient(client.client_id)).toBeDefined();
@@ -633,17 +633,17 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     const other = new PgOAuthStore(testUrl.toString());
     const env = setup({ store });
     const domain = "peon.biz";
-    const personId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const session = await env.sessions.create("peon", PHONE_A, personId);
+    const personId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const session = await env.sessions.create("career", PHONE_A, personId);
     const client = await register(env, domain);
     const q = new URLSearchParams({
       response_type: "code", client_id: client.body.client_id, redirect_uri: "https://client.example/callback",
       code_challenge: CHALLENGE, code_challenge_method: "S256", state: "race",
     });
-    const start = await env.fetch(new Request(`${origin(domain)}/oauth/authorize?${q}`, { headers: { cookie: `sid_peon=${session.token}` } }));
+    const start = await env.fetch(new Request(`${origin(domain)}/oauth/authorize?${q}`, { headers: { cookie: `sid_career=${session.token}` } }));
     const rid = /name="rid" value="([^"]+)"/.exec(await start.text())![1]!;
     const browser = /((?:__Host-)?mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie") ?? "")![1]!;
-    const cookie = `${browser}; sid_peon=${session.token}`;
+    const cookie = `${browser}; sid_career=${session.token}`;
     // Build a second handler sharing the same platform state so the denial runs on a separate DB connection.
     const denyHandler = createMcpHandler({
       platform: platformHooks({ store: env.people, otp: env.otp, accounts: env.accounts, sessions: env.sessions, app: id => APPS[id], cookieName: id => `sid_${id}` }),

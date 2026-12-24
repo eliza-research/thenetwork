@@ -9,11 +9,10 @@ import { intersectCount } from "../../match/pair.ts";
 import { memberStructuredTags, tagIdfTableFor, type EntitySegment, type MatchEntity, type MatchProfile, type PackVectors } from "../../match/profile.ts";
 import type { World } from "../../world.ts";
 import { ACTIVITIES } from "../network/activities.ts";
-import { cityNeighborhoods, FRIENDS_CITY, FRIENDS_EXCLUDED_ACTIVITIES, transitMinutesInCity, withinTransitTolerance, type Neighborhood } from "./geo.ts";
-import { friendsInfo } from "./info.ts";
+import { cityNeighborhoods, FRIENDSHIP_CITY, FRIENDSHIP_EXCLUDED_ACTIVITIES, transitMinutesInCity, withinTransitTolerance, type Neighborhood } from "./geo.ts";
+import { friendshipInfo } from "./info.ts";
 
-export const FRIENDSHIP_ACTIVITY_TAGS: ReadonlySet<string> = new Set(ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)).flatMap(a => a.tags));
-export const FRIENDS_ACTIVITY_TAGS = FRIENDSHIP_ACTIVITY_TAGS;
+export const FRIENDSHIP_ACTIVITY_TAGS: ReadonlySet<string> = new Set(ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)).flatMap(a => a.tags));
 
 const SEEK_KINDS = new Set(["desire", "goal"]);
 const OFFER_KINDS = new Set(["skill", "offer", "resource"]);
@@ -40,7 +39,7 @@ function slotMaskMap(w: World): Map<MemberId, number> {
   let map = slotMasksByWorld.get(w);
   if (!map) {
     map = new Map();
-    for (const [id, info] of friendsInfo(w)) {
+    for (const [id, info] of friendshipInfo(w)) {
       let mask = 0;
       for (const s of info.standing) {
         const am = s.startHour < 12;
@@ -79,7 +78,7 @@ export function weeklySlotJaccardPm(maskA: number, maskB: number): number {
   return Math.floor((pairValueScale * popcount21(a & b)) / union);
 }
 
-const homeOf = (w: World, id: MemberId) => friendsInfo(w).get(id)?.home;
+const homeOf = (w: World, id: MemberId) => friendshipInfo(w).get(id)?.home;
 
 const TOLERANCE_CLASSES = [10, 15, 20, 30, 40, 60, 90, 120] as const;
 const toleranceClass = (tolerance: number): number => {
@@ -92,7 +91,7 @@ const FRIEND_GENDERS: readonly StatedGender[] = ["GenderWoman", "GenderMan", "Ge
 const reachableSegmentCache = new Map<string, EntitySegment>();
 const SEGMENT_CACHE_LIMIT = 8192;
 
-function friendsSegment(_w: World, city: City, home: Neighborhood, tolerance: number, friend: FriendStatement): EntitySegment {
+function friendshipSegment(_w: World, city: City, home: Neighborhood, tolerance: number, friend: FriendStatement): EntitySegment {
   const neighborhoods = cityNeighborhoods(city);
   const key = `${city}|${neighborhoods.length}|${home.id}|${tolerance}|${friend.friendGender}|${friend.friendOpenness}`;
   const known = reachableSegmentCache.get(key);
@@ -113,7 +112,7 @@ function friendsSegment(_w: World, city: City, home: Neighborhood, tolerance: nu
 
 function lifeStageKey(w: World, id: MemberId, v: HumanVector): string | undefined {
   if (v.explicitSignals.lifeStage) return v.horizontal.lifeStage;
-  return friendsInfo(w).get(id)?.lifeStage?.trim().toLowerCase() || undefined;
+  return friendshipInfo(w).get(id)?.lifeStage?.trim().toLowerCase() || undefined;
 }
 
 function baseFriendUtility(a: MatchProfile, b: MatchProfile): number {
@@ -132,7 +131,7 @@ function baseFriendUtility(a: MatchProfile, b: MatchProfile): number {
   return Math.floor((comp + 6 * aff + 2 * closeness) / 9);
 }
 
-function friendsTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
+function friendshipTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
   const tagsA = memberStructuredTags(w, a.memberId, "Friend");
   if (tagsA.length === 0) return 0;
   const tagsB = memberStructuredTags(w, b.memberId, "Friend");
@@ -185,9 +184,9 @@ function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
   return Math.min(FRIEND_TWO_HOP_CAP, Math.round(25 * Math.log(1 + shared)));
 }
 
-function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
+function friendshipPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(a, b);
-  const tagBonus = friendsTagBonus(w, a, b);
+  const tagBonus = friendshipTagBonus(w, a, b);
   const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
     const total = tagBonus + sharedContextBonus;
@@ -256,7 +255,7 @@ const FRIEND_UNTOUCHED_BASE_CAP = directedUtility([
   { weight: laneWeights("Friend").closeness, value: pairValueScale },
 ]);
 
-function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
+function friendshipPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(a, b);
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
@@ -280,10 +279,10 @@ function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   return bonus === 0 ? base : Math.min(pairValueScale, base + bonus);
 }
 
-function friendsPackClass(w: World, entity: MatchEntity): number {
+function friendshipPackClass(w: World, entity: MatchEntity): number {
   let cls = 0;
   if (!isMinor(w, entity.memberId)) {
-    if (memberMayHavePositiveVectorBonus(w, entity.memberId, false) || friendsInfo(w).get(entity.memberId)?.lifeStage) {
+    if (memberMayHavePositiveVectorBonus(w, entity.memberId, false) || friendshipInfo(w).get(entity.memberId)?.lifeStage) {
       cls |= 1;
     }
   }
@@ -292,7 +291,7 @@ function friendsPackClass(w: World, entity: MatchEntity): number {
   return cls;
 }
 
-function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, untouched: boolean): number {
+function friendshipPackClassCap(w: World, a: MatchProfile, partnerClass: number, untouched: boolean): number {
   if (!untouched) return pairValueScale;
   const clsA = a.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
@@ -318,17 +317,17 @@ function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, un
 export const friendshipVectors: PackVectors = {
   memberships(w, memberId) {
     const mi = w.get(memberId);
-    const info = friendsInfo(w).get(memberId);
+    const info = friendshipInfo(w).get(memberId);
     if (!mi || !info?.home) return [];
     if (memberReason(w, memberId, { category: "social", role: "peer", format: "small_group", timeSensitive: false }) !== null) return [];
-    return [{ id: memberId, lane: "Friend", side: "Peer", market: info.city ?? FRIENDS_CITY, capacity: laneLimits("Friend").weeklyCapacity - mi.recentProactive }];
+    return [{ id: memberId, lane: "Friend", side: "Peer", market: info.city ?? FRIENDSHIP_CITY, capacity: laneLimits("Friend").weeklyCapacity - mi.recentProactive }];
   },
   tags(w, entity: MatchEntity) {
     const match = w.get(entity.memberId)?.match ?? [];
     const interests = match.flatMap(f => f.tags).flatMap(t => {
-      if (FRIENDS_ACTIVITY_TAGS.has(t)) return [t];
+      if (FRIENDSHIP_ACTIVITY_TAGS.has(t)) return [t];
       const slug = projectLegacySlug(t);
-      return slug && FRIENDS_ACTIVITY_TAGS.has(slug) ? [slug] : [];
+      return slug && FRIENDSHIP_ACTIVITY_TAGS.has(slug) ? [slug] : [];
     });
     const structured = memberStructuredTags(w, entity.memberId, "Friend");
     const comp = structured.length > 0 ? tagComplementPostings(structured, "Friend", isMinor(w, entity.memberId)) : { offers: [], seeks: [] };
@@ -339,8 +338,8 @@ export const friendshipVectors: PackVectors = {
     };
   },
   segment(w, entity) {
-    const info = friendsInfo(w).get(entity.memberId);
-    return info?.home ? friendsSegment(w, info.city ?? FRIENDS_CITY, info.home, info.tolerance, info.friend) : undefined;
+    const info = friendshipInfo(w).get(entity.memberId);
+    return info?.home ? friendshipSegment(w, info.city ?? FRIENDSHIP_CITY, info.home, info.tolerance, info.friend) : undefined;
   },
   standing: () => ({ standing: standingMiddle, uncertainty: 0 }),
   traits: {
@@ -352,12 +351,11 @@ export const friendshipVectors: PackVectors = {
         Math.round(home.lat * KM_PER_DEGREE_NORTH),
         Math.round(home.lng * KM_PER_DEGREE_EAST),
         slotMaskCadenceTrait(weeklySlotBitmask(w, id)),
-        ENERGY.get(friendsInfo(w).get(id)?.energy ?? "") ?? MIDDLE_ENERGY,
+        ENERGY.get(friendshipInfo(w).get(id)?.energy ?? "") ?? MIDDLE_ENERGY,
       ];
     },
   },
-  packValue: friendsPackValue,
-  packBound: friendsPackBound,
-  packClasses: { of: friendsPackClass, cap: friendsPackClassCap },
+  packValue: friendshipPackValue,
+  packBound: friendshipPackBound,
+  packClasses: { usesBaseOnly: (a, b) => a === 0 && b === 0, of: friendshipPackClass, cap: friendshipPackClassCap },
 };
-export const friendsVectors = friendshipVectors;

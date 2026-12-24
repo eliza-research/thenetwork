@@ -11,7 +11,7 @@ export const connectorCssFile = new URL("./generated/connector.css", import.meta
 const builder = fileURLToPath(new URL("./build-css.ts", import.meta.url));
 const repoRoot = resolve(fileURLToPath(new URL("../../../..", import.meta.url)));
 const designBuilder = resolve(repoRoot, "packages/design-system/build.ts");
-const designHelper = resolve(repoRoot, "tools/vibestack/vibestack/design/project.ts");
+const designHelper = resolve(repoRoot, ".vibestack/vibestack/design/project.ts");
 
 function readCss(): string {
   try {

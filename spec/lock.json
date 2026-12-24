@@ -72,48 +72,48 @@
       ],
       "Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline": [
         "6960a66385bb",
-        "cbbcb31bdc02"
+        "68cbfd63bd29"
       ],
       "Story: Know which app I am joining / Two sites never share a name, domain, keyword, accent, logo or skill": [
         "a591c3929a27",
         "80286903ba84",
-        "8f579f74bb62"
+        "4d33de4a94a2"
       ],
       "Story: Know which app I am joining / Each app has one design-system brand": [
         "5b64b846e368",
-        "08cb07c783b1",
-        "8f579f74bb62"
+        "bfd425780971",
+        "4d33de4a94a2"
       ],
-      "Story: Know which app I am joining / Only The Network asks for an invitation": [
-        "bbaa9cc96f09",
-        "d94a94772689",
-        "8f579f74bb62"
+      "Story: Know which app I am joining / Every site is open to join": [
+        "890881ba8e76",
+        "04238536003b",
+        "4d33de4a94a2"
       ],
       "Story: Know which app I am joining / Each accent has one color for light mode and one for dark mode": [
         "99f76ffe59d1",
         "72ddaf4a307d",
-        "8f579f74bb62"
+        "4d33de4a94a2"
       ],
       "## Story: Each site keeps its own brand": [
         "6451d8e8cc77"
       ],
       "Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces": [
-        "4671cac46b42",
-        "7103fbfbc1c5",
-        "8f579f74bb62"
+        "a14ac5678c4e",
+        "2b4f029fbbef",
+        "4d33de4a94a2"
       ],
       "Story: Each site keeps its own brand / ntwrk.party names no app on its landing page, its not-found page or its own skill": [
         "b5d3dd90f082",
         "1fa36082df42",
-        "bd831f614aef"
+        "32f214894d1e"
       ],
       "## Story: One component set for every brand": [
         "fd4f7f2fe5aa"
       ],
-      "Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow": [
-        "534b0f0c2961",
-        "1141127515ef",
-        "0cc7abbc0946"
+      "Story: One component set for every brand / Every site uses the same parts, including the browser join flow": [
+        "73d32d3c44d2",
+        "4b5e330bab4f",
+        "eae7f1cb4d42"
       ],
       "Story: One component set for every brand / The focus ring, the hover fill, the state colors and the inverse surface obey fixed color rules": [
         "2dfe23feb70e",
@@ -122,7 +122,7 @@
       "Story: One component set for every brand / The logo and the favicon take only tokens, and the favicon has one variant for each color scheme": [
         "fadaae26539a",
         "38a3e76b5304",
-        "8f579f74bb62"
+        "4d33de4a94a2"
       ]
     },
     "spec/agentEntry.md": {
@@ -133,19 +133,19 @@
         "173cc1dbf843"
       ],
       "Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app": [
-        "ea25ff4a9b24",
-        "66a9a6c1fba7",
-        "8f579f74bb62"
+        "b013d9e99a79",
+        "c550dad4c082",
+        "4d33de4a94a2"
       ],
       "Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill": [
         "223967d9b79a",
-        "27414594d54a",
-        "718480f4c870"
+        "0cadb7d44760",
+        "354592f411f2"
       ],
       "Story: Get from an app site or a text into my own agent / An update reference shows only the person's own update on their own connection": [
         "ef41808f6992",
         "5b707f881a80",
-        "edc19fff222a"
+        "cd16065e6c79"
       ],
       "Story: Get from an app site or a text into my own agent / An update text links to an assistant only when the person uses one": [
         "a30e640e3738",
@@ -154,7 +154,7 @@
       "Story: Get from an app site or a text into my own agent / Every entry can reach its result": [
         "fb35954fbadd",
         "0f0e913b5eed",
-        "edc19fff222a"
+        "cd16065e6c79"
       ]
     },
     "spec/agentPhoneHandoff.md": {
@@ -181,65 +181,65 @@
     },
     "spec/agentSignup.md": {
       "@document": [
-        "4ecfb18907c1"
+        "4fcf0e357f53"
       ],
       "## Story: Join through my agent and confirm my own phone": [
         "d982022c0243"
       ],
       "Story: Join through my agent and confirm my own phone / The selected app determines the available transport": [
-        "0e8dd9eb0fe0",
-        "46f03b9ebf7b",
-        "8f579f74bb62"
+        "60a9f6f2d886",
+        "38cab94dcf6f",
+        "4d33de4a94a2"
       ],
       "Story: Join through my agent and confirm my own phone / A client without a transport stops": [
         "902ca4efac12",
         "9c97fcf4b5fd",
-        "6e393ad60847"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent": [
-        "80342365818c",
-        "0463e9364e86",
-        "b5967cfd0c23"
+        "a2b95b46ae32",
+        "2c1e6ec20789",
+        "2e5dce3b022a"
       ],
       "Story: Join through my agent and confirm my own phone / Nothing is approved before the person decides": [
         "1fb68e8ca124",
         "5d38ed5ae296",
-        "6e393ad60847"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access": [
         "dc16b76a0ffe",
         "27bec3bd3199",
-        "6e393ad60847"
+        "8099b49c4f6a"
       ],
-      "Story: Join through my agent and confirm my own phone / The Peon connector path also confirms the phone in the browser": [
-        "d11af2c04d13",
-        "11f5a875e219",
-        "6e393ad60847"
+      "Story: Join through my agent and confirm my own phone / The Career connector path also confirms the phone in the browser": [
+        "4b48f7e20af2",
+        "0ac8b4ef3fcc",
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / A native browser result follows the one handoff": [
         "e00c2f53ba5a",
         "ce07bad1ea26",
-        "6e393ad60847"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result": [
-        "56dd2be0fe7d",
+        "99501b627500",
         "205b08ed2b18",
-        "6e393ad60847"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / No profile is sent before the status check allows it": [
         "b183fdef7f22",
         "8eeeba4f81d9",
-        "6e393ad60847"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / Each native signup is a run of the signup handoff": [
-        "7529800ea29c",
+        "9e5de3a765f8",
         "ad5b861c454e",
-        "b5967cfd0c23"
+        "2e5dce3b022a"
       ],
       "Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report": [
         "e3b0c44298fc",
-        "33f61ce70254",
-        "41d8deb5780e"
+        "562e550ec14d",
+        "41d1501421a4"
       ]
     },
     "spec/authorizationPages.md": {
@@ -312,7 +312,7 @@
       ],
       "Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent": [
         "cc71d40da7c6",
-        "56b0a63fa84d"
+        "161c3f8f5cff"
       ],
       "Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date": [
         "3ee3114bf708",
@@ -320,7 +320,7 @@
       ],
       "Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name": [
         "1156626fe859",
-        "2bf6daf419aa"
+        "7489f3477936"
       ],
       "Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant": [
         "589b549013ef",
@@ -430,7 +430,7 @@
         "a51d4b755566"
       ],
       "Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping": [
-        "b1e87b359735",
+        "91b2d779b3ed",
         "094b06e35b0e",
         "b1f1fb68fa5a"
       ]
@@ -596,7 +596,7 @@
     },
     "spec/browserJoin.md": {
       "@document": [
-        "7327d3c53ff8"
+        "1e04e2aeca82"
       ],
       "## Story: Open the join page from my agent's link": [
         "407c27503c80"
@@ -673,13 +673,13 @@
         "204dc9fc90d6",
         "4a699fb5182e"
       ],
-      "Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join": [
-        "e4e79ce86e54",
-        "bf10be8d7b93",
+      "Story: Confirm my details and join / A Career invitation stays in memory until the verified account agrees to join": [
+        "6bdc085200d0",
+        "4b19ca23b975",
         "3e691054a4fe"
       ],
       "Story: Confirm my details and join / Profile values never pass from one account to another": [
-        "b8c4b60138c2",
+        "36bd0d780adf",
         "15d7f311615b",
         "796c83c78765"
       ],
@@ -787,7 +787,7 @@
         "ccb0e7919107"
       ],
       "## Story: Keep a match between people of similar standing": [
-        "a184979cf2e2"
+        "1ca5b01b4df4"
       ],
       "Story: Keep a match between people of similar standing / The standing gap is measured from the intended offset": [
         "39805c586b19",
@@ -833,7 +833,7 @@
         "99224d4d494f"
       ],
       "Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers": [
-        "471e175326d4",
+        "e7a43f6b1ccf",
         "c522107e8ee7",
         "4c7acafbccca"
       ],
@@ -842,7 +842,7 @@
         "ee5b68b985b8"
       ],
       "Story: Search only where a pair can have a value / A pack class cap bounds the pack term of every partner the walk did not touch": [
-        "094a8a49dc1e",
+        "9266fcc9f961",
         "3ba528ca6051"
       ],
       "## Story: Keep the best candidates within a fixed number of pair checks": [
@@ -869,69 +869,240 @@
         "e10bf1b8d553"
       ]
     },
-    "spec/capitalLedger.md": {
+    "spec/careerCandidateSearch.md": {
       "@document": [
-        "f879cc77bf52"
+        "21bb5d7c7858"
       ],
-      "## Story: Count what I contributed once and preserve its history": [
-        "36b0cd56d457"
+      "## Story: Tell Career what work to look for": [
+        "c5af0d17dab4"
       ],
-      "Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it": [
-        "d1746b73a84b",
-        "8cacb8dad485"
+      "Story: Tell Career what work to look for / Only the current adult Career member can manage this search": [
+        "cc1cf1b4476b",
+        "fdb9c264aa08"
       ],
-      "Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes": [
-        "dc4aa921d551",
-        "0567c9c92421"
+      "Story: Tell Career what work to look for / Use the five-city hiring catalogue and the stated work terms": [
+        "e0b658da266b",
+        "42dd0a9fb957"
       ],
-      "Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source": [
-        "023dd72b08cd",
-        "f30e028641b2"
-      ],
-      "Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner": [
-        "bfc165d42808",
-        "d63ed17902de"
-      ],
-      "Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period": [
-        "a3f5491aebf1",
-        "1d3700430619"
-      ],
-      "Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time": [
-        "237844a6422e",
-        "fce8bdf507ef"
-      ],
-      "Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal": [
-        "cde11aa15d4b",
-        "3e566fe2e01e"
+      "Story: Tell Career what work to look for / Read back the whole draft and accept only its exact confirmation": [
+        "7abc21acaa83",
+        "b57237dee8ba"
       ]
     },
-    "spec/capitalLevers.md": {
+    "spec/careerCapacity.md": {
       "@document": [
-        "765608515942"
+        "9c7efc38f4eb"
       ],
-      "## Story: Use my past contributions without changing who can match with me": [
-        "f0f907fe6cbd"
+      "## Story: Reserve one opening for each candidate still in the hiring flow": [
+        "300f6644376f"
       ],
-      "Story: Use my past contributions without changing who can match with me / Effort uses four tiers": [
-        "22802fa0c6fc",
-        "da587315d05d"
+      "Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening": [
+        "023a993bd356",
+        "e8bdb576526d"
       ],
-      "Story: Use my past contributions without changing who can match with me / Vouch capacity stays within its configured limits": [
-        "12923aa03f14",
-        "7ae0cc508832"
+      "Story: Reserve one opening for each candidate still in the hiring flow / Record the time both sides accept a job introduction": [
+        "dcfd9cf38698",
+        "b47f7caa5834"
       ],
-      "Story: Use my past contributions without changing who can match with me / Vouch capacity counts only the vouches and stakes of its rolling period": [
-        "08823f4ccb12",
-        "72ece6cf3d0f"
+      "Story: Reserve one opening for each candidate still in the hiring flow / Interview feedback keeps the application's recorded answers": [
+        "015f300bf9b1",
+        "2cad966d334e"
       ],
-      "Story: Use my past contributions without changing who can match with me / Earned organizing reach reserves the extra slots for low exposure": [
-        "ddba821269c4",
-        "f7271f6a3d1b"
+      "Story: Reserve one opening for each candidate still in the hiring flow / The next slate stays within remaining openings": [
+        "f18577028f7f",
+        "37930ba567d2"
       ],
-      "Story: Use my past contributions without changing who can match with me / Capital never makes an incompatible candidate eligible": [
-        "fdf97558ac34",
-        "3c94eeab6f18",
-        "a73cdcec91b2"
+      "Story: Reserve one opening for each candidate still in the hiring flow / Trusted postings can use their opening slate": [
+        "135f01f7b700",
+        "b621f1a353d8",
+        "c65616aeb276"
+      ]
+    },
+    "spec/careerCofounder.md": {
+      "@document": [
+        "dfc548f95c51"
+      ],
+      "## Story: Meet another member who wants a cofounder": [
+        "48205a1415b7"
+      ],
+      "Story: Meet another member who wants a cofounder / Two eligible peers must share a home market or both opt in to remote matching": [
+        "a20facc3fa1f",
+        "747fee7683ff"
+      ]
+    },
+    "spec/memberAge.md": {
+      "@document": [
+        "a1d7a180e6b4"
+      ],
+      "## Story: Join at the eligible age": [
+        "a0c00034411f"
+      ],
+      "Story: Join at the eligible age / Age data outside the human range is unusable": [
+        "d018c1b9222c",
+        "9033ba7da1a3"
+      ],
+      "Story: Join at the eligible age / Joining requires a usable age of at least 13": [
+        "5b9d9ed8b494",
+        "c39adc344bb0",
+        "7e20bef47fb3"
+      ],
+      "## Story: Take part in adult matching": [
+        "4ee2f940883b"
+      ],
+      "Story: Take part in adult matching / Matching requires a usable age of at least 18": [
+        "835aef671558",
+        "b49ca11940d5",
+        "5ce71ae12e9d"
+      ],
+      "Story: Take part in adult matching / Commit a stated age before projecting it across apps": [
+        "77e8075e91af",
+        "b63c3a9cbbe1",
+        "5ce71ae12e9d"
+      ],
+      "Story: Take part in adult matching / Quoted age evidence does not change the sender": [
+        "0004b0c7acf6",
+        "c4ec5a5c752e"
+      ],
+      "Story: Take part in adult matching / Resume a confirmed refusal from the durable age": [
+        "63fe4c8325d9",
+        "303e62f24cfa",
+        "77952298c8b1"
+      ],
+      "Story: Take part in adult matching / A confirmed refusal applies before every app finishes cleanup": [
+        "4657390f93e7",
+        "e5b3f0de559d",
+        "77952298c8b1"
+      ],
+      "Story: Take part in adult matching / A near birthday gives an estimate for the present age": [
+        "5a01ccbf8ca9",
+        "e250f4b4bdf9",
+        "7c89a67a7dd8"
+      ],
+      "Story: Take part in adult matching / A half age needs age wording to confirm an under-13 refusal": [
+        "bc8962a085f1",
+        "eb3381a26d48",
+        "5ce71ae12e9d"
+      ],
+      "Story: Take part in adult matching / An older age cannot raise the effective age": [
+        "2b2c9f15150b",
+        "9714416e6acb"
+      ],
+      "## Story: Track age from a birth date": [
+        "e8692e5983e0"
+      ],
+      "Story: Track age from a birth date / A birth date gives an age on each day": [
+        "067282bc4ada",
+        "2eaa6d23b89d",
+        "7e20bef47fb3"
+      ],
+      "Story: Track age from a birth date / Each age statement is a range of possible birth dates": [
+        "f82695c2974b",
+        "4e118e4a2a3e",
+        "f899ccc761d9"
+      ],
+      "Story: Track age from a birth date / The youngest reading wins and an older claim never unlocks more": [
+        "2bd095685fff",
+        "0f70005e63e6",
+        "419143571566"
+      ],
+      "## Story: Move from private signup eligibility to adult access": [
+        "2f7ab87d5bbf"
+      ],
+      "Story: Move from private signup eligibility to adult access / A private signup date can end a birthday-only minor restriction": [
+        "4adda377c6cb",
+        "13aeb53b7dd5",
+        "6267e4795d27"
+      ]
+    },
+    "spec/qualityAndLeague.md": {
+      "@document": [
+        "363a77158cd6"
+      ],
+      "## Story: Curate member signal quality without penalizing terse high-status members": [
+        "a9dbab4e0ff4"
+      ],
+      "Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count": [
+        "1997b867cbe7",
+        "5b2eb6e1df03"
+      ],
+      "Story: Curate member signal quality without penalizing terse high-status members / Quarantined and probationary profiles do not receive reserved exposure-floor slots": [
+        "591390c5ea75",
+        "9e63064dd6d7",
+        "e1e2c757cf60"
+      ],
+      "## Story: Escalate repeat no-shows and late cancellations fairly across all apps": [
+        "9aa7fa369a5d"
+      ],
+      "Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances": [
+        "5a4f8977f2d7",
+        "5c5e8f56de49"
+      ],
+      "## Story: Throttle extractive network vampires and pitch-slappers without harming newcomers": [
+        "8fee78d0a3be"
+      ],
+      "Story: Throttle extractive network vampires and pitch-slappers without harming newcomers / Vampire tiers use rolling 90-day reciprocity, pitch signals, and distinct self-promotion reports": [
+        "430fe963b704",
+        "0c6ccdefccec"
+      ],
+      "## Story: Guard retaliatory reports while isolating confirmed boundary violators": [
+        "27ffcd6993d4"
+      ],
+      "Story: Guard retaliatory reports while isolating confirmed boundary violators / A reporter already on hold cannot unilaterally restrict matching on another member": [
+        "b8b41079de75",
+        "a15556ea242f"
+      ],
+      "## Story: Block wide adult league gaps unless verified bilateral value compensates": [
+        "289c588700a7"
+      ],
+      "Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check": [
+        "49f85fa40a4c",
+        "14b7cde64b26",
+        "e1e2c757cf60"
+      ]
+    },
+    "spec/careerGig.md": {
+      "@document": [
+        "ee397df0d69d"
+      ],
+      "## Story: Match verified adults to paid short-term gigs safely": [
+        "026b716b7f1e"
+      ],
+      "Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count": [
+        "f1fe29aefab2",
+        "a6c84d225a99"
+      ],
+      "Story: Match verified adults to paid short-term gigs safely / A gig window ends more than two hours in the future and spans at most fourteen days": [
+        "fb12a80d28c5",
+        "0db4145580c0"
+      ],
+      "Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust": [
+        "7fdddbc16c9b",
+        "037bc9a6823d",
+        "8805caa5597b"
+      ]
+    },
+    "spec/careerHireDispatch.md": {
+      "@document": [
+        "f934238b93f8"
+      ],
+      "## Story: Stay in charge of a Career job search": [
+        "ff8a7a7195da"
+      ],
+      "Story: Stay in charge of a Career job search / A review covers this candidate search and these posting terms": [
+        "6b6454e8f902",
+        "98e1d41abf2a"
+      ],
+      "Story: Stay in charge of a Career job search / An employer hears only after the candidate accepts": [
+        "ed93590b116d",
+        "b2167ea7620f"
+      ],
+      "Story: Stay in charge of a Career job search / A closed application keeps its recorded answers": [
+        "f497928b1c10",
+        "beb99c5225dd"
+      ],
+      "Story: Stay in charge of a Career job search / A manager answers one hiring question at a time": [
+        "fa4dd3e0c027",
+        "cfe840cec2dd"
       ]
     },
     "spec/carrierConsent.md": {
@@ -980,14 +1151,14 @@
     },
     "spec/channelTransport.md": {
       "@document": [
-        "a7d9fb767f27"
+        "b95d119e08ba"
       ],
       "## Story: Isolate brand sender pools across apps": [
-        "dd770b7bb806"
+        "773b582ac6ee"
       ],
       "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
         "0de640438d6d",
-        "c13bddf00980"
+        "e176b42367b9"
       ],
       "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
         "f43011c1c0ec"
@@ -1002,12 +1173,12 @@
       "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
         "cc68a7b26ea7",
         "05fe5f4bd988",
-        "820fd843aa92"
+        "5fa86b691731"
       ],
       "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
         "e84ed13faa79",
-        "cd6ab0c448f4",
-        "820fd843aa92"
+        "1e5ecb5ca053",
+        "5fa86b691731"
       ]
     },
     "spec/chatRetry.md": {
@@ -1166,24 +1337,24 @@
         "3199709554ba"
       ],
       "Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane": [
-        "d77fb5fedbfd",
-        "bb4c448718c0",
+        "be5e6bbadfb3",
+        "8aeb704eadd3",
         "4c7acafbccca"
       ],
       "Story: Peers meet as equals / Two members pair only on compatible sides of the same lane": [
         "9df83e4b7f46",
         "43a26913c42f",
-        "b6db7e3928ee"
+        "15850a304812"
       ],
       "Story: Peers meet as equals / Every lane keeps its rules and bounds in one table": [
-        "9d0b70965d75",
-        "6e1323810674",
-        "b6db7e3928ee"
+        "419579da1c28",
+        "1cc72a05dd9a",
+        "15850a304812"
       ],
       "Story: Peers meet as equals / Each lane weighs the four utility terms": [
-        "b0f879ec9813",
-        "6a5e9bac4cb7",
-        "b6db7e3928ee"
+        "1c50b19e8b49",
+        "f2b090bc06e5",
+        "15850a304812"
       ],
       "## Story: Two sides meet across a role": [
         "254ad442786c"
@@ -1191,38 +1362,38 @@
       "Story: Two sides meet across a role / The offering side sits above the seeking side by the lane's offset": [
         "af55e4d2d532",
         "0735318438ef",
-        "f2cbdf17a848"
+        "04b1a7c9e0c3"
       ],
       "Story: Two sides meet across a role / A lane pair value is the same from both sides": [
         "a96d49e9db3b",
         "19471100c901",
-        "05c795daa53b"
+        "2a44fd055160"
       ],
       "## Story: Each app offers its own lanes": [
         "46fba212438f"
       ],
       "Story: Each app offers its own lanes / Each app offers a fixed set of lanes": [
-        "268cf3c2faff",
-        "19ac2b6a167d",
-        "b6db7e3928ee"
+        "93f2c0252d5e",
+        "7bbe0eeb5f0c",
+        "15850a304812"
       ],
       "## Story: Friendship lanes offer teen introductions": [
         "8b6b2bf20ae4"
       ],
       "Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction": [
-        "77880d7cc861",
-        "ac1ce2ca28ab",
-        "036a197a3cc8"
+        "de39a8e6c3ef",
+        "86fc3d5a397e",
+        "adaf7d31dac6"
       ],
       "Story: Friendship lanes offer teen introductions / A teen is never in a date, work or exchange lane": [
-        "106dad9aaeb9",
-        "2ec6af2833c4",
-        "b094fed78f58"
+        "71641cff24d3",
+        "46fe54c47243",
+        "d5d9a4e15a48"
       ],
       "Story: Friendship lanes offer teen introductions / Only a known friendship generator makes a teen item": [
-        "e6d035717b1c",
-        "aebf839f9456",
-        "b094fed78f58"
+        "73384e55e2c6",
+        "a71c7d110ed8",
+        "d5d9a4e15a48"
       ]
     },
     "spec/standingIntent.md": {
@@ -1263,12 +1434,12 @@
         "6d792efa3769"
       ],
       "## Story: Keep looking for a cofounder": [
-        "5838f54663de"
+        "008cdb2950d3"
       ],
       "Story: Keep looking for a cofounder / Save only the current member's own affirmative goal": [
-        "e2d4e75bbf66",
+        "de44e6e609b7",
         "7e87514ecd5d",
-        "036a197a3cc8"
+        "adaf7d31dac6"
       ],
       "Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal": [
         "9964651e6cad",
@@ -1280,20 +1451,20 @@
       ],
       "Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders": [
         "fef56f2398aa",
-        "977b77932c76"
+        "fb44b16889d2"
       ]
     },
     "spec/cofounderDispatch.md": {
       "@document": [
-        "0a8d795722a4"
+        "9e427138a293"
       ],
       "## Story: Both peers still want a cofounder": [
         "0392fc0f5094"
       ],
       "Story: Both peers still want a cofounder / Exact current consent belongs to the same app": [
         "c3098d0c7fae",
-        "45e8583a090b",
-        "cde775792e76"
+        "5a9295f01339",
+        "da49f3ffb47d"
       ],
       "Story: Both peers still want a cofounder / A review, probe and reveal require both exact intents": [
         "5e4329dda3d2",
@@ -1347,83 +1518,83 @@
         "0104578008dd"
       ],
       "Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date": [
-        "49e6b506d64b",
-        "a898b9be2341"
+        "ff80dca6d784",
+        "1c96f1cd7a2e"
       ],
       "Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app": [
-        "c64e578fc7e7",
-        "e875d7a5d26b",
-        "ec55b77a94bc"
+        "d41db2500136",
+        "0ffe58361547",
+        "8bcf46e1cd36"
       ],
       "Story: Use my app's connector from my agent / The member tools name the site where the person signs in": [
-        "734846e1213a",
+        "48b595e83e60",
         "20a34eb2d232",
-        "0556cda5956f"
+        "d0c4b45a2587"
       ],
       "Story: Use my app's connector from my agent / Public tools need no sign-in, and member tools need the person's own grant": [
         "7658c4d3aee2",
         "104a735d6a9d",
-        "ec55b77a94bc"
+        "8bcf46e1cd36"
       ],
       "Story: Use my app's connector from my agent / The member status decides which member tool can act": [
         "85672c0c6a6b",
         "97b2a8aa73f2",
-        "ec55b77a94bc"
+        "8bcf46e1cd36"
       ],
       "Story: Use my app's connector from my agent / A connection binds to one host on one surface, and the person connects it in the browser": [
         "5eb9c25a1be9",
-        "14672a812e32",
-        "5599c3df0570"
+        "bffe4958eb14",
+        "093f66ce1124"
       ],
       "Story: Use my app's connector from my agent / A grant that no longer belongs to the phone's person ends the connection": [
         "b0801439f632",
         "4854cee2fca2",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / Check status shows only the person's own status in this one app": [
         "346f6e3e4be6",
         "8b6958cb81ad",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / Get context returns status and updates without bypassing profile read consent": [
         "d067154ae01c",
         "553a0da20c09",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / Read saved profile fields only for this app's active member": [
         "b1425c6d69a5",
         "52c67877037d",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / The agent can list the person's standing things and pause or resume one, but never close one": [
         "8220525b39c8",
         "f5ca59762cd5",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / The agent sees the person's photo list and asks to send a photo, but never sees a photo and never confirms a send": [
         "40f7dab87d84",
-        "e72df23e0736",
-        "b991d76e6530"
+        "0247f64b8d7f",
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / The agent sends an approved profile once, only for a live member, within the daily limit": [
         "5a88fac9832c",
         "6c5261c9cd99",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / Structured availability, red-line and domain tools save preferences for a live member within the daily limit": [
-        "616eb7bca8f8",
+        "e1f90f1cc058",
         "f848f93fc4a6",
-        "2ce3e290d2b2"
+        "c4468c4ef979"
       ],
       "Story: Use my app's connector from my agent / A Join draft holds only an approved first name, optional home city and optional domains, once per grant": [
         "ba714046089a",
         "0e43ba4185bb",
-        "2ce3e290d2b2"
+        "c4468c4ef979"
       ],
       "Story: Use my app's connector from my agent / Reading updates shows the person's own new updates and marks them seen": [
         "42f7341cd93f",
         "7328a8618cb3",
-        "b991d76e6530"
+        "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / A reader who cannot be matched never reads an update about another member": [
         "3c9cbd726ed7",
@@ -1441,12 +1612,19 @@
       "Story: Use my app's connector from my agent / A connection can reach every tool result": [
         "8747849d6943",
         "a64b05cdbc74",
-        "b991d76e6530"
+        "3f9272a06083"
       ]
     },
     "spec/consoleMemberView.md": {
       "@document": [
         "ea46490e536c"
+      ],
+      "## Story: Record a staff age check": [
+        "74b24616b71c"
+      ],
+      "Story: Record a staff age check / Record a result only on the current member and version": [
+        "3d99dbad7f80",
+        "5029ea24d6c6"
       ],
       "## Story: Read details for the current subject": [
         "bff9c3e38fd5"
@@ -1471,10 +1649,10 @@
         "98bcc5cd2577",
         "ad03956a3ead"
       ],
-      "## Story: Open Slop photos for a verified adult": [
+      "## Story: Open Love photos for a verified adult": [
         "57a23a86ba34"
       ],
-      "Story: Open Slop photos for a verified adult / Photo access requires the current member and staff permission": [
+      "Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission": [
         "003b4bcfa873",
         "3edf3dcd18a1"
       ]
@@ -1562,90 +1740,6 @@
         "32813669d231"
       ]
     },
-    "spec/memberAge.md": {
-      "@document": [
-        "a1d7a180e6b4"
-      ],
-      "## Story: Join at the eligible age": [
-        "a0c00034411f"
-      ],
-      "Story: Join at the eligible age / Age data outside the human range is unusable": [
-        "d018c1b9222c",
-        "9033ba7da1a3"
-      ],
-      "Story: Join at the eligible age / Joining requires a usable age of at least 13": [
-        "5b9d9ed8b494",
-        "c39adc344bb0",
-        "7e20bef47fb3"
-      ],
-      "## Story: Take part in adult matching": [
-        "4ee2f940883b"
-      ],
-      "Story: Take part in adult matching / Matching requires a usable age of at least 18": [
-        "59f0801d8d6b",
-        "b49ca11940d5",
-        "5ce71ae12e9d"
-      ],
-      "Story: Take part in adult matching / Commit a stated age before projecting it across apps": [
-        "77e8075e91af",
-        "b63c3a9cbbe1",
-        "5ce71ae12e9d"
-      ],
-      "Story: Take part in adult matching / Quoted age evidence does not change the sender": [
-        "0004b0c7acf6",
-        "c4ec5a5c752e"
-      ],
-      "Story: Take part in adult matching / Resume a confirmed refusal from the durable age": [
-        "63fe4c8325d9",
-        "303e62f24cfa",
-        "77952298c8b1"
-      ],
-      "Story: Take part in adult matching / A confirmed refusal applies before every app finishes cleanup": [
-        "4657390f93e7",
-        "e5b3f0de559d",
-        "77952298c8b1"
-      ],
-      "Story: Take part in adult matching / A near birthday gives an estimate for the present age": [
-        "cec79f26dd12",
-        "e250f4b4bdf9",
-        "7c89a67a7dd8"
-      ],
-      "Story: Take part in adult matching / A half age needs age wording to confirm an under-13 refusal": [
-        "bc8962a085f1",
-        "eb3381a26d48",
-        "5ce71ae12e9d"
-      ],
-      "Story: Take part in adult matching / An older age cannot raise the effective age": [
-        "2b2c9f15150b",
-        "9714416e6acb"
-      ],
-      "## Story: Track age from a birth date": [
-        "e8692e5983e0"
-      ],
-      "Story: Track age from a birth date / A birth date gives an age on each day": [
-        "067282bc4ada",
-        "2eaa6d23b89d",
-        "7e20bef47fb3"
-      ],
-      "Story: Track age from a birth date / Each age statement is a range of possible birth dates": [
-        "f82695c2974b",
-        "4e118e4a2a3e",
-        "f899ccc761d9"
-      ],
-      "Story: Track age from a birth date / The youngest reading wins and an older claim never unlocks more": [
-        "2bd095685fff",
-        "0f70005e63e6",
-        "419143571566"
-      ],
-      "## Story: Move from private signup eligibility to adult access": [
-        "2f7ab87d5bbf"
-      ],
-      "Story: Move from private signup eligibility to adult access / A private signup date can end a birthday-only minor restriction": [
-        "4adda377c6cb",
-        "13aeb53b7dd5",
-        "6267e4795d27"
-      ]
-    },
     "spec/friendIntroAge.md": {
       "@document": [
         "aac41b98abc0"
@@ -1663,17 +1757,17 @@
         "2323d9f00ae5"
       ],
       "Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction": [
-        "68326fc7086e",
-        "409a130c1a7d",
+        "c31b723e8788",
+        "5b26c61b7623",
         "3597f5350b25"
       ],
-      "Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help": [
-        "cd968d6dc91c",
-        "96f13c28ee6c",
-        "2a174c8935ae"
+      "Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass": [
+        "0e499fc637eb",
+        "97e35fbe88c3",
+        "e6a7d16de060"
       ],
       "Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule": [
-        "8356f31a691f",
+        "f025f28482fd",
         "c53890749e28",
         "4ed7a8719102"
       ],
@@ -1802,7 +1896,7 @@
         "a156aa24948a"
       ],
       "Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date": [
-        "e19d65b74928",
+        "dbec934646fe",
         "21cf0aa0868a",
         "4e7e20ada768"
       ],
@@ -1817,7 +1911,7 @@
     },
     "spec/consoleWorkspace.md": {
       "@document": [
-        "b00d1e9da9c6"
+        "72640eb46395"
       ],
       "## Story: Work only in the panels my role and mode allow": [
         "2d935c034ccc"
@@ -2051,252 +2145,6 @@
         "c20b71cb75bd"
       ]
     },
-    "spec/contributionHistory.md": {
-      "@document": [
-        "b4ba193f92c1"
-      ],
-      "## Story: Read what I contributed": [
-        "22ee2836a94f"
-      ],
-      "Story: Read what I contributed / Read the current member's history in the app that owns it": [
-        "762e6413505b",
-        "df58dc4fe468",
-        "7c89a67a7dd8"
-      ],
-      "Story: Read what I contributed / Show verified acts a page at a time": [
-        "4fa4f0fd660f",
-        "eb605e40b93a"
-      ]
-    },
-    "spec/corpComputePool.md": {
-      "@document": [
-        "6dd7d25912bc"
-      ],
-      "## Story: Assign clean compute work batches only on TOS-compliant tiers": [
-        "a52051e3c745"
-      ],
-      "Story: Assign clean compute work batches only on TOS-compliant tiers / Consumer-subscription OAuth pooling is rejected and only four compliant tiers are admitted": [
-        "fed5fcee1b82",
-        "c6220cd68a77",
-        "7c89a67a7dd8"
-      ],
-      "Story: Assign clean compute work batches only on TOS-compliant tiers / Verification proof is required before compute batch payout": [
-        "d54d579410c5",
-        "a5ccb8ae1d0e",
-        "71b7866db958"
-      ]
-    },
-    "spec/corpDemandExchange.md": {
-      "@document": [
-        "179eea2fe302"
-      ],
-      "## Story: Gate offers on bid-blind organic utility, protect the 10% holdout cohort, and exclude minors completely": [
-        "87b47cf8c0f8"
-      ],
-      "Story: Gate offers on bid-blind organic utility, protect the 10% holdout cohort, and exclude minors completely / Stage 1 organic admission is bid-blind at utility >= 78 for adults only, and 10% holdout members never receive commercial Stage-2 fills": [
-        "079bcd3b150d",
-        "d0c6fa19b68b",
-        "7c89a67a7dd8"
-      ],
-      "## Story: Calibrate simulated response against actual outcomes and auto-quarantine poor merchants": [
-        "39026d9fbd9f"
-      ],
-      "Story: Calibrate simulated response against actual outcomes and auto-quarantine poor merchants / Poor satisfaction or excessive disputes trigger automatic merchant quarantine": [
-        "a1ef3c87cc9c",
-        "1f1692dc23fc",
-        "24b18d8cde59"
-      ],
-      "## Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability": [
-        "01a3093f1994"
-      ],
-      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties": [
-        "2a2f6940b78a",
-        "4c9eb3dc5da2"
-      ],
-      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails": [
-        "61abb6a66aaf",
-        "fa2e42c6651d",
-        "58984198c64d"
-      ],
-      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error": [
-        "bd8cfa6c6034",
-        "2bdeb1b70394",
-        "aa9286ff9477"
-      ]
-    },
-    "spec/corpHiringCompliance.md": {
-      "@document": [
-        "97024a0c5dad"
-      ],
-      "## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards": [
-        "a1273209017e"
-      ],
-      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited": [
-        "ed22d8dc536c",
-        "ff60d40bb630"
-      ],
-      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / NYC LL 144 and CO SB 24-205 enforce 10-business-day candidate notice, human-review opt-out, and 18+ adult-only admission": [
-        "fe3d5d2eb0b6",
-        "2ff4c59cc501",
-        "c45c59178924"
-      ]
-    },
-    "spec/corpMissions.md": {
-      "@document": [
-        "7407a6306975"
-      ],
-      "## Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay": [
-        "fd42b3fb77c5"
-      ],
-      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, outcome-only proof, FTC Part 465 compliance, CA AB 5, USD rail, and lifetime caps": [
-        "f9968678a8c1",
-        "4dd3756e07f3",
-        "7c89a67a7dd8"
-      ],
-      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers after outcome verification, W-9 clearance, and NYLL 191-d SLA": [
-        "e66d1313846f",
-        "3204b3897287",
-        "80597b653452"
-      ]
-    },
-    "spec/corpModelFlywheel.md": {
-      "@document": [
-        "5852bd1cdd3a"
-      ],
-      "## Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release": [
-        "32ed7b0e7782"
-      ],
-      "Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200": [
-        "26ca127fd77a",
-        "7460d1a81db7",
-        "7c89a67a7dd8"
-      ],
-      "## Story: Gate model self-hosting on >60,000 MAU and >=$25,000/mo API spend while locking the minor-safety judge to frontier models": [
-        "6247274d4e5f"
-      ],
-      "Story: Gate model self-hosting on >60,000 MAU and >=$25,000/mo API spend while locking the minor-safety judge to frontier models / Self-hosting requires strictly >60,000 MAU and >=2,500,000 cents monthly API spend, and minor-safety review stays on frontier models": [
-        "ed66916a60f6",
-        "5029ad5e8603",
-        "c54699fa9f6b"
-      ],
-      "## Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation": [
-        "64bdd379ff04"
-      ],
-      "Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation / Model checkpoints require Apache-2.0 or MIT license, safetensors format, SHA-256 and Sigstore provenance, and a CA AB 2013 manifest": [
-        "cc53fa57bd75",
-        "d62b9e07df71",
-        "c54699fa9f6b"
-      ],
-      "Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation / Shadow soak runs for at least 72 hours with zero safety or LeakGuard regressions before graduating adult traffic only": [
-        "197b692a7dd5",
-        "ec563213fd9c",
-        "1d7701a7d767"
-      ]
-    },
-    "spec/corpSelfEvolution.md": {
-      "@document": [
-        "b89fda631cfd"
-      ],
-      "## Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval": [
-        "936609c1e9c2"
-      ],
-      "Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval / Demand clustering requires k >= 25 unique adults, zero minor or PII signals, prompt-injection fencing, and Tier 0/1/2 classification": [
-        "d6edf00ce15b",
-        "2f5746575a9d"
-      ],
-      "## Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback": [
-        "04148f3ae19c"
-      ],
-      "Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback / All 4 mandatory gates, 3-window hysteresis rollback, bountied adult human QA, and zero unsupervised auto-merge govern production graduation": [
-        "ec92c61484d8",
-        "d5c65bd2319e",
-        "d670ef1c40ee"
-      ]
-    },
-    "spec/corpSponsorship.md": {
-      "@document": [
-        "c5bfca9483a4"
-      ],
-      "## Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships": [
-        "bf574a3758cc"
-      ],
-      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Sponsorship proposals enforce k >= 25 anonymity, zero pay-to-rank, zero PII, and venue age compliance": [
-        "4531e0e60f95",
-        "6718692abe9a"
-      ],
-      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Activation requires a verified non-expired CGL and Host Liquor COI, and attendee lead sharing is off by default and adult-only": [
-        "db56e66df81b",
-        "e0fd4ac568a0",
-        "0886d7d6aa53"
-      ],
-      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount with 42% direct event COGS after proof": [
-        "7bdfe9ca318d",
-        "18bb8bfd3e20",
-        "e164178d7683"
-      ]
-    },
-    "spec/corpTreasury.md": {
-      "@document": [
-        "ec2e1db9e0bb"
-      ],
-      "## Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first": [
-        "992e65b90f1f"
-      ],
-      "Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first": [
-        "395caa9e6c10",
-        "2bbf1fb35de8"
-      ],
-      "## Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance": [
-        "303f58ac0bd7"
-      ],
-      "Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance / Pool issuance and Digital Member Assembly enforce 50/50 balance, vote caps, and adult-only ownership": [
-        "2cd131dfb4b2",
-        "3968dc9dfd83",
-        "f2b0009d26ad"
-      ],
-      "## Story: Sequence securities offerings under SEC Rule 152": [
-        "b806cbcac8f1"
-      ],
-      "Story: Sequence securities offerings under SEC Rule 152 / Rule 152 sequence lock forbids concurrent offerings across 506(b), 506(c), Reg CF, and Reg A+": [
-        "45e8db765519",
-        "dab6cbaf050e",
-        "0811f12c2d74"
-      ],
-      "## Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle": [
-        "64787a63cf3e"
-      ],
-      "Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review": [
-        "7d729f6d98bd",
-        "44be2d5d33e9",
-        "0811f12c2d74"
-      ]
-    },
-    "spec/corpVideoOutreach.md": {
-      "@document": [
-        "b166e19224d1"
-      ],
-      "## Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates": [
-        "b5b241b309d8"
-      ],
-      "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates / Scheduling enforces adult B2B, sponsor, or opt-in consent, bars AI 506(b) outreach, and requires 506(c) accreditation": [
-        "b4c000ab4db0",
-        "fb8945a152f9",
-        "7c89a67a7dd8"
-      ],
-      "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates / Investor data-room copilot is strictly read-only over explicit approved documents and obeys 506(b) and 506(c) rules": [
-        "1dc266789cc8",
-        "075667ad85f8",
-        "27919d8e89c8"
-      ],
-      "## Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, attach C2PA provenance, gate recording pre-buffer on two-party consent, and cap call spend": [
-        "32775a4f58a3"
-      ],
-      "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, attach C2PA provenance, gate recording pre-buffer on two-party consent, and cap call spend / Call connection requires verified upfront AI disclosure and C2PA provenance, recording buffer requires two-party consent, and spend stays within ceiling": [
-        "2e8e40654275",
-        "5b6cf3b635f9",
-        "27919d8e89c8"
-      ]
-    },
     "spec/costLedger.md": {
       "@document": [
         "0e7e30edb025"
@@ -2450,87 +2298,6 @@
         "4fedb9003eb1"
       ]
     },
-    "spec/datePackValue.md": {
-      "@document": [
-        "79573ab6cc74"
-      ],
-      "## Story: Value a first date from stated answers": [
-        "7e47a927755c"
-      ],
-      "Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table": [
-        "2e5be891f8d9",
-        "06b61c6dd19a"
-      ],
-      "Story: Value a first date from stated answers / A partner's answer that is often a dealbreaker counts when the seeker stated no dealbreakers": [
-        "3c5139d97dd6",
-        "6ca76fc5eea0",
-        "a668c71358f5"
-      ],
-      "Story: Value a first date from stated answers / Shared interests, the planned activity, logistics and body type give factors from fixed tables": [
-        "ce9437561449",
-        "a2680fc58e70"
-      ],
-      "Story: Value a first date from stated answers / A measured factor counts only up to the seeker's ceiling": [
-        "e40e6b710337",
-        "47640b83826f",
-        "a668c71358f5"
-      ],
-      "Story: Value a first date from stated answers / The factors multiply in a fixed order with a fixed rounding rule": [
-        "148520eaa80f",
-        "23093193cba0",
-        "a668c71358f5"
-      ],
-      "Story: Value a first date from stated answers / The directed pack value is the product of the factors of one pair": [
-        "538d52dfb9f1",
-        "aef4398c97be",
-        "96789b8cb47c"
-      ],
-      "## Story: Skip partners whose pack value cannot reach the floor": [
-        "9672a1b4252f"
-      ],
-      "Story: Skip partners whose pack value cannot reach the floor / The pair bound needs only the cheap pair inputs and is at least the pack value": [
-        "97a68ee3c5de",
-        "5d3fb0380090",
-        "fca239495305"
-      ],
-      "Story: Skip partners whose pack value cannot reach the floor / A partner class has a cap that is at least the pair bound of every partner in it": [
-        "b2557dc983bc",
-        "dd808d3344ca",
-        "a86a84f2b233"
-      ]
-    },
-    "spec/datingRadius.md": {
-      "@document": [
-        "72c67253f248"
-      ],
-      "## Story: Find a date within both travel limits": [
-        "9cf7ecfd8224"
-      ],
-      "Story: Find a date within both travel limits / A meeting market must be available to both members": [
-        "b15569aba76b",
-        "b401f003b584"
-      ],
-      "Story: Find a date within both travel limits / The distance and margin must fit both members' limits": [
-        "2f356f5c4294",
-        "65c578dd0870"
-      ],
-      "Story: Find a date within both travel limits / Both members' current dating limits apply until reveal": [
-        "ef4d1c24551b",
-        "5d74d0780d41"
-      ],
-      "Story: Find a date within both travel limits / Date planning uses the matched members' canonical profiles": [
-        "cf80330749c2",
-        "d2a04035069d"
-      ],
-      "Story: Find a date within both travel limits / A mutual named introduction stays in first-date history": [
-        "f4d2a24dec5e",
-        "3028b23016e0"
-      ],
-      "Story: Find a date within both travel limits / Only encounter-backed blocks inform a member review": [
-        "826cf9d1f38d",
-        "51d3b09f6ba9"
-      ]
-    },
     "spec/edgeProjection.md": {
       "@document": [
         "1c8df6cb0ab4"
@@ -2644,7 +2411,7 @@
         "9724ae412cf3"
       ],
       "Story: Book and conclude a proposal that comes together / Closing an underfilled proposal releases the members who accepted": [
-        "e6a1381205af",
+        "ec4e2722124e",
         "0623f8ead781",
         "9724ae412cf3"
       ],
@@ -2687,13 +2454,17 @@
         "ef63ccc41057"
       ],
       "Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe": [
-        "59d6a2d67960",
-        "b53c84fbf9c9",
+        "4570b4ef964d",
+        "b4184e1fb951",
         "ef63ccc41057"
       ],
-      "Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question": [
-        "5146e68e68df",
-        "7abf91015c3d"
+      "Story: Hear about one reviewed opportunity at a time / A threaded reply stays with the invitation it answers": [
+        "5431eb83f18a",
+        "4e1da85d1c38"
+      ],
+      "Story: Hear about one reviewed opportunity at a time / A Love answer follows acceptance of the exact question": [
+        "663287b1c3a5",
+        "b6dd87c3c76b"
       ],
       "Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members": [
         "706025e40914",
@@ -2730,7 +2501,7 @@
     },
     "spec/engineAsks.md": {
       "@document": [
-        "e7ab162dc403"
+        "351e84328324"
       ],
       "## Story: Ask for the information needed to find a match": [
         "37798aa1d926"
@@ -2739,17 +2510,17 @@
         "a216505f0588",
         "c535d070f12c"
       ],
-      "Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones": [
+      "Story: Ask for the information needed to find a match / Love finishes required questions before proposing optional ones": [
         "55be6fd9716c",
-        "66655ea829b1"
+        "7a3d4244367a"
       ],
-      "Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility": [
+      "Story: Ask for the information needed to find a match / Love can offer a wider radius or ask about compatibility": [
         "290fbe24cf02",
         "48e5ce81ce7c"
       ],
       "Story: Ask for the information needed to find a match / Leave room for a date when more than one optional question is due": [
         "5e25a3ce8a84",
-        "3d2f5542f1a8"
+        "03a2031db122"
       ],
       "Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn": [
         "d3be45a462d3",
@@ -2857,19 +2628,19 @@
     },
     "spec/externalFallback.md": {
       "@document": [
-        "20273a15053a"
+        "7a8c7556e1de"
       ],
       "## Story: Keep cold-start members engaged without leaking privacy or exposing minors": [
         "74159e0fb784"
       ],
       "Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets": [
         "8424ce5e1ca0",
-        "7999f049f4e7"
+        "7bcd747fc476"
       ],
-      "Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items": [
-        "26a0e531f93e",
-        "1459ddbe92fc",
-        "8d82e296e4a8"
+      "Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Career never reads dating items": [
+        "7b5af18c4399",
+        "0e598c815993",
+        "9f1911a49920"
       ]
     },
     "spec/externalMatchmaker.md": {
@@ -2880,8 +2651,8 @@
         "0b24dff8d79f"
       ],
       "Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona": [
-        "91cae718899e",
-        "21b6cbc89a73"
+        "a759b2bbf295",
+        "37594957d281"
       ],
       "Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply": [
         "e1012b9307c2",
@@ -2893,67 +2664,67 @@
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL": [
         "41ec12d31fe4",
         "a79ad8de092a",
-        "2655b434f30e"
+        "ca543f53dcde"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval": [
         "1cb82d64316d",
         "60373328ee7d",
-        "2655b434f30e"
+        "ca543f53dcde"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry": [
         "7451487501b7",
         "ece8d769ddad",
-        "2655b434f30e"
+        "ca543f53dcde"
       ],
       "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup": [
         "fc48823c703f",
         "cd725334458d"
       ],
-      "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon`": [
-        "83a375f8a85f",
-        "5780bce28a7a",
-        "2655b434f30e"
+      "Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `love` and block `career`": [
+        "6d9387a48d85",
+        "eb84ec80aeae",
+        "ca543f53dcde"
       ]
     },
-    "spec/friendsPlanningSeats.md": {
+    "spec/friendshipPlanningSeats.md": {
       "@document": [
-        "c520530961f5"
+        "17726456bfcc"
       ],
       "## Story: Use a seat only for a plan it can serve": [
-        "12a1f62b8cfa"
+        "accce53a6352"
       ],
       "Story: Use a seat only for a plan it can serve / Check the final format and meeting availability": [
         "e9d7d06fd06d",
-        "31cd77dce603"
+        "a09bfc562347"
       ]
     },
-    "spec/friendsPlanTimeChoice.md": {
+    "spec/friendshipPlanTimeChoice.md": {
       "@document": [
-        "dae9e39619ae"
+        "61c225dbdd0a"
       ],
       "## Story: Choose a time privately with my activity partner": [
         "ac6bc57c8dab"
       ],
       "Story: Choose a time privately with my activity partner / Review fixes the available windows": [
         "4b7c2e06da90",
-        "e3dc6d7198e1"
+        "8f5c398cf77f"
       ],
       "Story: Choose a time privately with my activity partner / Only explicit picks from the delivered invitation count": [
-        "d2362901ccb6",
-        "e252ee6cd128"
+        "79d456bb9a9c",
+        "54af9e98b6e1"
       ],
       "Story: Choose a time privately with my activity partner / Book the earliest current window both chose": [
         "1a2adf3c700a",
-        "3997fe982712",
-        "8d33c109f88f"
+        "e4c26e46ed68",
+        "b6c3a72ce193"
       ]
     },
-    "spec/friendsWeek.md": {
+    "spec/friendshipWeek.md": {
       "@document": [
-        "cf68fd679f49"
+        "3579cdcd934f"
       ],
       "## Story: Find time with familiar people or meet someone nearby": [
-        "6546c03039a6"
+        "45c8c87c45d5"
       ],
       "Story: Find time with familiar people or meet someone nearby / A split table still belongs to one invitation in the simulator report": [
         "05f82e9b5dee",
@@ -2961,21 +2732,21 @@
       ],
       "Story: Find time with familiar people or meet someone nearby / Crew sessions, offers, repeats, new plans, and partners run in order": [
         "e72074aa5dda",
-        "c0cafd3d97f2"
+        "94ed77904493"
       ],
       "Story: Find time with familiar people or meet someone nearby / Recurring plans reserve places for later passes": [
         "06ac2b9b3e35",
-        "db7312e3d8c5",
-        "bb3c74658843"
+        "b0ee402eeb6c",
+        "4afee9da84f2"
       ],
-      "Story: Find time with familiar people or meet someone nearby / A Friends repeat uses its own completed table and a fresh review": [
-        "288452e72c12",
-        "24c707eefee6"
+      "Story: Find time with familiar people or meet someone nearby / A Friendship repeat uses its own completed table and a fresh review": [
+        "1b77e8ca0ca3",
+        "f194446b8586"
       ],
       "Story: Find time with familiar people or meet someone nearby / New plans reserve each invitee once": [
         "110de4feab01",
-        "6f93fc831848",
-        "fe63646cc432"
+        "8fd1e9def618",
+        "8177c2e2301d"
       ],
       "Story: Find time with familiar people or meet someone nearby / A standby has no initial invitation and holds one bench place": [
         "b001845e909d",
@@ -2987,11 +2758,11 @@
       ],
       "Story: Find time with familiar people or meet someone nearby / Activity partner reservations use a separate per-member allowance": [
         "be782dcca8c3",
-        "b0ddb571d858",
-        "bb3c74658843"
+        "4a2810fa3df4",
+        "4afee9da84f2"
       ],
       "Story: Find time with familiar people or meet someone nearby / The simulator counts contact after a visible concern": [
-        "17b016ceeae5",
+        "3804b5419f29",
         "75d45cb64aa4"
       ]
     },
@@ -3067,7 +2838,7 @@
         "f1a8513a2758"
       ],
       "## Story: Grow circles that fit and keep crews together": [
-        "b63d8a3d5134"
+        "a4d180a13232"
       ],
       "Story: Grow circles that fit and keep crews together / An earlier circle is tried before new triangles": [
         "ba984f9a576a",
@@ -3141,19 +2912,19 @@
         "920d57d889b7"
       ],
       "Story: Do one step from a link / Each step page is on the sites that can do the step": [
-        "fcff640e1ade",
-        "3e8473866f81",
-        "8f579f74bb62"
+        "353ac15b7a5c",
+        "07c270824889",
+        "4d33de4a94a2"
       ],
       "Story: Do one step from a link / A photo link page names its own purpose in each call": [
         "344fc9166474",
         "4e4286368aed",
-        "22f011c851d5"
+        "0c26f10c5b70"
       ],
       "Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in": [
         "689428ece5c7",
-        "505257340462",
-        "22f011c851d5"
+        "3b2fe2c73495",
+        "0c26f10c5b70"
       ],
       "Story: Do one step from a link / A step page shows one shared notice above the step": [
         "d959c6e3b48c",
@@ -3368,15 +3139,15 @@
       "## Story: Take the signup prompt to my agent": [
         "c7d19ca84f38"
       ],
-      "Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it": [
-        "33a132e4561d",
-        "7ff7961a842a",
-        "8f579f74bb62"
+      "Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and write the person's profile": [
+        "812f6e9d3acd",
+        "00429fcd7b2b",
+        "4d33de4a94a2"
       ],
       "Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it": [
         "6dc57294db5f",
-        "a37fca2f427e",
-        "277a8750673a"
+        "c0053b0b8ca6",
+        "e35febe074a7"
       ],
       "Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs": [
         "bfd72183d551",
@@ -3402,8 +3173,8 @@
       ],
       "Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses": [
         "11caa566902d",
-        "80eb118762bf",
-        "a77ce84cbd60"
+        "5fcf8c2657b9",
+        "89b20164bf92"
       ],
       "Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script": [
         "52e434409970",
@@ -3419,9 +3190,9 @@
         "19e58dea7b8d"
       ],
       "Story: Start in Messages instead / The Messages entry writes `join <keyword>` to the shared line": [
-        "44144322e31a",
+        "a110e596d38c",
         "fc2dfa830449",
-        "8f579f74bb62"
+        "4d33de4a94a2"
       ],
       "Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number": [
         "14a01476e0a9",
@@ -3437,14 +3208,14 @@
         "a0c72a7a5b47"
       ],
       "Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links": [
-        "bed1e801a05e",
+        "2794cc137f61",
         "7948bb704e62",
         "57659fb5fe8d"
       ]
     },
     "spec/lanesPage.md": {
       "@document": [
-        "24d3bfc87d25"
+        "7b6db2f88d8c"
       ],
       "## Story: Manage my relationship lanes from a link": [
         "78809a106484"
@@ -3460,7 +3231,7 @@
         "b73e2072ca6f"
       ],
       "Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision": [
-        "f62d59665868",
+        "cc05e76c4c16",
         "aa187c4f04e7",
         "6070091f20a6"
       ],
@@ -3475,7 +3246,7 @@
     },
     "spec/lineRouting.md": {
       "@document": [
-        "10bd0560dd69"
+        "b46bfbe6476d"
       ],
       "## Story: Keep carrier commands, bans and age ahead of every other reading": [
         "654aecd5c3a5"
@@ -3495,7 +3266,7 @@
         "d5dc580716ed"
       ],
       "Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow": [
-        "6519f778735b",
+        "a16a5ac7e3a9",
         "2282cf280499",
         "35ed51293386"
       ],
@@ -3507,8 +3278,8 @@
         "6bf66e5f64dd"
       ],
       "Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with \"all of them\"": [
-        "438d5f6ac70e",
-        "872f75e74a68"
+        "9e94e8b74820",
+        "47feb9fa62fb"
       ],
       "## Story: Report a person in the app where I met them": [
         "ed5cdf3d7285"
@@ -3516,52 +3287,6 @@
       "Story: Report a person in the app where I met them / A block, a report and the answer to \"Who do you mean?\" go to the app where they belong": [
         "9f36b34b699f",
         "d7cf9e9a5efa"
-      ]
-    },
-    "spec/qualityAndLeague.md": {
-      "@document": [
-        "363a77158cd6"
-      ],
-      "## Story: Curate member signal quality without penalizing terse high-status members": [
-        "a9dbab4e0ff4"
-      ],
-      "Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count": [
-        "1997b867cbe7",
-        "5b2eb6e1df03"
-      ],
-      "Story: Curate member signal quality without penalizing terse high-status members / Quarantined and probationary profiles do not receive reserved exposure-floor slots": [
-        "591390c5ea75",
-        "9e63064dd6d7",
-        "e1e2c757cf60"
-      ],
-      "## Story: Escalate repeat no-shows and late cancellations fairly across all apps": [
-        "9aa7fa369a5d"
-      ],
-      "Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances": [
-        "5a4f8977f2d7",
-        "5c5e8f56de49"
-      ],
-      "## Story: Throttle extractive network vampires and pitch-slappers without harming newcomers": [
-        "8fee78d0a3be"
-      ],
-      "Story: Throttle extractive network vampires and pitch-slappers without harming newcomers / Vampire tiers use rolling 90-day reciprocity, pitch signals, and distinct self-promotion reports": [
-        "430fe963b704",
-        "0c6ccdefccec"
-      ],
-      "## Story: Guard retaliatory reports while isolating confirmed boundary violators": [
-        "27ffcd6993d4"
-      ],
-      "Story: Guard retaliatory reports while isolating confirmed boundary violators / A reporter already on hold cannot unilaterally restrict matching on another member": [
-        "b8b41079de75",
-        "a15556ea242f"
-      ],
-      "## Story: Block wide adult league gaps unless verified bilateral value compensates": [
-        "e6fc6d3f3f8c"
-      ],
-      "Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check": [
-        "84b89c9fa970",
-        "e54b4c74a007",
-        "e1e2c757cf60"
       ]
     },
     "spec/localExchange.md": {
@@ -3580,6 +3305,177 @@
         "ef0c8d326192",
         "5ac7f96305d8",
         "396b79416273"
+      ]
+    },
+    "spec/loveAssignment.md": {
+      "@document": [
+        "148df072237d"
+      ],
+      "## Story: Assign a date proposal without filling a member’s inbox": [
+        "e0926c444212"
+      ],
+      "Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order": [
+        "9e16c8c548d1",
+        "1058fc5e3e04"
+      ],
+      "Story: Assign a date proposal without filling a member’s inbox / Each pair can be reserved once and each member can participate once per round": [
+        "9ffab66287f2",
+        "48729e881b1e",
+        "632698865ca6"
+      ],
+      "## Story: Measure how many Love members scammers reach": [
+        "253d46325563"
+      ],
+      "Story: Measure how many Love members scammers reach / Count each real recipient once after a reveal": [
+        "dfaa62e27f75",
+        "c07f9b64d802"
+      ],
+      "Story: Measure how many Love members scammers reach / An even cohort averages its two middle reach counts": [
+        "f4eedd509f0d",
+        "7bc7314c78df"
+      ]
+    },
+    "spec/loveOnboarding.md": {
+      "@document": [
+        "7180f7e333cc"
+      ],
+      "## Story: Review the information used for dating": [
+        "9b21c5be8509"
+      ],
+      "Story: Review the information used for dating / Keep a match preference separate from self-description": [
+        "38ed507095bd",
+        "0370a75f56eb"
+      ],
+      "Story: Review the information used for dating / Read a spelled distance as the same numeric preference": [
+        "65ed8244afaf",
+        "77069dd82185"
+      ],
+      "Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP": [
+        "4590804a949c",
+        "075f84f2c486"
+      ],
+      "Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt": [
+        "5ed1cae4c631",
+        "b05c165f6dd6"
+      ],
+      "Story: Review the information used for dating / Ask the first missing field that can still be requested": [
+        "9c8af346f4ce",
+        "53dd65fb8fa4",
+        "9a690bcee5a9"
+      ],
+      "Story: Review the information used for dating / A correction needs another confirmation": [
+        "6db5e83fe106",
+        "be3f86a09823"
+      ],
+      "Story: Review the information used for dating / Only a plain yes confirms the read-back": [
+        "9b046ae9bfe5",
+        "ea119bb603c6",
+        "6f9a49a5a0b1"
+      ]
+    },
+    "spec/lovePackValue.md": {
+      "@document": [
+        "fd3abee1ec29"
+      ],
+      "## Story: Value a first date from stated answers": [
+        "7e47a927755c"
+      ],
+      "Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table": [
+        "2e5be891f8d9",
+        "680076d4bb16"
+      ],
+      "Story: Value a first date from stated answers / A partner's answer that is often a dealbreaker counts when the seeker stated no dealbreakers": [
+        "3c5139d97dd6",
+        "e38691b134ca",
+        "62e8e1a4b0ec"
+      ],
+      "Story: Value a first date from stated answers / Shared interests, the planned activity, logistics and body type give factors from fixed tables": [
+        "ce9437561449",
+        "0c7bea13d27a"
+      ],
+      "Story: Value a first date from stated answers / A measured factor counts only up to the seeker's ceiling": [
+        "9a6b7dab04ee",
+        "c6db222c2d8e",
+        "62e8e1a4b0ec"
+      ],
+      "Story: Value a first date from stated answers / The factors multiply in a fixed order with a fixed rounding rule": [
+        "148520eaa80f",
+        "3eb5d809d490",
+        "62e8e1a4b0ec"
+      ],
+      "Story: Value a first date from stated answers / The directed pack value is the product of the factors of one pair": [
+        "30355cb69f67",
+        "bd256ebb0396",
+        "8d70ef89cc79"
+      ],
+      "## Story: Skip partners whose pack value cannot reach the floor": [
+        "6a626a7634cd"
+      ],
+      "Story: Skip partners whose pack value cannot reach the floor / The pair bound needs only the cheap pair inputs and is at least the pack value": [
+        "3788a0374bbe",
+        "0aba1b91e628",
+        "28f6cb58a568"
+      ],
+      "Story: Skip partners whose pack value cannot reach the floor / A partner class has a cap that is at least the pair bound of every partner in it": [
+        "9b0b77e45e15",
+        "8783fd681bf3",
+        "19c8a68bc395"
+      ]
+    },
+    "spec/lovePlan.md": {
+      "@document": [
+        "4bc445f19cd2"
+      ],
+      "## Story: Get a public date plan for a permitted match": [
+        "06364ca9e7c7"
+      ],
+      "Story: Get a public date plan for a permitted match / Recheck both members before making a plan": [
+        "8d93e01c143c",
+        "f27378109e24"
+      ]
+    },
+    "spec/loveRadius.md": {
+      "@document": [
+        "27e49ca47313"
+      ],
+      "## Story: Find a date within both travel limits": [
+        "9cf7ecfd8224"
+      ],
+      "Story: Find a date within both travel limits / A meeting market must be available to both members": [
+        "b15569aba76b",
+        "b1d189470a8f"
+      ],
+      "Story: Find a date within both travel limits / The distance and margin must fit both members' limits": [
+        "2f356f5c4294",
+        "65c578dd0870"
+      ],
+      "Story: Find a date within both travel limits / Both members' current dating limits apply until reveal": [
+        "ef4d1c24551b",
+        "3253d91705ae"
+      ],
+      "Story: Find a date within both travel limits / Date planning uses the matched members' canonical profiles": [
+        "cf80330749c2",
+        "d2a04035069d"
+      ],
+      "Story: Find a date within both travel limits / A mutual named introduction stays in first-date history": [
+        "c8a912d78597",
+        "19736549436d"
+      ],
+      "Story: Find a date within both travel limits / Only encounter-backed blocks inform a member review": [
+        "826cf9d1f38d",
+        "eb3b74fb66ac"
+      ]
+    },
+    "spec/loveSimulationFeedback.md": {
+      "@document": [
+        "48463d96dcda"
+      ],
+      "## Story: Evaluate Love matches with feedback that has arrived": [
+        "93faac9e624b"
+      ],
+      "Story: Evaluate Love matches with feedback that has arrived / Use feedback from the current simulated time": [
+        "81738160c51b",
+        "37fbfd9df2ae"
       ]
     },
     "spec/matchingBudgets.md": {
@@ -3652,7 +3548,7 @@
       ],
       "Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection": [
         "5bb34082535b",
-        "339ea2527585"
+        "80cf125c3f09"
       ],
       "Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard": [
         "d8b2ef4ffae3",
@@ -3706,7 +3602,7 @@
     },
     "spec/meetingSettlement.md": {
       "@document": [
-        "719e3fb63004"
+        "1f3a92c62102"
       ],
       "## Story: Confirm a booked meeting after the details arrive": [
         "7b1be17ef503"
@@ -3756,7 +3652,7 @@
         "a90b8bf8ac7f"
       ],
       "Story: Ask for feedback and close attendance once / A feedback reply needs receipt of its exact prompt": [
-        "051dfaa316a0",
+        "79e1b7f06b90",
         "a1d280e4bdab",
         "963b5816ce98"
       ],
@@ -3769,37 +3665,33 @@
         "8b18776d431d"
       ],
       "Story: Ask for feedback and close attendance once / Learn a dating availability slot from the booked time": [
-        "986edf375022",
+        "770a9eb032cb",
         "443efcb921a5"
       ],
       "Story: Ask for feedback and close attendance once / Count one attendance outcome per person and booked date": [
-        "48fe36088892",
-        "c2cb6268acf5"
+        "df901342c001",
+        "72a0541e860e"
       ],
       "Story: Ask for feedback and close attendance once / A liked date paces new proposals from its booked start": [
-        "d700e25f11cb",
+        "0609d7b9792b",
         "10ebcab2e26c"
       ],
       "Story: Ask for feedback and close attendance once / Pacing feedback follows its own date": [
-        "a302e023b91e",
+        "9a8bd0a7291c",
         "13ad76e00570"
       ],
       "Story: Ask for feedback and close attendance once / Classify each attendee from the available reports": [
-        "74622798e98d",
-        "b7ff8dd704bc"
+        "61f2c57c3b80",
+        "bda3b055a822"
       ],
-      "Story: Ask for feedback and close attendance once / A settled Friends plan teaches the actual booked time": [
-        "bb5620df5580",
-        "0963dce3d3fa",
-        "7c61c23c3a21"
+      "Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time": [
+        "76c06a1b238e",
+        "a2c3979155cb",
+        "0d861fa00cd1"
       ],
       "Story: Ask for feedback and close attendance once / A host's check-in uses the host's response": [
         "d7937a28aff4",
         "9fcfefbb8fda"
-      ],
-      "Story: Ask for feedback and close attendance once / Verified value needs an independent attendance confirmation": [
-        "ea4e7937b7cf",
-        "4feb132489b3"
       ],
       "## Story: Choose a report or a block after a meeting that went wrong": [
         "52965bf8cd04"
@@ -3880,29 +3772,29 @@
     },
     "spec/memberDomains.md": {
       "@document": [
-        "9ba04e2f7eb0"
+        "6ece2d03f27a"
       ],
       "## Story: Enable domains safely by brand and age": [
         "ca14e0016566"
       ],
       "Story: Enable domains safely by brand and age / Each brand maps to its default set of domains": [
-        "3c62b18a40b9",
-        "9e7b21d139e2"
+        "0313e5e35143",
+        "d0e41fea6740"
       ],
       "Story: Enable domains safely by brand and age / Age determines which domains a member may enable": [
-        "75072353ee4d",
-        "ebf343c3ae58",
-        "d16c4c78e832"
+        "606b7d25eba9",
+        "eb70742a118e",
+        "e750f03b120c"
       ],
       "Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults": [
-        "bc3071a780e0",
-        "ca7f29be7cfd",
-        "07afc32b1db9"
+        "d6854368564d",
+        "0abcedc4e8d3",
+        "634aa851ab87"
       ],
       "Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business": [
-        "0d20155aff4b",
-        "5fd8875a2ee8",
-        "d16c4c78e832"
+        "69c903900c6c",
+        "e7812bcf4a0e",
+        "e750f03b120c"
       ]
     },
     "spec/memberRequest.md": {
@@ -3960,7 +3852,7 @@
     },
     "spec/memberStanding.md": {
       "@document": [
-        "563955246d89"
+        "4be7d0331b3d"
       ],
       "## Story: Estimate standing from facts, never from popularity": [
         "50756da53078"
@@ -3981,17 +3873,17 @@
       "Story: Estimate standing from facts, never from popularity / Standing adds reviewed facts in full and unreviewed facts at half": [
         "58f70dd01364",
         "4db130ca49d6",
-        "8be043812114"
+        "931935a6cd3d"
       ],
       "Story: Estimate standing from facts, never from popularity / A private photo rating gives a percentile among rated adults of the same market and pool": [
-        "722c49a1b770",
+        "b7ec0308a810",
         "543345022637",
-        "053f5f1882c2"
+        "4bbf106bbed2"
       ],
       "Story: Estimate standing from facts, never from popularity / One rated adult who joins a pool moves another member's percentile by at most the weekly step": [
         "f661d7cd7392",
         "04334c6f8a88",
-        "12ad72c74030"
+        "cb5c4c8e707a"
       ],
       "## Story: Treat a new member with wide uncertainty": [
         "9243556de6ed"
@@ -3999,22 +3891,22 @@
       "Story: Treat a new member with wide uncertainty / A member with no reviewed facts gets the widest uncertainty": [
         "320ee44f981b",
         "5e3e82bd9b3c",
-        "8be043812114"
+        "931935a6cd3d"
       ],
       "Story: Treat a new member with wide uncertainty / Another reviewed fact never widens the uncertainty": [
         "e3b0c44298fc",
         "fa61503eec9f",
-        "387e3649f4b7"
+        "ebb7d9930abc"
       ],
       "Story: Treat a new member with wide uncertainty / A photo rating's uncertainty narrows with rated photos and widens with their disagreement": [
-        "483e55cfffeb",
+        "40d17929677e",
         "b6a48e856388",
-        "387e3649f4b7"
+        "ebb7d9930abc"
       ],
       "Story: Treat a new member with wide uncertainty / A standing that staff reviewed as a property of the offer has the floor uncertainty": [
-        "9d9989f18753",
+        "56d596e70d87",
         "2ceaa091b37c",
-        "387e3649f4b7"
+        "ebb7d9930abc"
       ],
       "## Story: Move standing slowly": [
         "076920ecd1d9"
@@ -4022,17 +3914,17 @@
       "Story: Move standing slowly / Standing moves toward its target by at most five points a week": [
         "efd05f930544",
         "9fcffae12a10",
-        "053f5f1882c2"
+        "4bbf106bbed2"
       ],
       "Story: Move standing slowly / Standing reaches a target that is within one step": [
         "e3b0c44298fc",
         "14a449ba5bae",
-        "71800836e1d7"
+        "bca44d2ca8ca"
       ],
       "Story: Move standing slowly / The first observation initializes standing and a due observation advances it once": [
         "9a8b4928ca1f",
         "55aac4396db0",
-        "71800836e1d7"
+        "bca44d2ca8ca"
       ]
     },
     "spec/monthlyGathering.md": {
@@ -4202,47 +4094,47 @@
     },
     "spec/mutualOpenness.md": {
       "@document": [
-        "1475dfc13a42"
+        "8caeb4694a11"
       ],
       "## Story: Meet only people who are open to me": [
         "a7831816d036"
       ],
       "Story: Meet only people who are open to me / A dating pair is admissible only when each member is inside the other's openness": [
         "694c64e75311",
-        "499bb1c04de6"
+        "b1cecf3f8858"
       ],
       "Story: Meet only people who are open to me / A gender outside the other's seeking set is refused": [
         "ab75e0c19601",
-        "799a8c08c6c3",
-        "fe5a181fd20f"
+        "7f4c0ddcabc4",
+        "095944b3f407"
       ],
-      "Story: Meet only people who are open to me / A member whose gender is not stated is not admissible in Date": [
+      "Story: Meet only people who are open to me / A member whose gender is not stated is not admissible in Love": [
         "e3b0c44298fc",
-        "dfe25a0530f9",
-        "fe5a181fd20f"
+        "2132fed8d946",
+        "095944b3f407"
       ],
       "Story: Meet only people who are open to me / A member who stated trans meets only members who said they are open": [
         "047e0a0f963c",
-        "5bd0392daf7e",
-        "fe5a181fd20f"
+        "f4aff11be0d3",
+        "095944b3f407"
       ],
       "Story: Meet only people who are open to me / Only trans partners is available only to a member who stated trans": [
         "e3b0c44298fc",
-        "1a12ff869add",
-        "fe5a181fd20f"
+        "6bf0962fe7ac",
+        "095944b3f407"
       ],
-      "Story: Meet only people who are open to me / The Date segment never refuses an admissible pair": [
-        "0c6060aaaa49",
-        "8a446ff4c4ef",
-        "fe5a181fd20f"
+      "Story: Meet only people who are open to me / The Love segment never refuses an admissible pair": [
+        "94fe1051b226",
+        "30911565ad57",
+        "095944b3f407"
       ],
       "## Story: Choose who I make friends with": [
         "e6bb8fd4e735"
       ],
       "Story: Choose who I make friends with / A friend pair is admissible only when each member is inside the other's friendship openness": [
-        "baa65a82f430",
-        "8bfa2ad4dfde",
-        "fe5a181fd20f"
+        "784bce437919",
+        "f490e305a889",
+        "095944b3f407"
       ]
     },
     "spec/networkIntentLane.md": {
@@ -4320,7 +4212,7 @@
     },
     "spec/notificationDelivery.md": {
       "@document": [
-        "ed395af4e96b"
+        "aa93f15c9554"
       ],
       "## Story: Get a requested update when it is due": [
         "d260e05c70e3"
@@ -4369,7 +4261,7 @@
         "a586d5db7c2d"
       ],
       "Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest": [
-        "343d8fdb57d2",
+        "fc1cf87805c4",
         "6caad6308fbb",
         "c2fef2724fab"
       ],
@@ -4379,7 +4271,7 @@
         "c2fef2724fab"
       ],
       "Story: Get a pending inbox update only while it is relevant / Recheck assistant access before claiming an immutable queued text": [
-        "8c27c1150937",
+        "b67030bf4748",
         "da3f8ef0bb45"
       ]
     },
@@ -4411,7 +4303,7 @@
       ],
       "Story: Approve access in the browser after proving my phone / Optional signup stays inside the verified authorization request": [
         "4b02b54b4bd8",
-        "fc0964c08c8a",
+        "b1099c026b67",
         "2d298259374d"
       ],
       "Story: Approve access in the browser after proving my phone / Explicit approval rechecks the owner and the app's required Cloud authority": [
@@ -4616,7 +4508,7 @@
     },
     "spec/opsAlertDispatch.md": {
       "@document": [
-        "cc4b26a06705"
+        "997973670d61"
       ],
       "## Story: Receive useful operations alerts without duplicate notices": [
         "f71dd9bffada"
@@ -4672,7 +4564,7 @@
         "09da65953e0d"
       ],
       "Story: Hear when the review judge stops working or approves too much / The review judge alerts when it cannot run or approves above its qualified rate": [
-        "346e0ced5c10",
+        "b385a92cc327",
         "a4a6630ea3be"
       ]
     },
@@ -4717,6 +4609,10 @@
         "656aae568efd",
         "c80484164ad8"
       ],
+      "Story: Recheck a queued message at send time / A replacement can leave an earlier acceptance open": [
+        "03285b0183a2",
+        "64330e253dfb"
+      ],
       "Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan": [
         "cf7c3d59525a",
         "91153e107a17"
@@ -4731,8 +4627,8 @@
         "ed53fc44f5d0"
       ],
       "Story: Recheck a queued message at send time / Recheck blocks between the participants before contact": [
-        "ec3a9b895ebd",
-        "f5152428f1fd",
+        "b11c3279447e",
+        "80d1e61400dc",
         "ed53fc44f5d0"
       ],
       "Story: Recheck a queued message at send time / Replies, quiet hours and unanswered messages limit when a send can go out": [
@@ -4800,7 +4696,7 @@
         "ee079c39b6ff"
       ],
       "Story: Know whether a queued message reached the provider / A gateway reply with no final receipt ends after the receipt deadline": [
-        "6f4f7a894b64",
+        "ca0d0ea4073d",
         "eab6f8b8b701",
         "600b5ac2f1df"
       ]
@@ -4937,10 +4833,10 @@
       ],
       "Story: Change when and about what Eliza can contact me / A category changes only on an explicit request": [
         "9e12973d6410",
-        "0c2a5d06febb"
+        "70c735c5a992"
       ],
       "Story: Change when and about what Eliza can contact me / Pause and resume apply immediately to matching": [
-        "f826fa392172",
+        "bf41d304ccef",
         "2eccbeec5d9e"
       ]
     },
@@ -4958,112 +4854,6 @@
       "Story: Set availability for a time window / STOP takes precedence over a participation setting": [
         "edd7f580dde8",
         "c1fc371b679e"
-      ]
-    },
-    "spec/peonCandidateSearch.md": {
-      "@document": [
-        "d4a29db3fa4e"
-      ],
-      "## Story: Tell Peon what work to look for": [
-        "8e2b7f734ecd"
-      ],
-      "Story: Tell Peon what work to look for / Only the current adult Peon member can manage this search": [
-        "c8432249d90f",
-        "b9889a21f2bb"
-      ],
-      "Story: Tell Peon what work to look for / Use the five-city hiring catalogue and the stated work terms": [
-        "e0b658da266b",
-        "6583a5c01652"
-      ],
-      "Story: Tell Peon what work to look for / Read back the whole draft and accept only its exact confirmation": [
-        "363583105fbb",
-        "eedd6e23c562"
-      ]
-    },
-    "spec/peonCapacity.md": {
-      "@document": [
-        "e33de0c7e341"
-      ],
-      "## Story: Reserve one opening for each candidate still in the hiring flow": [
-        "300f6644376f"
-      ],
-      "Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening": [
-        "2150935e854d",
-        "e8bdb576526d"
-      ],
-      "Story: Reserve one opening for each candidate still in the hiring flow / Record the time both sides accept a job introduction": [
-        "dcfd9cf38698",
-        "5e685d6db4a3"
-      ],
-      "Story: Reserve one opening for each candidate still in the hiring flow / Interview feedback keeps the application's recorded answers": [
-        "015f300bf9b1",
-        "4ef903276df9"
-      ],
-      "Story: Reserve one opening for each candidate still in the hiring flow / The next slate stays within remaining openings": [
-        "f18577028f7f",
-        "37930ba567d2"
-      ],
-      "Story: Reserve one opening for each candidate still in the hiring flow / Trusted postings can use their opening slate": [
-        "17043877e58a",
-        "6488a4bf87c4",
-        "6f1779d335d5"
-      ]
-    },
-    "spec/peonCofounder.md": {
-      "@document": [
-        "024d345f0271"
-      ],
-      "## Story: Meet another member who wants a cofounder": [
-        "35d7f21617f7"
-      ],
-      "Story: Meet another member who wants a cofounder / Two eligible peers must share a home market or both opt in to remote matching": [
-        "d3ad337ae118",
-        "bcfab0493de0"
-      ]
-    },
-    "spec/peonGig.md": {
-      "@document": [
-        "17a9e28fe1a0"
-      ],
-      "## Story: Match verified adults to paid short-term gigs safely": [
-        "ebe71604747b"
-      ],
-      "Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count": [
-        "f1fe29aefab2",
-        "a6c84d225a99"
-      ],
-      "Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days": [
-        "fb12a80d28c5",
-        "0db4145580c0"
-      ],
-      "Story: Match verified adults to paid short-term gigs safely / Only verified reliable scam-free adults may post or take a gig, and private homes require established trust": [
-        "7fdddbc16c9b",
-        "037bc9a6823d",
-        "8805caa5597b"
-      ]
-    },
-    "spec/peonHireDispatch.md": {
-      "@document": [
-        "e0cefe783393"
-      ],
-      "## Story: Stay in charge of a Peon job search": [
-        "ff8a7a7195da"
-      ],
-      "Story: Stay in charge of a Peon job search / A review covers this candidate search and these posting terms": [
-        "6b6454e8f902",
-        "98e1d41abf2a"
-      ],
-      "Story: Stay in charge of a Peon job search / An employer hears only after the candidate accepts": [
-        "ed93590b116d",
-        "b2167ea7620f"
-      ],
-      "Story: Stay in charge of a Peon job search / A closed application keeps its recorded answers": [
-        "f497928b1c10",
-        "beb99c5225dd"
-      ],
-      "Story: Stay in charge of a Peon job search / A manager answers one hiring question at a time": [
-        "fa4dd3e0c027",
-        "cfe840cec2dd"
       ]
     },
     "spec/phoneChange.md": {
@@ -5104,7 +4894,7 @@
     },
     "spec/phonePage.md": {
       "@document": [
-        "976c539293d0"
+        "2f147b3b2f83"
       ],
       "## Story: Change my number from the link in my conversation": [
         "9652e8cbe223"
@@ -5163,28 +4953,28 @@
       "@document": [
         "cfc7dfe0614b"
       ],
-      "## Story: Let slop use my photos for private matching": [
+      "## Story: Let love use my photos for private matching": [
         "434955fedf0a"
       ],
-      "Story: Let slop use my photos for private matching / Only a shared or Slop line can accept photos for Slop": [
-        "770026aff6e0",
-        "4a18ebea0250"
+      "Story: Let love use my photos for private matching / Only a shared or Love line can accept photos for Love": [
+        "b543c76b4fee",
+        "daf5d8e89003"
       ],
-      "Story: Let slop use my photos for private matching / The rater requires an adult age without a failed age check": [
+      "Story: Let love use my photos for private matching / The rater requires an adult age without a failed age check": [
         "dca6f2e541cb",
         "35c100d91e1d"
       ],
-      "Story: Let slop use my photos for private matching / Photo intake and rating have separate limits": [
-        "e54b4aa890d9",
+      "Story: Let love use my photos for private matching / Photo intake and rating have separate limits": [
+        "9ad23f98a6c1",
         "e601fff9ad78"
       ]
     },
     "spec/photoRating.md": {
       "@document": [
-        "cb259b665df1"
+        "e8e75266c426"
       ],
       "## Story: Keep a private rating only while its photos and authority are current": [
-        "15e925e05b03"
+        "3b4ebf2a2317"
       ],
       "Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater": [
         "af6a35454666",
@@ -5293,10 +5083,10 @@
         "c2400fc8e03a"
       ],
       "## Story: Add and remove photos for private matching": [
-        "0ac2fc7e79bc"
+        "eb73b09216b1"
       ],
       "Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage": [
-        "51fdc6323078",
+        "9e6801f8f991",
         "79ce4407cc80"
       ],
       "Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes": [
@@ -5305,7 +5095,7 @@
         "c4995be4ef09"
       ],
       "Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata": [
-        "cadd3f732706",
+        "37aa8883014d",
         "31c2246adfa6",
         "c4995be4ef09"
       ],
@@ -5314,13 +5104,13 @@
         "ec8c5d5cc858"
       ],
       "Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating": [
-        "198157e0f999",
+        "96158383cd03",
         "4fa087d8ff6e"
       ]
     },
     "spec/photosCheckPage.md": {
       "@document": [
-        "81f38d71aaf5"
+        "59a43179b772"
       ],
       "## Story: Check my photo before it goes to my match": [
         "0f3b75c47e87"
@@ -5368,7 +5158,7 @@
     },
     "spec/photosMinePage.md": {
       "@document": [
-        "d3b747aa23fd"
+        "0acad71b07f6"
       ],
       "## Story: See which matches have my photos and take one back": [
         "ea113ecbdb57"
@@ -5415,7 +5205,7 @@
     },
     "spec/photosViewPage.md": {
       "@document": [
-        "6a3f17456062"
+        "bc1d6e3b59ec"
       ],
       "## Story: See the photo my match chose to send me": [
         "54ec9adfd877"
@@ -5466,10 +5256,10 @@
     },
     "spec/photoUploadLink.md": {
       "@document": [
-        "84fa79c39480"
+        "1bd9e643567b"
       ],
       "## Story: Add my photos with a private one-time link": [
-        "a05062bfe282"
+        "c8e96d60c11b"
       ],
       "Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held": [
         "0d923b1771a2",
@@ -5488,7 +5278,7 @@
       "Story: Add my photos with a private one-time link / One link use carries one to four photos of at most four MiB each and eight MiB in all": [
         "b49a9e1c2b67",
         "6fc00f0578cd",
-        "3472c54b292f"
+        "aca04a578167"
       ]
     },
     "spec/photoUploadPage.md": {
@@ -5505,7 +5295,7 @@
       "Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them": [
         "552a238be370",
         "d3c07df7f9ac",
-        "922d0eaaf5bd"
+        "e5a2f8215b2a"
       ],
       "Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it": [
         "50f6a3a51916",
@@ -5515,7 +5305,7 @@
       "Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer": [
         "07a56c4bee63",
         "79dede4e7dfc",
-        "d92b2569dc8e"
+        "07d2cf19fd44"
       ],
       "Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry": [
         "ab326314b2a6",
@@ -5536,7 +5326,7 @@
       "Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error": [
         "a63d905e8b4c",
         "ca1c9d1e3cfc",
-        "4933368d44b6"
+        "317dc3b09fce"
       ]
     },
     "spec/planDecision.md": {
@@ -5550,11 +5340,11 @@
         "aee40b3aa552",
         "7135d8658dd3"
       ],
-      "Story: Confirm a plan after enough members accept / A Friends replacement needs a current pair value with every remaining member": [
+      "Story: Confirm a plan after enough members accept / A Friendship replacement needs a current pair value with every remaining member": [
         "d3558c18060b",
         "f14d1fafd6c0"
       ],
-      "Story: Confirm a plan after enough members accept / An existing Friends plan can use the last discovery slot": [
+      "Story: Confirm a plan after enough members accept / An existing Friendship plan can use the last discovery slot": [
         "33678433cc5e",
         "a690e6df6072"
       ],
@@ -5575,12 +5365,12 @@
         "7967fc542947",
         "c63606126297"
       ],
-      "Story: Choose a fallback for a plan that cannot proceed / Both Friends activity partners need prior group attendance": [
-        "aedd65a801fa",
-        "ff195e91ad3b"
+      "Story: Choose a fallback for a plan that cannot proceed / Both Friendship activity partners need prior group attendance": [
+        "c71c0de9fd38",
+        "39beb13cffc8"
       ],
       "Story: Choose a fallback for a plan that cannot proceed / A group plan never books two members directly": [
-        "975d750c2a24",
+        "b5006861e950",
         "abcd3a190604"
       ],
       "## Story: Keep plan invites on a separate allowance": [
@@ -5614,7 +5404,7 @@
         "29c3e49da6c6"
       ],
       "Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation": [
-        "86201e7f6c52",
+        "efe5d9f644ff",
         "922acde71a24"
       ],
       "Story: Ask me about one group plan during my send window / Recheck the member's current availability before contacting them": [
@@ -5656,7 +5446,7 @@
         "76bfa8a483ce",
         "0ea91c29972c"
       ],
-      "Story: Find a public activity that fits the group / Friends prefers a venue every primary invitee can reach": [
+      "Story: Find a public activity that fits the group / Friendship prefers a venue every primary invitee can reach": [
         "c9a4b3b98ad9",
         "5dc616749e40"
       ],
@@ -5669,7 +5459,7 @@
         "3a4a88030710"
       ],
       "Story: Find a public activity that fits the group / Alternates must fit the entire offered group": [
-        "c2b839f03379",
+        "5cd45cd5c39e",
         "f1524678ad1c"
       ],
       "## Story: Give each invited member one plan per city run": [
@@ -5688,7 +5478,7 @@
         "f0854daa3fd1"
       ],
       "Story: Use the same activity window for availability and a proposal / A template supplies the start and the activity supplies the end": [
-        "a1935176c125",
+        "57939ca21307",
         "afe2df89d160"
       ],
       "Story: Use the same activity window for availability and a proposal / A standing window applies to the whole activity": [
@@ -6231,29 +6021,29 @@
         "84dceab645e3"
       ],
       "Story: Work from the latest saved network state / A prepared engine result commits only for members whose evidence did not change": [
-        "c5c6496132b8",
+        "0c9f17e17da5",
         "2221c1eef77b"
       ],
       "Story: Work from the latest saved network state / Runtime follow-up depends on the adapter and whether the tick ran": [
-        "55134ad2b4d2",
+        "84696875388d",
         "8f8f3155365d"
       ]
     },
     "spec/savedProfileJourney.md": {
       "@document": [
-        "670924993d95"
+        "4a2efe0e99c0"
       ],
       "## Story: See only my saved profile for the app I use": [
         "19b9ea30aa25"
       ],
       "Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app": [
         "51cee863a2b4",
-        "c0e1690e4a28"
+        "cb0fc3157013"
       ],
       "Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads": [
         "9e23d9c503c4",
-        "17c91923b3a1",
-        "d054b50ffc3a"
+        "01ca88bcd749",
+        "78d668f4ef22"
       ],
       "Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit": [
         "250ad4fb9a6c",
@@ -6272,7 +6062,7 @@
         "620534170988"
       ],
       "Story: Read my saved profile / Only explicit read requests enter the read path": [
-        "08ad872ddd03",
+        "d7478a231bb9",
         "bf185aae820f",
         "5ba405248eb2"
       ],
@@ -6395,24 +6185,24 @@
     },
     "spec/sharedLineConsentJourney.md": {
       "@document": [
-        "c9c33b34b5dd"
+        "da53fb7031a4"
       ],
       "## Story: Stop the shared line and resume one app": [
         "0095b436f896"
       ],
       "Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission": [
         "fee2dd6b9658",
-        "380ed46f186f"
+        "a1696e1d2592"
       ],
       "Story: Stop the shared line and resume one app / An ambiguous message leaves shared-line consent unchanged": [
         "886e617c128e",
         "6ec67edca4cf",
-        "6f8b6e01ac58"
+        "57a36a5f8fa5"
       ],
       "Story: Stop the shared line and resume one app / A new START permits texts in the chosen app only": [
         "0f7a403c87df",
-        "3d1585d75e36",
-        "b48d759be528"
+        "60e0883c78bb",
+        "5b3f9ec5130c"
       ]
     },
     "spec/signedInbox.md": {
@@ -6487,14 +6277,14 @@
     },
     "spec/siteEnrollment.md": {
       "@document": [
-        "ac86399dab43"
+        "e692d8955d94"
       ],
       "## Story: Find the app's public signup entry": [
         "5a5942cb3c02"
       ],
       "Story: Find the app's public signup entry / Public signup uses the app's supported surface": [
-        "1fdff7ebd904",
-        "499496d6f01b"
+        "0328c87e6112",
+        "f1da2236b3cd"
       ],
       "## Story: Save my approved profile in the app I asked for": [
         "c3d430938191"
@@ -6534,7 +6324,7 @@
         "f821a380c98f"
       ],
       "Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts": [
-        "1fff3f2e1299",
+        "a79876037902",
         "260aa2849237"
       ],
       "Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent": [
@@ -6583,19 +6373,19 @@
         "537459515788"
       ],
       "Story: Read the pages of the site / Every site serves public pages and each special page has one site": [
-        "da75b8ed118d",
-        "40b0d82adb0d",
-        "b8108c7bb624"
+        "7c9812e9ed21",
+        "6d1c9241c711",
+        "3665a9cddd38"
       ],
       "Story: Read the pages of the site / Each one-step page is on the sites that can do its step": [
-        "799db983bd83",
-        "ad6c186b0717",
-        "9951f07ad3c4"
+        "afcfa654a71e",
+        "7eb698e5d662",
+        "a20efd5d895e"
       ],
       "Story: Read the pages of the site / Every page links the privacy policy and the terms in its footer": [
         "bb1b97eadac3",
         "f5cff7c1b82f",
-        "9951f07ad3c4"
+        "a20efd5d895e"
       ],
       "Story: Read the pages of the site / The terms page has a text messaging section that a link can open": [
         "b97f321d22e8",
@@ -6606,23 +6396,23 @@
       ],
       "Story: Old links never open a retired page / A request routes by its path kind, the site and the method": [
         "fd61042bff15",
-        "8de4b406fc92",
-        "9951f07ad3c4"
+        "e32262233c2c",
+        "a20efd5d895e"
       ],
       "Story: Old links never open a retired page / A retired path answers with no page and is never cached": [
         "baaa9c5f7629",
         "0e1bdcd83fe2",
-        "545b3c702759"
+        "68f1567dc7ec"
       ],
       "Story: Old links never open a retired page / The terms name the join page as a way to opt in only where the site serves it": [
         "c13309ae912d",
         "7ea6a08df137",
-        "a548d218aa79"
+        "57c0b21cd236"
       ],
       "Story: Old links never open a retired page / An unknown path shows the not-found page and every served page exists": [
         "a4c812fe2e0d",
-        "2d618552878d",
-        "47011fb49c28"
+        "f9c61e45a776",
+        "f79c63969631"
       ],
       "## Story: Open an update text in my assistant": [
         "555a8f575e27"
@@ -6630,7 +6420,7 @@
       "Story: Open an update text in my assistant / The update handoff accepts only a canonical reference on the hub": [
         "2a167a930c95",
         "36e6d4bfe649",
-        "a548d218aa79"
+        "57c0b21cd236"
       ],
       "## Story: Let my agent read the signup skill from the site": [
         "9d6cb2f43be7"
@@ -6638,7 +6428,7 @@
       "Story: Let my agent read the signup skill from the site / Each site serves its own skill at /SKILL.md and lists it in its catalog": [
         "aa5c006b8136",
         "45c39e0f31e8",
-        "ddb7050ad812"
+        "8476b68528dc"
       ],
       "Story: Let my agent read the signup skill from the site / Skill files are plain text that any origin can read": [
         "29e2e979a695",
@@ -6647,97 +6437,7 @@
       "Story: Let my agent read the signup skill from the site / Backend paths go to the shared backend": [
         "c3e2b35fb3f9",
         "8f7ed7d49543",
-        "545b3c702759"
-      ]
-    },
-    "spec/slopAssignment.md": {
-      "@document": [
-        "40930f8ddec4"
-      ],
-      "## Story: Assign a date proposal without filling a member’s inbox": [
-        "e0926c444212"
-      ],
-      "Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order": [
-        "9e16c8c548d1",
-        "1058fc5e3e04"
-      ],
-      "Story: Assign a date proposal without filling a member’s inbox / Each pair can be reserved once and each member can participate once per round": [
-        "9ffab66287f2",
-        "48729e881b1e",
-        "912b14642aed"
-      ],
-      "## Story: Measure how many Slop members scammers reach": [
-        "253d46325563"
-      ],
-      "Story: Measure how many Slop members scammers reach / Count each real recipient once after a reveal": [
-        "dfaa62e27f75",
-        "fb9bccf9a987"
-      ],
-      "Story: Measure how many Slop members scammers reach / An even cohort averages its two middle reach counts": [
-        "f4eedd509f0d",
-        "ea67b8f87939"
-      ]
-    },
-    "spec/slopDatePlan.md": {
-      "@document": [
-        "4bc445f19cd2"
-      ],
-      "## Story: Get a public date plan for a permitted match": [
-        "06364ca9e7c7"
-      ],
-      "Story: Get a public date plan for a permitted match / Recheck both members before making a plan": [
-        "8d93e01c143c",
-        "ec785990f1e3"
-      ]
-    },
-    "spec/slopOnboarding.md": {
-      "@document": [
-        "199701d204fd"
-      ],
-      "## Story: Review the information used for dating": [
-        "9b21c5be8509"
-      ],
-      "Story: Review the information used for dating / Keep a match preference separate from self-description": [
-        "38ed507095bd",
-        "8c085dea3d3b"
-      ],
-      "Story: Review the information used for dating / Read a spelled distance as the same numeric preference": [
-        "65ed8244afaf",
-        "7cd2a1952496"
-      ],
-      "Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP": [
-        "4590804a949c",
-        "2ecc4a264495"
-      ],
-      "Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt": [
-        "5ed1cae4c631",
-        "ed202e18fbf9"
-      ],
-      "Story: Review the information used for dating / Ask the first missing field that can still be requested": [
-        "f0a12a76cf2a",
-        "5760fabb60ce",
-        "db6d2baa3bd0"
-      ],
-      "Story: Review the information used for dating / A correction needs another confirmation": [
-        "6db5e83fe106",
-        "be3f86a09823"
-      ],
-      "Story: Review the information used for dating / Only a plain yes confirms the read-back": [
-        "9b046ae9bfe5",
-        "ea119bb603c6",
-        "28cfa6956b21"
-      ]
-    },
-    "spec/slopSimulationFeedback.md": {
-      "@document": [
-        "f64055ec1e4f"
-      ],
-      "## Story: Evaluate Slop matches with feedback that has arrived": [
-        "89a9962974ee"
-      ],
-      "Story: Evaluate Slop matches with feedback that has arrived / Use feedback from the current simulated time": [
-        "23f501fb228f",
-        "06d9d6de9e5a"
+        "68f1567dc7ec"
       ]
     },
     "spec/soloConcierge.md": {
@@ -6748,7 +6448,7 @@
         "b827197d4582"
       ],
       "Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location": [
-        "3db7080bd9b7",
+        "1d3c1bb93769",
         "1b2a88f51739",
         "7c89a67a7dd8"
       ],
@@ -6759,7 +6459,7 @@
     },
     "spec/soloConciergeJourney.md": {
       "@document": [
-        "b799b63b9f45"
+        "672cea372bb3"
       ],
       "## Story: Get current public ideas without involving other members": [
         "70ca4b059091"
@@ -6795,7 +6495,7 @@
       ],
       "Story: Work within my assigned staff role / A grant applies only to its app and mode": [
         "e056bc70125e",
-        "45b8bc805943"
+        "e5d3ede6746d"
       ],
       "Story: Work within my assigned staff role / App admission requires an applicable role and the requested capability": [
         "f339b8a83c64",
@@ -6819,17 +6519,17 @@
         "6bdc091adbe0"
       ],
       "## Story: Take a gate or safety step in the console as myself": [
-        "75fae02f4d82"
+        "d7df9b66518a"
       ],
       "Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs": [
-        "70437accf87b",
-        "4b926d737f18",
+        "12ac18a122ee",
+        "a8228b6ac6bc",
         "c113bc100b65"
       ],
       "Story: Take a gate or safety step in the console as myself / The staff API takes a step that needs a person only from a named person": [
         "a923e4c907e8",
         "08d53c7f0236",
-        "ced7fac3f148"
+        "75c0e4de28cc"
       ]
     },
     "spec/staffReview.md": {
@@ -6858,7 +6558,7 @@
         "006f6b3c51d1"
       ],
       "Story: Review the opportunity I selected / A plan preview belongs to the open revision under review": [
-        "3e42f7770fa1",
+        "e62f20d0df48",
         "8a07a889e7ae",
         "744acb742fe2"
       ],
@@ -7022,7 +6722,7 @@
     },
     "spec/standingIntentManagement.md": {
       "@document": [
-        "64d6e57d114f"
+        "1e8d2209d7e9"
       ],
       "## Story: See and manage the things the Network is looking for": [
         "2900fa636e62"
@@ -7084,19 +6784,19 @@
         "da352e9f865f"
       ],
       "Story: Route local supply by density and enforce date activity red lines / Classify local supply into dense, medium, or sparse tiers": [
-        "47de6ef70765",
-        "c406e2f1b7b4"
+        "65bd6fbc289a",
+        "89923c88c6ac"
       ],
       "Story: Route local supply by density and enforce date activity red lines / Exclude alcohol, high-walking, loud, and after-dark date activities when red lines apply": [
         "d51bbd49641d",
-        "4ffe35b8e58c"
+        "fa0187c417fa"
       ],
       "## Story: Score venues with mode-specific weights": [
         "1fab2a3d9588"
       ],
       "Story: Score venues with mode-specific weights / Compute a bounded 0..100 score with capped niche-hobby bonus on dates": [
-        "3bdf156a0b45",
-        "5c95c84cae44",
+        "54327c40c402",
+        "3d986f5f9ea6",
         "ffce9ea17d29"
       ]
     },
@@ -7105,21 +6805,21 @@
         "0490ababb67d"
       ],
       "## Story: Keep tags private when sensitive and firewalled by lane": [
-        "60cd9589c2aa"
+        "1c84399593e4"
       ],
       "Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope": [
         "957b442deeeb",
-        "270c3765d35f"
+        "9971a22f081d"
       ],
       "Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching": [
-        "9b5101119c74",
-        "996d38cdf23b",
-        "bc30dacb328b"
+        "af3b43f3e3ba",
+        "a9eb05f6450a",
+        "27b515f13ea3"
       ]
     },
     "spec/teenIntroSwitch.md": {
       "@document": [
-        "1f8d6012a057"
+        "73ff72ee114c"
       ],
       "## Story: Stop teen introductions at once": [
         "37fa304678f5"
@@ -7173,9 +6873,9 @@
         "25f80d40b826",
         "cef869b4baa0"
       ],
-      "Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line": [
-        "f9d3e23affe7",
-        "45201b9fe179"
+      "Story: Text the Network to join an app / A prepared Career signup names its app on a separate first line": [
+        "46bebb28d811",
+        "fdf8694b311e"
       ],
       "Story: Text the Network to join an app / A pending join routes only a possible join answer": [
         "25c77d513564",
@@ -7213,8 +6913,8 @@
         "edba0d82e523"
       ],
       "Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment": [
-        "c6f5a1bad89f",
-        "46ab157aaebf"
+        "56c1db0736b8",
+        "0f90451f1072"
       ],
       "Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment": [
         "893131e51751",
@@ -7252,14 +6952,14 @@
         "3597f5350b25"
       ],
       "Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes": [
-        "74d1b5613530",
-        "555cbf93d8e7",
-        "b094fed78f58"
+        "5ebd2e2d623f",
+        "9f0ab57a5fa2",
+        "d5d9a4e15a48"
       ],
       "Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get": [
-        "e8a3a3fdb113",
-        "c0961a1d511a",
-        "b094fed78f58"
+        "b8283bed3220",
+        "fffc51d23acf",
+        "d5d9a4e15a48"
       ]
     },
     "spec/travelPresence.md": {
@@ -7303,20 +7003,20 @@
       "## Story: Keep my travel dates in the app that owns them": [
         "3403d7bb35b3"
       ],
-      "Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends": [
-        "f652a89025fb",
-        "02cd4a0520ec",
+      "Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship": [
+        "72724756dff3",
+        "dffeeafeb609",
         "13e1d3d3378a"
       ],
       "Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end": [
         "d5934e953106",
-        "8da4e38fb15c",
-        "658ee087d668"
+        "13ae34c65f44",
+        "7b3d709c7092"
       ],
-      "Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply": [
-        "541619b87a95",
-        "52c29e0bc66b",
-        "658ee087d668"
+      "Story: Keep my travel dates in the app that owns them / Leaving Friendship removes the trip and retires its saved reply": [
+        "5108dbc8d71f",
+        "18e25c7117fc",
+        "7b3d709c7092"
       ]
     },
     "spec/trustLevel.md": {
@@ -7366,8 +7066,8 @@
         "26694e70684f"
       ],
       "Story: Record the gateway's delivery result once / Update the turn and the reply history together": [
-        "cc3219b632de",
-        "752ecd39c0ac",
+        "6311d92bd91d",
+        "0a6e38e7e836",
         "26694e70684f"
       ]
     },
@@ -7381,12 +7081,12 @@
       "Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together": [
         "10605c3f73fe",
         "ea08c01a41d9",
-        "b4588a50c657"
+        "8bcb10df7c49"
       ],
       "Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged": [
         "7fe15660c9d2",
         "89e09f67df5b",
-        "9917f95bf01e"
+        "a7650f6bdb9d"
       ]
     },
     "spec/venueBookingLink.md": {
@@ -7479,7 +7179,7 @@
         "f61bdaab906d"
       ],
       "Story: Handle my pending messages in order while prioritizing consent / Report the received row's stored result after draining": [
-        "1852234145c4",
+        "8f3984b439a1",
         "7325db18f5fd"
       ]
     },
@@ -7507,10 +7207,10 @@
         "035b26c9be9f"
       ],
       "## Story: Stop using photo standing when it predicts nothing": [
-        "966b8bc5b27d"
+        "13a6763f0e4e"
       ],
-      "Story: Stop using photo standing when it predicts nothing / The Date lane uses photo standing only while the standing gap predicts mutual interest": [
-        "f35ca5723399",
+      "Story: Stop using photo standing when it predicts nothing / The Love lane uses photo standing only while the standing gap predicts mutual interest": [
+        "a0a1e8bdaee3",
         "8b89fa2e6407"
       ]
     },

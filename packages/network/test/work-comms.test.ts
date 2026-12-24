@@ -6,6 +6,7 @@ import {
   videoMeetingTransportFromEnv,
   workEmailTransportFromEnv,
 } from "../service/work-comms.ts";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { readLumaGuest } from "../service/luma-guest.ts";
 
 const START_MS = Date.UTC(2026, 10, 18, 19, 0, 0);
@@ -31,7 +32,7 @@ describe("work-comms transports", () => {
 
     const sent = await transport.send({
       oppId: "opp-resend-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       candidateEmail: "cand@example.com",
@@ -42,7 +43,7 @@ describe("work-comms transports", () => {
     expect(sent).toEqual({ ok: true, id: "re_123", sentAt: START_MS });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe("https://api.resend.com/emails");
-    expect(calls[0]!.headers["idempotency-key"]).toBe("work-email:peon:opp-resend-1");
+    expect(calls[0]!.headers["idempotency-key"]).toBe("work-email:career:opp-resend-1");
     expect(calls[0]!.headers.authorization).toBe("Bearer re_live_key");
     expect(calls[0]!.body).toMatchObject({
       from: "intros@peon.biz",
@@ -51,7 +52,7 @@ describe("work-comms transports", () => {
       subject: "Staff Engineer intro",
       tags: [
         { name: "opportunity_id", value: "opp-resend-1" },
-        { name: "app", value: "peon" },
+        { name: "app", value: "career" },
       ],
     });
     expect(calls[0]!.body).not.toHaveProperty("opportunityId");
@@ -60,7 +61,7 @@ describe("work-comms transports", () => {
     // Same email for candidate and manager omits cc instead of duplicating the address.
     const same = await transport.send({
       oppId: "opp-resend-same",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       candidateEmail: "same@example.com",
@@ -71,6 +72,50 @@ describe("work-comms transports", () => {
     expect(same.ok).toBe(true);
     expect(calls[1]!.body.to).toEqual(["same@example.com"]);
     expect(calls[1]!.body.cc).toBeUndefined();
+  });
+
+  test.each([
+    ["peon.nw-1-7", "peon"],
+    ["peon.sf.nw-1-7", "peon"],
+    ["career.nw-1-7", "career"],
+    ["career.peon.nw-1-7", "career"],
+  ])("a recovered introduction keeps its provider keys and app tag for %s", async (oppId, app) => {
+    const clock = new SimClock(START_MS);
+    const requests: { key: string | null; body: unknown }[] = [];
+    const server = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async request => {
+        requests.push({ key: request.headers.get("idempotency-key"), body: await request.json() });
+        return Response.json({ id: "meeting", joinUrl: "https://meet.example.com/meeting" });
+      },
+    });
+    try {
+      const url = `http://127.0.0.1:${server.port}`;
+      const env = {
+        PLATFORM_ENV: "dev",
+        WORK_EMAIL_API_URL: url,
+        WORK_EMAIL_API_KEY: "test",
+        VIDEO_MEETING_API_URL: url,
+        VIDEO_MEETING_API_KEY: "test",
+      };
+      const intro = { oppId, app: "career", candidateId: "cand", managerId: "mgr" } as const;
+      const email = await workEmailTransportFromEnv(env, clock)!.send({
+        ...intro, candidateEmail: "cand@example.com", managerEmail: "mgr@example.com", subject: "Intro", at: START_MS,
+      });
+      const video = await videoMeetingTransportFromEnv(env, clock)!.create({
+        ...intro, startAt: START_MS, title: "Interview",
+      });
+      expect(email.ok && video.ok).toBe(true);
+      const emailKey = `work-email:${app}:${oppId}`;
+      const videoKey = `work-video:${app}:${oppId}:${START_MS}`;
+      expect(requests).toMatchObject([
+        { key: emailKey, body: { idempotencyKey: emailKey, tags: expect.arrayContaining([{ name: "app", value: app }]) } },
+        { key: videoKey, body: { idempotencyKey: videoKey } },
+      ]);
+    } finally {
+      await server.stop();
+    }
   });
 
   test("Custom email endpoint preserves opportunityId and idempotencyKey in body", async () => {
@@ -94,7 +139,7 @@ describe("work-comms transports", () => {
     )!;
     const sent = await transport.send({
       oppId: "opp-custom-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       candidateEmail: "cand@example.com",
@@ -107,7 +152,7 @@ describe("work-comms transports", () => {
     expect(calls[0]!.body.to).toEqual(["cand@example.com"]);
     expect(calls[0]!.body.cc).toEqual(["mgr@example.com"]);
     expect(calls[0]!.body.opportunityId).toBe("opp-custom-1");
-    expect(calls[0]!.body.idempotencyKey).toBe("work-email:peon:opp-custom-1");
+    expect(calls[0]!.body.idempotencyKey).toBe("work-email:career:opp-custom-1");
   });
 
   test("Daily.co video transport defaults to api.daily.co/v1/rooms when VIDEO_MEETING_API_URL is unset and DAILY_API_KEY is set", async () => {
@@ -138,7 +183,7 @@ describe("work-comms transports", () => {
     const startSec = Math.floor(startAt / 1000);
     const created = await transport.create({
       oppId: "opp:daily/1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -216,7 +261,7 @@ describe("work-comms transports", () => {
     const startAt = START_MS + 2 * HOUR;
     const created = await transport.create({
       oppId: "opp-custom-vid",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -231,7 +276,7 @@ describe("work-comms transports", () => {
       startAt,
       durationMinutes: 30,
       opportunityId: "opp-custom-vid",
-      idempotencyKey: `work-video:peon:opp-custom-vid:${startAt}`,
+      idempotencyKey: `work-video:career:opp-custom-vid:${startAt}`,
     });
 
     const nextStart = START_MS + 5 * HOUR;
@@ -308,7 +353,7 @@ describe("work-comms transports", () => {
     const startAt = START_MS + 2 * HOUR;
     const first = await transport.create({
       oppId: "opp-restart-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -323,7 +368,7 @@ describe("work-comms transports", () => {
 
     const recovered = await transport.create({
       oppId: "opp-restart-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -344,7 +389,7 @@ describe("work-comms transports", () => {
     const laterStartAt = startAt + HOUR;
     const recoveredLater = await transport.create({
       oppId: "opp-restart-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt: laterStartAt,
@@ -365,7 +410,7 @@ describe("work-comms transports", () => {
     const refreshBefore = refreshCalls;
     const other = await transport.create({
       oppId: "opp-other-400",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -389,7 +434,7 @@ describe("work-comms transports", () => {
     )!;
     const sent = await emailTransport.send({
       oppId: "opp-ua-1",
-      app: "peon",
+      app: "career",
       candidateId: "c1",
       managerId: "m1",
       candidateEmail: "cand@example.com",
@@ -401,8 +446,8 @@ describe("work-comms transports", () => {
     expect(sentHeaders["user-agent"]).toBeTruthy();
 
     // Daily room name clamping <= 41 chars (deterministic, collision-resistant)
-    const longNameA = dailyRoomName("opp:peon:very-long-opportunity-identifier-that-exceeds-forty-one-characters-a");
-    const longNameB = dailyRoomName("opp:peon:very-long-opportunity-identifier-that-exceeds-forty-one-characters-b");
+    const longNameA = dailyRoomName("opp:career:very-long-opportunity-identifier-that-exceeds-forty-one-characters-a");
+    const longNameB = dailyRoomName("opp:career:very-long-opportunity-identifier-that-exceeds-forty-one-characters-b");
     expect(longNameA.length).toBeLessThanOrEqual(41);
     expect(longNameB.length).toBeLessThanOrEqual(41);
     expect(longNameA).not.toBe(longNameB);
