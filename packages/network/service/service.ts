@@ -46,6 +46,7 @@ import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, tr
 import { soloReplyReplayAllowed } from "@thenetwork/core/rules/soloConcierge";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "@thenetwork/platform/venue-store";
+import { parseMemberBudgetCents } from "./fallback.ts";
 import { applyCareerGigSearchCommand, namesCareerGigSearch, careerGigSearchCommand, careerGigSearchReplyCurrent, purgeCareerGigDrafts } from "./career-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, enqueueIsoWakeupRechecks, exchangeMemberSafetyProblem, findIsoWakeupCandidates, getExchangeItemByRef, handleExchangeStaff, listActiveExchangeItemsForCity, listMemberExchangeItems, publishExchangeDraft, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
@@ -2419,10 +2420,9 @@ export class NetworkService implements RuntimeHost {
         ...(allTagLower.has("redline:daytime_only") || allTagLower.has("daytime_only") ? { daytimeOnly: true } : {}),
       };
       const budgetFacet = allFacets.find(f =>
-        (f.kind === "boundary" || f.kind === "preference") && /\$\s*(\d{1,4})\b/.test(f.value),
+        (f.kind === "boundary" || f.kind === "preference") && parseMemberBudgetCents(f.value) !== undefined,
       );
-      const maxBudgetMatch = budgetFacet ? /\$\s*(\d{1,4})\b/.exec(budgetFacet.value) : null;
-      const maxBudgetCents = maxBudgetMatch ? Number(maxBudgetMatch[1]) * 100 : undefined;
+      const maxBudgetCents = budgetFacet ? parseMemberBudgetCents(budgetFacet.value) : undefined;
       const workModes = member.person_id ? workModeByPerson.get(member.person_id) : undefined;
       let fallbackCategory: string | undefined;
       const enrichedTags = [...tags];
