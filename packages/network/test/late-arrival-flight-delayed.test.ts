@@ -15,3 +15,18 @@ describe("flight-delayed late-arrival report", () => {
     }
   });
 });
+
+describe("contracted transport-delay late-arrival report", () => {
+  it("reads \"my flight's delayed\" like \"my flight is delayed\"", () => {
+    expect(parseLateArrivalReport("my flight's delayed")).toEqual({ isLate: true });
+    expect(parseLateArrivalReport("my flight's delayed by 20 minutes")).toEqual({ isLate: true, etaMinutes: 20 });
+    expect(parseLateArrivalReport("sorry, my train’s delayed by twenty minutes")).toEqual({ isLate: true, etaMinutes: 20 });
+    expect(parseLateArrivalReport("bus's delayed by an hour")).toEqual({ isLate: true, etaMinutes: 60 });
+  });
+
+  it("keeps third-person, conditional, and on-time transport mentions unread", () => {
+    for (const body of ["her flight's delayed", "if my flight's delayed, start without me", "my flight's on time", "my flight was delayed"]) {
+      expect(parseLateArrivalReport(body).isLate).toBe(false);
+    }
+  });
+});
