@@ -10541,10 +10541,25 @@ export class ConsentNetwork implements NetworkUnderTest {
     } else if (windows.length) {
       phrases.push(windows.join(" and "));
     }
-    if (notes) phrases.push(notes);
     const tagSet = new Set<string>();
     for (const phrase of phrases) {
       for (const tag of availabilityTags(phrase, now, tz)) tagSet.add(tag);
+    }
+    if ((days.length || windows.length) && !tagSet.size) {
+      return { ok: false, error: "invalid_availability" };
+    }
+    for (const day of days) {
+      if (!availabilityTags(day, now, tz).length) return { ok: false, error: "invalid_availability" };
+    }
+    for (const windowText of windows) {
+      const readable = ["Sat", "Tue"].some(probeDay => {
+        const probed = availabilityTags(`${probeDay} ${windowText}`, now, tz);
+        return probed.length > 0 && probed.join() !== availabilityTags(probeDay, now, tz).join();
+      });
+      if (!readable) return { ok: false, error: "invalid_availability" };
+    }
+    if (notes) {
+      for (const tag of availabilityTags(notes, now, tz)) tagSet.add(tag);
     }
     const tags = [...tagSet].sort();
     if (!tags.length && !quietHours) return { ok: false, error: "no_availability_changes" };
