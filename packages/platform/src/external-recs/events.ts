@@ -33,6 +33,10 @@ function resolveLoopbackMockBase(env: Record<string, string | undefined>): strin
   return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
+function subFetchFailure(provider: ExternalRecProviderId, err: unknown): ExternalRecProviderResult {
+  return { ok: false, provider, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
+}
+
 export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   const match = PARTIFUL_MEMBER_URL_RE.exec(trimmed);
@@ -584,7 +588,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
       const merged: RawExternalCandidate[] = [];
       let lastStatus = 200;
       if (apiKey) {
-        const owned = await this.fetchOwnedCalendarEvents(apiKey, query, ctx);
+        const owned = await this.fetchOwnedCalendarEvents(apiKey, query, ctx).catch(err => subFetchFailure(this.id, err));
         if (owned.captchaOrBlockDetected) return owned;
         if (owned.ok) {
           merged.push(...owned.candidates);
@@ -594,7 +598,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
         }
       }
       if (publicEnabled && merged.length < query.limit) {
-        const pub = await this.fetchPublicCityJsonLd(query, ctx);
+        const pub = await this.fetchPublicCityJsonLd(query, ctx).catch(err => subFetchFailure(this.id, err));
         if (pub.captchaOrBlockDetected) return pub;
         if (pub.ok) {
           merged.push(...pub.candidates);
@@ -838,7 +842,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
       const merged: RawExternalCandidate[] = [];
       let lastStatus = 200;
       if (token && orgId) {
-        const owned = await this.fetchOwnedOrgEvents(token, orgId, query, ctx);
+        const owned = await this.fetchOwnedOrgEvents(token, orgId, query, ctx).catch(err => subFetchFailure(this.id, err));
         if (owned.captchaOrBlockDetected) return owned;
         if (owned.ok) {
           merged.push(...owned.candidates);
@@ -848,7 +852,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
         }
       }
       if (publicEnabled && merged.length < query.limit) {
-        const pub = await this.fetchCityJsonLdEvents(query, ctx);
+        const pub = await this.fetchCityJsonLdEvents(query, ctx).catch(err => subFetchFailure(this.id, err));
         if (pub.captchaOrBlockDetected) return pub;
         if (pub.ok) {
           merged.push(...pub.candidates);
