@@ -435,6 +435,13 @@ export class MemoryPeopleStore implements PeopleStore {
   }
 
   async listMemberDomains(personId: string): Promise<MemberDomainRecord[]> {
+    return this.listMemberDomainsSync(personId);
+  }
+
+  // Synchronous snapshot: set/disable below must check-then-copy without an await gap,
+  // or a concurrent first write can land between snapshot and copy and be overwritten
+  // by the stale fallback row.
+  private listMemberDomainsSync(personId: string): MemberDomainRecord[] {
     const stored: MemberDomainRecord[] = [];
     for (const domain of DOMAIN_IDS) {
       const rec = this.memberDomains.get(`${personId}:${domain}`);
@@ -474,6 +481,15 @@ export class MemoryPeopleStore implements PeopleStore {
 
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
     const key = `${input.personId}:${input.domain}`;
+    if (!DOMAIN_IDS.some(domain => this.memberDomains.has(`${input.personId}:${domain}`))) {
+      for (const row of this.listMemberDomainsSync(input.personId)) {
+        if (row.source !== "membership_fallback") continue;
+        const rowKey = `${input.personId}:${row.domain}`;
+        if (!this.memberDomains.has(rowKey)) {
+          this.memberDomains.set(rowKey, { ...row, source: "membership_backfill" });
+        }
+      }
+    }
     const existing = this.memberDomains.get(key);
     const at = input.at;
     const record: MemberDomainRecord = {
@@ -492,7 +508,7 @@ export class MemoryPeopleStore implements PeopleStore {
     const targetSet = new Set(domains);
     if (!targetSet.size) return;
     // Materialize any fallback domains from memberships first so writing a disabled row never hides other enabled memberships.
-    const current = await this.listMemberDomains(personId);
+    const current = this.listMemberDomainsSync(personId);
     for (const row of current) {
       if (row.source === "membership_fallback") {
         const disabled = targetSet.has(row.domain);
