@@ -11,6 +11,11 @@ const mime = new Map([
   [".css", "text/css"], [".html", "text/html"], [".js", "text/javascript"],
   [".json", "application/json"], [".md", "text/markdown"], [".png", "image/png"],
   [".svg", "image/svg+xml"], [".txt", "text/plain"], [".woff2", "font/woff2"],
+  [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".gif", "image/gif"], [".webp", "image/webp"],
+  [".avif", "image/avif"], [".ico", "image/x-icon"], [".wasm", "application/wasm"],
+  [".mjs", "text/javascript"], [".map", "application/json"], [".xml", "application/xml"],
+  [".csv", "text/csv"], [".pdf", "application/pdf"], [".mp4", "video/mp4"], [".webm", "video/webm"],
+  [".mp3", "audio/mpeg"], [".wav", "audio/wav"], [".ttf", "font/ttf"], [".otf", "font/otf"],
 ]);
 
 export function fileAt(path: Path) {
