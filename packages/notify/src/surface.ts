@@ -70,7 +70,9 @@ export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: numb
 
 export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], now: number): Delivery {
   const bySurface = new Map(signals.map(s => [s.surface, s]));
-  const assistants = signals.filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
+  // One entry per assistant, from the same last signal bySurface scores: a
+  // duplicated signal must not rank against itself and erase its clear lead.
+  const assistants = [...bySurface.values()].filter(s => isAssistant(s.surface) && usable(s)).map(s => s.surface as Assistant);
   const deliver = (reason: string, assistant?: Assistant): Delivery => {
     const mode = updateDeliveryFor(UPDATE_CHANNEL[prefs.channel], assistant !== undefined);
     if (mode === "InThread" || assistant === undefined) return { mode: "thread", reason };
