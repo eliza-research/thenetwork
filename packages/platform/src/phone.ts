@@ -20,11 +20,12 @@ export function normalizePhone(input: unknown): string | undefined {
 
 /**
  * NANP area codes that are not a US or Canadian geographic number: the Caribbean and Atlantic
- * countries (premium SMS-pumping destinations), toll-free and other non-geographic codes, N11
+ * countries and the US territories (340, 670, 671, 684, 787, 939; premium SMS-pumping
+ * destinations), toll-free and other non-geographic codes, N11
  * service codes and the reserved N9X / 37X / 96X ranges.
  */
 const NOT_US_CA = new Set([
-  "242", "246", "264", "268", "284", "345", "441", "473", "649", "658", "664", "721", "758", "767", "784", "809", "829", "849", "868", "869", "876",
+  "242", "246", "264", "268", "284", "340", "345", "441", "473", "649", "658", "664", "670", "671", "684", "721", "758", "767", "784", "787", "809", "829", "849", "868", "869", "876", "939",
   "500", "521", "522", "523", "524", "525", "526", "527", "528", "529", "532", "533", "535", "538", "542", "543", "544", "545", "546", "547", "549",
   "550", "552", "553", "554", "556", "566", "569", "577", "578", "588", "589", "600", "622", "700", "710", "800", "833", "844", "855", "866", "877", "888", "900",
 ]);
