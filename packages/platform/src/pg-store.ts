@@ -195,7 +195,7 @@ export class PgPeopleStore implements PeopleStore {
   }
   async findPhoneByHash(phoneHash: string) {
     const [r] = await this.sql`select ph.* from platform.people p join platform.phone_identities ph on ph.person_id = p.id
-      where p.phone_hash = ${phoneHash} and p.deleted_at is null order by ph.verified_at desc limit 1`;
+      where p.phone_hash = ${phoneHash} and p.deleted_at is null order by ph.verified_at desc, ph.e164 limit 1`;
     return r ? phone(r) : undefined;
   }
   async getPerson(id: string) {

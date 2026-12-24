@@ -304,7 +304,9 @@ export class MemoryPeopleStore implements PeopleStore {
   async findPhoneByHash(phoneHash: string) {
     for (const [id, h] of this.personHash) {
       if (h !== phoneHash || this.people.get(id)?.deletedAt !== null) continue;
-      for (const ph of this.phones.values()) if (ph.personId === id) return ph;
+      const phones = [...this.phones.values()].filter(ph => ph.personId === id)
+        .sort((a, b) => b.verifiedAt - a.verifiedAt || a.e164.localeCompare(b.e164));
+      if (phones[0]) return phones[0];
     }
     return undefined;
   }
