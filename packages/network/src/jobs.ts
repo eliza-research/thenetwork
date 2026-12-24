@@ -378,6 +378,7 @@ export function parsePosting(body: string): PostingDraft {
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
   else if (SPONSORSHIP_OFFER.test(t)) d.sponsors = true;
   const typeText = roleText
+    .replace(/\b(?:full[- ]?time|part[- ]?time|contract(?:ors?)?|intern(?:ship)?s?)(?:\s+(?:work|role|position|jobs?))?\s+(?:(?:is|are)\s+)?(?:(?:not|isn't|aren't|never|no longer)\s+(?:available|possible|offered|allowed|permitted|considered|accepted|an option)|unavailable)\b/gi, " ")
     .replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ")
     .replace(REFUSED_CONTRACT, " ")
     .replace(/\b(?:work(?:ing)? with|manag(?:e|ing)|supervis(?:e|ing)) (?:independent )?contractors?\b/gi, " ");
