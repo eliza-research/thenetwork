@@ -428,6 +428,12 @@ export interface UpdateMemberDomainsResult {
   workModes?: MemberWorkModes;
 }
 
+export function isWaitlistOnlyMemberships(memberships: readonly Membership[]): boolean {
+  const live = memberships.filter(m => m.state !== "removed" && m.state !== "invited");
+  const sharedHomeCity = live.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
+  return !sharedHomeCity && live.some(m => typeof m.profile.waitlistCity === "string" && m.profile.waitlistCity.trim().length > 0);
+}
+
 export async function updateMemberDomains(input: UpdateMemberDomainsInput): Promise<UpdateMemberDomainsResult> {
   const { store, personId } = input;
   const at = input.now;
@@ -447,7 +453,6 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const rawAge = input.age ?? effectiveAgeAt(await store.ageStanding(personId, phoneHashes[0] ?? null), at);
   const minorSignal = Boolean(input.minorSignal) || await store.minorSignalOpen(personId);
   const age = minorSignal && rawAge !== undefined && rawAge >= adultAge ? adultAge - 1 : rawAge;
-  const availableDomains = banned || held ? [] : availableDomainsForAge(age);
   const enableList = [...new Set(input.enable ?? [])];
   const disableList = [...new Set(input.disable ?? [])];
   const blocked: BlockedDomain[] = [];
@@ -457,7 +462,9 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const liveExisting = existingMemberships.filter(m => m.state !== "removed" && m.state !== "invited");
   const existingFirstName = liveExisting.find(m => m.firstName)?.firstName ?? null;
   const sharedHomeCity = liveExisting.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
-  const waitlistOnly = !sharedHomeCity && liveExisting.some(m => typeof m.profile.waitlistCity === "string" && m.profile.waitlistCity.trim().length > 0);
+  const waitlistOnly = isWaitlistOnlyMemberships(existingMemberships);
+  const effectiveHeld = held || waitlistOnly;
+  const availableDomains = banned || effectiveHeld ? [] : availableDomainsForAge(age);
   const sharedNeighborhood = liveExisting.map(m => typeof m.profile.neighborhood === "string" && m.profile.neighborhood.trim() ? m.profile.neighborhood.trim() : undefined).find(Boolean);
   const sharedAbout = liveExisting.filter(m => m.app !== "love").map(m => typeof m.profile.about === "string" && m.profile.about.trim() ? m.profile.about.trim() : undefined).find(Boolean);
   const sharedRedLines = [...new Set(liveExisting.flatMap(m => Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []))].sort();
@@ -469,7 +476,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   });
 
   // Materialize any fallback-derived enabled domains before inserting new rows so fallback domains are preserved.
-  if (!banned && !held) {
+  if (!banned && !effectiveHeld) {
     const currentDomains = await store.listMemberDomains(personId);
     for (const row of currentDomains) {
       if (row.source !== "membership_fallback" || !row.enabled || disableList.includes(row.domain)) continue;
@@ -486,11 +493,11 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
 
   for (const domain of enableList) {
-    const allowed = canEnableDomain(toMemberDomain(domain), age ?? 0, banned, held || waitlistOnly);
+    const allowed = canEnableDomain(toMemberDomain(domain), age ?? 0, banned, effectiveHeld);
     if (!allowed) {
       const reason: DomainBlockReason = banned
         ? "banned"
-        : (held || waitlistOnly)
+        : effectiveHeld
           ? "held"
           : (age === undefined || age < MIN_MEMBER_AGE ? "under_13" : "minor_restricted");
       blocked.push({ domain, reason });
@@ -524,7 +531,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
 
   for (const domain of disableList) {
-    if (banned || held) {
+    if (banned || effectiveHeld) {
       blocked.push({ domain, reason: banned ? "banned" : "held" });
       continue;
     }
@@ -540,7 +547,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
 
   const rows = await store.listMemberDomains(personId);
-  if (!banned && !held && (blocked.length === 0 || applied.enabled.length > 0 || applied.disabled.length > 0)) {
+  if (!banned && !effectiveHeld && (blocked.length === 0 || applied.enabled.length > 0 || applied.disabled.length > 0)) {
     for (const row of rows) {
       if (!row.enabled || !availableDomains.includes(row.domain) || enableList.includes(row.domain)) continue;
       const backingApp = DOMAIN_TO_APP[row.domain];
@@ -553,7 +560,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
           state: "active",
           review: null,
           firstName: existingFirstName,
-          profile: {},
+          profile: baseSharedProfile(),
           joinedAt: at,
           leftAt: null,
         };
@@ -564,11 +571,11 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
   let updatedWorkModes: MemberWorkModes | undefined;
   if (input.workModes && Object.keys(input.workModes).length > 0) {
-    const allowed = canEnableDomain(toMemberDomain("career"), age ?? 0, banned, held);
+    const allowed = canEnableDomain(toMemberDomain("career"), age ?? 0, banned, effectiveHeld);
     if (!allowed) {
       const reason: DomainBlockReason = banned
         ? "banned"
-        : held
+        : effectiveHeld
           ? "held"
           : (age === undefined || age < MIN_MEMBER_AGE ? "under_13" : "minor_restricted");
       if (!blocked.some(b => b.domain === "career")) blocked.push({ domain: "career", reason });
@@ -1166,6 +1173,10 @@ export class Accounts {
   }
 
   async memberDomains(personId: string, e164?: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[]; workModes?: MemberWorkModes }> {
+    const memberships = await this.store.memberships(personId);
+    if (isWaitlistOnlyMemberships(memberships)) {
+      return { enabledDomains: [], availableDomains: [] };
+    }
     const person = await this.store.getPerson(personId);
     const rawAge = e164
       ? await this.lowestAge(e164, person)

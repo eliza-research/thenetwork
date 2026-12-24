@@ -29,7 +29,7 @@ import {
 import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopback.ts";
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
+import { type AccountHooks, Accounts, type HomeInput, isWaitlistOnlyMemberships, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
 import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isCareerDomain, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
 import { DEFAULT_MEMBER_WORK_MODES, type MemberWorkModes } from "../../core/src/types.ts";
 import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
@@ -862,6 +862,22 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const memberships = await o.store.memberships(person.id);
           const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");
           if (activeMemberships.length === 0) return json(403, { ok: false, error: "not_member" });
+          if (isWaitlistOnlyMemberships(activeMemberships)) {
+            const blockedDomains: DomainId[] = [...new Set([
+              ...enable,
+              ...disable,
+              ...(parsedWorkModes !== undefined || rawExchangeEnabled === true ? (["career"] as DomainId[]) : []),
+              ...(parsedTags !== undefined ? (["friendship"] as DomainId[]) : []),
+            ])];
+            return json(403, {
+              ok: false,
+              error: "review",
+              message: REVIEW_MESSAGE,
+              blocked: blockedDomains.map(domain => ({ domain, reason: "held" })),
+              enabledDomains: [],
+              availableDomains: [],
+            });
+          }
           const beforeDomains = await accounts.memberDomains(person.id, who.e164);
           const minorSignalBefore = await o.store.minorSignalOpen(person.id);
           const isAdult = !minorSignalBefore && beforeDomains.availableDomains.includes("career") && beforeDomains.availableDomains.includes("love");
@@ -936,6 +952,23 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             });
           }
           const extendedResult = await o.store.withLock(`join:${who.e164}`, async () => {
+            const lockedMemberships = await o.store.memberships(person.id);
+            if (isWaitlistOnlyMemberships(lockedMemberships)) {
+              const blockedDomains: DomainId[] = [...new Set([
+                ...(parsedWorkModes !== undefined || rawExchangeEnabled === true ? (["career"] as DomainId[]) : []),
+                ...(parsedTags !== undefined ? (["friendship"] as DomainId[]) : []),
+              ])];
+              return {
+                blockedResponse: json(403, {
+                  ok: false,
+                  error: "review",
+                  message: REVIEW_MESSAGE,
+                  blocked: blockedDomains.map(domain => ({ domain, reason: "held" })),
+                  enabledDomains: [],
+                  availableDomains: [],
+                }),
+              };
+            }
             const lockedDomains = await accounts.memberDomains(person.id, who.e164);
             const lockedMinorSignal = await o.store.minorSignalOpen(person.id);
             const lockedIsAdult = !lockedMinorSignal && lockedDomains.availableDomains.includes("career") && lockedDomains.availableDomains.includes("love");
