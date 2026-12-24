@@ -13068,7 +13068,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!r.ok) return reply(r.reason === "adults_only" ? GIG_COPY.adultsOnly : r.reason === "gig_scam_blocked" ? GIG_COPY.scamBlocked : POSTING_COPY.notReady);
         return reply(GIG_COPY.saved(gig.title));
       }
-      if (yn === "no" && !editsWorkplace && !editsSlots) {
+      if (yn === "no" && !editsWorkplace && !editsSlots && !editsHome && !editsRate) {
         clear();
         return reply(POSTING_COPY.dropped);
       }
