@@ -966,4 +966,35 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     expect(await qGuards.statusOf("safety-leak")).toBe("parked_leak_review");
     expect(await qGuards.statusOf("safety-rcap")).toBe("retry_scheduled");
   });
+
+  test("a network queue recovers, expires held, and reconciles only its own network rows", async () => {
+    const { provider } = recorder();
+    const nyc = queue(a, provider, { app: "friends", network: "friends:nyc" });
+    const sf = queue(a, provider, { app: "friends", network: "friends:sf" });
+    await sf.enqueue(a, [
+      { id: "net-scope-sending", to: "+12125558301", kind: "transactional", text: "SF sending", timeZone: NY },
+      { id: "net-scope-held", to: "+12125558302", kind: "transactional", text: "SF held", timeZone: NY },
+      { id: "net-scope-unknown", to: "+12125558303", kind: "transactional", text: "SF unknown", timeZone: NY },
+    ]);
+    const now = clock.now();
+    await a`update platform.outbound set status = 'sending', lease_until = ${new Date(now - 60_000)} where id = 'net-scope-sending'`;
+    await a`update platform.outbound set status = 'held_awaiting_reply', created_at = ${new Date(now - 4 * 86_400_000)} where id = 'net-scope-held'`;
+    await a`update platform.outbound set status = 'unknown_acceptance', next_attempt_at = ${new Date(now - 7 * 3_600_000)} where id = 'net-scope-unknown'`;
+
+    await nyc.drain();
+    const afterNyc = await a`select id, status from platform.outbound where id like 'net-scope-%' order by id`;
+    expect((afterNyc as any[]).map(r => [r.id, r.status])).toEqual([
+      ["net-scope-held", "held_awaiting_reply"],
+      ["net-scope-sending", "sending"],
+      ["net-scope-unknown", "unknown_acceptance"],
+    ]);
+
+    await sf.drain();
+    const afterSf = await a`select id, status from platform.outbound where id like 'net-scope-%' order by id`;
+    expect((afterSf as any[]).map(r => [r.id, r.status])).toEqual([
+      ["net-scope-held", "expired"],
+      ["net-scope-sending", "sent"],
+      ["net-scope-unknown", "failed_unknown"],
+    ]);
+  });
 });
