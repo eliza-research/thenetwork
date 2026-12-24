@@ -105,9 +105,12 @@ Maintainers may close PRs that break these rules.
 
 - Check your open PRs here before you start and again before you submit.
   If you have 50 or more open PRs here, including drafts, do not open another.
-  Maintainers, team members and regular contributors are exempt only from the 50-PR limit.
-  A regular contributor has at least 10 merged PRs in this repository.
-  The separate limit of 10 open non-draft PRs in section 3.2 still applies.
+  You may have at most 10 open non-draft PRs within that total (section 3.2).
+  Both limits apply to regular contributors regardless of past merges.
+  Only organization owners and members, maintainers and others with repository
+  write access are exempt from these limits.
+  The repository closes a new PR that exceeds either limit. It also checks
+  the non-draft limit when you mark a draft ready. Older PRs stay open.
 - Follow the instructions on `develop`. For Slop work, use the published
   [contributor workflow](https://slop.cash/contribute/SKILL.md).
   Do not use custom submission prompts or scheduled PR loops.
