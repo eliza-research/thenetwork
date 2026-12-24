@@ -979,7 +979,8 @@ export class ExternalFallbackOrchestrator {
           count(*)::int as engagements
         from network.external_rec_feedback f
         join network.members m on m.app_id = f.app_id and m.id = f.member_id
-        where f.city = ${city}
+        where f.app_id = ${appId}
+          and f.city = ${city}
           and f.domain = ${domain}
           and f.action in ('clicked', 'liked', 'saved', 'went')
           and f.created_at >= ${since}
