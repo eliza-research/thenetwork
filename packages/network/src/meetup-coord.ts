@@ -361,39 +361,289 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Finnish arrival cues, one table per state, read in the same priority
+ * order as the English grammar below (venue, met, cannot-find, seated,
+ * arrived, en route), mirroring the Spanish/Portuguese arrival tables.
+ * "olen saapunut", "olen perilla", "olen taalla", "olen matkalla",
+ * "olen perilla kymmenen minuutin kuluttua", "en loyda sinua", "missa
+ * olet", "loysimme toisemme", "minulla on poyta", "paikka on kiinni"
+ * and "se on taynna" read as their English equivalents instead of
+ * falling through. Cues are first-person or impersonal venue reports,
+ * diacritics optional as typed (matched on an accent-stripped copy,
+ * ae/oe read as a/o). A cue denied in its clause ("en ole taalla"
+ * never matches, "paikka ei ole kiinni tanaan"), conditioned ("jos olen
+ * taalla"), tied to a past/future day ("olen taalla huomenna"), asked
+ * as a question ("paikka on kiinni?") or only almost true ("melkein
+ * perilla" reads en route, never arrived) is not a current update;
+ * "missa olet/olette" is the one question that is itself the cue.
+ */
+const FI_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:kahden|kolmen|neljan|viiden)kymmenen(?:yhden|kahden|kolmen|neljan|viiden|kuuden|seitseman|kahdeksan|yhdeksan)|(?:kaksi|kolme|nelja|viisi)kymmenta(?:yksi|kaksi|kolme|nelja|viisi|kuusi|seitseman|kahdeksan|yhdeksan)|yhdentoista|kahdentoista|kolmentoista|neljantoista|viidentoista|kuudentoista|seitsemantoista|kahdeksantoista|yhdeksantoista|kahdenkymmenen|kolmenkymmenen|neljankymmenen|viidenkymmenen|kuudenkymmenen|kaksikymmenta|kolmekymmenta|neljakymmenta|viisikymmenta|kuusikymmenta|yhden|kahden|kolmen|neljan|viiden|kuuden|seitseman|kahdeksan|yhdeksan|kymmenen|yksi|kaksi|kolme|nelja|viisi|kuusi)`;
+const FI_ETA_RX = new RegExp(
+  String.raw`\b(?:(?:olen\s+perilla|olemme\s+perilla|saavun|saavumme|olen\s+siella)\s+puolen\s+tunnin\s+(?:kuluttua|paasta)|puolen\s+tunnin\s+(?:kuluttua|paasta)\s+(?:olen\s+perilla|saavun))\b|\b(?:(?:olen\s+perilla|olemme\s+perilla|saavun|saavumme|olen\s+siella)\s+(?:vartin|varttitunnin)\s+(?:kuluttua|paasta)|(?:vartin|varttitunnin)\s+(?:kuluttua|paasta)\s+(?:olen\s+perilla|saavun))\b|\b(?:olen\s+perilla|olemme\s+perilla|saavun|saavumme|olen\s+siella)\s+tunnin\s+(?:kuluttua|paasta)\b|\b(?:olen\s+perilla|olemme\s+perilla|saavun|saavumme|olen\s+siella)\s+(?:noin\s+)?(${FI_AMOUNT})\s+(minuutin|minuuttia|tunnin|tuntia)\s+(?:kuluttua|paasta)\b|\b(?:noin\s+)?(${FI_AMOUNT})\s+(minuutin|tunnin)\s+(?:kuluttua|paasta)\s+(?:olen\s+perilla|saavun|olemme\s+perilla)\b|(?:^|[,!.]\s*)(${FI_AMOUNT})\s+(minuutin|tunnin)\s+(?:kuluttua|paasta)(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const FI_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bpaikka\s+on\s+kiinni\b|\bkahvila\s+on\s+kiinni\b|\bravintola\s+on\s+kiinni\b|\bbaari\s+on\s+kiinni\b|\bse\s+on\s+kiinni\b|\bjo\s+kiinni\b|\bei\s+ole\s+viela\s+auki\b|\bovi\s+on\s+lukossa\b|\bkiinni\s+tanaan\b|\bsiella\s+lukee\s+kiinni\b/g],
+  ["venue_full", /\bse\s+on\s+taynna\b|\bihan\s+taynna\b|\btaysin\s+taynna\b|\bei\s+ole\s+vapaita\s+poytia\b|\bei\s+vapaita\s+poytia\b|\bkaikki\s+poydat\s+(?:ovat\s+)?varattuja\b|\bpitka\s+jono\b|\btunnin\s+odotusaika\b|\bmeidan\s+pitaa\s+odottaa\s+tunti\b/g],
+  ["met", /\bloysimme\s+toisemme\b|\bloysin\s+(?:sinut|teidat)\b|\bolen\s+hanen\s+kanssaan(?=\s*(?:$|[.,!]|nyt\b))|\bolemme\s+yhdessa\b|\bistumme\s+yhdessa\b|\bkaikki\s+ovat\s+taalla\b|\bolemme\s+kaikki\s+taalla\b|\bolemme\s+taalla\s+kaikki\s+yhdessa\b/g],
+  ["cannot_find", /\ben\s+loyda\s+(?:sinua|teita)\b|\ben\s+loyda\s+sisaankayntia\b|\ben\s+nae\s+(?:sinua|teita|ketaan)\b|\betsin\s+(?:sinua|teita)\b|\bemme\s+ole\s+loytaneet\s+toisiamme\s+viela\b|\ben\s+ole\s+loytanyt\s+sinua\b/g],
+  ["cannot_find", /\bmissa\s+(?:olet|olette)\b/g, true],
+  ["seated", /\b(?:minulla|meilla)\s+on\s+poyta\b|\bsain\s+poydan\b|\bistun(?=\s*(?:$|[.,!]|ulkona\b|sisalla\b|taalla\b))|\bistumme(?=\s*(?:$|[.,!]|ulkona\b|sisalla\b|taalla\b))|\bistuuduin\b|\bistuuduimme\b/g],
+  ["arrived", /\bsaavuin\b|\bolen\s+saapunut\b|\bolen\s+perilla\b|\bolen\s+taalla\b|\bolemme\s+taalla\b|\bodotan\s+(?:sinua|teita)\b|\bodotan\s+sisaankaynnilla\b|\bseison\s+sisaankaynnilla\b|\bolen\s+sisalla\b|\bolen\s+ulkona\b/g],
+  ["en_route", /\bolen\s+matkalla\b|\bolemme\s+matkalla\b|(?:^|[,!.]\s*)matkalla\b|\bmelkein\s+perilla\b|\bmelkein\s+taalla\b|\blahdin\s+juuri\b|\bistun\s+taksissa\b|\botan\s+taksin\b|\btulen\s+nyt\b|\bolen\s+siella\s+pian\b|\bsaavun\s+pian\b/g],
+];
+const FI_WHOLE_ROSTER_RX = /\bkaikki\s+ovat\s+taalla\b|\bolemme\s+kaikki\s+taalla\b|\bolemme\s+taalla\s+kaikki\s+yhdessa\b/g;
+const FI_AMOUNT_VALUES: Record<string, number> = {
+  yksi: 1, yhden: 1, kaksi: 2, kahden: 2, kolme: 3, kolmen: 3,
+  nelja: 4, neljan: 4, viisi: 5, viiden: 5, kuusi: 6, kuuden: 6,
+  seitseman: 7, kahdeksan: 8, yhdeksan: 9, kymmenen: 10,
+  yhdentoista: 11, kahdentoista: 12, kolmentoista: 13,
+  neljantoista: 14, viidentoista: 15, kuudentoista: 16,
+  seitsemantoista: 17, kahdeksantoista: 18, yhdeksantoista: 19,
+  kaksikymmenta: 20, kahdenkymmenen: 20, kolmekymmenta: 30,
+  kolmenkymmenen: 30, neljakymmenta: 40, neljankymmenen: 40,
+  viisikymmenta: 50, viidenkymmenen: 50, kuusikymmenta: 60,
+  kuudenkymmenen: 60,
+};
+
+function finnishCueBlocked(fi: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    fi.lastIndexOf(".", index - 1), fi.lastIndexOf("!", index - 1),
+    fi.lastIndexOf("?", index - 1), fi.lastIndexOf(";", index - 1),
+    fi.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = fi.slice(clauseStart, index);
+  const tail = fi.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = fi.slice(index, end);
+  const negativeCue = /^(?:ei\s+ole\s+viela|ei\s+ole\s+vapaita|ei\s+vapaita|en\s+loyda|en\s+nae|emme\s+ole|en\s+ole\s+loytanyt)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:en|ei|emme|ette|eivat)\b/.test(lastSegment)) return true;
+  if (/\bmelkein\s*$/.test(lastSegment)) return true;
+  if (/\b(?:han|he)\b/.test(lastSegment)) return true;
+  if (/\bjos\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:huomenna|eilen|ylihuomenna|toissapaivana|viime\s+viikolla)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function finnishArrivalEta(fi: string): number | undefined {
+  for (const match of fi.matchAll(FI_ETA_RX)) {
+    if (finnishCueBlocked(fi, match.index, match.index + match[0].length, false)) continue;
+    if (/puolen\s+tunnin/.test(match[0])) return 30;
+    if (/vartin|varttitunnin/.test(match[0])) return 15;
+    const amountText = match[1] ?? match[3] ?? match[5];
+    if (amountText === undefined) return 60;
+    const unit = match[2] ?? match[4] ?? match[6];
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (FI_AMOUNT_VALUES[amountText] !== undefined) amount = FI_AMOUNT_VALUES[amountText];
+    else {
+      const compound =
+        /^(kahden|kolmen|neljan|viiden)kymmenen(yhden|kahden|kolmen|neljan|viiden|kuuden|seitseman|kahdeksan|yhdeksan)$/.exec(amountText) ??
+        /^(kaksi|kolme|nelja|viisi)kymmenta(yksi|kaksi|kolme|nelja|viisi|kuusi|seitseman|kahdeksan|yhdeksan)$/.exec(amountText);
+      if (compound) amount = FI_AMOUNT_VALUES[compound[1]!]! * 10 + FI_AMOUNT_VALUES[compound[2]!]!;
+    }
+    if (!amount) continue;
+    const minutes = unit === "tunnin" || unit === "tuntia" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function finnishArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const fi = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of FI_ARRIVAL_CUES) {
+    for (const match of fi.matchAll(cue)) {
+      if (finnishCueBlocked(fi, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "olen perilla kymmenen minuutin kuluttua" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+(?:(?:puolen|vartin|varttitunnin|tunnin)\s+(?:tunnin\s+)?(?:kuluttua|paasta)|(?:\S+\s+)?(?:minuutin|tunnin|kilometrin|km)\s+(?:kuluttua|paasta|paassa))\b/.test(fi.slice(match.index + match[0].length)) ||
+         /(?:kuluttua|paasta)\s+$/.test(fi.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...fi.matchAll(FI_WHOLE_ROSTER_RX)]
+          .some(m => !finnishCueBlocked(fi, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: finnishArrivalEta(fi) } : { state };
+    }
+  }
+  for (const match of fi.matchAll(FI_WHOLE_ROSTER_RX)) {
+    if (!finnishCueBlocked(fi, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = finnishArrivalEta(fi);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Estonian arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "olen kohal", "olen siin", "olen
+ * teel", "jouan kumne minuti parast", "ma ei leia sind", "kus sa oled",
+ * "leidsime uksteise", "mul on laud", "see on suletud" and "see on
+ * tais" read as their English equivalents instead of falling through.
+ * Cues are first-person or impersonal venue reports, diacritics
+ * optional as typed (matched on an accent-stripped copy, ae/oe/ue/oe
+ * read as a/o/u/o). A cue denied in its clause ("ma ei ole siin" never
+ * matches, "see ei ole suletud tana"), conditioned ("kui olen siin"),
+ * tied to a past/future day ("olen siin homme"), asked as a question
+ * ("see on suletud?") or only almost true ("peaaegu kohal" reads en
+ * route, never arrived) is not a current update; "kus sa oled / kus te
+ * olete" is the one question that is itself the cue.
+ */
+const ET_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:kahe|kolme|nelja|viie|kuue)kumne\s+(?:uhe|kahe|kolme|nelja|viie|kuue|seitsme|kaheksa|uhesa)|(?:kaks|kolm|neli|viis|kuus)kummend\s+(?:uks|kaks|kolm|neli|viis|kuus|seitse|kaheksa|uhesa)|uheteistkumne|kaheteistkumne|kolmeteistkumne|neljateistkumne|viieteistkumne|kuuteistkumne|seitsmeteistkumne|kaheksateistkumne|uhesateistkumne|kahekumne|kolmekumne|neljakumne|viiekumne|kuuekumne|kakskummend|kolmkummend|nelikummend|viiskummend|kuuskummend|uhe|kahe|kolme|nelja|viie|kuue|seitsme|kaheksa|uhesa|kumne|uks|kaks|kolm|neli|viis|kuus|seitse|kumme)`;
+const ET_ETA_RX = new RegExp(
+  String.raw`\b(?:(?:olen\s+kohal|oleme\s+kohal|jouan|jouame)\s+poole\s+tunni\s+(?:aja\s+)?parast|poole\s+tunni\s+(?:aja\s+)?parast\s+(?:olen\s+kohal|jouan))\b|\b(?:(?:olen\s+kohal|oleme\s+kohal|jouan|jouame)\s+veerand\s+tunni\s+(?:aja\s+)?parast|veerand\s+tunni\s+(?:aja\s+)?parast\s+(?:olen\s+kohal|jouan))\b|\b(?:olen\s+kohal|oleme\s+kohal|jouan|jouame)\s+tunni\s+(?:aja\s+)?parast\b|\b(?:olen\s+kohal|oleme\s+kohal|jouan|jouame)\s+(?:umbes\s+)?(${ET_AMOUNT})\s+(minuti|minutit|tunni|tundi)\s+parast\b|\b(?:umbes\s+)?(${ET_AMOUNT})\s+(minuti|tunni)\s+parast\s+(?:olen\s+kohal|jouan|oleme\s+kohal)\b|(?:^|[,!.]\s*)(${ET_AMOUNT})\s+(minuti|tunni)\s+parast(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const ET_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bsee\s+on\s+suletud\b|\bkoht\s+on\s+suletud\b|\bkohvik\s+on\s+suletud\b|\brestoran\s+on\s+suletud\b|\bbaar\s+on\s+suletud\b|\bjuba\s+suletud\b|\b(?:pole|ei\s+ole)\s+veel\s+avatud\b|\buks\s+on\s+lukus\b|\bsuletud\s+tana\b|\bseal\s+on\s+kirjas\s+suletud\b/g],
+  ["venue_full", /\bsee\s+on\s+tais\b|\btaiesti\s+tais\b|\bpole\s+vabu\s+laudu\b|\bei\s+ole\s+vabu\s+laudu\b|\bkoik\s+lauad\s+on\s+hoivatud\b|\bpikk\s+jarjekord\b|\btunni\s+ooteaeg\b|\bpeame\s+tund\s+aega\s+ootama\b/g],
+  ["met", /\bleidsime\s+uksteise\b|\bleidsin\s+(?:sind|teid)\b|\bolen\s+temaga\s+koos(?=\s*(?:$|[.,!]|nuud\b))|\boleme\s+koos\b|\bistume\s+koos\b|\bkoik\s+on\s+siin\b|\boleme\s+koik\s+siin\b|\boleme\s+siin\s+koik\s+koos\b/g],
+  ["cannot_find", /\bma\s+ei\s+leia\s+(?:sind|teid)\b|\bei\s+leia\s+(?:sind|teid)\b|\bei\s+leia\s+sissepaasu\b|\bma\s+ei\s+nae\s+(?:sind|teid|kedagi)\b|\bei\s+nae\s+(?:sind|teid)\b|\botsin\s+(?:sind|teid)\b|\bme\s+pole\s+veel\s+uksteist\s+leidnud\b|\bma\s+pole\s+sind\s+leidnud\b/g],
+  ["cannot_find", /\bkus\s+(?:sa\s+oled|te\s+olete)\b/g, true],
+  ["seated", /\b(?:mul|meil)\s+on\s+laud\b|\bsain\s+laua\b|\bistun(?=\s*(?:$|[.,!]|valjas\b|sees\b|siin\b))|\bistume(?=\s*(?:$|[.,!]|valjas\b|sees\b|siin\b))|\bvotsin\s+istet\b|\bvotsime\s+istet\b/g],
+  ["arrived", /\bjoudsin\s+kohale\b|\bolen\s+kohal\b|\bolen\s+siin\b|\boleme\s+siin\b|\bootan\s+(?:sind|teid)\b|\bootan\s+sissepaasu\s+juures\b|\bseisan\s+sissepaasu\s+juures\b|\bolen\s+sees\b|\bolen\s+valjas\b/g],
+  ["en_route", /\bolen\s+teel\b|\boleme\s+teel\b|(?:^|[,!.]\s*)teel\b|\bpeaaegu\s+kohal\b|\bpeaaegu\s+siin\b|\blahkusin\s+just\b|\bistun\s+taksos\b|\bvotan\s+takso\b|\btulen\s+kohe\b|\bolen\s+varsti\s+kohal\b|\bjouan\s+varsti\b/g],
+];
+const ET_WHOLE_ROSTER_RX = /\bkoik\s+on\s+siin\b|\boleme\s+koik\s+siin\b|\boleme\s+siin\s+koik\s+koos\b/g;
+const ET_AMOUNT_VALUES: Record<string, number> = {
+  uks: 1, uhe: 1, kaks: 2, kahe: 2, kolm: 3, kolme: 3, neli: 4,
+  nelja: 4, viis: 5, viie: 5, kuus: 6, kuue: 6, seitse: 7,
+  seitsme: 7, kaheksa: 8, uhesa: 9, kumme: 10, kumne: 10,
+  uheteistkumne: 11, kaheteistkumne: 12, kolmeteistkumne: 13,
+  neljateistkumne: 14, viieteistkumne: 15, kuuteistkumne: 16,
+  seitsmeteistkumne: 17, kaheksateistkumne: 18, uhesateistkumne: 19,
+  kakskummend: 20, kahekumne: 20, kolmkummend: 30, kolmekumne: 30,
+  nelikummend: 40, neljakumne: 40, viiskummend: 50, viiekumne: 50,
+  kuuskummend: 60, kuuekumne: 60,
+};
+
+function estonianCueBlocked(et: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    et.lastIndexOf(".", index - 1), et.lastIndexOf("!", index - 1),
+    et.lastIndexOf("?", index - 1), et.lastIndexOf(";", index - 1),
+    et.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = et.slice(clauseStart, index);
+  const tail = et.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = et.slice(index, end);
+  const negativeCue = /^(?:pole\s+veel|ei\s+ole\s+veel|pole\s+vabu|ei\s+ole\s+vabu|ma\s+ei\s+leia|ei\s+leia|ma\s+ei\s+nae|ei\s+nae|me\s+pole|ma\s+pole)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ei|pole|mitte)\b/.test(lastSegment)) return true;
+  if (/\bpeaaegu\s*$/.test(lastSegment)) return true;
+  if (/\b(?:tema|nemad)\b/.test(lastSegment)) return true;
+  if (/\bkui\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:homme|eile|ulehomme|uleeile|eelmisel\s+nadalal)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function estonianArrivalEta(et: string): number | undefined {
+  for (const match of et.matchAll(ET_ETA_RX)) {
+    if (estonianCueBlocked(et, match.index, match.index + match[0].length, false)) continue;
+    if (/poole\s+tunni/.test(match[0])) return 30;
+    if (/veerand\s+tunni/.test(match[0])) return 15;
+    const amountText = match[1] ?? match[3] ?? match[5];
+    if (amountText === undefined) return 60;
+    const unit = match[2] ?? match[4] ?? match[6];
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (ET_AMOUNT_VALUES[amountText] !== undefined) amount = ET_AMOUNT_VALUES[amountText];
+    else {
+      const compound =
+        /^(kahe|kolme|nelja|viie|kuue)kumne\s+(uhe|kahe|kolme|nelja|viie|kuue|seitsme|kaheksa|uhesa)$/.exec(amountText) ??
+        /^(kaks|kolm|neli|viis|kuus)kummend\s+(uks|kaks|kolm|neli|viis|kuus|seitse|kaheksa|uhesa)$/.exec(amountText);
+      if (compound) amount = ET_AMOUNT_VALUES[compound[1]!]! * 10 + ET_AMOUNT_VALUES[compound[2]!]!;
+    }
+    if (!amount) continue;
+    const minutes = unit === "tunni" || unit === "tundi" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function estonianArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const et = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of ET_ARRIVAL_CUES) {
+    for (const match of et.matchAll(cue)) {
+      if (estonianCueBlocked(et, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "olen kohal kumne minuti parast" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+(?:(?:poole|veerand)\s+tunni\s+(?:aja\s+)?parast|tunni\s+(?:aja\s+)?parast|(?:\S+\s+)?(?:minuti|tunni|kilomeetri|km)\s+parast)\b/.test(et.slice(match.index + match[0].length)) ||
+         /parast\s+$/.test(et.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...et.matchAll(ET_WHOLE_ROSTER_RX)]
+          .some(m => !estonianCueBlocked(et, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: estonianArrivalEta(et) } : { state };
+    }
+  }
+  for (const match of et.matchAll(ET_WHOLE_ROSTER_RX)) {
+    if (!estonianCueBlocked(et, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = estonianArrivalEta(et);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const fiArrival = finnishArrival(t);
+  const etArrival = estonianArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = fiArrival?.wholeRoster === true || etArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    fiArrival?.state === "venue_closed" || etArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    fiArrival?.state === "venue_full" || etArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || fiArrival?.state === "met" || etArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    fiArrival?.state === "cannot_find" || etArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    fiArrival?.state === "seated" || etArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    fiArrival?.state === "arrived" || etArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +676,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (fiArrival?.state === "en_route" || etArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? fiArrival?.etaMinutes ?? etArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
