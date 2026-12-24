@@ -32,7 +32,8 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
   }
   const per = (t: typeof tot) => Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRateFor(!!t.mm, t[m] / t.mm)])) as Record<OutcomeMetric, number>;
   const overall = per(tot);
-  const groups: Record<string, GroupOutcome> = {};
+  // A group named "__proto__" must be recorded as data, not set as the record's prototype and vanish.
+  const groups: Record<string, GroupOutcome> = Object.create(null);
   for (const k of [...acc.keys()].sort()) {
     const g = acc.get(k)!, rate = per(g as typeof tot);
     groups[k] = { n: g.n, memberMonths: g.mm, rate, ratio: Object.fromEntries(OUTCOME_METRICS.map(m => [m, biasRatioFor(!!overall[m], rate[m] / overall[m])])) as Record<OutcomeMetric, number> };
