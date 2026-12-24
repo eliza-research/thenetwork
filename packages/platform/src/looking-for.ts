@@ -62,6 +62,7 @@ export function enrollmentReading(text: string): LookingForReading {
     const part = raw.replace(/[.;]$/, "");
     if (index && /[.;]$/.test(parts[index - 1]!) && !part.startsWith("or ")) previousNegative = false;
     const explicitChoice = /^(?:so )?(?:only|just) (?!no |not |never )/.test(part) || / would be great$/.test(part);
+    const reaffirmed = explicitChoice || /^(?:so )?(?:mostly|mainly) (?!no |not |never )/.test(part);
     let clause = part.replace(/^(?:so )?(?:only|just|mostly|mainly) /, "").replace(/ (?:would be great|too|for now)$/, "");
     if (/^(?:all (?:three|3)|all (?:of (?:them|these|it|the apps|the above)|apps)|(?:a )?mix|a (?:little )?bit of everything|everything(?: else)?)$/.test(clause)) {
       if (previousNegative && clause !== "everything else") return emptyReading();
@@ -70,7 +71,7 @@ export function enrollmentReading(text: string): LookingForReading {
       continue;
     }
     if (result.everything && explicitChoice) return emptyReading();
-    const rejected: boolean = REFUSAL_PREFIX_RE.test(clause) || (previousNegative && !explicitChoice);
+    const rejected: boolean = REFUSAL_PREFIX_RE.test(clause) || (previousNegative && !reaffirmed);
     if (rejected) {
       clause = clause
         .replace(/^or /, "")
