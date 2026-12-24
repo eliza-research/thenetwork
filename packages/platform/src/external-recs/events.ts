@@ -428,10 +428,10 @@ export class LumaEventsProvider implements ExternalRecProvider {
     const mockBase = resolveLoopbackMockBase(ctx.env);
     const defaultApiBase = mockBase ? `${mockBase}/events/luma` : LUMA_API_BASE;
     const apiBase = resolveDevLoopbackUrl(ctx.env.LUMA_API_BASE_URL, defaultApiBase, ctx.env);
-    const calendarIds = (ctx.env.LUMA_CALENDAR_IDS ?? "")
+    const calendarIds = [...new Set((ctx.env.LUMA_CALENDAR_IDS ?? "")
       .split(",")
       .map(s => s.trim())
-      .filter(Boolean);
+      .filter(Boolean))];
     const targets = calendarIds.length > 0 ? calendarIds.slice(0, 4) : [undefined];
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
