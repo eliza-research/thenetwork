@@ -1107,7 +1107,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const parsed = await readJsonBody<{ reason?: string }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
-          const reason = String(b.reason ?? "").trim();
+          const reason = typeof b.reason === "string" ? b.reason.trim().slice(0, 500) : "";
           if (app !== "love" && app !== "ntwrk") return json({ ok: false, error: "photos are only available for dating members", code: "no_photos" }, 404);
           if (reason.length < PERSON_REASON_MIN) return json({ ok: false, error: `a reason (at least ${PERSON_REASON_MIN} characters) is required`, code: "reason_required" }, 400);
           if (revision !== modeRevision) return modeChanged();
@@ -2049,31 +2049,44 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       },
       "/api/person/lookup": global(async (req, u) => {
         if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+        const revision = modeRevision;
+        const said = req.headers.get(MODE_HEADER);
+        if (said && said !== mode) return modeChanged();
         const app = appOf(req);
         if (app instanceof Response) return app;
         const member = (new URL(req.url).searchParams.get("member") ?? "").trim();
-        if (!member) return json({ error: "member is required" }, 400);
+        if (!member || member.length > 200 || /[\x00-\x1f\x7f]/.test(member)) return json({ error: "member is required" }, 400);
         const pv = peopleView();
         if (pv instanceof Response) return pv;
         const no = await record(u, app, { action: "find_person", targetType: "member", targetId: member, ok: true });
         if (no) return no;
+        if (revision !== modeRevision) return modeChanged();
         const personId = await pv.personOf(app, member);
+        if (revision !== modeRevision) return modeChanged();
         return personId ? json({ personId }) : json({ error: "no person is linked to this member yet" }, 404);
       }),
       "/api/person/:id": global(async (req, u) => {
         if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+        const revision = modeRevision;
+        const said = req.headers.get(MODE_HEADER);
+        if (said && said !== mode) return modeChanged();
         const id = decodeParam(req.params.id, "person id");
         if (id instanceof Response) return id;
         const pv = peopleView();
         if (pv instanceof Response) return pv;
         const no = await record(u, undefined, { action: "read_person", targetType: "person", targetId: id, ok: true });
         if (no) return no;
+        if (revision !== modeRevision) return modeChanged();
         const p = await pv.summary(id);
+        if (revision !== modeRevision) return modeChanged();
         return p ? json(p) : json({ error: "not found" }, 404);
       }),
       "/api/person/:id/open": {
         POST: global(async (req, u) => {
           if (!canCrossApp(u)) return forbidden("the cross-app view needs cross_app_safety@* or admin@*");
+          const revision = modeRevision;
+          const said = req.headers.get(MODE_HEADER);
+          if (said && said !== mode) return modeChanged();
           const id = decodeParam(req.params.id, "person id");
           if (id instanceof Response) return id;
           const pv = peopleView();
@@ -2081,12 +2094,14 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const parsed = await readJsonBody<{ app?: string; reason?: string }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
-          const reason = String(b.reason ?? "").trim();
+          const reason = typeof b.reason === "string" ? b.reason.trim().slice(0, 500) : "";
           if (!isAppId(b.app)) return json({ ok: false, error: `app must be one of ${APP_IDS.join(", ")}`, code: "unknown_app" }, 400);
           if (reason.length < PERSON_REASON_MIN) return json({ ok: false, error: `a reason (at least ${PERSON_REASON_MIN} characters) is required`, code: "reason_required" }, 400);
           const no = await record(u, b.app, { action: "open_person_app", targetType: "person", targetId: id, reason, ok: true });
           if (no) return no;
+          if (revision !== modeRevision) return modeChanged();
           const panel = await pv.panel(id, b.app);
+          if (revision !== modeRevision) return modeChanged();
           return panel ? json(panel) : json({ error: "no membership in that app" }, 404);
         }),
       },
