@@ -9759,7 +9759,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(p);
     if (next.phase === "Available") { if (m?.awaiting?.oppId === o.id) m.awaiting = undefined; storeProbe(o, p, next); return true; }
     if (sent !== undefined) this.expireInitialInvitation(o, p, deadline, now);
-    if (current.told) { this.counters.probeExpired++; this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true }); o.noAnswer = [...(o.noAnswer ?? []), p]; }
+    if (current.told) {
+      this.counters.probeExpired++; this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true }); o.noAnswer = [...(o.noAnswer ?? []), p];
+      // Silence settles the pair like a no (spec/matchingBudgets.md: a recent expiry blocks another
+      // pair proposal). Without this, an alternate replacement leaves no interaction record for the
+      // original pair, so it could be re-proposed at once instead of after the rematch cooldown.
+      this.markDeclined(o.participants, deadline, p);
+    }
     if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id && sent !== undefined) {
       m.endedProbe = { oppId: o.id, sentAt: m.awaiting.at, endedAt: deadline, told: false, receiptId: m.awaiting.probeReceiptId,
         receiptKey: isGatheringRepeat(o) ? gatheringRepeatProbeKey(o.id, p, !!o.timeRetry?.includes(p)) : probeReplyReceiptKey(o.id, p, m.awaiting) };

@@ -39,6 +39,28 @@ describe("probeDispatch: A reply or an expired deadline settles the probe", () =
     expect(w.log("probe_answer").filter(l => l.detail.memberId === id).map(l => l.detail.expired)).toEqual([true]);
   });
 
+  test("an expired Slop probe replaced by an alternate still starts the pair rematch cooldown", async () => {
+    const people = [
+      { ...climber("a", "Ana Diaz"), romance: { is: "woman", seeks: ["man"] } },
+      { ...climber("b", "Ben Ito"), romance: { is: "man", seeks: ["woman"] } },
+      { ...climber("c", "Cora Lee"), romance: { is: "woman", seeks: ["man"] } },
+      { ...climber("d", "Dan Park"), romance: { is: "man", seeks: ["woman"] } },
+    ];
+    const w = new Mini(people, { app: "slop", inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+    await w.onboard("a", "b", "c", "d");
+    const oppId = w.propose(["a", "b"], { category: "romance", objective: "a first date", alternates: ["c", "d"] });
+    expect(await w.runUntil(() => w.probed("a") || w.probed("b"))).toBe(true);
+    const id = w.probed("a") ? "a" : "b";
+    const probe = lastAsk(w, id, "probe");
+    const deadline = probe.t + 24 * HOUR;
+    await tickAt(w, deadline);
+    // The alternate keeps the opportunity alive, so close() writes no expired record for a|b;
+    // the cooldown mark is the only thing keeping the pair from an immediate rematch.
+    const opp = w.net.exportState().opps.find(o => o.id === oppId)!;
+    expect(opp.participants).not.toEqual(expect.arrayContaining(["a", "b"]));
+    expect(w.net.exportState().declined).toContainEqual(["a|b", deadline]);
+  });
+
   test("an unanswered time question ends 24 hours after it went out and keeps the yes", async () => {
     const { w, id, other } = await probedPair("ntwrk");
     await w.say(id, "Yes, but none of those times work for me");
