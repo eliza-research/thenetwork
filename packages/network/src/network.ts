@@ -2060,9 +2060,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (c.pitchSlap && !m.minor) {
       const cutoff = now - 90 * DAY;
       m.pitchSignals = [...(m.pitchSignals ?? []).filter(t => t >= cutoff), now].slice(-20);
-      if (!(m.appTags ?? []).some(t => t.tag === "hv:hype:pitch")) {
-        m.appTags = [...(m.appTags ?? []), { tag: "hv:hype:pitch", kind: "trait", scope: "agent_private", at: now }];
-      }
+      // Refresh `at` on a repeat pitch: the facet expires 90 days after `at`
+      // (appTagFacet), so a stale first-pitch time would let a current pitcher
+      // look clean while pitchSignals still counts the new signal.
+      m.appTags = [...(m.appTags ?? []).filter(t => t.tag !== "hv:hype:pitch"),
+        { tag: "hv:hype:pitch", kind: "trait", scope: "agent_private", at: now }];
       this.dirty = true;
     }
 
