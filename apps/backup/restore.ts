@@ -92,6 +92,13 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
   state = step(state, { type: "checkVersion", versionOne: manifest.version === 1 });
   if (state.phase !== "CheckingSource") throw new Error(`unknown manifest version ${manifest.version}`);
   validateManifestFiles(manifest);
+  // A plain backup whose dump file is not there is refused before any database is
+  // created: admission only reads dumpPresent for an encrypted manifest (the
+  // NeedsDecryption refusal), so without this the target was created, pg_restore
+  // failed on the missing file, and the scratch database was dropped again.
+  if (!manifest.encryption && !existsSync(join(o.dir, manifest.files.dump))) {
+    throw new Error(`the backup dump file ${manifest.files.dump} is missing in ${o.dir}: download the complete backup before restoring`);
+  }
   const target = pgEnv(withDatabase(serverUrl, o.db));
   const targetEndpoint = { host: target.PGHOST!, port: target.PGPORT! };
   const managedFork = o.managedPitr ? targetEndpoint : undefined;

@@ -50,3 +50,14 @@ test.skipIf(!pgAvailable)("a restore that fails in pg_restore leaves no scratch 
   const retry = await restore({ serverUrl: ADMIN, db: SCRATCH, dir }).then(x => `mismatches ${x.mismatches.length}`, e => String((e as Error).message));
   expect({ failed: failed !== "restored", left, retry, tables: Object.keys(r.manifest.rowCounts).length > 0 }).toEqual({ failed: true, left: false, retry: "mismatches 0", tables: true });
 }, T);
+
+test("a plain backup with no dump file is refused before any database is created", async () => {
+  const bare = await mkdtemp(join(tmpdir(), "restore-missing-dump-"));
+  try {
+    await writeFile(join(bare, "manifest.json"), JSON.stringify({ version: 1, files: { dump: "db.dump" }, rowCounts: {} }));
+    // The server URL is never reached: the refusal names the missing file instead
+    // of creating the scratch database and failing inside pg_restore.
+    await expect(restore({ serverUrl: "postgres://nobody@localhost:1/postgres", db: SCRATCH, dir: bare }))
+      .rejects.toThrow(/dump file db\.dump is missing/);
+  } finally { await rm(bare, { recursive: true, force: true }); }
+});
