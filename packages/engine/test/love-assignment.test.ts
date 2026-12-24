@@ -190,7 +190,7 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     };
     expect(pick(earlier)).toEqual(["w1", "m2"]);
     for (const change of [
-      { opportunityId: previous.id }, { at: input.now - 30 * DAY }, { at: input.now + DAY },
+      { opportunityId: previous.id }, { at: input.now - 30 * DAY }, { at: input.now + DAY }, { at: Number.NaN },
       { outcome: "expired" }, { declinedBy: ["busy"] }, { category: "social" },
     ] satisfies Partial<InteractionRecord>[]) {
       expect(pick({ ...earlier, ...change })).toEqual(["w1", "m1"]);

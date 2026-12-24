@@ -157,7 +157,7 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
     if (history && history.length > 1 && value > 0 && degree.get(a)! > 1 && degree.get(b)! > 1) {
       const declined = new Set<string>();
       for (const r of history) {
-        if (r.kind !== "intro" || r.category !== LOVE_LANE || r.at > w.now || w.now - r.at >= 30 * DAY) continue;
+        if (r.kind !== "intro" || r.category !== LOVE_LANE || !Number.isFinite(r.at) || r.at > w.now || w.now - r.at >= 30 * DAY) continue;
         if (r.outcome === "declined" && r.declinedBy?.some(id => id === a || id === b)) declined.add(r.opportunityId ?? r.id);
       }
       if (declined.size >= 2) value /= 1 + declined.size;
