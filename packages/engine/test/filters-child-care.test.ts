@@ -19,6 +19,10 @@ describe("child care stated without a possessive", () => {
     "find someone to watch kids",
     "looking for someone to babysit children",
     "find someone to watch a 6 year old",
+    "looking for childcare for my toddler",
+    "need some child care tonight",
+    "looking for babysitting for my kids",
+    "find a childminder",
   ])("asksChildCare flags %s", (text) => {
     expect(asksChildCare(text)).toBe(true);
   });
@@ -33,5 +37,10 @@ describe("child care stated without a possessive", () => {
   ])("benign text passes: %s", (text) => {
     expect(riskTerms(DEFAULT_CONFIG, text)).toEqual([]);
     expect(asksChildCare(text)).toBe(false);
+  });
+
+  // Seeking information about childcare is not arranging care for a child.
+  test("asksChildCare passes childcare advice", () => {
+    expect(asksChildCare("looking for childcare advice from other parents")).toBe(false);
   });
 });
