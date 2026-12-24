@@ -22,7 +22,8 @@ const resolveIsMinor = (explicit: boolean | undefined, availableDomains: readonl
 
 const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
   const node = TAG_BY_ID.get(tagId);
-  if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+  if (!node || node.sensitive || node.adultSubstance) return false;
+  if (!Object.hasOwn(TAG_FACET_TO_SPEC, node.facet) || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
     return false;
   }
   return !isMinor || (node.teenAllowed && node.allAgesSafe);
@@ -31,9 +32,20 @@ const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
 const filterTagsForAge = (tags: readonly string[], isMinor: boolean): string[] => {
   const out: string[] = [];
   for (const tagId of tags) {
+    if (typeof tagId !== "string") continue;
     const trimmed = tagId.trim();
     if (!trimmed || out.includes(trimmed) || !isTagVisibleForAge(trimmed, isMinor)) continue;
     out.push(trimmed);
+  }
+  return out;
+};
+
+const filterAllowedDomains = (domains: readonly DomainId[], availableDomains: readonly DomainId[]): DomainId[] => {
+  const allowed = new Set(availableDomains);
+  const out: DomainId[] = [];
+  for (const domain of domains) {
+    if (!allowed.has(domain) || out.includes(domain)) continue;
+    out.push(domain);
   }
   return out;
 };
@@ -95,14 +107,17 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
   };
   const [data, setData] = useState(start);
   const current = useRef(start);
+  const mounted = useRef(true);
 
   const [actions] = useState(() => {
     const commit = (next: LanesData) => {
+      if (!mounted.current) return;
       current.current = next;
       setData(next);
     };
     const patch = (fields: Partial<LanesData>) => commit({ ...current.current, ...fields });
     const send = (event: Event, fields: Partial<LanesData> = {}): LanesPage | undefined => {
+      if (!mounted.current) return undefined;
       const before = current.current;
       if (!enabled(before.page, event)) return undefined;
       const page = step(before.page, event);
@@ -112,9 +127,10 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
     const loadedFields = (loaded: Awaited<ReturnType<typeof readLanes>>): Partial<LanesData> => {
       if (loaded.result !== "LoadMember") return {};
       const isMinor = resolveIsMinor(loaded.isMinor, loaded.availableDomains);
+      const safeEnabled = filterAllowedDomains(loaded.enabledDomains, loaded.availableDomains);
       return {
-        enabledDomains: loaded.enabledDomains,
-        selectedDomains: loaded.enabledDomains,
+        enabledDomains: safeEnabled,
+        selectedDomains: safeEnabled,
         availableDomains: loaded.availableDomains,
         isMinor: loaded.isMinor,
         workModes: isMinor ? undefined : (loaded.workModes ?? DEFAULT_MEMBER_WORK_MODES),
@@ -125,6 +141,7 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
     };
     const readSession = async () => {
       const loaded = await readLanes();
+      if (!mounted.current) return;
       send({ type: "lanesSessionRead", loadResult: loaded.result }, loadedFields(loaded));
     };
     const { readMode, ...signIn } = createSignIn({
@@ -139,6 +156,7 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
       const cloudReturn = takeCloudReturn();
       if (!send({ type: "openLanesPage" })) return;
       const loaded = await readLanes();
+      if (!mounted.current) return;
       const after = send({ type: "lanesLoaded", loadResult: loaded.result, cloudReturn }, loadedFields(loaded));
       if (!after) return;
       await readMode();
@@ -147,10 +165,10 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
       const next = send({ type: "submitLanes" });
       if (!next || !canAnswerLanesSave(next)) return;
       const { enabledDomains, selectedDomains, availableDomains, isMinor: explicitMinor, workModes, exchangeEnabled, selectedTags, preferencesDirty } = current.current;
-      const allowed = new Set(availableDomains);
+      const safeSelected = filterAllowedDomains(selectedDomains, availableDomains);
       const isMinor = resolveIsMinor(explicitMinor, availableDomains);
-      const enable = selectedDomains.filter((domain) => allowed.has(domain) && !enabledDomains.includes(domain));
-      const disable = enabledDomains.filter((domain) => !selectedDomains.includes(domain));
+      const enable = safeSelected.filter((domain) => !enabledDomains.includes(domain));
+      const disable = enabledDomains.filter((domain) => !safeSelected.includes(domain));
       const safeTags = filterTagsForAge(selectedTags, isMinor);
       const extras = preferencesDirty
         ? {
@@ -160,14 +178,18 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
           }
         : undefined;
       const saved = await saveLanes(enable, disable, extras);
+      if (!mounted.current) return;
       const nextAvailable = saved.availableDomains ?? availableDomains;
       const nextExplicitMinor = saved.isMinor ?? explicitMinor;
       const nextMinor = resolveIsMinor(nextExplicitMinor, nextAvailable);
       const persisted = saved.answer === "SaveOk" || saved.answer === "SavePartialBlocked";
-      const fields: Partial<LanesData> = saved.enabledDomains && saved.availableDomains
+      const safeSavedEnabled = saved.enabledDomains && saved.availableDomains
+        ? filterAllowedDomains(saved.enabledDomains, saved.availableDomains)
+        : undefined;
+      const fields: Partial<LanesData> = safeSavedEnabled && saved.availableDomains
         ? {
-            enabledDomains: saved.enabledDomains,
-            selectedDomains: saved.enabledDomains,
+            enabledDomains: safeSavedEnabled,
+            selectedDomains: safeSavedEnabled,
             availableDomains: saved.availableDomains,
             isMinor: nextExplicitMinor,
             workModes: nextMinor ? undefined : (saved.workModes ?? current.current.workModes),
@@ -175,14 +197,17 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
             selectedTags: filterTagsForAge(saved.tags ?? current.current.selectedTags, nextMinor),
             ...(persisted ? { preferencesDirty: false } : {}),
           }
-        : {};
+        : persisted
+          ? { preferencesDirty: false }
+          : {};
       send({ type: "answerLanesSave", saveAnswer: saved.answer }, fields);
     };
     return {
       open,
       signIn,
       onSelectedDomainsChange: (selectedDomains: DomainId[]) => {
-        send({ type: "editLanes" }, { selectedDomains });
+        const safeSelected = filterAllowedDomains(selectedDomains, current.current.availableDomains);
+        send({ type: "editLanes" }, { selectedDomains: safeSelected });
       },
       onWorkModesChange: (workModes: MemberWorkModes) => {
         if (resolveIsMinor(current.current.isMinor, current.current.availableDomains)) return;
@@ -201,7 +226,11 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
   });
 
   useEffect(() => {
+    mounted.current = true;
     void actions.open();
+    return () => {
+      mounted.current = false;
+    };
   }, [actions]);
 
   return {
