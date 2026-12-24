@@ -2166,9 +2166,10 @@ export async function upsertSourcingTicket(
     const nowMs = ticket.nowMs ?? new RealClock().now();
     const at = new Date(nowMs);
     return withProspectWriteScope(sql, async tx => {
+      await tx`select set_config('app.age_as_of', ${at.toISOString()}, true)`;
       const [result] = await tx<{ matched: boolean; id: string | null }[]>`
         with target as (
-          select id, prospect_id, prospect_dedupe_hash
+          select id, member_id, prospect_id, prospect_dedupe_hash
           from platform.external_sourcing_tickets
           where id = ${ticket.id} and state = 'quality_gate' and prospect_id is not null
             and city = ${normalizedCity} and app_id = ${targetApp} and member_id = ${ticket.memberId}
@@ -2193,6 +2194,88 @@ export async function upsertSourcingTicket(
               select 1 from platform.external_prospect_suppressions tombstone
               where tombstone.dedupe_hash = platform.external_prospects.dedupe_hash
                 and (tombstone.permanent or tombstone.suppress_until > ${at})
+            )
+            and not exists (
+              select 1 from platform.bans b
+              where platform.external_prospects.phone_hash is not null
+                and b.phone_hash = platform.external_prospects.phone_hash
+            )
+            and not exists (
+              select 1 from platform.people p
+              where platform.external_prospects.phone_hash is not null
+                and p.phone_hash = platform.external_prospects.phone_hash
+                and p.deleted_at is null
+            )
+            and not exists (
+              select 1 from platform.phone_identities ph
+              join platform.people p on p.id = ph.person_id
+              where platform.external_prospects.phone_hash is not null
+                and p.phone_hash = platform.external_prospects.phone_hash
+                and ph.hold is not null
+            )
+            and not exists (
+              select 1 from platform.age_floor f
+              where platform.external_prospects.phone_hash is not null
+                and f.phone_hash = platform.external_prospects.phone_hash
+                and (
+                  f.lowest_age < 18
+                  or (
+                    f.birth_youngest is not null
+                    and (to_char((${at} at time zone 'UTC') - interval '12 hours', 'YYYYMMDD')::int - f.birth_youngest) / 10000 < 18
+                  )
+                )
+            )
+            and not exists (
+              select 1 from network.members m
+              left join platform.matching_ages ma on ma.app_id = m.app_id and ma.member_id = m.id
+              left join platform.people p on p.id = m.person_id
+              left join platform.age_floor mf on mf.phone_hash = p.phone_hash
+              left join platform.memberships ms on ms.app_id = m.app_id and ms.member_id = m.id
+              where m.app_id = ${targetApp} and m.id = target.member_id
+                and (
+                  m.account_status <> 'active'
+                  or m.opted_out
+                  or (m.age is not null and m.age < 18)
+                  or (ma.age is not null and ma.age < 18)
+                  or coalesce(ma.banned, false)
+                  or coalesce(ma.staff_held, false)
+                  or coalesce(ma.report_held, false)
+                  or ma.minor_signal_at is not null
+                  or coalesce(ma.age_check_failed, false)
+                  or (m.person_id is not null and (p.id is null or p.deleted_at is not null))
+                  or (
+                    p.birth_lower is not null and p.birth_upper is not null and p.birth_lower >= p.birth_upper
+                  )
+                  or (
+                    mf.birth_lower is not null and mf.birth_upper is not null and mf.birth_lower >= mf.birth_upper
+                  )
+                  or (
+                    p.birth_lower is not null and p.birth_upper is not null
+                    and mf.birth_lower is not null and mf.birth_upper is not null
+                    and greatest(p.birth_lower, mf.birth_lower) >= least(p.birth_upper, mf.birth_upper)
+                  )
+                  or ms.state in ('removed', 'restricted')
+                  or ms.left_at is not null
+                  or ms.review is not null
+                  or (m.person_id is not null and exists (
+                    select 1 from platform.phone_identities ph
+                    where ph.person_id = m.person_id and ph.hold is not null
+                  ))
+                  or (m.person_id is not null and exists (
+                    select 1 from platform.person_safety_quarantine q
+                    where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+                  ))
+                  or (m.person_id is not null and exists (
+                    select 1 from platform.age_check_carryovers ac
+                    where ac.person_id = m.person_id
+                  ))
+                  or exists (
+                    select 1 from network.facets f
+                    where f.app_id = m.app_id and f.member_id = m.id
+                      and f.source = 'staff' and f.status = 'confirmed'
+                      and 'verify:age:fail' = any(f.tags)
+                  )
+                )
             )
           returning target.id
         ), invited as (
