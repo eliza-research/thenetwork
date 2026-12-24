@@ -1,6 +1,5 @@
 name: pr-hygiene-gate
 
-# Automated PR hygiene gate to stem dictionary-farming and policy-violating PR floods.
 # Security: never checks out or executes untrusted PR code, and reads event metadata
 # directly from GITHUB_EVENT_PATH and env inside Node (zero shell interpolation).
 # Triggers avoid `pull_request_target` because GitHub blocks `pull_request_target` on
@@ -50,9 +49,7 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       INPUT_PR_NUMBER: ${{ github.event.inputs.pr_number }}
-      MAX_OPEN_PRS_PER_AUTHOR: "10"
       MAX_SWEEP_PRS: "50"
-      MAX_SEARCH_CALLS_PER_RUN: "20"
     steps:
       - name: Evaluate PR hygiene rules
         run: |
@@ -161,7 +158,7 @@ jobs:
             return Array.isArray(list) ? list.sort((a, b) => Number(b.number) - Number(a.number)) : [];
           }
 
-          async function evaluatePr(repo, pr, opts, state) {
+          async function evaluatePr(repo, pr, opts) {
             if (!pr || !pr.number) return { violated: false, closed: false };
             if (pr.state !== "open") {
               console.log(`PR #${pr.number} is not open (${pr.state}); skipping.`);
@@ -214,34 +211,6 @@ jobs:
               );
             }
 
-            // Rule 3: Per-author concurrent open PR cap (checked on opened / reopened / ready_for_review / enforce runs).
-            if (reasons.length === 0 && opts.checkOpenCap && Number.isFinite(opts.maxOpen) && opts.maxOpen > 0) {
-              try {
-                let openCount = state.authorOpenCounts.get(authorLower);
-                if (openCount === undefined) {
-                  if (state.searchCalls < opts.maxSearchCalls) {
-                    state.searchCalls += 1;
-                    const q = encodeURIComponent(`repo:${repo} is:pr is:open draft:false author:${author}`);
-                    const search = await ghApi("GET", `/search/issues?q=${q}&per_page=1`);
-                    openCount = Number(search.total_count || 0);
-                    state.authorOpenCounts.set(authorLower, openCount);
-                  } else if (!state.warnedSearchCap) {
-                    state.warnedSearchCap = true;
-                    console.warn(
-                      `Open-PR cap search budget (${opts.maxSearchCalls} calls) reached; skipping remaining cap checks in this sweep.`
-                    );
-                  }
-                }
-                if (typeof openCount === "number" && openCount > opts.maxOpen) {
-                  reasons.push(
-                    `**Open PR cap exceeded (${openCount} open ready PRs; limit is ${opts.maxOpen})**: Contributors may keep at most ${opts.maxOpen} open non-draft PRs simultaneously so maintainers can review work thoroughly. Please wait for existing PRs to be reviewed or close superseded PRs before opening more.`
-                  );
-                }
-              } catch (err) {
-                console.warn(`Open-PR cap search check skipped due to API error: ${err.message}`);
-              }
-            }
-
             if (reasons.length === 0) {
               console.log(`PR #${pr.number} by @${author} passed hygiene gate.`);
               return { violated: false, closed: false };
@@ -272,9 +241,6 @@ jobs:
             console.log(`Closing PR #${pr.number} by @${author}: ${reasons.length} reason(s).`);
             await ghApi("POST", `/repos/${repo}/issues/${pr.number}/comments`, { body: commentBody });
             await ghApi("PATCH", `/repos/${repo}/pulls/${pr.number}`, { state: "closed" });
-            if (state.authorOpenCounts.has(authorLower)) {
-              state.authorOpenCounts.set(authorLower, Math.max(0, state.authorOpenCounts.get(authorLower) - 1));
-            }
             console.log(`Closed PR #${pr.number}.`);
             return { violated: true, closed: true };
           }
@@ -293,9 +259,7 @@ jobs:
               return;
             }
 
-            const maxOpen = Number.parseInt(process.env.MAX_OPEN_PRS_PER_AUTHOR || "10", 10);
             const maxSweep = Number.parseInt(process.env.MAX_SWEEP_PRS || "50", 10);
-            const maxSearchCalls = Number.parseInt(process.env.MAX_SEARCH_CALLS_PER_RUN || "20", 10);
             const isCheckOnly = eventName === "pull_request";
             const isSweep =
               eventName === "schedule" ||
@@ -307,15 +271,7 @@ jobs:
               return;
             }
 
-            const state = {
-              authorOpenCounts: new Map(),
-              searchCalls: 0,
-              warnedSearchCap: false,
-            };
             const opts = {
-              maxOpen,
-              maxSearchCalls: Number.isFinite(maxSearchCalls) && maxSearchCalls > 0 ? maxSearchCalls : 20,
-              checkOpenCap: !(isCheckOnly && event.action === "edited"),
               enforceClose: !isCheckOnly,
               recheckOpenBeforeClose: isSweep,
             };
@@ -323,7 +279,7 @@ jobs:
             let violatedCount = 0;
             let closedCount = 0;
             for (const pr of prs) {
-              const res = await evaluatePr(repo, pr, opts, state);
+              const res = await evaluatePr(repo, pr, opts);
               if (res.violated) violatedCount += 1;
               if (res.closed) closedCount += 1;
             }
