@@ -13,6 +13,7 @@ import {
   exchangeRenewalAllowed,
   exchangeSidesCompatible,
   exchangeSubCategoryRefused,
+  isCity,
   toSpecExchangeCategory,
   toSpecExchangeMode,
   toSpecExchangeSide,
@@ -994,12 +995,27 @@ export async function handleExchangeStaff(
         : side === "seeking"
           ? "iso"
           : "paid_in_person";
-    const priceCents = typeof body.priceCents === "number" && Number.isFinite(body.priceCents) ? Math.round(body.priceCents) : null;
+    const priceCents = typeof body.priceCents === "number" && Number.isFinite(body.priceCents) ? body.priceCents : null;
     const rawTags = Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0).map(t => t.trim().toLowerCase()) : [];
     const tags = [...new Set([OFFICIAL_NETWORK_TASK_TAG, ...rawTags])].slice(0, 10);
     if (!memberId || !title || !city) {
       return jsonResponse(400, { ok: false, error: "memberId_title_and_city_required" });
     }
+    const invalidField = !isCity(city)
+      || (body.side !== undefined && body.side !== "offering" && body.side !== "seeking")
+      || (body.category !== undefined && category !== body.category)
+      || (body.mode !== undefined && mode !== body.mode)
+      || (body.subCategory !== undefined && (typeof body.subCategory !== "string"
+        || !VALID_EXCHANGE_SUB_CATEGORIES.has(body.subCategory)
+        || !exchangeCategoryMatchesSubCategory(category, subCategory)))
+      || (body.priceCents !== undefined && body.priceCents !== null
+        && (typeof body.priceCents !== "number" || !Number.isSafeInteger(body.priceCents) || body.priceCents < 0))
+      || (body.tags !== undefined && (!Array.isArray(body.tags)
+        || body.tags.some(t => typeof t !== "string" || t.trim().length === 0)
+        || new Set([OFFICIAL_NETWORK_TASK_TAG, ...rawTags]).size > 10))
+      || (body.summary !== undefined && typeof body.summary !== "string")
+      || (body.neighborhood !== undefined && typeof body.neighborhood !== "string");
+    if (invalidField) return jsonResponse(400, { ok: false, error: "invalid_exchange_item" });
     const now = deps.now();
     const created = await deps.transaction(app, async tx => {
       await tx`select pg_advisory_xact_lock(hashtext(${`exchange_ops:${city}`}))`;
