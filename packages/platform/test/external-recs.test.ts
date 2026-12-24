@@ -80,6 +80,14 @@ describe("external-recs: snippet entity decoding", () => {
     expect(cleanExternalSnippet("&lt;p&gt;Build &amp; ship&lt;/p&gt;", 260)).toBe("Build & ship");
     expect(cleanExternalSnippet("bad &#xD800; and &#0; and &#x110000; refs", 260)).toBe("bad \uFFFD and \uFFFD and \uFFFD refs");
   });
+
+  test("cleanExternalSnippet truncation never splits a grapheme", () => {
+    // A title cut at the cap must not end in a lone surrogate or half a
+    // combined character: the snippet is shown to members as-is.
+    expect(cleanExternalSnippet("Gallery \u{1F600} night", 9)).toBe("Gallery");
+    expect(cleanExternalSnippet("Cafe\u0301 society social", 4)).toBe("Caf");
+    expect(cleanExternalSnippet("Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} picnic", 10)).toBe("Family");
+  });
 });
 
 describe("external-recs: inline contact stripping", () => {

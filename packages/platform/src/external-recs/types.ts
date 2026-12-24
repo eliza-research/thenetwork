@@ -142,9 +142,11 @@ const SNIPPET_NAMED_ENTITIES: Readonly<Record<string, string>> = {
   nbsp: " ",
 };
 
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
 export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
-  return raw
+  const cleaned = raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
       if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body] ?? whole;
@@ -157,8 +159,16 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
     })
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  // Cut on a grapheme boundary: a plain slice can end the snippet in a lone
+  // surrogate or half a combined character, and members see it as-is.
+  let out = "";
+  for (const { segment } of graphemeSegmenter.segment(cleaned)) {
+    if (out.length + segment.length > maxLen) break;
+    out += segment;
+  }
+  return out.trimEnd();
 }
 
 export function stripInlineContacts(text: string): string {
