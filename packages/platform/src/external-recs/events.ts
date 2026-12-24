@@ -293,9 +293,24 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         };
       }
       const parsed = JSON.parse(text) as {
-        data?: { keywordSearch?: { edges?: Array<{ node?: { result?: Record<string, unknown> } }> } };
+        data?: { keywordSearch?: { edges?: Array<{ node?: { result?: Record<string, unknown> } }> } } | null;
+        errors?: unknown[];
       };
       const edges = parsed.data?.keywordSearch?.edges ?? [];
+      // GraphQL reports auth/rate failures (e.g. an expired OAuth token) as
+      // HTTP 200 with an `errors` array and no data. That is a provider
+      // failure the composite must back off from, not an empty success.
+      // Partial data alongside errors still yields its usable events below.
+      if (Array.isArray(parsed.errors) && parsed.errors.length > 0 && edges.length === 0) {
+        return {
+          ok: false,
+          provider: this.id,
+          candidates: [],
+          status: res.status,
+          retryAfterHeader: res.headers.get("retry-after"),
+          errorReason: "meetup_graphql_error",
+        };
+      }
       const nowMs = ctx.clock.now();
       const candidates: RawExternalCandidate[] = [];
       for (const edge of edges) {
