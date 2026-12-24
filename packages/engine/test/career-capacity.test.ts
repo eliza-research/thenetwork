@@ -34,14 +34,15 @@ import {
 } from "../../core/src/generated/careerCapacity.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
+import { memberReason } from "../src/filters.ts";
 import { careerPack } from "../src/packs/career/index.ts";
 import { jobs } from "../src/packs/career/profile.ts";
-import { JOB_INTENT, T } from "../src/packs/career/schema.ts";
-import { careerSeatCapacity, careerSeats, seatFills, seatIdOf } from "../src/packs/career/seats.ts";
+import { GIG_INTENT, JOB_INTENT, SAFETY, T } from "../src/packs/career/schema.ts";
+import { careerSeatCapacity, careerSeats, gigSeatIdOf, seatFills, seatIdOf } from "../src/packs/career/seats.ts";
 import { careerAllows, slateCap } from "../src/packs/career/selection.ts";
 import { baseMember, emptyInput } from "../src/testkit.ts";
 import type { EngineInput } from "../src/types.ts";
-import { World } from "../src/world.ts";
+import { pairKey, World } from "../src/world.ts";
 
 describe("careerCapacity seat ledger, acceptance timestamps, remaining openings, and probation", () => {
   test("SeatLedger occupies once per candidate for live/booked records, frees on ended/no-show, and stays fixed after publish", () => {
@@ -245,5 +246,120 @@ describe("careerCapacity seat ledger, acceptance timestamps, remaining openings,
     expect(projected.reliability?.[seat]).toEqual(reliability);
     expect(projected.qualityByMember?.[seat]).toEqual(quality);
     expect(projected.vampireByMember?.[seat]).toEqual(vampire);
+  });
+
+  test("careerSeats copies alias-keyed reliability, quality, and vampire entries and prefers canonical keys", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(baseMember("hm-alias"), baseMember("hm-both"));
+    input.idAliases = { "old:hm-alias": "hm-alias", "old:hm-both": "hm-both" };
+    input.intents.push(
+      { id: "post-alias", memberId: "old:hm-alias", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+      { id: "post-both", memberId: "hm-both", category: "professional", objective: "Hire PM", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    const aliasRel = { noShows: 3, completedSinceLastNoShow: 0, strikes: 9 };
+    const aliasQuality = { provenanceScore: 5, specificityScore: 10, hygieneScore: 15, completionScore: 5, voipOrPumping: true, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 0 };
+    const aliasVampire = { pitchSignals90d: 9, distinctSelfPromoReports90d: 9 };
+    const canonicalRel = { noShows: 0, completedSinceLastNoShow: 5, strikes: 0 };
+    input.reliability = { "old:hm-alias": aliasRel as never, "old:hm-both": aliasRel as never, "hm-both": canonicalRel as never };
+    input.qualityByMember = { "old:hm-alias": aliasQuality };
+    input.vampireByMember = { "old:hm-alias": aliasVampire as never };
+
+    const projected = careerSeats(input);
+    const aliasSeat = seatIdOf("post-alias");
+    const bothSeat = seatIdOf("post-both");
+    expect(projected.reliability?.[aliasSeat]).toEqual(aliasRel);
+    expect(projected.qualityByMember?.[aliasSeat]).toEqual(aliasQuality);
+    expect(projected.vampireByMember?.[aliasSeat]).toEqual(aliasVampire);
+    expect(projected.reliability?.[bothSeat]).toEqual(canonicalRel);
+  });
+
+  test("careerSeats propagates direct and aliased safety holds, blocks, and owner safety facets to job and gig seats", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(
+      baseMember("hm-held"),
+      baseMember("hm-alias"),
+      baseMember("hm-expired"),
+      baseMember("cand-1"),
+    );
+    input.idAliases = { "old:hm-alias": "hm-alias" };
+    input.intents.push(
+      { id: "post-held", memberId: "hm-held", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+      { id: "post-alias", memberId: "old:hm-alias", category: "professional", objective: "Hire Designer", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+      { id: "gig-alias", memberId: "hm-alias", category: "professional", objective: "Fix landing page", details: GIG_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 14 },
+      { id: "post-expired", memberId: "hm-expired", category: "professional", objective: "Hire PM", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    input.facets.push(
+      { id: "f-scam", memberId: "old:hm-alias", kind: "fact", value: "scam signal", tags: [SAFETY.scam], scope: "agent_private", confidence: 1, provenance: "vouched" },
+      { id: "f-verified", memberId: "old:hm-alias", kind: "fact", value: "verified", tags: [T.verified, `${T.company}beta`], scope: "shareable", confidence: 1, provenance: "vouched" },
+    );
+    input.presence.push(
+      { memberId: "old:hm-alias", city: "nyc", type: "home", areas: ["soho"], from: now, to: now + 7 * DAY },
+    );
+    input.edges.push(
+      { from: "cand-1", to: "old:hm-alias", type: "blocked", strength: 1, explicit: true, createdAt: now - DAY },
+    );
+    input.safetyHolds = [
+      { memberId: "hm-held", from: now - DAY, reason: "open safety case" },
+      { memberId: "old:hm-alias", from: now - DAY, reason: "aliased safety case" },
+      { memberId: "hm-expired", from: now - 2 * DAY, to: now, reason: "expired hold" },
+      { memberId: "hm-expired", from: now + DAY, reason: "future hold" },
+    ];
+
+    const projected = careerSeats(input);
+    const heldSeat = seatIdOf("post-held");
+    const aliasJobSeat = seatIdOf("post-alias");
+    const aliasGigSeat = gigSeatIdOf("gig-alias");
+    const expiredSeat = seatIdOf("post-expired");
+
+    const w = new World(projected, resolveConfig({ seed: 1 }), localEmbed, careerPack);
+    expect(w.holds.has(heldSeat)).toBe(true);
+    expect(w.holds.has(aliasJobSeat)).toBe(true);
+    expect(w.holds.has(aliasGigSeat)).toBe(true);
+    expect(w.holds.has(expiredSeat)).toBe(false);
+
+    const check = { category: "professional" as const, role: "peer" as const, format: "one_to_one" as const, timeSensitive: false, lane: "Hire" as const };
+    expect(memberReason(w, heldSeat, check)).toBe("safety_hold");
+    expect(memberReason(w, aliasJobSeat, check)).toBe("safety_hold");
+    expect(memberReason(w, aliasGigSeat, { ...check, lane: "Gig" as const })).toBe("safety_hold");
+
+    expect(w.blocked.has(pairKey(aliasJobSeat, "cand-1"))).toBe(true);
+    expect(w.blocked.has(pairKey(aliasGigSeat, "cand-1"))).toBe(true);
+    expect(jobs(w).find(j => j.id === aliasJobSeat)?.scamCue).toBe(true);
+    expect(w.get(aliasJobSeat)?.presence.some(p => p.city === "nyc")).toBe(true);
+  });
+
+  test("seatFills and careerSeatCapacity deduplicate aliased candidate records to one opening", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(baseMember("hm-1"), baseMember("cand-1"));
+    input.idAliases = { "old:cand-1": "cand-1" };
+    input.intents.push(
+      { id: "post-1", memberId: "hm-1", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    input.facets.push(
+      { id: "hm-1:post", memberId: "hm-1", kind: "fact", value: "2 openings", tags: [`${T.posting}post-1`, `${T.openings}2`, `${T.family}software_engineer`, `${T.seniority}2`, `${T.mode}remote`], scope: "shareable", confidence: 1, provenance: "said" },
+    );
+
+    const projected = careerSeats(input);
+    const seat = seatIdOf("post-1");
+    const withHistory: EngineInput = {
+      ...projected,
+      interactions: [
+        { id: "i1", kind: "intro", category: "professional", participants: [seat, "cand-1"], at: now - DAY, outcome: "accepted" },
+      ],
+      openOpportunities: [
+        { id: "o1", participants: [seat, "old:cand-1"], stage: "inviting" },
+      ],
+    };
+
+    const fills = seatFills(withHistory);
+    expect([...(fills.get(seat) ?? [])]).toEqual(["cand-1"]);
+
+    const capped = careerSeatCapacity(withHistory);
+    const openingsFacet = capped.facets.find(f => f.id === `${seat}:openings`);
+    expect(openingsFacet?.tags).toContain(`${T.openings}1`);
+    expect(openingsFacet?.tags).toContain(`${T.seatCap}1`);
   });
 });
