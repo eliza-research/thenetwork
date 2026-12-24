@@ -119,6 +119,17 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
+/** The `set local lock_timeout` statement for a stated timeout ("500ms", "5s", "1.5s", "2min"; a bare
+ * integer is milliseconds, as Postgres reads it). Anything else is refused: stripping the characters
+ * Postgres would not take silently rewrote the value instead ("1.5s" became '15s', "-5s" became '5s'). */
+export function lockTimeoutSetting(raw: string): string {
+  const text = raw.trim().toLowerCase().replace(/\s+/g, "");
+  if (!/^\d+(?:\.\d+)?(?:ms|s|min|h|d)$/.test(text) && !/^\d+$/.test(text)) {
+    throw new Error(`lockTimeout must be a duration like "500ms", "5s" or "2min", got ${JSON.stringify(raw)}`);
+  }
+  return `set local lock_timeout = '${text}'`;
+}
+
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
@@ -128,7 +139,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
   try {
     await withDevMigrationLock(url, () => sql.begin(async tx => {
       // Fail fast instead of waiting forever when another process holds a lock on the schema.
-      if (opts.lockTimeout) await tx.unsafe(`set local lock_timeout = '${opts.lockTimeout.replace(/[^0-9a-z]/gi, "")}'`);
+      if (opts.lockTimeout) await tx.unsafe(lockTimeoutSetting(opts.lockTimeout));
       await lockDatabaseMigrations(tx);
       if (opts.reset) await tx.unsafe("drop schema if exists network cascade; drop schema if exists platform cascade; drop schema if exists notify cascade; drop schema if exists marketing cascade; drop schema if exists analytics cascade; drop table if exists public.__migrations");
       await tx.unsafe(`create table if not exists public.__migrations (
