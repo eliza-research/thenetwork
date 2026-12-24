@@ -5,9 +5,9 @@ import { hasActiveLocalAgent, RECENT_MS, score, type SurfaceSignal } from "../sr
 // assistant receives updates only when the member chose it or recent use is clear.
 describe("hasActiveLocalAgent", () => {
   const now = Date.UTC(2026, 11, 9, 12);
-  const sig = (lastUsedAt?: number): SurfaceSignal => ({
+  const sig = (lastUsedAt?: number, active = true): SurfaceSignal => ({
     surface: "local_agent",
-    active: true,
+    active,
     ...(lastUsedAt !== undefined ? { lastUsedAt } : {}),
     acted: 0,
     ignored: 0,
@@ -24,6 +24,12 @@ describe("hasActiveLocalAgent", () => {
     expect(score(sig(future), now)).toBe(score(sig(), now));
     expect(hasActiveLocalAgent([sig(now)], now)).toBe(true);
     expect(score(sig(now), now)).toBeGreaterThan(score(sig(), now));
+  });
+
+  test("a second local-agent grant counts when the first is stale or inactive", () => {
+    expect(hasActiveLocalAgent([sig(now - RECENT_MS - 1), sig(now)], now)).toBe(true);
+    expect(hasActiveLocalAgent([sig(now, false), sig(now)], now)).toBe(true);
+    expect(hasActiveLocalAgent([sig(now - RECENT_MS - 1), sig()], now)).toBe(false);
   });
 
   test("recent use is active and stale use is not", () => {
