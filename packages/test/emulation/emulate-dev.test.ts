@@ -126,21 +126,20 @@ describe("bootEmulateStack with the loopback seed route", () => {
       const seedPath = "/_mock/seed";
       globalThis.fetch = async (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
-        if (url.pathname !== seedPath) return fetchBefore(input, init);
-        const fixture =
-          status === 200
-            ? undefined
-            : await serveHttp({
-                hostname: url.hostname,
-                port: 0,
-                fetch: () => new Response(null, { status }),
-              });
+        if (url.pathname !== seedPath) {
+          throw new Error(`unexpected fetch before database setup: ${url.href}`);
+        }
+        const fixture = await serveHttp({
+          hostname: url.hostname,
+          port: 0,
+          fetch: () => new Response(null, { status }),
+        });
         try {
-          const response = await fetchBefore(fixture ? new URL(seedPath, fixture.url) : input, init);
+          const response = await fetchBefore(new URL(seedPath, fixture.url), init);
           expect(response.status).toBe(status);
           return response;
         } finally {
-          await fixture?.stop(true);
+          await fixture.stop(true);
         }
       };
       try {
