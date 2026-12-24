@@ -88,6 +88,11 @@ function timeBucket(ms: number, granularity: SliceGranularity): string {
   return isoWeekStart(ms);
 }
 
+function narrowingValue(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && trimmed !== "all" ? trimmed : undefined;
+}
+
 function matchesFilter(
   item: {
     occurredAt: number;
@@ -101,13 +106,20 @@ function matchesFilter(
   },
   filter: AnalyticsFilter,
 ): boolean {
-  if (filter.appId && filter.appId !== "all" && item.appId !== filter.appId) return false;
-  if (filter.city && item.city !== filter.city) return false;
-  if (filter.desireLane && item.desireLane !== filter.desireLane) return false;
-  if (filter.channel && item.channel !== filter.channel) return false;
-  if (filter.campaignId && item.campaignId !== filter.campaignId) return false;
-  if (filter.entrySurface && item.entrySurface !== filter.entrySurface) return false;
-  if (filter.ageBand && item.ageBand !== filter.ageBand) return false;
+  const appId = narrowingValue(filter.appId);
+  if (appId && item.appId !== appId) return false;
+  const city = narrowingValue(filter.city);
+  if (city && item.city !== city) return false;
+  const desireLane = narrowingValue(filter.desireLane);
+  if (desireLane && item.desireLane !== desireLane) return false;
+  const channel = narrowingValue(filter.channel);
+  if (channel && item.channel !== channel) return false;
+  const campaignId = narrowingValue(filter.campaignId);
+  if (campaignId && item.campaignId !== campaignId) return false;
+  const entrySurface = narrowingValue(filter.entrySurface);
+  if (entrySurface && item.entrySurface !== entrySurface) return false;
+  const ageBand = narrowingValue(filter.ageBand);
+  if (ageBand && item.ageBand !== ageBand) return false;
   if (filter.fromMs !== undefined && item.occurredAt < filter.fromMs) return false;
   if (filter.toMs !== undefined && item.occurredAt > filter.toMs) return false;
   return true;
@@ -393,7 +405,7 @@ export class AnalyticsEngine {
 
   computeFunnel(filter: AnalyticsFilter = {}): FunnelResult {
     const kFloor = effectiveKFloor(filter.kFloor ?? this.defaultKFloor);
-    const sensitiveSlice = Boolean(filter.ageBand || filter.city || filter.desireLane);
+    const sensitiveSlice = Boolean(narrowingValue(filter.ageBand) || narrowingValue(filter.city) || narrowingValue(filter.desireLane));
 
     if (this.events.length === 0 && this.rollups.length > 0) {
       return this.computeFunnelFromRollups(filter, kFloor, sensitiveSlice);
@@ -949,7 +961,14 @@ export class AnalyticsEngine {
       }
     }
 
-    const sensitiveSlice = groupBy.includes("ageBand") || Boolean(filter.ageBand) || groupBy.length >= 2;
+    const filterDims = (["city", "desireLane", "channel", "campaignId", "entrySurface"] as const).filter(
+      dim => narrowingValue(filter[dim]) && !groupBy.includes(dim),
+    );
+    const timeDims = granularity !== "total" || Number.isFinite(filter.fromMs) || Number.isFinite(filter.toMs) ? 1 : 0;
+    const sensitiveSlice =
+      groupBy.includes("ageBand") ||
+      Boolean(narrowingValue(filter.ageBand)) ||
+      groupBy.length + filterDims.length + timeDims >= 2;
     const rows: SliceRow[] = [...accs.values()]
       .map(acc => {
         const suppressed = sensitiveSlice && (isOutreachMetric ? acc.sampleCount < kFloor : acc.actors.size < kFloor);

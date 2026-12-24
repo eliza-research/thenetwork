@@ -147,7 +147,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
         dimensions: {},
         value: 0,
         sampleCount: 0,
-        suppressed: false,
+        suppressed: true,
       },
     ]);
   });
@@ -371,6 +371,155 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
         { campaignId: "cmp", channel: "sms|channel=email" },
       ]),
     );
+  });
+
+  test("suppresses a small cell the same when a dimension moves from groupBy into filter", () => {
+    const start = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const engine = new AnalyticsEngine({ clock: new SimClock(start) });
+    for (const actorKey of ["small_cell_0", "small_cell_1"]) {
+      engine.ingestEvents([
+        {
+          eventId: `${actorKey}-visit`,
+          occurredAt: start,
+          appId: "love",
+          city: "nyc",
+          stage: "site_visit",
+          actorKey,
+          channel: "email",
+          desireLane: "soulmate_dating",
+          ageBand: "18+",
+        },
+      ]);
+    }
+
+    const twoDim = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: ["city", "channel"],
+      filter: { appId: "love" },
+    });
+    expect(twoDim.rows).toEqual([
+      { bucket: "all", dimensions: { city: "nyc", channel: "email" }, value: 0, sampleCount: 0, suppressed: true },
+    ]);
+
+    const oneDimFiltered = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: ["channel"],
+      filter: { appId: "love", city: "nyc" },
+    });
+    expect(oneDimFiltered.rows).toEqual([
+      { bucket: "all", dimensions: { channel: "email" }, value: 0, sampleCount: 0, suppressed: true },
+    ]);
+
+    const zeroDimFiltered = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: [],
+      filter: { appId: "love", city: "nyc", channel: "email" },
+    });
+    expect(zeroDimFiltered.rows).toEqual([
+      { bucket: "all", dimensions: {}, value: 0, sampleCount: 0, suppressed: true },
+    ]);
+  });
+
+  test("counts time narrowing, dedupes groupBy, treats all/blank filters as no filter, and suppresses filtered outreach", () => {
+    const start = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const engine = new AnalyticsEngine({ clock: new SimClock(start) });
+    for (const actorKey of ["time_cell_0", "time_cell_1"]) {
+      engine.ingestEvents([
+        {
+          eventId: `${actorKey}-visit`,
+          occurredAt: start,
+          appId: "love",
+          city: "nyc",
+          stage: "site_visit",
+          actorKey,
+          channel: "email",
+          desireLane: "soulmate_dating",
+          ageBand: "18+",
+        },
+      ]);
+    }
+    engine.ingestOutreach([
+      {
+        occurredAt: start,
+        appId: "love",
+        city: "nyc",
+        channel: "sms",
+        localDayOfWeek: 1,
+        localHour: 12,
+        sent: 2,
+        delivered: 2,
+        clicked: 0,
+        replied: 0,
+        converted: 0,
+        stopped: 0,
+        bounced: 0,
+        rateLimited429: 0,
+      },
+    ]);
+
+    // The same 2-actor city cell is sensitive when time narrows it, by bucket or by window.
+    for (const query of [
+      { metric: "site_visits", granularity: "hour", groupBy: ["city"], filter: { appId: "love" } },
+      { metric: "site_visits", granularity: "day", groupBy: ["city"], filter: { appId: "love" } },
+      {
+        metric: "site_visits",
+        granularity: "total",
+        groupBy: ["city"],
+        filter: { appId: "love", fromMs: start - HOUR, toMs: start + HOUR },
+      },
+      { metric: "site_visits", granularity: "hour", groupBy: [], filter: { appId: "love", city: "nyc" } },
+    ] as const) {
+      const rows = engine.slice({ ...query, groupBy: [...query.groupBy] }).rows;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ value: 0, sampleCount: 0, suppressed: true });
+    }
+
+    // Bare 1D city over all time, and a bare hourly total, stay unsuppressed.
+    expect(
+      engine.slice({ metric: "site_visits", granularity: "total", groupBy: ["city"], filter: { appId: "love" } }).rows,
+    ).toEqual([{ bucket: "all", dimensions: { city: "nyc" }, value: 2, sampleCount: 2, suppressed: false }]);
+    expect(engine.slice({ metric: "site_visits", granularity: "hour", groupBy: [], filter: { appId: "love" } }).rows).toEqual([
+      { bucket: "2026-12-07T12:00Z", dimensions: {}, value: 2, sampleCount: 2, suppressed: false },
+    ]);
+
+    // Duplicate groupBy entries are one distinct dimension, also against filter exclusion.
+    const deduped = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: ["city", "city"],
+      filter: { appId: "love", city: "nyc" },
+    });
+    expect(deduped.groupBy).toEqual(["city"]);
+    expect(deduped.rows).toEqual([
+      { bucket: "all", dimensions: { city: "nyc" }, value: 2, sampleCount: 2, suppressed: false },
+    ]);
+
+    // "all" and blank filter values do not narrow, matching upstream normalisation.
+    for (const city of ["all", "  "]) {
+      expect(
+        engine.slice({ metric: "site_visits", granularity: "total", groupBy: ["channel"], filter: { appId: "love", city } }).rows,
+      ).toEqual([{ bucket: "all", dimensions: { channel: "email" }, value: 2, sampleCount: 2, suppressed: false }]);
+    }
+    expect(
+      engine.slice({
+        metric: "site_visits",
+        granularity: "total",
+        groupBy: [],
+        filter: { appId: "love", city: "all", channel: "email" },
+      }).rows,
+    ).toEqual([{ bucket: "all", dimensions: {}, value: 2, sampleCount: 2, suppressed: false }]);
+
+    // The outreach branch suppresses on sampleCount under the same sensitive flag.
+    expect(
+      engine.slice({ metric: "outreach_sent", granularity: "total", groupBy: ["channel"], filter: { appId: "love", city: "nyc" } })
+        .rows,
+    ).toEqual([{ bucket: "all", dimensions: { channel: "sms" }, value: 0, sampleCount: 0, suppressed: true }]);
+    expect(
+      engine.slice({ metric: "outreach_sent", granularity: "total", groupBy: ["channel"], filter: { appId: "love" } }).rows,
+    ).toEqual([{ bucket: "all", dimensions: { channel: "sms" }, value: 2, sampleCount: 2, suppressed: false }]);
   });
 
   test.skipIf(!pgAvailable)("serves accurate stop_rate and actor-level k-anonymity over live Observatory HTTP + Postgres 16", async ({
