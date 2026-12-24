@@ -489,7 +489,11 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   });
 
   test("a recycled number: after 12 months unseen, a login is put on hold and cannot see or change the old owner's account", async () => {
-    const c = make(store), phone = newPhone();
+    // The photos route receives only session.personId: a held session must carry none, or it
+    // lists and deletes the old owner's photos even though /api/me says review.
+    const photos = { route: async (_req: Request, _path: string, _app: AppId, who: () => Promise<string | null>) =>
+      new Response(JSON.stringify({ personId: await who() }), { headers: { "content-type": "application/json" } }) };
+    const c = make(store, { photos: photos as never }), phone = newPhone();
     const old = await login(c, "friendship", phone);
     await call(c, "friendship", "POST", "/api/join", { firstName: "Olivia", age: 34, about: "private bio", consent: consentOf("friendship") }, old);
     c.clock.t += 400 * 24 * 3_600_000;
@@ -497,6 +501,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     const me = await call(c, "friendship", "GET", "/api/me", undefined, cookie);
     expect(me.body).toEqual({ app: "friendship", phoneMasked: expect.any(String), membership: null, smsOptedIn: false, canJoin: false, reason: "review" });
     expect(me.text).not.toContain("Olivia");
+    expect((await call(c, "friendship", "GET", "/api/photos", undefined, cookie)).body).toEqual({ personId: null });
     for (const [m, path, b] of [["GET", "/api/me/export", undefined], ["POST", "/api/me/delete", { scope: "all" }], ["POST", "/api/me/delete", { scope: "app" }]] as const) {
       const r = await call(c, "friendship", m, path, b, cookie);
       expect([path, r.status, r.body.error]).toEqual([path, 403, "review"]);
