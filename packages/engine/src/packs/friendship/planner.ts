@@ -518,10 +518,16 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     return plan;
   };
 
+  // An offered option must still be bookable when the probe closes: replies end
+  // deadlineBeforeStartHours before the plan window, so an earlier option has to
+  // keep that same lead after the probe deadline or it can start before booking.
+  const optionFitsProbe = (probeDeadline: number, slot: TimeSlot): boolean =>
+    slot.start - pcfg.deadlineBeforeStartHours * HOUR >= probeDeadline;
+
   const timeOptions = (p: FriendshipPlan, venue: Venue | undefined): TimeSlot[] => {
     const a = activityById.get(p.activityId)!;
     const teen = hasMinor(planRoster(p));
-    const cands = slotsFor(a).filter(s => (!venue || venueOpen(venue, s, a.durationMin, tz, att)) && (!teen || teenPlanWindowAllowed(s, tz)));
+    const cands = slotsFor(a).filter(s => optionFitsProbe(p.probeDeadline, s) && (!venue || venueOpen(venue, s, a.durationMin, tz, att)) && (!teen || teenPlanWindowAllowed(s, tz)));
     const scored = cands.map(s => ({ s, e: p.invited.reduce((sum, id) => sum + (inp.evidence.get(id) ? planFreeProb(inp.evidence.get(id)!, s, now, pcfg, att).p : 0.3), 0) }))
       .filter(x => dayKey(x.s.start) !== dayKey(p.window.start)).sort((x, y) => (y.e - x.e) || (x.s.start - y.s.start));
     const opts: TimeSlot[] = [p.window];
@@ -771,7 +777,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         if (!fp || !seatedCircle(fp.invited)) continue;
         const venue = venueById.get(fp.venueId!)!;
         fp.options = chosen.map(i => slots[i]!).sort((x, y) => x.start - y.start)
-          .filter(o => venueOpen(venue, o, a.durationMin, tz, att));
+          .filter(o => optionFitsProbe(fp.probeDeadline, o) && venueOpen(venue, o, a.durationMin, tz, att));
         if (teen && teenPlanReason(w, fp, venueOf, fp.options) !== null) continue;
         if (!reserve({ type: "reserveNewPlan", invited: fp.invited, alternates: fp.alternates, reserveAlternates: pol.openTable })) continue;
         out.plans.push(fp);
@@ -841,7 +847,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       if (!fp) continue;
       const venue = venueById.get(fp.venueId!)!;
       const days = new Set<string>();
-      fp.options = slots.filter(x => venueOpen(venue, x.sl, act.durationMin, tz, att))
+      fp.options = slots.filter(x => optionFitsProbe(fp.probeDeadline, x.sl) && venueOpen(venue, x.sl, act.durationMin, tz, att))
         .filter(x => { const d = dayKey(x.sl.start); if (days.has(d)) return false; days.add(d); return true; }).slice(0, 3).map(x => x.sl).sort((x, y) => x.start - y.start);
       if (teen && teenPlanReason(w, fp, venueOf, fp.options) !== null) continue;
       if (!reserve({ type: "reservePartner", pair, limit: pol.partnerIntros })) continue;
