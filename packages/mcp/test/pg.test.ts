@@ -52,7 +52,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     const at = env.clock.t;
     const pending: AuthRequest = {
       id: `approval_${randomUUID()}`, browserHash: sha256hex("browser-cookie"),
-      clientId: client.body.client_id, app: "career", redirectUri: "https://client.example/callback",
+      clientId: client.body.client_id, app: "career", redirectUri: "https://client.example/callback", redirectUriOmitted: false,
       state: "state", codeChallenge: sha256hex("challenge"), scopes: ["membership:read"],
       resource: "https://peon.biz/mcp", e164: PHONE_A, personId: null,
       step: "consent", createdAt: at, expiresAt: at + 60_000,
@@ -62,7 +62,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     const audit = { at, clientId, grantId, app, detail: null };
     const writes: ConsentGrantWrites = {
       grant: { id: grantId, clientId, app, phoneKey: env.accounts.phoneHash(PHONE_A), personId: null, scopes, resource, createdAt: at, expiresAt: at + 60_000, revokedAt: null },
-      code: { hash: sha256hex(grantId), grantId, clientId, redirectUri: pending.redirectUri, codeChallenge: pending.codeChallenge, resource, scopes, createdAt: at, expiresAt: at + 60_000, usedAt: null },
+      code: { hash: sha256hex(grantId), grantId, clientId, redirectUri: pending.redirectUri, redirectUriOmitted: pending.redirectUriOmitted, codeChallenge: pending.codeChallenge, resource, scopes, createdAt: at, expiresAt: at + 60_000, usedAt: null },
       audit: [{ ...audit, kind: "consent_granted" }, { ...audit, kind: "code_issued" }],
     };
     const other = new PgOAuthStore(testUrl.toString());
@@ -486,7 +486,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
     await store.putGrant({ ...oldGrant, id: previousGrantId, phoneKey: env.accounts.phoneHash(previousNumber) });
 
     const pending: AuthRequest = { id: `pending_${randomUUID()}`, browserHash: sha256hex("browser-cookie"), clientId: oldFriendship.client.client_id,
-      app: "friendship", redirectUri: "https://client.example/callback", state: null, codeChallenge: CHALLENGE,
+      app: "friendship", redirectUri: "https://client.example/callback", redirectUriOmitted: false, state: null, codeChallenge: CHALLENGE,
       scopes: ["membership:read"], resource: "https://friends.help/mcp", step: "consent", e164: currentNumber,
       personId: oldOwner, createdAt: env.clock.t, expiresAt: env.clock.t + 60_000 };
     const newPending = { ...pending, id: `pending_${randomUUID()}`, clientId: newFriendship.client.client_id, e164: previousNumber, personId: newOwner };

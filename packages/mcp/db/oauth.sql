@@ -21,6 +21,7 @@ create table if not exists oauth.auth_requests (
   client_id text not null,
   app_id text not null,
   redirect_uri text not null,
+  redirect_uri_omitted boolean not null default false,
   state text,
   code_challenge text not null,
   scopes text[] not null,
@@ -41,6 +42,7 @@ do $$ begin
   end if;
 end $$;
 alter table oauth.auth_requests add column if not exists handoff jsonb;
+alter table oauth.auth_requests add column if not exists redirect_uri_omitted boolean not null default false;
 create index if not exists auth_requests_expires on oauth.auth_requests (expires_at);
 create index if not exists auth_requests_by_person on oauth.auth_requests (person_id, app_id) where person_id is not null;
 
@@ -94,6 +96,7 @@ create table if not exists oauth.codes (
   grant_id text not null references oauth.grants (id) on delete cascade,
   client_id text not null,
   redirect_uri text not null,
+  redirect_uri_omitted boolean not null default false,
   code_challenge text not null,
   resource text not null,
   scopes text[] not null,
@@ -101,6 +104,7 @@ create table if not exists oauth.codes (
   expires_at timestamptz not null,
   used_at timestamptz
 );
+alter table oauth.codes add column if not exists redirect_uri_omitted boolean not null default false;
 
 create table if not exists oauth.tokens (
   hash text primary key,

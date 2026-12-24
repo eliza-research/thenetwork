@@ -184,6 +184,40 @@ describe("redirect URI rules", () => {
     expect((await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q2}`))).headers.get("location")).toBeNull();
   });
 
+  test("a single-URI client may omit redirect_uri at authorize and at token; a different or ambiguous one may not", async () => {
+    const env = setup();
+    // One registered URI: authorize infers it, so the token request may omit it too (RFC 6749 4.1.3
+    // only requires redirect_uri at token when the authorization request carried one).
+    const reg = await register(env, CAREER);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A, { omitRedirectUri: true });
+    expect(new URL(flow.location!).origin + new URL(flow.location!).pathname).toBe("https://client.example/callback");
+    const code = new URL(flow.location!).searchParams.get("code")!;
+    const ok = await tokenRequest(env, CAREER, { grant_type: "authorization_code", code, client_id: reg.body.client_id, code_verifier: VERIFIER });
+    expect(ok.res.status).toBe(200);
+    expect(ok.body.access_token).toMatch(/^ntwa_/);
+
+    // Naming a different redirect_uri at token is still refused.
+    const flow2 = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A, { omitRedirectUri: true });
+    const code2 = new URL(flow2.location!).searchParams.get("code")!;
+    const wrong = await tokenRequest(env, CAREER, { grant_type: "authorization_code", code: code2, redirect_uri: "https://evil.example/cb", client_id: reg.body.client_id, code_verifier: VERIFIER });
+    expect([wrong.res.status, wrong.body.error]).toEqual([400, "invalid_grant"]);
+
+    // One registered URI named explicitly at authorize: RFC 6749 4.1.3 then requires it at token,
+    // so omitting it there is refused even though the client has a single URI.
+    const flowExplicit = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
+    const codeExplicit = new URL(flowExplicit.location!).searchParams.get("code")!;
+    const omittedExplicit = await tokenRequest(env, CAREER, { grant_type: "authorization_code", code: codeExplicit, client_id: reg.body.client_id, code_verifier: VERIFIER });
+    expect([omittedExplicit.res.status, omittedExplicit.body.error]).toEqual([400, "invalid_grant"]);
+
+    // Two registered URIs: authorize had to name one, so omitting it at token is still refused.
+    const multi = await register(env, CAREER, { redirect_uris: ["https://client.example/callback", "https://client.example/other"] });
+    const flow3 = await browserFlow(env, CAREER, multi.body.client_id, PHONE_B);
+    const code3 = new URL(flow3.location!).searchParams.get("code")!;
+    const omitted = await tokenRequest(env, CAREER, { grant_type: "authorization_code", code: code3, client_id: multi.body.client_id, code_verifier: VERIFIER });
+    expect([omitted.res.status, omitted.body.error]).toEqual([400, "invalid_grant"]);
+  });
+
+
   test("a client registered on one site is unknown on another", async () => {
     const env = setup();
     const reg = await register(env, CAREER);
