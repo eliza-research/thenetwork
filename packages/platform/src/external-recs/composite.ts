@@ -506,7 +506,9 @@ export class CompositeExternalRecProvider {
       providersCalled.push(provider.id);
       const latencyMs = Math.max(0, this.clock.now() - startMs);
 
-      if (result.captchaOrBlockDetected) {
+      // A 429 is a transient rate limit with a retry-after, not an anti-bot block:
+      // it takes the ordinary http-failure path below instead of the manual kill.
+      if (result.captchaOrBlockDetected && result.status !== 429) {
         breaker.recordSafetySignal({
           kind: "manual_kill",
           active: true,
