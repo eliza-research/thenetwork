@@ -221,7 +221,7 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
   };
 
   function makeRequest(incoming: IncomingMessage, host: string, body?: Buffer, signal?: AbortSignal): RouteRequest {
-    const path = incoming.url?.startsWith("/") ? incoming.url : "/";
+    const path = requestTargetPath(incoming.url);
     const headers = new Headers();
     for (const [key, value] of Object.entries(incoming.headers)) {
       if (Array.isArray(value)) for (const item of value) headers.append(key, item);
@@ -265,6 +265,25 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
     });
   });
   return server;
+}
+
+/**
+ * The path and query of a request-target. Origin-form ("/api/x?y=1") is used as sent.
+ * Absolute-form ("http://host/api/x?y=1", sent by a client configured to use a proxy)
+ * must also be accepted (RFC 9112 section 3.2.2): only its path and query route the
+ * request, the validated Host header still names the authority. Anything else
+ * (asterisk-form, a malformed or non-HTTP target) keeps the old "/" fallback.
+ */
+function requestTargetPath(target: string | undefined): string {
+  if (!target) return "/";
+  if (target.startsWith("/")) return target;
+  try {
+    const parsed = new URL(target);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "/";
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return "/";
+  }
 }
 
 function parseHostHeader(raw: string | undefined, fallback: string): string | null {
