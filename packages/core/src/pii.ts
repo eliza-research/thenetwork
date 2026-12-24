@@ -83,6 +83,15 @@ const SENSITIVE_KEYS = new Set([
   "ssn",
 ]);
 
+// Payload keys arrive in every spelling the producing code uses: the house
+// camelCase (accessToken, refreshToken), snake_case (access_token), padded or
+// separator variants (" Authorization ", "api-key"). Compare keys with case
+// and separators removed so one sensitive name cannot slip past in another
+// spelling; unrelated keys that merely contain a name (tokenCount) still pass.
+const normalizeSensitiveKey = (key: string): string => key.toLowerCase().replace(/[^a-z0-9]/g, "");
+const SENSITIVE_KEYS_NORMALIZED = new Set([...SENSITIVE_KEYS].map(normalizeSensitiveKey));
+const isSensitiveKey = (key: string): boolean => SENSITIVE_KEYS_NORMALIZED.has(normalizeSensitiveKey(key));
+
 export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
   if (depth > 8) return { value: "[truncated]", leakDetected: false };
   if (typeof value === "string") return scrubTraceText(value);
@@ -99,7 +108,7 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
     let leakDetected = false;
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      if (isSensitiveKey(key)) {
         out[key] = "[redacted]";
         leakDetected = true;
         continue;
