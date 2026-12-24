@@ -61,10 +61,13 @@ export function isAppScopedLeaveOptOut(last: ConsentLast): boolean {
 export function lastEvents(events: readonly ConsentEvent[], e164: string, app: AppId): ConsentLast {
   const out: ConsentLast = {};
   const wanted = e164.trim();
+  // A corrupt (non-finite) stamp ranks before every dated event, so it cannot
+  // stick as the last event and shadow a later dated opt-in or opt-out.
+  const rank = (at: number) => Number.isFinite(at) ? at : -Infinity;
   for (const e of events) {
     if (e.e164.trim() !== wanted) continue;
-    if (e.app === app && (!out.app || e.at >= out.app.at)) out.app = e;
-    if (e.app === null && (!out.global || e.at >= out.global.at)) out.global = e;
+    if (e.app === app && (!out.app || rank(e.at) >= rank(out.app.at))) out.app = e;
+    if (e.app === null && (!out.global || rank(e.at) >= rank(out.global.at))) out.global = e;
   }
   return out;
 }
