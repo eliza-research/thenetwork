@@ -33,6 +33,13 @@ export const meta: ComponentMeta<MeterBarsProps> = {
         { key: "load", label: "load", value: 0.25, tone: "destructive" },
       ],
     },
+    "Fractional rates": {
+      format: (value: number) => value.toFixed(2),
+      rows: [
+        { key: "joined", label: "joined", value: 0.5 },
+        { key: "replied", label: "replied", value: 0.25 },
+      ],
+    },
     Static: { onSelect: undefined },
     "All at zero": { rows: [{ key: "none", label: "none", value: 0 }] },
   },
@@ -45,6 +52,10 @@ export const meta: ComponentMeta<MeterBarsProps> = {
     },
     "Score parts": async ({ canvasElement }: Context) => {
       await expect(rowTexts(canvasElement)).toEqual(["fit0.82", "novelty0.40", "load0.25"]);
+    },
+    "Fractional rates": async ({ canvasElement }: Context) => {
+      const bars = [...canvasElement.querySelectorAll<HTMLElement>("li span[style]")].map((bar) => bar.style.transform);
+      await expect(bars).toEqual(["scaleX(1)", "scaleX(0.5)"]);
     },
     Static: async ({ canvasElement }: Context) => {
       await expect(within(canvasElement).queryByRole("button")).toBeNull();
