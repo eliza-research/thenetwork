@@ -446,6 +446,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
   async function getClient(id: string, c: Ctx): Promise<OAuthClient | undefined> {
     if (id.length > 512) return undefined;
     const known = await store.getClient(id);
+    if (known && known.app !== c.host.id) return known;
     if (known && (known.kind === "dcr" || now() - known.createdAt < 24 * 3_600_000)) return known;
     const allowLoopbackCimd = dev && env.PLATFORM_ENV === "dev" && isDevLoopbackUrl(id, env);
     if (!o.cimdFetch || (!id.startsWith("https://") && !allowLoopbackCimd)) return known;
