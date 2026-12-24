@@ -57,6 +57,17 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect((await s.getDelivery("ntf_c3b"))!.outcome).toBe("ignored");
     });
 
+    test("addDelivered returns the item as notified, and keeps the first delivery", async () => {
+      const input = { ...base, personId: "c6", subjectId: "a" };
+      const first = await s.addDelivered(input, { deliveryId: "ext_c6a", target: "imessage", countsTowardCap: false, sentAt: T0 + 100 });
+      expect(first.created).toBe(true);
+      expect(first.item).toMatchObject({ notifiedAt: T0 + 100, deliveryId: "ext_c6a" });
+      expect((await s.getItems([first.item.id]))[0]).toMatchObject({ notifiedAt: T0 + 100, deliveryId: "ext_c6a" });
+      const again = await s.addDelivered(input, { deliveryId: "ext_c6b", target: "imessage", countsTowardCap: false, sentAt: T0 + 200 });
+      expect(again.created).toBe(false);
+      expect(again.item).toMatchObject({ id: first.item.id, notifiedAt: T0 + 100, deliveryId: "ext_c6a" });
+    });
+
     test("tokens: unique, first redemption kept", async () => {
       const a = (await s.addItem({ ...base, personId: "c4", subjectId: "a" }, T0)).item;
       const t = { token: "T-ABCDEF", personId: "c4", itemIds: [a.id], issuedAt: T0, expiresAt: T0 + 1000 };
