@@ -13,4 +13,12 @@ describe("normalizePhone", () => {
       expect(normalizePhone(raw)).toBeUndefined();
     }
   });
+
+  test("555 is a directory-assistance code, not a US or Canadian area code", () => {
+    for (const raw of ["555-234-5678", "+1 555 234 5678", "(555) 234-5678"]) {
+      expect(normalizePhone(raw)).toBeUndefined();
+    }
+    // The fictional 555-01xx exchange under a real area code still normalizes.
+    expect(normalizePhone("(212) 555-0101")).toBe("+12125550101");
+  });
 });
