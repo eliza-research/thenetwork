@@ -115,6 +115,21 @@ const SPANISH_NUM_WORDS: Record<string, number> = {
 };
 const SPANISH_NUM_WORD_RX = "(?:diez|once|doce|trece|catorce|quince|diecis[eé]is|diecisiete|dieciocho|diecinueve|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)";
 const SPANISH_MONTH_RX = "(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)";
+const PORTUGUESE_NUM_WORDS: Record<string, number> = {
+  um: 1, uma: 1, dois: 2, duas: 2, "três": 3, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9,
+  dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15,
+  dezesseis: 16, dezasseis: 16, dezessete: 17, dezassete: 17, dezoito: 18, dezenove: 19, dezanove: 19,
+  vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
+};
+const PORTUGUESE_NUM_WORD_RX = "(?:dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezasseis|dezessete|dezassete|dezoito|dezenove|dezanove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)";
+// Compound spelled ages come first so "faço sessenta e oito" is not read as the bare tens word.
+const PORTUGUESE_UNIT_RX = "(?:um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove)";
+const PORTUGUESE_COMPOUND_RX = `(?:(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)\\s+e\\s+${PORTUGUESE_UNIT_RX})`;
+const PORTUGUESE_MONTH_RX = "(?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)";
+function portugueseAgeNum(w: string): number {
+  if (/^\d/.test(w)) return Number(w);
+  return w.split(/\s+e\s+/).reduce((sum, part) => sum + (PORTUGUESE_NUM_WORDS[part] ?? NaN), 0);
+}
 function wordNum(w: string): number {
   const [a, b] = w.split(/[- ]/);
   return (NUM_WORDS[a!] ?? NaN) + (b ? NUM_WORDS[b] ?? NaN : 0);
@@ -192,6 +207,18 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])${SPANISH_AGE_END}`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
   { rx: new RegExp(`\\bcumplo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\b(?:\\s*a[nñ]os?)?(?:\\s+(?:en\\s+${SPANISH_MONTH_RX}|pronto|ma[nñ]ana|la\\s+pr[oó]xima|el\\s+pr[oó]ximo))?`), age: m => precedingBirthdayAge(spanishAgeNum(m[1] ?? "")), strict: false },
+  // Portuguese self-age ("tenho 25 anos", "tenho vinte e cinco anos", "faço 18 em maio"). Duration tails
+  // ("tenho 5 anos de experiência", "tenho 25 anos de casado") stay unread like the spelled one-nine rule below.
+  { rx: new RegExp(`\\btenho\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX})\\s*anos?(?:\\s+de\\s+idade)?(?!\\s+(?:de|trabalhando|estudando|morando|vivendo|programando|praticando|casad[oa]s?)\\b)(?![a-z])`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
+  // Spelled one-nine tenho ages read only at clause end: "tenho dois anos de experiência" is a duration, not an age.
+  { rx: new RegExp(`\\btenho\\s+(${PORTUGUESE_UNIT_RX})\\s*anos?(?:\\s+de\\s+idade)?(?=\\s*(?:$|,))`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
+  { rx: new RegExp(`\\bfa[çc]o\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX})\\b(?:\\s*anos?(?:\\s+de\\s+idade)?)?(?=\\s*(?:$|,|em\\s+${PORTUGUESE_MONTH_RX}\\b|em\\s+breve\\b|amanh[ãa](?![a-z])|no\\s+pr[óo]ximo\\b|na\\s+pr[óo]xima\\b))`), age: m => precedingBirthdayAge(portugueseAgeNum(m[1] ?? "")), strict: false },
+  // Past Portuguese birthdays ("fiz 18 anos", "completei 30 anos") read like their English twins; anniversary durations ("fiz 5 anos de casado") stay unread.
+  { rx: new RegExp(`\\b(?:fiz|acabei de fazer|completei)\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX}|${PORTUGUESE_UNIT_RX})\\b(?:\\s*anos?(?:\\s+de\\s+idade)?)?(?=\\s*(?:$|,|ontem\\b|em\\s+${PORTUGUESE_MONTH_RX}\\b|no\\s+m[êe]s\\s+passado\\b|na\\s+semana\\s+passada\\b|h[áa]\\s+(?:pouco|uns\\s+dias)\\b))`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
+  { rx: new RegExp(`\\b(?:vou fazer|estou para fazer|prestes a fazer)\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX})\\b(?:\\s*anos?(?:\\s+de\\s+idade)?)?(?=\\s*(?:$|,|em\\s+${PORTUGUESE_MONTH_RX}\\b|em\\s+breve\\b|amanh[ãa](?![a-z])|no\\s+pr[óo]ximo\\b|na\\s+pr[óo]xima\\b))`), age: m => precedingBirthdayAge(portugueseAgeNum(m[1] ?? "")), strict: false },
+  // Explicit Portuguese age labels ("minha idade é 25", "idade: 31") read like "my age is 25" / "age: 31".
+  { rx: new RegExp(`\\bminha idade [eé]\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX}|${PORTUGUESE_UNIT_RX})\\b(?:\\s*anos?)?`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
+  { rx: new RegExp(`\\bidade\\s*[:=-]\\s*(\\d{1,2})\\b`), age: m => Number(m[1]), strict: true },
 ];
 const MINOR_SIGNS: { rx: RegExp; age?: (m: RegExpExecArray) => number }[] = [
   { rx: new RegExp(`\\b${ME}\\s+(?:still\\s+)?(?:a minor|underage|under ?age|under 18|not 18 yet|not (?:an )?adult yet)\\b`) },
