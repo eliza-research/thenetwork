@@ -18,7 +18,21 @@ const NEGATION_CUES = new Set([
 const CLAUSE_BREAKERS = new Set(["but", "however", "though", "although", "yet", "except", "whereas"]);
 
 function foldText(text: string): string {
-  return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
+  return text
+    .replace(/[‘’ʼ`´]/g, "'")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/ß/g, "ss")
+    .replace(/æ/g, "ae")
+    .replace(/œ/g, "oe")
+    .replace(/ø/g, "o")
+    .replace(/đ/g, "d")
+    .replace(/ł/g, "l")
+    .replace(/þ/g, "th")
+    .replace(/ð/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]+/g, "")
+    .normalize("NFC");
 }
 
 function stemWord(w: string): string {
