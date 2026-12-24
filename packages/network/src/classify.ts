@@ -1362,14 +1362,19 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     const cityAliases = cityLocationsFor(normalizedCity).aliases;
     for (const s of sentencesOf(t)) {
       let best: { at: number; name: string } | undefined;
+      const rejected = new Set<string>();
       for (const [rx, name] of cityAliases) {
-        const m = rx.exec(s.text);
-        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || thirdPersonHome(s.text.slice(0, m.index))) continue;
+        const m = [...s.text.matchAll(new RegExp(rx.source, `${rx.flags}g`))].find(hit =>
+          !NOT_HOME.test(s.text.slice(0, hit.index)) && !areaMatchRejected(s.text, hit.index, hit[0].length) && !thirdPersonHome(s.text.slice(0, hit.index)));
+        if (!m) {
+          if (rx.test(s.text)) rejected.add(name);
+          continue;
+        }
         if (!best || m.index < best.at) best = { at: m.index, name };
       }
       if (best) return { area: best.name };
       const found = findNeighborhood(normalizedCity as City, s.text);
-      if (found) {
+      if (found && !rejected.has(found.name)) {
         const idx = s.text.indexOf(found.name.toLowerCase());
         if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !areaMatchRejected(s.text, idx, found.name.length) && !thirdPersonHome(s.text.slice(0, idx)))) return { area: found.name };
       }
