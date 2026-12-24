@@ -143,8 +143,16 @@ export async function ensureTestTemplate(): Promise<string> {
   return withTestTemplate(async () => TEST_TEMPLATE_DB);
 }
 
+const RESERVED_DB_NAMES = new Set(["postgres", "template0", "template1", "network", TEST_TEMPLATE_DB]);
+
 export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
-  if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
+  // The name is interpolated unquoted into drop/create database below, so it must be a plain
+  // identifier (no leading digit) and never the system, dev, or template database itself:
+  // cloneTestDb("network") would force-drop the dev database, and cloning over
+  // TEST_TEMPLATE_DB would drop the template it clones from.
+  if (!/^[a-z_][a-z0-9_]*$/.test(dbName) || RESERVED_DB_NAMES.has(dbName)) {
+    throw new Error(`Invalid test database name: ${dbName}`);
+  }
   if (!opts.skipUp) await devPgUp();
   const url = `${DEV_PG_SERVER}/${dbName}`;
   const create = (admin: SQL, from: string) => admin.unsafe(`drop database if exists ${dbName} with (force)`)
