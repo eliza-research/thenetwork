@@ -218,7 +218,8 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async touch(personId: string, surface: Surface, at: number) {
     const s = this.sig(personId, surface);
-    s.lastUsedAt = at;
+    // A retried or out-of-order touch must not move lastUsedAt backwards.
+    s.lastUsedAt = Math.max(s.lastUsedAt ?? at, at);
     s.ignoredStreak = 0;
   }
 
@@ -226,7 +227,7 @@ export class MemoryNotifyStore implements NotifyStore {
     delivery.outcome = outcome;
     delivery.outcomeAt = at;
     const s = this.sig(delivery.personId, surface);
-    if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = at; }
+    if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = Math.max(s.lastUsedAt ?? at, at); }
     else { s.ignored++; s.ignoredStreak++; }
   }
 }
