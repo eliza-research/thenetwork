@@ -549,8 +549,15 @@ export function screenExternalRecommendation(
   if (!contraband.ok) {
     return { ok: false, stage: 3, reason: `contraband:${contraband.reasons[0]}` };
   }
-  if (raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet" || raw.category === "housing_roommate_search") {
-    const subCat = raw.category === "housing_roommate_search" ? "housing_roommate_search" : "housing_apt";
+  // Every monthly housing category gets the same Fair Housing and price-floor
+  // screening; shared-room and roommate listings are offerings like a sublet.
+  const monthlyHousing = raw.category === "housing" || raw.category === "housing_apt"
+    || raw.category === "housing_sublet" || raw.category === "housing_roommate_search"
+    || raw.category === "housing_room_shared";
+  if (monthlyHousing) {
+    const subCat = raw.category === "housing_roommate_search" || raw.category === "housing_room_shared"
+      ? raw.category
+      : "housing_apt";
     const fha = checkFhaCompliance(combined, subCat);
     if (!fha.ok) {
       return { ok: false, stage: 3, reason: `fha_violation:${fha.violations[0]}` };
@@ -558,14 +565,14 @@ export function screenExternalRecommendation(
   }
 
   // Stage 4: City x category price-outlier validation
-  if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.provider !== "local_exchange_deeplink" && (raw.priceCents === undefined || raw.priceCents === null)) {
+  if (monthlyHousing && raw.provider !== "local_exchange_deeplink" && (raw.priceCents === undefined || raw.priceCents === null)) {
     return { ok: false, stage: 4, reason: "unpriced_housing" };
   }
   if (raw.priceCents !== undefined && raw.priceCents !== null) {
     if (!Number.isFinite(raw.priceCents) || raw.priceCents < 0) {
       return { ok: false, stage: 4, reason: "negative_price" };
     }
-    if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
+    if (monthlyHousing && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
       return { ok: false, stage: 4, reason: "price_outlier_scam" };
     }
     if (raw.kind === "ExtJobOrGig" && raw.priceCents > MAX_GIG_PRICE_CENTS) {
