@@ -25,6 +25,14 @@ describe("CI change classification", () => {
       traversalEscape: false,
     });
     expect(normalizeRepoPath("../../../etc/passwd").traversalEscape).toBe(true);
+    expect(normalizeRepoPath("/etc/passwd")).toEqual({
+      normalized: "etc/passwd",
+      traversalEscape: true,
+    });
+    expect(normalizeRepoPath("//etc/passwd").traversalEscape).toBe(true);
+    expect(normalizeRepoPath("%2fetc/passwd").traversalEscape).toBe(true);
+    expect(normalizeRepoPath("etc/passwd").traversalEscape).toBe(false);
+    expect(classifyAffectedPaths(["/etc/passwd"]).tier).toBe("Tier2Protected");
 
     const runtimeConfigPaths = [
       "prompts/review-judge.txt",
