@@ -527,6 +527,10 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "sf-not-remote", location: "Not remote - hybrid, Austin, TX" },
         { id: "sf-remote-friendly", location: "Hybrid (remote-friendly), Austin, TX" },
         { id: "sf-non-remote", location: "Non-remote - Austin, TX" },
+        { id: "sf-hybrid-remote", location: "Hybrid-remote, Austin, TX" },
+        { id: "sf-remote-hybrid", location: "Remote-hybrid, Austin, TX" },
+        { id: "sf-partial-remote", location: "Partial-remote, Austin, TX" },
+        { id: "sf-not-fully-remote", location: "Not fully remote, Austin, TX" },
       ])),
     );
     expect(sfRes.ok).toBe(true);
@@ -547,6 +551,8 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "nyc-hybrid", location: "Hybrid - Austin, TX" },
         { id: "nyc-hybrid-local", location: "Hybrid - New York, NY" },
         { id: "nyc-not-remote", location: "Not remote - hybrid, Austin, TX" },
+        { id: "nyc-hybrid-remote", location: "Hybrid-remote, Austin, TX" },
+        { id: "nyc-remote-hybrid", location: "Remote-hybrid, Austin, TX" },
       ])),
     );
     expect(nycRes.ok).toBe(true);
