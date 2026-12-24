@@ -231,6 +231,8 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         if (prev && prev.ownerId !== ownerId) return json({ ok: false, reason: "not_owner" }, 409);
         if (prev && prev.status === "closed") return json({ ok: false, reason: "gig_closed" }, 409);
         const cityStr = str(b.city, 20)?.toLowerCase();
+        const credSlug = (v: string | undefined) => v?.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+        const credRequired = credSlug(str(b.credRequired, 40)) || credSlug(prev?.credRequired);
         gig = {
           id,
           ownerId,
@@ -248,7 +250,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
           ...(Number.isSafeInteger(b.windowEnd) ? { windowEnd: b.windowEnd } : prev?.windowEnd !== undefined ? { windowEnd: prev.windowEnd } : {}),
           ...(str(b.turnaround, 20) ? { turnaround: str(b.turnaround, 20) as GigTurnaround } : prev?.turnaround ? { turnaround: prev.turnaround } : {}),
           ...(typeof b.privateHome === "boolean" ? { privateHome: b.privateHome } : prev?.privateHome ? { privateHome: true } : {}),
-          ...(str(b.credRequired, 40) ? { credRequired: str(b.credRequired, 40) } : prev?.credRequired ? { credRequired: prev.credRequired } : {}),
+          ...(credRequired ? { credRequired } : {}),
           status: "active",
           createdAt: prev?.createdAt ?? now,
           updatedAt: now,
