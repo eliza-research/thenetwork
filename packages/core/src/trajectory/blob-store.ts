@@ -246,6 +246,12 @@ export async function queryAllTraceManifestRows(
   }
 }
 
+/** A page bound a caller can pass through JSON or arithmetic: NaN falls back, fractions floor, the cap holds. */
+const pageLimit = (value: number | undefined): number =>
+  value === undefined || Number.isNaN(value) ? 100 : Math.max(1, Math.min(Math.floor(value), 1000));
+const pageOffset = (value: number | undefined): number =>
+  value === undefined || Number.isNaN(value) ? 0 : Math.min(Math.max(0, Math.floor(value)), Number.MAX_SAFE_INTEGER);
+
 export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   private readonly rows: TrajectoryManifestRow[] = [];
 
@@ -258,8 +264,8 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async query(filter: TrajectoryQuery): Promise<TrajectoryManifestRow[]> {
-    const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
-    const offset = Math.max(0, filter.offset ?? 0);
+    const limit = pageLimit(filter.limit);
+    const offset = pageOffset(filter.offset);
     return this.rows
       .filter(r => {
         if (filter.appId && r.appId !== filter.appId) return false;
@@ -382,7 +388,7 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async query(filter: TrajectoryQuery): Promise<TrajectoryManifestRow[]> {
-    const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
+    const limit = pageLimit(filter.limit);
     const clauses: string[] = [];
     const params: unknown[] = [];
     const add = (clause: string, value: unknown) => {
@@ -400,7 +406,7 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
     if (filter.toMs !== undefined) add("started_at <= $?", new Date(filter.toMs));
     params.push(limit);
     const limitParam = params.length;
-    params.push(Math.max(0, filter.offset ?? 0));
+    params.push(pageOffset(filter.offset));
     const where = clauses.length > 0 ? `where ${clauses.join(" and ")}` : "";
     const rows = (await this.sql.unsafe(
       `select trace_id, app_id, city, kind, entity_type, entity_id, person_id::text, status, model,
