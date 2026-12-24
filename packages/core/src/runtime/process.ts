@@ -40,9 +40,16 @@ export function spawnProcessSync(argv: readonly string[], options: Omit<Options,
     env: options.env,
     stdio: [options.stdin ?? "ignore", options.stdout ?? "pipe", options.stderr ?? "pipe"],
   });
+  const captured = result.stderr ?? Buffer.alloc(0);
+  // A signalled or unspawnable command has no exit status and often an empty
+  // stderr pipe; say why it failed instead of returning a bare exitCode 1.
+  const reason = result.error ? result.error.message : result.signal ? `terminated by signal ${result.signal}` : "";
+  const stderr = reason
+    ? Buffer.concat([captured, Buffer.from(`${captured.length && captured.at(-1) !== 10 ? "\n" : ""}${reason}\n`)])
+    : captured;
   return {
     stdout: result.stdout ?? Buffer.alloc(0),
-    stderr: result.stderr ?? Buffer.from(result.error?.message ?? ""),
+    stderr,
     exitCode: result.status ?? 1,
     success: result.status === 0,
   };
