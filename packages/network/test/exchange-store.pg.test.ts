@@ -6,8 +6,10 @@ import {
   countActiveExchangeItems,
   createExchangeItem,
   exchangeMemberSafetyProblem,
+  getExchangeItemByRef,
   handleExchangeStaff,
   publishExchangeDraft,
+  purgeExpiredExchangeItems,
   renewExchangeItem,
   resolveExchangeMemberQualityBand,
   resolveMemberQualityBand,
@@ -466,6 +468,43 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
         memberId: "mem_hf", memberAge: 30, qualityBand: "Q2Standard", draft, status: "active", now: NOW,
       }));
       expect(direct).toEqual({ ok: false, reason: "price_outlier_scam" });
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
+  test("expiry purge also expires paused listings past their TTL so they can be renewed", async () => {
+    const url = await migratedDb("exchange_store_paused_expiry");
+    const sql = new SQL({ url, max: 4 });
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('ntwrk', 'mem_ex_paused', 'Pam', 'nyc', 31)`;
+      const created = await sql.begin(tx =>
+        createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_paused",
+          memberAge: 31,
+          qualityBand: "Q2Standard",
+          draft: BASE_DRAFT, // ttlMs: 7 * DAY
+          now: NOW,
+        }),
+      );
+      if (!created.ok) throw new Error("expected paused-expiry item");
+      const ref = created.item.ref;
+      const paused = await sql.begin(tx => updateExchangeItemStatus(tx as unknown as SQL, ref, "mem_ex_paused", "paused", NOW + 1000, "Q2Standard"));
+      expect(paused.ok && paused.item.status).toBe("paused");
+
+      // Not yet past expiry: purge leaves the paused listing alone.
+      expect(await sql.begin(tx => purgeExpiredExchangeItems(tx as unknown as SQL, NOW + 6 * DAY))).toBe(0);
+      // Past expiry: resume is refused as expired, so purge must move it to
+      // 'expired' instead of leaving a paused zombie that can neither
+      // resume nor renew (renew only allows active/expired).
+      const resume = await sql.begin(tx => updateExchangeItemStatus(tx as unknown as SQL, ref, "mem_ex_paused", "active", NOW + 8 * DAY, "Q2Standard"));
+      expect(resume).toEqual({ ok: false, reason: "expired" });
+      expect(await sql.begin(tx => purgeExpiredExchangeItems(tx as unknown as SQL, NOW + 8 * DAY))).toBe(1);
+      const after = await sql.begin(tx => getExchangeItemByRef(tx as unknown as SQL, ref, "mem_ex_paused"));
+      expect(after?.status).toBe("expired");
+      const renewed = await sql.begin(tx => renewExchangeItem(tx as unknown as SQL, ref, "mem_ex_paused", NOW + 8 * DAY, "Q2Standard"));
+      expect(renewed.ok && renewed.item.status).toBe("active");
     } finally {
       await sql.close();
       await dropDb(url);
