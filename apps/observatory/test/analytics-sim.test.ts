@@ -125,6 +125,11 @@ describe("SQL analytics guard", () => {
         // disclose the database role, the database name, and whether tables in the
         // forbidden schemas exist and what the restricted role may do with them.
         expect(validateReadOnlyAnalyticsSql("SELECT current_user FROM analytics.funnel_daily").ok).toBe(false);
+        // Bare USER is Postgres' reserved synonym for current_user, so it
+        // discloses the same database role without naming the function.
+        expect(validateReadOnlyAnalyticsSql("SELECT user FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT day FROM analytics.funnel_daily WHERE user = 'network_observatory_analytics_ntwrk'").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT user_id, users, 'user' AS label FROM analytics.funnel_daily").ok).toBe(true);
         expect(validateReadOnlyAnalyticsSql("SELECT current_database(), session_user, current_schema() FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT current_role, current_catalog FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT has_table_privilege('network.members', 'SELECT') FROM analytics.funnel_daily").ok).toBe(false);
