@@ -4,12 +4,16 @@ import { enableCompileCache } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Model } from "../../.vibestack/vibestack/gen.ts";
-import { scanSpec } from "../../.vibestack/vibestack/scan.ts";
+import type { Model } from "../../.vibestack/packages/vibestack/src/gen.ts";
+import { scanSpec } from "../../.vibestack/packages/vibestack/src/scan.ts";
 
 export const root = resolve(import.meta.dirname, "../..");
 const toolkit = join(root, ".vibestack");
-const cli = join(toolkit, "vibestack/spec.ts");
+const toolkitPackage = join(toolkit, "packages/vibestack");
+const toolkitModules = existsSync(join(toolkit, "node_modules/.pnpm"))
+  ? join(toolkit, "node_modules")
+  : join(toolkitPackage, "node_modules");
+const cli = join(toolkitPackage, "src/spec.ts");
 const formalCache = join(root, ".spec-cache/formal");
 const excludedTrees = new Set(["models", "product"]);
 // Vibestack runs against a temporary project with test/ at its root. Only the copy uses that layout.
@@ -113,12 +117,12 @@ function projectConformance(project: string, module?: string): Set<string> {
   }
 
   // Vibestack starts each driver in a Node child of this projection. Its loader resolves here.
-  symlinkSync(join(toolkit, "node_modules"), join(project, "node_modules"), "junction");
+  symlinkSync(toolkitModules, join(project, "node_modules"), "junction");
   if (module === undefined) {
     const packageFile = join(project, "package.json");
     const manifest = JSON.parse(readFileSync(packageFile, "utf8"));
     // Drivers run in the traces stage. Preserve the existing application test entry points.
-    manifest.scripts = { test: "vitest run --passWithNoTests" };
+    manifest.scripts = { test: `${JSON.stringify(process.execPath)} ${JSON.stringify(join(root, "node_modules/vitest/vitest.mjs"))} run --passWithNoTests` };
     writeFileSync(packageFile, `${JSON.stringify(manifest)}\n`);
     const drivers = selected.filter(file => /^test\/drivers\/\w+\.ts$/.test(file));
     if (drivers.length) {
@@ -156,10 +160,10 @@ function saveCounterexamples(project: string, previous: ReadonlySet<string>): vo
 }
 
 async function checkConformance(project: string, module: string, nightly: boolean): Promise<number> {
-  const { conformance } = await import("../../.vibestack/vibestack/conform.ts");
-  const { show, readSpecs, generated, typecheckAll } = await import("../../.vibestack/vibestack/pipeline.ts");
-  const { simulation } = await import("../../.vibestack/vibestack/simulate.ts");
-  const { profile } = await import("../../.vibestack/vibestack/testing/profile.ts");
+  const { conformance } = await import("../../.vibestack/packages/vibestack/src/conform.ts");
+  const { show, readSpecs, generated, typecheckAll } = await import("../../.vibestack/packages/vibestack/src/pipeline.ts");
+  const { simulation } = await import("../../.vibestack/packages/vibestack/src/simulate.ts");
+  const { profile } = await import("../../.vibestack/packages/vibestack/src/testing/profile.ts");
   const specs = readSpecs(project);
   const byName = new Map(specs.map(spec => [spec.name, spec]));
   const spec = byName.get(module);
@@ -211,8 +215,8 @@ export async function runSpec(project: string, args: string[]): Promise<number> 
     const compiled = enableCompileCache();
     if (compiled.directory) process.env.NODE_COMPILE_CACHE ??= compiled.directory;
     const [{ withFormalCache }, { main }] = await Promise.all([
-      import("../../.vibestack/vibestack/formal.ts"),
-      import("../../.vibestack/vibestack/pipeline.ts"),
+      import("../../.vibestack/packages/vibestack/src/formal.ts"),
+      import("../../.vibestack/packages/vibestack/src/pipeline.ts"),
     ]);
     const priorStatus = process.exitCode;
     process.exitCode = 0;
@@ -231,8 +235,8 @@ export async function runSpec(project: string, args: string[]): Promise<number> 
 }
 
 async function checkBrowser(nightly: boolean): Promise<number> {
-  const { explore } = await import("../../.vibestack/vibestack/explore.ts");
-  const { show } = await import("../../.vibestack/vibestack/pipeline.ts");
+  const { explore } = await import("../../.vibestack/packages/vibestack/src/explore.ts");
+  const { show } = await import("../../.vibestack/packages/vibestack/src/pipeline.ts");
   const project = mkdtempSync(join(tmpdir(), "thenetwork-browser-"));
   const saved = "test/__traces__/bombadil";
   const retained = join(workspace, saved);
@@ -252,7 +256,7 @@ async function checkBrowser(nightly: boolean): Promise<number> {
     copyFileSync(join(workspace, "test/bombadil.ts"), join(project, "test/bombadil.ts"));
     mkdirSync(join(project, "node_modules/@antithesishq"), { recursive: true });
     symlinkSync(join(root, "node_modules/tsx"), join(project, "node_modules/tsx"), "junction");
-    symlinkSync(join(toolkit, "node_modules/@antithesishq/bombadil"), join(project, "node_modules/@antithesishq/bombadil"), "junction");
+    symlinkSync(join(toolkitModules, "@antithesishq/bombadil"), join(project, "node_modules/@antithesishq/bombadil"), "junction");
     if (existsSync(retained)) cpSync(retained, projected, { recursive: true });
     // The checked page uses source outside the projection, so do not cache a pass.
     const results = await explore(project, async (_fingerprint, run) => run(), nightly ? "nightly" : "normal", root);
@@ -317,8 +321,8 @@ async function main([command, ...args]: string[]) {
   if (module !== undefined && !/^[a-z]\w*$/.test(module)) throw new Error(`Invalid Vibestack module name: ${module}`);
   const files = formalFiles();
   const studio = command === "studio";
-  if (studio && !existsSync(join(toolkit, "vibestack/studio/gen/index.ts"))) {
-    const generated = await runSpec(join(toolkit, "vibestack/studio"), ["gen"]);
+  if (studio && !existsSync(join(toolkit, "packages/studio/gen/index.ts"))) {
+    const generated = await runSpec(join(toolkit, "packages/studio"), ["gen"]);
     if (generated !== 0) return generated;
   }
   const parent = studio ? join(root, "runs/vibestack") : tmpdir();
@@ -330,7 +334,7 @@ async function main([command, ...args]: string[]) {
     if (["check", "accept", "conformance"].includes(command)) earlierCounterexamples = projectConformance(project, module);
     if (module !== undefined) {
       if (args[1] === "--nightly") return await checkConformance(project, module, true);
-      const { withFormalCache } = await import("../../.vibestack/vibestack/formal.ts");
+      const { withFormalCache } = await import("../../.vibestack/packages/vibestack/src/formal.ts");
       return await withFormalCache(formalCache, () => checkConformance(project, module, false));
     }
     if (studio && existsSync(join(root, "prototype"))) {

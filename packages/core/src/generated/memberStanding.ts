@@ -8,6 +8,8 @@ export interface StandingEvidence { points: number; reviewed: boolean }
 /** Story: Move standing slowly / The first observation initializes standing and a due observation advances it once (spec/memberStanding.md) */
 export interface StandingObservation { standing: number; updatedAt: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/memberStanding.md","transitions":{},"guards":{},"schemas":{"StandingEvidence":"Story: Estimate standing from facts, never from popularity / Standing adds reviewed facts in full and unreviewed facts at half","StandingObservation":"Story: Move standing slowly / The first observation initializes standing and a due observation advances it once"}};
+
 /** Story: Estimate standing from facts, never from popularity / Ordinary standing evidence uses the member's current matching scope (spec/memberStanding.md) */
 export const standingFacetScopes: string[] = ["agent_private", "opportunity_specific", "matchable", "shareable"];
 /** Story: Estimate standing from facts, never from popularity / Ordinary standing evidence uses the member's current matching scope (spec/memberStanding.md) */
@@ -295,7 +297,7 @@ export function lawStandingObservationCannotAdvanceTwiceAtSameTime(value: number
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_memberStanding(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -318,6 +320,6 @@ export function equal_memberStanding(a: unknown, b: unknown): boolean {
 //@ pure
 export function quotient_memberStanding(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

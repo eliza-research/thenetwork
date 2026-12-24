@@ -4,6 +4,8 @@
 /** Story: Set availability for a time window / STOP takes precedence over a participation setting (spec/participationWindow.md) */
 export type ParticipationOverride = "KeepBase" | "UseNormal" | "UseQuiet" | "UsePaused";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/participationWindow.md","transitions":{},"guards":{},"schemas":{"ParticipationOverride":"Story: Set availability for a time window / STOP takes precedence over a participation setting"}};
+
 
 /** Story: Set availability for a time window / A window starts inclusively and ends exclusively (spec/participationWindow.md) @throws {never} */
 //@ pure

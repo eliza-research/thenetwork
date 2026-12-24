@@ -14,6 +14,8 @@ export interface ProspectRetentionInput { stopped: boolean; declined: boolean; b
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) */
 export interface InviteExternalProspectInput { meetupCompleted: boolean; memberAttended: boolean; prospectAttended: boolean; safetyOrRedFlag: boolean; catfishOrAgeMismatch: boolean; memberQualityPositive: boolean; memberVouchedForOthers: boolean; statedAge: number; optedOut: boolean; banned: boolean; alreadyMember: boolean; inviteAttempts: number; safeFollowupWindow: boolean }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/externalMatchmaker.md","transitions":{},"guards":{},"schemas":{"RouteMatchmakerPersonaInput":"Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona","ExternalSourcingTriggerInput":"Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply","ContactExternalProspectInput":"Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL","ReconsiderExternalProspectInput":"Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval","ProspectRetentionInput":"Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry","InviteExternalProspectInput":"Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup"}};
+
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
 export const matchmakerPersonaFemale: number = 0;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
@@ -212,6 +214,6 @@ export function lawCareerCannotReadExternalProspects(appCode: number): boolean {
 //@ pure
 export function quotient_externalMatchmaker(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

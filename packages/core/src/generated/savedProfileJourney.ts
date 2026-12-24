@@ -19,6 +19,8 @@ export type Event =
   | { type: "readProfile"; app: ProfileApp; kind: ProfileReadKind }
   | { type: "leaveProfileApp"; app: ProfileApp };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/savedProfileJourney.md","transitions":{"readProfile":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","leaveProfileApp":"Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads"},"guards":{"readProfile":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","leaveProfileApp":"Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads"},"schemas":{"ProfileApp":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","ProfileReadKind":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","ProfileShown":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","ProfileMemberships":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","ProfileTurn":"Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app","LocationLabel":"Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit"}};
+
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
 export const initial: ProfileMemberships = { inLove: true, inFriendship: true };
 /** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) */
@@ -93,6 +95,11 @@ export function savedProfileFitsReply(units: number): boolean {
   return units <= savedProfileReplyLimit;
 }
 
+function adapter_field_savedProfileJourney(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ProfileMemberships, event: Event): boolean {
@@ -139,7 +146,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ProfileMemberships | undefined {
   try {
-    const parse_ProfileMemberships = (v: unknown): ProfileMemberships | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "inLove") ? o0["inLove"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "inFriendship") ? o0["inFriendship"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { inLove: f0_v0, inFriendship: f0_v1 }; };
+    const parse_ProfileMemberships = (v: unknown): ProfileMemberships | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_savedProfileJourney(o0, "inLove"); const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_savedProfileJourney(o0, "inFriendship"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { inLove: f0_v0, inFriendship: f0_v1 }; };
     const parsed: ProfileMemberships | undefined = parse_ProfileMemberships(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

@@ -1,6 +1,13 @@
 // Generated from spec/webhookInbox.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { ArrivalResult, QueueChoice, WebhookTurn, WebhookAnswer, Event } from "./webhookInbox.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 export declare const webhookScanLimit: number;
 /** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
@@ -68,3 +75,5 @@ export declare function snapshot_cache_set_webhookInbox<S>(cache: Map<string, {
 export declare function adapter_prove_webhookInbox<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "webhookInbox", B>;
+/** @throws {never} */
+export declare function adapter_stringify_webhookInbox(value: unknown): string;

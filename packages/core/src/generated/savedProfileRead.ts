@@ -15,6 +15,8 @@ export type Event =
   | { type: "classifyRead"; facts: ReadFacts }
   | { type: "resolveRead"; sameMember: boolean; optedOut: boolean; requestedAppMatches: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/savedProfileRead.md","transitions":{"classifyRead":"Story: Read my saved profile / Only explicit read requests enter the read path","resolveRead":"Story: Read my saved profile / Current membership and consent authorize a reply"},"guards":{"classifyRead":"Story: Read my saved profile / Only explicit read requests enter the read path","resolveRead":"Story: Read my saved profile / Current membership and consent authorize a reply"},"schemas":{"ReadIntent":"Story: Read my saved profile / An ordinary turn starts without a profile read","ReadPhase":"Story: Read my saved profile / An ordinary turn starts without a profile read","ReadFacts":"Story: Read my saved profile / An ordinary turn starts without a profile read","ProfileRead":"Story: Read my saved profile / An ordinary turn starts without a profile read"}};
+
 /** Story: Read my saved profile / An ordinary turn starts without a profile read (spec/savedProfileRead.md) */
 export const initial: ProfileRead = { phase: "Unclassified", intent: "OrdinaryTurn", sameMember: false, optedOut: false, requestedAppMatches: false };
 /** Story: Read my saved profile / Simulation covers the distinct read forms (spec/savedProfileRead.md) */
@@ -111,6 +113,11 @@ export function sometimesStaysSilent(request: ProfileRead): boolean {
   return request.phase === "StaySilent";
 }
 
+function adapter_field_savedProfileRead(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ProfileRead, event: Event): boolean {
@@ -158,7 +165,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ProfileRead | undefined {
   try {
-    const parse_ProfileRead = (v: unknown): ProfileRead | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unclassified" || f0_r0 === "AwaitingAuthority" || f0_r0 === "UseConversation" || f0_r0 === "StaySilent" || f0_r0 === "AskWhichApp" || f0_r0 === "RefuseOtherProfile" || f0_r0 === "DifferentAppLine" || f0_r0 === "ShowOwnProfile") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "intent") ? o0["intent"] : undefined; const f0_v1 = (f0_r1 === "OrdinaryTurn" || f0_r1 === "OwnRead" || f0_r1 === "NamedRead" || f0_r1 === "UnclearRead" || f0_r1 === "OtherProfile") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "sameMember") ? o0["sameMember"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "optedOut") ? o0["optedOut"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "requestedAppMatches") ? o0["requestedAppMatches"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, intent: f0_v1, sameMember: f0_v2, optedOut: f0_v3, requestedAppMatches: f0_v4 }; };
+    const parse_ProfileRead = (v: unknown): ProfileRead | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 5) return undefined; const f0_r0 = adapter_field_savedProfileRead(o0, "phase"); const f0_v0 = (f0_r0 === "Unclassified" || f0_r0 === "AwaitingAuthority" || f0_r0 === "UseConversation" || f0_r0 === "StaySilent" || f0_r0 === "AskWhichApp" || f0_r0 === "RefuseOtherProfile" || f0_r0 === "DifferentAppLine" || f0_r0 === "ShowOwnProfile") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_savedProfileRead(o0, "intent"); const f0_v1 = (f0_r1 === "OrdinaryTurn" || f0_r1 === "OwnRead" || f0_r1 === "NamedRead" || f0_r1 === "UnclearRead" || f0_r1 === "OtherProfile") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_savedProfileRead(o0, "sameMember"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_savedProfileRead(o0, "optedOut"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = adapter_field_savedProfileRead(o0, "requestedAppMatches"); const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, intent: f0_v1, sameMember: f0_v2, optedOut: f0_v3, requestedAppMatches: f0_v4 }; };
     const parsed: ProfileRead | undefined = parse_ProfileRead(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

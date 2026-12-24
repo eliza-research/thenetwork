@@ -16,6 +16,8 @@ export type Event =
   | { type: "checkWrittenScore"; eligible: boolean }
   | { type: "recordScoreRemoval" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/photoRating.md","transitions":{"screenSubject":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","supplyPhotos":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","receiveScore":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","checkReturnedScore":"Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check","recordScoreWrite":"Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check","checkWrittenScore":"Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write","recordScoreRemoval":"Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write"},"guards":{"screenSubject":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","supplyPhotos":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","receiveScore":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","checkReturnedScore":"Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check","recordScoreWrite":"Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check","checkWrittenScore":"Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write","recordScoreRemoval":"Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write"},"schemas":{"RatingPhase":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater","RatingAttempt":"Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater"}};
+
 /** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
 export const initial: RatingAttempt = { phase: "CheckingSubject" };
 
@@ -160,6 +162,11 @@ export function sometimesNeedsRemoval(a: RatingAttempt): boolean {
   return a.phase === "RemovingScore";
 }
 
+function adapter_field_photoRating(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RatingAttempt, event: Event): boolean {
@@ -221,7 +228,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): RatingAttempt | undefined {
   try {
-    const parse_RatingAttempt = (v: unknown): RatingAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingSubject" || f0_r0 === "ReadingPhotos" || f0_r0 === "AwaitingScore" || f0_r0 === "CheckingReturnedScore" || f0_r0 === "WritingScore" || f0_r0 === "CheckingWrittenScore" || f0_r0 === "RemovingScore" || f0_r0 === "RatingKept" || f0_r0 === "RatingEnded") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_RatingAttempt = (v: unknown): RatingAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_photoRating(o0, "phase"); const f0_v0 = (f0_r0 === "CheckingSubject" || f0_r0 === "ReadingPhotos" || f0_r0 === "AwaitingScore" || f0_r0 === "CheckingReturnedScore" || f0_r0 === "WritingScore" || f0_r0 === "CheckingWrittenScore" || f0_r0 === "RemovingScore" || f0_r0 === "RatingKept" || f0_r0 === "RatingEnded") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: RatingAttempt | undefined = parse_RatingAttempt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

@@ -4,6 +4,8 @@
 /** Story: Hear about a gathering I reserved and say whether I attended / Each notice needs the exact current RSVP and its own send window (spec/monthlyGatheringNotices.md) */
 export type GatheringNoticeKind = "GatheringDayBefore" | "GatheringNearStart" | "GatheringAttendancePrompt";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/monthlyGatheringNotices.md","transitions":{},"guards":{},"schemas":{"GatheringNoticeKind":"Story: Hear about a gathering I reserved and say whether I attended / Each notice needs the exact current RSVP and its own send window"}};
+
 /** Story: Hear about a gathering I reserved and say whether I attended / Each notice needs the exact current RSVP and its own send window (spec/monthlyGatheringNotices.md) */
 export const monthlyGatheringNoticePrefix: string = "monthly-gathering-notice:";
 /** Story: Hear about a gathering I reserved and say whether I attended / Each notice needs the exact current RSVP and its own send window (spec/monthlyGatheringNotices.md) */
@@ -45,6 +47,6 @@ export function lawGatheringNoticeCannotClaimChangedPayload(authorityCurrent: bo
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_monthlyGatheringNotices(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

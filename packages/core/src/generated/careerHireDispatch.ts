@@ -4,6 +4,8 @@
 /** Story: Stay in charge of a Career job search / A closed application keeps its recorded answers (spec/careerHireDispatch.md) */
 export type HireProbeHistory = "HireProbeUnrecorded" | "HireProbeAccepted" | "HireProbeDeclined";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/careerHireDispatch.md","transitions":{},"guards":{},"schemas":{"HireProbeHistory":"Story: Stay in charge of a Career job search / A closed application keeps its recorded answers"}};
+
 
 /** Story: Stay in charge of a Career job search / A review covers this candidate search and these posting terms (spec/careerHireDispatch.md) @throws {never} */
 //@ pure
@@ -112,6 +114,6 @@ export function lawManagerQuestionKeepsDeadline(opportunityDeadline: number, ori
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_careerHireDispatch(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

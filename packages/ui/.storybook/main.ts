@@ -1,4 +1,4 @@
-import { defineMain } from "../../../.vibestack/vibestack/stories/storybook.ts";
+import { defineMain } from "../../../.vibestack/packages/vibestack/src/stories/storybook.ts";
 
 export default {
   ...defineMain(import.meta.dirname),

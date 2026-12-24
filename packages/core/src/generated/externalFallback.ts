@@ -7,6 +7,8 @@ export type ExternalRecKind = "ExtPublicMunicipalEvent" | "ExtPublicEvent" | "Ex
 /** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */
 export type AudienceCeiling = "AudienceAllAges" | "AudienceAdult18" | "AudienceAdult21";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/externalFallback.md","transitions":{},"guards":{},"schemas":{"ExternalRecKind":"Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets","AudienceCeiling":"Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets"}};
+
 /** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */
 export const externalAttributionLabel: string = "Found outside The Network";
 /** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */

@@ -2,6 +2,7 @@
 // GENERATED from spec/cloudSignIn.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
 import { sessionDeadline as webSession_sessionDeadline } from "./webSession.js";
+export const adapter_rules = { "source": "spec/cloudSignIn.md", "transitions": { "checkHandoff": "Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app", "recordExchange": "Story: Use my Cloud identity to sign in to this app / Cloud must accept the exchange and return a live identity", "checkIdentity": "Story: Use my Cloud identity to sign in to this app / Cloud must accept the exchange and return a live identity", "checkPhone": "Story: Use my Cloud identity to sign in to this app / The site checks phone eligibility before issuing a session", "recordSession": "Story: Use my Cloud identity to sign in to this app / The site checks phone eligibility before issuing a session" }, "guards": { "checkHandoff": "Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app", "recordExchange": "Story: Use my Cloud identity to sign in to this app / Cloud must accept the exchange and return a live identity", "checkIdentity": "Story: Use my Cloud identity to sign in to this app / Cloud must accept the exchange and return a live identity", "checkPhone": "Story: Use my Cloud identity to sign in to this app / The site checks phone eligibility before issuing a session", "recordSession": "Story: Use my Cloud identity to sign in to this app / The site checks phone eligibility before issuing a session" }, "schemas": { "SignInPhase": "Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app", "SignIn": "Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app", "HandoffFacts": "Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app", "CallbackPage": "Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code", "FailedCallbackReturnsToPageCallbackPage": "Story: Use my Cloud identity to sign in to this app / A failed callback returns to the phone page or the home-help page with an error code" } };
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) */
 export const initial = { phase: "AwaitingHandoff", handoffAccepted: false, exchangeAccepted: false, identityAccepted: false, phoneAllowed: false };
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) */
@@ -186,6 +187,10 @@ export function lawFailureCodeIsOneOfThree(failureStatus) {
     //@ ensures \result === true
     return ["sign_in_expired", "sign_in_refused", "sign_in_unavailable"].includes(callbackFailureCode(failureStatus));
 }
+function adapter_field_cloudSignIn(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -285,12 +290,12 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_SignIn = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 5)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingHandoff" || f0_r0 === "AwaitingExchange" || f0_r0 === "AwaitingIdentity" || f0_r0 === "AwaitingPhone" || f0_r0 === "AwaitingSession" || f0_r0 === "SignedIn" || f0_r0 === "RejectCallback" || f0_r0 === "DenySignIn" || f0_r0 === "CloudUnavailable") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; const f0_r1 = Object.hasOwn(o0, "handoffAccepted") ? o0["handoffAccepted"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined)
-            return undefined; const f0_r2 = Object.hasOwn(o0, "exchangeAccepted") ? o0["exchangeAccepted"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
-            return undefined; const f0_r3 = Object.hasOwn(o0, "identityAccepted") ? o0["identityAccepted"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined)
-            return undefined; const f0_r4 = Object.hasOwn(o0, "phoneAllowed") ? o0["phoneAllowed"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 5)
+            return undefined; const f0_r0 = adapter_field_cloudSignIn(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingHandoff" || f0_r0 === "AwaitingExchange" || f0_r0 === "AwaitingIdentity" || f0_r0 === "AwaitingPhone" || f0_r0 === "AwaitingSession" || f0_r0 === "SignedIn" || f0_r0 === "RejectCallback" || f0_r0 === "DenySignIn" || f0_r0 === "CloudUnavailable") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = adapter_field_cloudSignIn(o0, "handoffAccepted"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined)
+            return undefined; const f0_r2 = adapter_field_cloudSignIn(o0, "exchangeAccepted"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
+            return undefined; const f0_r3 = adapter_field_cloudSignIn(o0, "identityAccepted"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined)
+            return undefined; const f0_r4 = adapter_field_cloudSignIn(o0, "phoneAllowed"); const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined)
             return undefined; return { phase: f0_v0, handoffAccepted: f0_v1, exchangeAccepted: f0_v2, identityAccepted: f0_v3, phoneAllowed: f0_v4 }; };
         const parsed = parse_SignIn(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
@@ -307,6 +312,6 @@ export function initialHolds() {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_cloudSignIn(n) {
     if (!Number.isSafeInteger(n))
-        throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+        throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
     return n === 0 ? 0 : n;
 }

@@ -13,6 +13,8 @@ export type Event =
   | { type: "closeRound" }
   | { type: "reservePair"; pairKey: string; memberA: string; memberB: string; withinBackupDegree: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/loveAssignment.md","transitions":{"configureAssignment":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","openRound":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","closeRound":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","reservePair":"Story: Assign a date proposal without filling a member’s inbox / Each pair can be reserved once and each member can participate once per round"},"guards":{"configureAssignment":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","openRound":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","closeRound":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","reservePair":"Story: Assign a date proposal without filling a member’s inbox / Each pair can be reserved once and each member can participate once per round"},"schemas":{"AssignmentPhase":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order","AssignmentRun":"Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order"}};
+
 /** Story: Assign a date proposal without filling a member’s inbox / Assignment opens each configured round once in order (spec/loveAssignment.md) */
 export const initial: AssignmentRun = { phase: "NotConfigured", round: 0, totalRounds: 0, baseRounds: 0, proposed: 0, usedPairs: mapNew_loveAssignment<string, boolean>(), usedInRound: mapNew_loveAssignment<string, boolean>(), memberCounts: mapNew_loveAssignment<string, number>() };
 
@@ -171,6 +173,11 @@ export function lawLoveSingleScammerKeepsReach(contactCount: number): boolean {
   return loveScammerMedianReachTwice(([contactCount] as number[])) === exact_loveAssignment(2 * contactCount);
 }
 
+function adapter_field_loveAssignment(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AssignmentRun, event: Event): boolean {
@@ -234,7 +241,7 @@ export function parseLegacyState(x: unknown): AssignmentRun | undefined {
 //@ skip
 function adapter_state_loveAssignment(x: unknown, legacyMapKeys: boolean): AssignmentRun | undefined {
   try {
-    const parse_AssignmentRun = (v: unknown): AssignmentRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotConfigured" || f0_r0 === "BetweenRounds" || f0_r0 === "InRound" || f0_r0 === "Finished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "round") ? o0["round"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "totalRounds") ? o0["totalRounds"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "baseRounds") ? o0["baseRounds"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "proposed") ? o0["proposed"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "usedPairs") ? o0["usedPairs"] : undefined; const f0_v5 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r5); if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "usedInRound") ? o0["usedInRound"] : undefined; const f0_v6 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r6); if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "memberCounts") ? o0["memberCounts"] : undefined; const f0_v7 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r7); if (f0_v7 === undefined) return undefined; return { phase: f0_v0, round: f0_v1, totalRounds: f0_v2, baseRounds: f0_v3, proposed: f0_v4, usedPairs: f0_v5, usedInRound: f0_v6, memberCounts: f0_v7 }; };
+    const parse_AssignmentRun = (v: unknown): AssignmentRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 8) return undefined; const f0_r0 = adapter_field_loveAssignment(o0, "phase"); const f0_v0 = (f0_r0 === "NotConfigured" || f0_r0 === "BetweenRounds" || f0_r0 === "InRound" || f0_r0 === "Finished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_loveAssignment(o0, "round"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_loveAssignment(o0, "totalRounds"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_loveAssignment(o0, "baseRounds"); const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = adapter_field_loveAssignment(o0, "proposed"); const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = adapter_field_loveAssignment(o0, "usedPairs"); const f0_v5 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); if (Object.getPrototypeOf(o1) !== null && Object.getPrototypeOf(o1) !== Object.prototype) return undefined; for (const k1 of Reflect.ownKeys(o1)) { if (typeof k1 !== "string") return undefined; if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = adapter_field_loveAssignment(o1, k1); const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r5); if (f0_v5 === undefined) return undefined; const f0_r6 = adapter_field_loveAssignment(o0, "usedInRound"); const f0_v6 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); if (Object.getPrototypeOf(o1) !== null && Object.getPrototypeOf(o1) !== Object.prototype) return undefined; for (const k1 of Reflect.ownKeys(o1)) { if (typeof k1 !== "string") return undefined; if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = adapter_field_loveAssignment(o1, k1); const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r6); if (f0_v6 === undefined) return undefined; const f0_r7 = adapter_field_loveAssignment(o0, "memberCounts"); const f0_v7 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); if (Object.getPrototypeOf(o1) !== null && Object.getPrototypeOf(o1) !== Object.prototype) return undefined; for (const k1 of Reflect.ownKeys(o1)) { if (typeof k1 !== "string") return undefined; if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = adapter_field_loveAssignment(o1, k1); const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r7); if (f0_v7 === undefined) return undefined; return { phase: f0_v0, round: f0_v1, totalRounds: f0_v2, baseRounds: f0_v3, proposed: f0_v4, usedPairs: f0_v5, usedInRound: f0_v6, memberCounts: f0_v7 }; };
     const parsed: AssignmentRun | undefined = parse_AssignmentRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -269,20 +276,20 @@ export function encodeStoredState(current: AssignmentRun): string {
 //@ pure
 export function lookup0_loveAssignment(m: Record<string, boolean>, k: string, otherwise: boolean): boolean {
   const key = k;
-  return Object.hasOwn(m, key) ? m[key] : otherwise;
+  return Object.hasOwn(m, key) ? (m[key] as boolean) : otherwise;
 }
 
 /** What a map holds for a key, or `otherwise` if it holds nothing for it. @throws {never} */
 //@ pure
 export function lookup1_loveAssignment(m: Record<string, number>, k: string, otherwise: number): number {
   const key = k;
-  return Object.hasOwn(m, key) ? m[key] : otherwise;
+  return Object.hasOwn(m, key) ? (m[key] as number) : otherwise;
 }
 
 /** The element at index `i`, or `otherwise` if outside the list. @throws {never} */
 //@ pure
 export function nthOr0_loveAssignment(xs: number[], i: number, otherwise: number): number {
-  return 0 <= i && i < xs.length ? xs[i] : otherwise;
+  return 0 <= i && i < xs.length ? (xs[i] as number) : otherwise;
 }
 
 /** A prototype-free map holding the given entries, safe for any string key including `__proto__` and `constructor`. @throws {never} */
@@ -293,7 +300,7 @@ export function mapNew_loveAssignment<K extends string | number, V>(entries?: re
 }
 
 /** Copy a map with one key set, keeping a null prototype so no key can touch `Object.prototype`. @throws {never} */
-export function mapPut_loveAssignment<K extends string | number, V>(m: Record<K, V>, k: K, v: V): Record<K, V> {
+export function mapPut_loveAssignment<K extends string | number, V>(m: Record<K, V>, k: NoInfer<K>, v: NoInfer<V>): Record<K, V> {
   const next = Object.assign(Object.create(null), m) as Record<K, V>;
   next[k] = v;
   return next;
@@ -301,7 +308,7 @@ export function mapPut_loveAssignment<K extends string | number, V>(m: Record<K,
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_loveAssignment(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -309,6 +316,6 @@ export function exact_loveAssignment(n: number): number {
 //@ pure
 export function quotient_loveAssignment(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

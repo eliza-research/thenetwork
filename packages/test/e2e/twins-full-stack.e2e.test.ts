@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
-import { attachQaProbes, OVERFLOW_CHECK_SCRIPT } from "../../../.vibestack/vibestack/qa/evidence.ts";
+import { attachQaProbes, OVERFLOW_CHECK_SCRIPT } from "../../../.vibestack/packages/vibestack/src/qa/evidence.ts";
 import { createOps, opsConfigFromEnv, PgAlertStore, runtimeProbe, webhookPoster } from "../../../apps/backend/ops.ts";
 import { assertBucketPrivate } from "../../../apps/backup/lib.ts";
 import {

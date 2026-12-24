@@ -4,6 +4,8 @@
 /** Story: Use my authorized calendar to choose a time / A known busy interval excludes the slot and incomplete coverage cannot make it free (spec/calendarFreeBusy.md) */
 export type CalendarSignal = "CalendarUnknown" | "CalendarBusy" | "CalendarFree";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/calendarFreeBusy.md","transitions":{},"guards":{},"schemas":{"CalendarSignal":"Story: Use my authorized calendar to choose a time / A known busy interval excludes the slot and incomplete coverage cannot make it free"}};
+
 /** Story: Use my authorized calendar to choose a time / Read only current anonymous intervals for the exact authorized connection (spec/calendarFreeBusy.md) */
 export const calendarSchedulingPurpose: string = "network-scheduling-free-busy-v1";
 /** Story: Use my authorized calendar to choose a time / Read only current anonymous intervals for the exact authorized connection (spec/calendarFreeBusy.md) */
@@ -143,6 +145,6 @@ export function lawCalendarDoesNotReadRetiredSeat(booked: boolean, pendingLateSe
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_calendarFreeBusy(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

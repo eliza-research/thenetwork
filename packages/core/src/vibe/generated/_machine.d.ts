@@ -1,4 +1,4 @@
-// Generated from .vibestack/vibestack/machine.ts via Vibestack and VibeLang. Run pnpm run spec:sync.
+// Generated from .vibestack/packages/vibestack/src/machine.ts via Vibestack and VibeLang. Run pnpm run spec:sync.
 declare class Filed {
     private readonly filed;
 }
@@ -111,3 +111,11 @@ export declare function fileDebt<Spec extends string, Effect extends string>(spe
  * @throws {never}
  */
 export declare function authenticated<const By>(by: By): Sender<By>;
+export declare function wireInteger(token: string): number | undefined;
+/** @throws {never} */
+export declare function readWireJson(text: string, maxBytes?: number): unknown;
+export declare function eventBody(type: string, body: unknown, fields: readonly string[]): Record<string, unknown> | undefined;
+/** @throws {never} */
+export declare function requestEvent<E extends {
+    readonly type: string;
+}>(type: string, body: unknown, parse: (input: unknown) => E | undefined): E | undefined;

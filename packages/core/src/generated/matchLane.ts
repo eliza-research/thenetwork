@@ -13,6 +13,8 @@ export interface LaneLimits { rules: pairValue_PairRules; standingOffset: number
 /** Story: Peers meet as equals / Each lane weighs the four utility terms (spec/matchLane.md) */
 export interface LaneWeights { complement: number; affinity: number; closeness: number; pack: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/matchLane.md","transitions":{},"guards":{},"schemas":{"MatchLane":"Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane","LaneShape":"Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane","LaneSide":"Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane","LaneLimits":"Story: Peers meet as equals / Every lane keeps its rules and bounds in one table","LaneWeights":"Story: Peers meet as equals / Each lane weighs the four utility terms"}};
+
 /** Story: Peers meet as equals / Every lane keeps its rules and bounds in one table (spec/matchLane.md) */
 export const standingCeiling: number = 100;
 /** Story: Peers meet as equals / Every lane keeps its rules and bounds in one table (spec/matchLane.md) */
@@ -215,6 +217,6 @@ export function lawRepeatsAndContributorsNeverTeen(app: string): boolean {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_matchLane(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

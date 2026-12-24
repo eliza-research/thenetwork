@@ -22,6 +22,8 @@ export type Event =
   | { type: "reachLateSendWindow" }
   | { type: "recordBookingReceipt" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/mutualConsentJourney.md","transitions":{"replyToProbe":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","reachLateSendWindow":"Story: Book the introduction only after both members agree / The partner probe waits for their send window","recordBookingReceipt":"Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct"},"guards":{"replyToProbe":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","reachLateSendWindow":"Story: Book the introduction only after both members agree / The partner probe waits for their send window","recordBookingReceipt":"Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct"},"schemas":{"ConsentSide":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","ConsentAnswer":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","ConsentPhase":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","ReceiptResult":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","MutualConsentJourney":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant","ConsentStep":"Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant"}};
+
 /** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
 export const initial: MutualConsentJourney = { phase: "WaitingForRequester", partnerReplies: 3, lateWindow: false, partnerProbeCount: 0, bookingCount: 0, partnerBookingSent: false };
 
@@ -55,13 +57,13 @@ export function replyToProbe(s: MutualConsentJourney, byMember: ConsentSide, ans
 /** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function alwaysPartnerProbeFollowsRequesterAgreement(s: MutualConsentJourney): boolean {
-  return s.partnerProbeCount === (s.phase === "WaitingForRequester" || s.phase === "WaitingForPartnerWindow" ? 0 : 1);
+  return (s.partnerProbeCount as number) === (s.phase === "WaitingForRequester" || s.phase === "WaitingForPartnerWindow" ? 0 : 1);
 }
 
 /** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function alwaysBookingFollowsBothAgreements(s: MutualConsentJourney): boolean {
-  return s.bookingCount === (s.phase === "MeetingScheduled" ? 2 : 0);
+  return (s.bookingCount as number) === (s.phase === "MeetingScheduled" ? 2 : 0);
 }
 
 /** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
@@ -132,6 +134,11 @@ export function sometimesGatewayAcceptsTheBooking(s: MutualConsentJourney): bool
   return s.partnerBookingSent;
 }
 
+function adapter_field_mutualConsentJourney(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MutualConsentJourney, event: Event): boolean {
@@ -181,7 +188,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): MutualConsentJourney | undefined {
   try {
-    const parse_MutualConsentJourney = (v: unknown): MutualConsentJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 6) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "WaitingForRequester" || f0_r0 === "WaitingForPartnerWindow" || f0_r0 === "WaitingForPartner" || f0_r0 === "MeetingScheduled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "partnerReplies") ? o0["partnerReplies"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "lateWindow") ? o0["lateWindow"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "partnerProbeCount") ? o0["partnerProbeCount"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "bookingCount") ? o0["bookingCount"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "partnerBookingSent") ? o0["partnerBookingSent"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; return { phase: f0_v0, partnerReplies: f0_v1, lateWindow: f0_v2, partnerProbeCount: f0_v3, bookingCount: f0_v4, partnerBookingSent: f0_v5 }; };
+    const parse_MutualConsentJourney = (v: unknown): MutualConsentJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 6) return undefined; const f0_r0 = adapter_field_mutualConsentJourney(o0, "phase"); const f0_v0 = (f0_r0 === "WaitingForRequester" || f0_r0 === "WaitingForPartnerWindow" || f0_r0 === "WaitingForPartner" || f0_r0 === "MeetingScheduled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_mutualConsentJourney(o0, "partnerReplies"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_mutualConsentJourney(o0, "lateWindow"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_mutualConsentJourney(o0, "partnerProbeCount"); const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = adapter_field_mutualConsentJourney(o0, "bookingCount"); const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = adapter_field_mutualConsentJourney(o0, "partnerBookingSent"); const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; return { phase: f0_v0, partnerReplies: f0_v1, lateWindow: f0_v2, partnerProbeCount: f0_v3, bookingCount: f0_v4, partnerBookingSent: f0_v5 }; };
     const parsed: MutualConsentJourney | undefined = parse_MutualConsentJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -197,6 +204,6 @@ export function initialHolds(): MutualConsentJourney {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_mutualConsentJourney(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

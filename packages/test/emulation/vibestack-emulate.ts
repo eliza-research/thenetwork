@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { EMULATE_USAGE as usage, runEmulateCommand, type EmulateCliIo } from "../../../.vibestack/vibestack/emulate/cli.ts";
+import { EMULATE_USAGE as usage, runEmulateCommand, type EmulateCliIo } from "../../../.vibestack/packages/vibestack/src/emulate/cli.ts";
 import {
   auditExternalServices,
   computeContractHash,
@@ -12,8 +12,8 @@ import {
   type EmulatorEntry,
   type ExternalServiceAudit,
   type ExternalServiceReference,
-} from "../../../.vibestack/vibestack/emulate/registry.ts";
-import { redactStringSecrets } from "../../../.vibestack/vibestack/emulate/verify.ts";
+} from "../../../.vibestack/packages/vibestack/src/emulate/registry.ts";
+import { redactStringSecrets } from "../../../.vibestack/packages/vibestack/src/emulate/verify.ts";
 
 const EMULATION_DIR = "packages/test/emulation";
 export const EMULATOR_MANIFEST = `${EMULATION_DIR}/emulators/manifest.json`;
@@ -47,6 +47,7 @@ const NON_API_CATALOG_FILES = new Set([
 ]);
 
 const IGNORED_SERVICES = new Set([
+  "backend",
   "ntwrk",
   "slop",
   "peon",
@@ -70,6 +71,8 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   surplusintelligence: "surplus",
   "default-surplus": "surplus",
   "default-openai": "openai",
+  "cerebras": "openai",
+  "default-cerebras": "openai",
   "llm-self-hosted": "openai",
   "self-hosted-llm": "openai",
   cloudflare: "workers-ai",
@@ -150,6 +153,7 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   runwayml: "runway",
   "runway-api": "runway",
   "heygen-api": "heygen",
+  "stripe-identity": "stripe",
 };
 
 const EXTENDED_ENV_RE =
@@ -249,6 +253,41 @@ export interface ThenetworkAuditOptions {
   readonly scanDirs?: readonly string[];
 }
 
+export interface ManifestEntryExtras {
+  readonly aliases?: readonly string[];
+  readonly baseUrlEnvs?: readonly string[];
+}
+
+/**
+ * Read optional `aliases` and `baseUrlEnvs` arrays from raw `emulators/manifest.json` entries.
+ * Upstream Vibestack v0.7.0 stripped these fields from `EmulatorEntry`, so the Network reads
+ * and preserves them directly around `loadManifest` / `saveManifest`.
+ */
+export function readManifestEntryExtras(
+  root = REPO_ROOT,
+  manifestPath = EMULATOR_MANIFEST,
+): Map<string, ManifestEntryExtras> {
+  const fullPath = path.resolve(root, manifestPath);
+  const extras = new Map<string, ManifestEntryExtras>();
+  if (!fs.existsSync(fullPath)) return extras;
+  const raw = JSON.parse(fs.readFileSync(fullPath, "utf8")) as { entries?: unknown };
+  if (!Array.isArray(raw.entries)) return extras;
+  for (const item of raw.entries) {
+    if (typeof item !== "object" || item === null) continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.service !== "string") continue;
+    const aliases = Array.isArray(rec.aliases) ? rec.aliases.filter((v): v is string => typeof v === "string") : undefined;
+    const baseUrlEnvs = Array.isArray(rec.baseUrlEnvs) ? rec.baseUrlEnvs.filter((v): v is string => typeof v === "string") : undefined;
+    if ((aliases && aliases.length > 0) || (baseUrlEnvs && baseUrlEnvs.length > 0)) {
+      extras.set(rec.service, {
+        ...(aliases && aliases.length > 0 ? { aliases } : {}),
+        ...(baseUrlEnvs && baseUrlEnvs.length > 0 ? { baseUrlEnvs } : {}),
+      });
+    }
+  }
+  return extras;
+}
+
 /**
  * Audit outbound external services across `thenetwork` production code using upstream
  * `vibestack/emulate` scanner, filtering non-API UI/catalog false positives and collapsing
@@ -292,22 +331,25 @@ export function auditThenetworkExternalServices(
   for (const ref of extendedRefs) ingestRef(ref);
 
   const manifestByService = new Map(rawAudit.manifest.entries.map((entry) => [entry.service, entry]));
+  const entryExtras = readManifestEntryExtras(resolvedRoot, manifestPath);
   const services: AuditedExternalService[] = [];
   for (const service of [...byService.keys()].sort()) {
     const references = byService.get(service)!;
     const manifestEntry =
       manifestByService.get(service) ??
-      rawAudit.manifest.entries.find(
-        (entry) =>
-          entry.aliases?.includes(service) ||
+      rawAudit.manifest.entries.find((entry) => {
+        const extra = entryExtras.get(entry.service);
+        return (
+          Boolean(extra?.aliases?.includes(service)) ||
           (Boolean(entry.baseUrlEnv) &&
             references.some((ref) => ref.kind === "env" && ref.value === entry.baseUrlEnv)) ||
           Boolean(
-            entry.baseUrlEnvs?.some((envVar) =>
+            extra?.baseUrlEnvs?.some((envVar) =>
               references.some((ref) => ref.kind === "env" && ref.value === envVar),
             ),
-          ),
-      );
+          )
+        );
+      });
     services.push({
       service,
       covered: manifestEntry !== undefined,
@@ -404,7 +446,33 @@ export function refreshManifestHashes(
   if (policy === "refuse" && verifiedChanged.length > 0) {
     throw new VerifiedHashDriftError(verifiedChanged, manifestPath);
   }
-  saveManifest(root, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
+  const fullPath = path.resolve(root, manifestPath);
+  if (fs.existsSync(fullPath)) {
+    // Patch entries in-place so Network-specific manifest metadata (`envVars`, `aliases`,
+    // `baseUrlEnvs`, `ignoredServices`, `ignoredFiles`) stripped by upstream v0.7.0 `saveManifest`
+    // is preserved intact.
+    const raw = JSON.parse(fs.readFileSync(fullPath, "utf8")) as { entries?: Array<Record<string, unknown>> };
+    const byService = new Map(updatedEntries.map((entry) => [entry.service, entry]));
+    if (Array.isArray(raw.entries)) {
+      const patched = {
+        ...raw,
+        entries: raw.entries.map((item) => {
+          const service = typeof item.service === "string" ? item.service : undefined;
+          const next = service ? byService.get(service) : undefined;
+          if (!next) return item;
+          const out: Record<string, unknown> = { ...item, status: next.status, contractHash: next.contractHash };
+          if (next.verifiedAt === undefined) delete out.verifiedAt;
+          if (next.verifiedEndpoints === undefined) delete out.verifiedEndpoints;
+          return out;
+        }),
+      };
+      fs.writeFileSync(fullPath, `${JSON.stringify(patched, null, 2)}\n`, "utf8");
+    } else {
+      saveManifest(root, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
+    }
+  } else {
+    saveManifest(root, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
+  }
   return { total: updatedEntries.length, changed, verifiedChanged, downgraded };
 }
 

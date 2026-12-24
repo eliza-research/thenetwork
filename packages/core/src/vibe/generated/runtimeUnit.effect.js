@@ -7,8 +7,9 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState, snapshot_runtimeUnit, snapshot_in_runtimeUnit, snapshot_cache_set_runtimeUnit, adapter_prove_runtimeUnit } from "./runtimeUnit.effect.vibe.pure.js";
-export { initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.js";
+import { adapter_rules, initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState, snapshot_runtimeUnit, snapshot_in_runtimeUnit, snapshot_cache_set_runtimeUnit, adapter_prove_runtimeUnit, adapter_stringify_runtimeUnit } from "./runtimeUnit.effect.vibe.pure.js";
+export { adapter_rules, initial, maxEngineAttempts, inv, tickMayTryLock, tickMayEnter, lawBusyTickSkips, canRecordLoad, recordLoad, canRecordRestore, recordRestore, canRecordAction, recordAction, canRecordSave, recordSave, stepSaveFollowsAction, sometimesCanSave, tickMayStartBesideEngine, engineAttemptAllowed, lawComputingTickSkips, evidenceOwner, lawMemberEntryIsNeverShared, lawEventEntryIsItsOwnEvidence, preparedRunUsable, preparedItemCommits, lawChangedOwnerNeverCommits, lawUnchangedItemOfUsableRunCommits, lawStaleRunNeverCommits, matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 const adapter_schema_UnitPhase = adapter_codec.Literals(["LoadingSnapshot", "RestoringSnapshot", "RunningAction", "SavingState", "StateSaved"]);
 const adapter_schema_RuntimeUnit = adapter_codec.Struct({ phase: adapter_schema_UnitPhase });
@@ -166,7 +167,10 @@ export function stored(key, start = initial) {
                     return { raw: found, state: cached.state };
                 }
                 cache.delete(key);
-                const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
+                const parsed = adapter_runtime.readWireJson(found);
+                if (parsed === undefined)
+                    return yield* Effect_1.fail(new NotAState({ input: found }));
+                const decoded = yield* decodeState(parsed);
                 snapshot_cache_set_runtimeUnit(cache, key, found, decoded);
                 return { raw: found, state: decoded };
             });
@@ -188,7 +192,7 @@ export function stored(key, start = initial) {
                 const cached = cache.get(key);
                 if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
-                const raw = JSON.stringify(next);
+                const raw = adapter_stringify_runtimeUnit(next);
                 if (loadedRaw !== undefined && loadedRaw === raw) {
                     snapshot_cache_set_runtimeUnit(cache, key, raw, next);
                     return;

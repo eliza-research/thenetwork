@@ -24,6 +24,8 @@ export type Event =
   | { type: "acceptExpectedInvite"; now: number; exactApp: boolean; verifiedRecipient: boolean; issuerCurrent: boolean; recipientAllowed: boolean }
   | { type: "closeExpectedInvite"; now: number; invalidated: boolean; exactRecipientDeclined: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/expectedMemberInvitation.md","transitions":{"stageExpectedInvite":"Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue","dispatchExpectedInvite":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","recordExpectedInviteReceipt":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","requeueExpectedInvite":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","acceptExpectedInvite":"Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept","closeExpectedInvite":"Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation"},"guards":{"stageExpectedInvite":"Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue","dispatchExpectedInvite":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","recordExpectedInviteReceipt":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","requeueExpectedInvite":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","acceptExpectedInvite":"Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept","closeExpectedInvite":"Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation"},"schemas":{"ExpectedInvitePhase":"Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue","ExpectedInvite":"Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue","ExpectedInviteRequestFacts":"Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue","ExpectedInviteDispatchFacts":"Story: Send an invitation that the recipient expects / One durably claimed dispatch may contact the recipient","ExpectedInviteAcceptanceFacts":"Story: Send an invitation that the recipient expects / Only the intended verified recipient can accept","ExpectedInviteContactStartedExpectedInvitePhase":"Story: Send an invitation that the recipient expects / Decline, suppression and expiry end the invitation"}};
+
 /** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
 export const initial: ExpectedInvite = { phase: "Unissued", expiresAt: 0, deliveries: 0 };
 /** Story: Send an invitation that the recipient expects / Only a confirmed expected invitation can enter the shared line queue (spec/expectedMemberInvitation.md) */
@@ -311,6 +313,11 @@ export function sometimesExpectedInviteClosed(invite: ExpectedInvite): boolean {
   return invite.phase === "Closed";
 }
 
+function adapter_field_expectedMemberInvitation(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ExpectedInvite, event: Event): boolean {
@@ -370,7 +377,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ExpectedInvite | undefined {
   try {
-    const parse_ExpectedInvite = (v: unknown): ExpectedInvite | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unissued" || f0_r0 === "Queued" || f0_r0 === "Attempted" || f0_r0 === "Retryable" || f0_r0 === "Delivered" || f0_r0 === "Redeemed" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "deliveries") ? o0["deliveries"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, expiresAt: f0_v1, deliveries: f0_v2 }; };
+    const parse_ExpectedInvite = (v: unknown): ExpectedInvite | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 3) return undefined; const f0_r0 = adapter_field_expectedMemberInvitation(o0, "phase"); const f0_v0 = (f0_r0 === "Unissued" || f0_r0 === "Queued" || f0_r0 === "Attempted" || f0_r0 === "Retryable" || f0_r0 === "Delivered" || f0_r0 === "Redeemed" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_expectedMemberInvitation(o0, "expiresAt"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_expectedMemberInvitation(o0, "deliveries"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, expiresAt: f0_v1, deliveries: f0_v2 }; };
     const parsed: ExpectedInvite | undefined = parse_ExpectedInvite(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -386,7 +393,7 @@ export function initialHolds(): ExpectedInvite {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_expectedMemberInvitation(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

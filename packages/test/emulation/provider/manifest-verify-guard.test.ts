@@ -14,7 +14,7 @@ import {
   loadManifest,
   resolveManifestStatus,
   type EmulatorEntry,
-} from "../../../../.vibestack/vibestack/emulate/registry.ts";
+} from "../../../../.vibestack/packages/vibestack/src/emulate/registry.ts";
 import { handleCfAccessRequest } from "@vibestack/thenetwork/services/cf-access.ts";
 import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 

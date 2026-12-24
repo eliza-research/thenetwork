@@ -35,6 +35,8 @@ export type Event =
   | { type: "requestFeedback"; unsent: boolean; asOf: number; feedbackAt: number }
   | { type: "resolveAttendance"; timedOut: boolean; everyoneResponded: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/meetingSettlement.md","transitions":{"requestFeedback":"Story: Ask for feedback and close attendance once / A feedback request opens the attendance period","resolveAttendance":"Story: Ask for feedback and close attendance once / A feedback request opens the attendance period"},"guards":{"requestFeedback":"Story: Ask for feedback and close attendance once / A feedback request opens the attendance period","resolveAttendance":"Story: Ask for feedback and close attendance once / A feedback request opens the attendance period"},"schemas":{"ConfirmationChanges":"Story: Confirm a booked meeting after the details arrive / Confirmation needs an accepted invitation and a delivered booking","ReminderClaim":"Story: Hear about a booked meeting the day before / Claim a reminder only after the member received the current booking notice","BookedCancellationClaim":"Story: Hear about a booked meeting the day before / Claim a cancellation only for a member who received booking details","SettlementPhase":"Story: Ask for feedback and close attendance once / A feedback request opens the attendance period","MeetingSettlement":"Story: Ask for feedback and close attendance once / A feedback request opens the attendance period","MeetingFeedbackClaim":"Story: Ask for feedback and close attendance once / Send feedback requests during the open attendance period","AttendanceMark":"Story: Ask for feedback and close attendance once / Classify each attendee from the available reports","AttendanceEvidence":"Story: Ask for feedback and close attendance once / Classify each attendee from the available reports","AttendanceFinding":"Story: Ask for feedback and close attendance once / Classify each attendee from the available reports","AttendanceAvailability":"Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time","CheckInSource":"Story: Ask for feedback and close attendance once / A host's check-in uses the host's response","CheckInReading":"Story: Choose a report or a block after a meeting that went wrong / A check-in answer that describes a problem asks once whether to report or block","CheckInSafetyStep":"Story: Choose a report or a block after a meeting that went wrong / A check-in answer that describes a problem asks once whether to report or block","CheckInSafetyAnswer":"Story: Choose a report or a block after a meeting that went wrong / The answer to the check-in question acts once, then the question closes"}};
+
 /** Story: Confirm a booked meeting after the details arrive / Confirmation needs an accepted invitation and a delivered booking (spec/meetingSettlement.md) */
 export const confirmationWindowHours: number = 48;
 /** Story: Confirm a booked meeting after the details arrive / Confirmation needs an accepted invitation and a delivered booking (spec/meetingSettlement.md) */
@@ -721,6 +723,11 @@ export function lawEarlyAnswerIsNotTheAnswer(questionAt: number, answerHandledAt
   return !checkInSafetyAnswerCurrent(questionAt, exact_meetingSettlement(questionAt - 1), answerHandledAt);
 }
 
+function adapter_field_meetingSettlement(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MeetingSettlement, event: Event): boolean {
@@ -767,7 +774,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): MeetingSettlement | undefined {
   try {
-    const parse_MeetingSettlement = (v: unknown): MeetingSettlement | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "BeforeFeedback" || f0_r0 === "AwaitingAttendance" || f0_r0 === "SettlementComplete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_MeetingSettlement = (v: unknown): MeetingSettlement | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_meetingSettlement(o0, "phase"); const f0_v0 = (f0_r0 === "BeforeFeedback" || f0_r0 === "AwaitingAttendance" || f0_r0 === "SettlementComplete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: MeetingSettlement | undefined = parse_MeetingSettlement(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -783,6 +790,6 @@ export function initialHolds(): MeetingSettlement {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_meetingSettlement(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

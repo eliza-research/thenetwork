@@ -10,6 +10,8 @@ export type ClarifiedTimeReading = "KeepProbeAnswer" | "UseExplicitProbeTimes" |
 /** Story: Make a choice about a proposed opportunity / A late answer to an expired probe hears once that the invitation ended (spec/probeReply.md) */
 export type LateProbeRoute = "TellProbeEnded" | "TellPlanChanged" | "AlreadyToldProbeEnded" | "NotALateProbeAnswer";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/probeReply.md","transitions":{},"guards":{},"schemas":{"ReplyReading":"Story: Make a choice about a proposed opportunity / A model reading cannot replace a definite or qualified answer","ParticipationWithdrawal":"Story: Make a choice about a proposed opportunity / A direct request to proceed without the member declines the offer","ClarifiedTimeReading":"Story: Make a choice about a proposed opportunity / An unresolved offered time needs a time choice","LateProbeRoute":"Story: Make a choice about a proposed opportunity / A late answer to an expired probe hears once that the invitation ended"}};
+
 
 /** Story: Make a choice about a proposed opportunity / A model reading cannot replace a definite or qualified answer (spec/probeReply.md) @throws {never} */
 //@ pure
@@ -340,6 +342,6 @@ export function lawAVoidedProbeIsToldThatThePlanChanged(direct: boolean, answere
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_probeReply(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

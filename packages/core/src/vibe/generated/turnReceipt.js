@@ -1,6 +1,7 @@
 // Generated from spec/turnReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/turnReceipt.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/turnReceipt.md", "transitions": { "checkTurn": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "checkAuthority": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "readPrevious": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "checkScope": "Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected", "checkDelivery": "Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected", "recordReceipt": "Story: Record the gateway's delivery result once / Update the turn and the reply history together" }, "guards": { "checkTurn": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "checkAuthority": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "readPrevious": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "checkScope": "Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected", "checkDelivery": "Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected", "recordReceipt": "Story: Record the gateway's delivery result once / Update the turn and the reply history together" }, "schemas": { "ReceiptPhase": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority", "TurnReceipt": "Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority" } };
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
 export const initial = { phase: "ReadingTurn" };
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -143,6 +144,10 @@ export function sometimesCanStoreReceipt(receipt) {
 export function sometimesCanReplayReceipt(receipt) {
     return receipt.phase === "Replayed";
 }
+function adapter_field_turnReceipt(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -280,8 +285,8 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_TurnReceipt = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 1)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 1)
+            return undefined; const f0_r0 = adapter_field_turnReceipt(o0, "phase"); const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined)
             return undefined; return { phase: f0_v0 }; };
         const parsed = parse_TurnReceipt(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;

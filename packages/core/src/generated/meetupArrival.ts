@@ -7,6 +7,8 @@ export type MeetupPhase = "Before" | "PreBrief" | "ActiveArrival" | "Closed";
 /** Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes (spec/meetupArrival.md) */
 export type NoShowAction = "NoAction" | "PingLate" | "NotifyWaiting";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/meetupArrival.md","transitions":{},"guards":{},"schemas":{"MeetupPhase":"Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start","NoShowAction":"Story: Escalate no-shows and pivot to a verified backup venue / No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes"}};
+
 /** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) */
 export const preBriefStartDeltaMin: number = -75;
 /** Story: Track arrival phases and gate arrival relays safely / Meetup arrival phases open 30 minutes before start and close 45 minutes after start (spec/meetupArrival.md) */

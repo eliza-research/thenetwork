@@ -9,7 +9,7 @@ import {
   resolveDeployPolicy,
   resolveStateLayer,
 } from "../../apps/site/deploy/alchemy-sites.ts";
-import { assertStageGuard } from "../../.vibestack/vibestack/alchemy.ts";
+import { assertStageGuard } from "../../.vibestack/packages/vibestack/src/alchemy.ts";
 
 const THIRTY_FIVE_DAYS_SECONDS = 60 * 60 * 24 * 35;
 

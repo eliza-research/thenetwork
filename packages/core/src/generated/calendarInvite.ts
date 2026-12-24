@@ -4,6 +4,8 @@
 /** Story: Add my booked meeting to my calendar / The member asks for one current booking (spec/calendarInvite.md) */
 export type CalendarChoice = "PickBooking" | "AskForBooking" | "NoBooking";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/calendarInvite.md","transitions":{},"guards":{},"schemas":{"CalendarChoice":"Story: Add my booked meeting to my calendar / The member asks for one current booking"}};
+
 /** Story: Add my booked meeting to my calendar / A calendar link follows the booked revision and the current owner (spec/calendarInvite.md) */
 export const calendarInviteLifetimeMs: number = exact_calendarInvite(15 * 60000);
 /** Story: Add my booked meeting to my calendar / A calendar link follows the booked revision and the current owner (spec/calendarInvite.md) */
@@ -63,6 +65,6 @@ export function lawCalendarLinkEndsByStartAndLifetime(issuedAt: number, startAt:
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_calendarInvite(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

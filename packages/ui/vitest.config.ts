@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import type { ConfigEnv } from "vitest/config";
-import { project } from "../../.vibestack/vibestack/testing/vitest.ts";
+import { project } from "../../.vibestack/packages/vibestack/src/testing/vitest.ts";
 
 const stories = project({ root: import.meta.dirname });
 

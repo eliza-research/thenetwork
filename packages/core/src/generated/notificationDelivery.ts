@@ -6,6 +6,8 @@ export type WeeklyDigest = "KeepDigest" | "KeepRequested" | "HoldDigest";
 /** Story: Receive updates on a surface I use / One app's removal keeps an assistant active while another grant remains (spec/notificationDelivery.md) */
 export type AssistantActivity = "AssistantActive" | "AssistantInactive" | "AssistantUnchanged";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/notificationDelivery.md","transitions":{},"guards":{},"schemas":{"WeeklyDigest":"Story: Get a requested update when it is due / At the weekly cap only requested updates can go out","AssistantActivity":"Story: Receive updates on a surface I use / One app's removal keeps an assistant active while another grant remains"}};
+
 /** Story: Receive updates on a surface I use / An assistant link records its selected surface (spec/notificationDelivery.md) */
 export const primaryDigestAssistantIndex: number = 0;
 /** Story: Receive updates on a surface I use / Ignore inactive assistants and assistants whose links went unused twice (spec/notificationDelivery.md) */
@@ -125,6 +127,6 @@ export function surfaceHasClearLead(bestScore: number, otherScore: number): bool
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_notificationDelivery(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

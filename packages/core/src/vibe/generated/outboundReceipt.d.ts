@@ -29,6 +29,12 @@ export type Event = {
     failure: FailureKind;
     hasAttemptsLeft: boolean;
 };
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read (spec/outboundReceipt.md) */
 export declare const initial: ReceiptLifecycle;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */

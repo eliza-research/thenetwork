@@ -19,6 +19,8 @@ export type Event =
   | { type: "observeWrite"; saved: boolean }
   | { type: "observeAgeAfterWrite"; allowed: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/mcpSignupDraft.md","transitions":{"observeConnection":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeAge":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeOwner":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeMembership":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeWrite":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeAgeAfterWrite":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard"},"guards":{"observeConnection":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeAge":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeOwner":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeMembership":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeWrite":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","observeAgeAfterWrite":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard"},"schemas":{"DraftPreparationPhase":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","DraftPreparation":"Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard","DraftClaimRoute":"Story: Drop the draft when I can no longer use it / The Finish signup step keeps the draft only for a person who can still join","DraftSettlement":"Story: Drop the draft when I can no longer use it / The signup result settles the draft"}};
+
 /** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
 export const initial: DraftPreparation = { phase: "ReadConnection" };
 /** Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard (spec/mcpSignupDraft.md) */
@@ -248,6 +250,11 @@ export function lawAllowedRecordedAgeKeepsDraft(ageAllowed: boolean): boolean {
   return !ageAllowed || signupDraftAfterAgeRecorded(ageAllowed) === "KeepDraft";
 }
 
+function adapter_field_mcpSignupDraft(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: DraftPreparation, event: Event): boolean {
@@ -306,7 +313,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): DraftPreparation | undefined {
   try {
-    const parse_DraftPreparation = (v: unknown): DraftPreparation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadConnection" || f0_r0 === "CheckAge" || f0_r0 === "CheckOwner" || f0_r0 === "CheckMembership" || f0_r0 === "WriteDraft" || f0_r0 === "RecheckAge" || f0_r0 === "Prepared" || f0_r0 === "GrantRefused" || f0_r0 === "AgeRefused" || f0_r0 === "ExistingProfile" || f0_r0 === "WriteRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_DraftPreparation = (v: unknown): DraftPreparation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_mcpSignupDraft(o0, "phase"); const f0_v0 = (f0_r0 === "ReadConnection" || f0_r0 === "CheckAge" || f0_r0 === "CheckOwner" || f0_r0 === "CheckMembership" || f0_r0 === "WriteDraft" || f0_r0 === "RecheckAge" || f0_r0 === "Prepared" || f0_r0 === "GrantRefused" || f0_r0 === "AgeRefused" || f0_r0 === "ExistingProfile" || f0_r0 === "WriteRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: DraftPreparation | undefined = parse_DraftPreparation(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

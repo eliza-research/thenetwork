@@ -89,7 +89,7 @@ export function lawPauseUntilWeekdayEndsAhead(todayWeekday: number, namedWeekday
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_participationControls(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -97,7 +97,7 @@ export function exact_participationControls(n: number): number {
 //@ pure
 export function quotient_participationControls(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }
 
@@ -105,5 +105,5 @@ export function quotient_participationControls(a: number, b: number): number {
 //@ pure
 export function remainder_participationControls(a: number, b: number): number {
   //@ requires b !== 0
-  return a - b * quotient_participationControls(a, b);
+  return a - b * quotient_participationControls(a, b) + 0;
 }

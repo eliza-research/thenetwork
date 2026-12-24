@@ -4,6 +4,8 @@
 /** Story: Pause unsafe activity / Trust scores at three trigger watch and scores at six trigger hold (spec/trustLevel.md) */
 export type TrustLevel = "Ok" | "Watch" | "Hold";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/trustLevel.md","transitions":{},"guards":{},"schemas":{"TrustLevel":"Story: Pause unsafe activity / Trust scores at three trigger watch and scores at six trigger hold"}};
+
 /** Story: Pause unsafe activity / Trust scores at three trigger watch and scores at six trigger hold (spec/trustLevel.md) */
 export const watchScore: number = 3;
 /** Story: Pause unsafe activity / Trust scores at three trigger watch and scores at six trigger hold (spec/trustLevel.md) */
@@ -27,7 +29,7 @@ export function contactExtractionRisk(explicitBypass: boolean): number {
 //@ pure
 export function lawExplicitContactBypassTriggersWatch(explicitBypass: boolean): boolean {
   //@ ensures \result === true
-  return levelForScore(contactExtractionRisk(explicitBypass), false) === (explicitBypass ? "Watch" : "Ok");
+  return (levelForScore(contactExtractionRisk(explicitBypass), false) as TrustLevel) === (explicitBypass ? "Watch" : "Ok");
 }
 
 /** Story: Pause unsafe activity / A choice of alternatives does not supply a threat signal (spec/trustLevel.md) @throws {never} */
@@ -80,6 +82,6 @@ export function lawTrustDecayLeavesHoldsAlone(score: number, steps: number): boo
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_trustLevel(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

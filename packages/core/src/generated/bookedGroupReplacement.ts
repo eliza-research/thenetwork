@@ -4,6 +4,8 @@
 /** Story: Get a fresh invitation after an underfilled booking closes / An accepted withdrawal can start recovery after the old booking closes (spec/bookedGroupReplacement.md) */
 export interface RecoverySource { ownWithdrawal: boolean; future: boolean; originalOrdinaryPlan: boolean; approved: boolean; acceptedAndTold: boolean; remainingBooked: number; quorum: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/bookedGroupReplacement.md","transitions":{},"guards":{},"schemas":{"RecoverySource":"Story: Get a fresh invitation after an underfilled booking closes / An accepted withdrawal can start recovery after the old booking closes"}};
+
 /** Story: Get a fresh invitation after an underfilled booking closes / An accepted withdrawal can start recovery after the old booking closes (spec/bookedGroupReplacement.md) */
 export const eligibleSource: RecoverySource = { ownWithdrawal: true, future: true, originalOrdinaryPlan: true, approved: true, acceptedAndTold: true, remainingBooked: 2, quorum: 3 };
 

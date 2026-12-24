@@ -4,6 +4,8 @@
 /** Story: Read the current outcome of a member request / The request feed distinguishes a booking from fulfillment (spec/requestResultView.md) */
 export type RequestEventView = "RequestBooked" | "RequestFulfilled" | "RequestProbing" | "RequestWaiting" | "RequestOther";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/requestResultView.md","transitions":{},"guards":{},"schemas":{"RequestEventView":"Story: Read the current outcome of a member request / The request feed distinguishes a booking from fulfillment"}};
+
 
 /** Story: Read the current outcome of a member request / The request feed distinguishes a booking from fulfillment (spec/requestResultView.md) @throws {never} */
 //@ pure

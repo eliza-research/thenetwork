@@ -8,6 +8,8 @@ export type TravelEntry = "TravelUnavailable" | "TravelNeedsDates" | "TravelDate
 /** Story: Tell the Network my travel dates / A signed travel cancellation removes one saved trip (spec/travelPresence.md) */
 export type TravelCancellation = "TravelCancelUnavailable" | "TravelCancelNone" | "TravelCancelOne";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/travelPresence.md","transitions":{},"guards":{},"schemas":{"PresenceWindow":"Story: Use my travel dates for matching / A temporary presence needs both dates in order","TravelEntry":"Story: Tell the Network my travel dates / A signed travel statement saves only the member's own dates in that app","TravelCancellation":"Story: Tell the Network my travel dates / A signed travel cancellation removes one saved trip"}};
+
 
 /** Story: Use my travel dates for matching / A temporary presence needs both dates in order (spec/travelPresence.md) @throws {never} */
 //@ pure
