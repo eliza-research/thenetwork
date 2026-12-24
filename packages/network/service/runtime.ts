@@ -428,6 +428,8 @@ export class NetworkRuntime {
       matchingEnabled: false,
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
       ...o.network,
+      // The same live vouch decision the pack rule reads, for the paths the Network composes itself.
+      ...(activeVouchingMode ? { vouchAccessOf: (id: MemberId) => this.vouchAccess.get(id) } : {}),
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
       workIntroEmailOf: o.network?.workIntroEmailOf ?? (id => this.emailOf(id)),
       ...(host.workEmailTransport ? {

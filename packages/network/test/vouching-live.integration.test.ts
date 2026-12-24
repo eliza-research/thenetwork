@@ -474,6 +474,57 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
     }
   });
 
+  test("mode=strict_vouch_only: waitlisted members cannot enter direct-request matching, seeded members can", async () => {
+    const h = await createHarness("vouch_strict_request", "strict_vouch_only");
+    try {
+      const friendRt = h.service.runtimeFor("friendship")!;
+      const ariPhone = "+12125550161";
+      const boPhone = "+12125550162";
+      const ari = await h.joinFriend(ariPhone, "Ari");
+      const bo = await h.joinFriend(boPhone, "Bo");
+      await h.markIdentityVerified(ari.membership.memberId);
+      await h.markIdentityVerified(bo.membership.memberId);
+
+      // Both are known climbers in Greenpoint, so only the vouch decision can keep them apart.
+      const at = new Date(h.clock.now());
+      await h.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friendship', true)`;
+        for (const memberId of [ari.membership.memberId, bo.membership.memberId]) {
+          await tx`update network.members set home_area = 'Greenpoint' where app_id = 'friendship' and id = ${memberId}`;
+          for (const tag of ["climbing", "hiking"]) {
+            await tx`
+              insert into network.facets
+                (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, revision)
+              values
+                ('friendship', ${`${memberId}:interest:${tag}`}, ${memberId}, 'interest', ${tag},
+                 ${tx.array([tag], "TEXT")}, 'shareable', 'said', 'chat', 0.9, 'confirmed', ${at}, 1)
+              on conflict (id) do nothing`;
+          }
+        }
+      });
+
+      expect(await friendRt.evaluateVouchAccess(ari.membership.memberId)).toMatchObject({ canEnterMatching: false, tier: "waitlisted" });
+      expect(friendRt.vouchAccessOf(bo.membership.memberId)).toMatchObject({ canEnterMatching: false, tier: "waitlisted" });
+
+      const ask = "Anyone around who'd want to find a regular climbing partner? I'm near Greenpoint.";
+      await h.sendTurn(ariPhone, ask, "friendship");
+      const waitlistedOpps = await friendRt.readState(n => n.exportState().opps.filter(o => o.origin === "request"));
+      expect(waitlistedOpps).toHaveLength(0);
+
+      // Once both are admitted, the same ask matches them.
+      await h.service.vouching.grantSeedVoucher({ personId: ari.person.id, allowance: 2 });
+      await h.service.vouching.grantSeedVoucher({ personId: bo.person.id, allowance: 2 });
+      expect(await friendRt.evaluateVouchAccess(ari.membership.memberId)).toMatchObject({ canEnterMatching: true, tier: "seed" });
+
+      await h.sendTurn(ariPhone, ask, "friendship");
+      const admittedOpps = await friendRt.readState(n => n.exportState().opps.filter(o => o.origin === "request"));
+      expect(admittedOpps).toHaveLength(1);
+      expect(admittedOpps[0]!.participants).toEqual([ari.membership.memberId, bo.membership.memberId]);
+    } finally {
+      await h.close();
+    }
+  });
+
   test("cross-door voucher standing, open minor-signal gating, and pre-lookup voucher checks (zero code-probing oracle)", async () => {
     const h = await createHarness("vouch_cross_door", "strict_vouch_only");
     try {
