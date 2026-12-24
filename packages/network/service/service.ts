@@ -6748,6 +6748,7 @@ export class NetworkService implements RuntimeHost {
               break;
             case "ShowOwnProfile": {
               if (!e164 || !own) return "handled" as const;
+              const nowDate = new Date(t);
               const [age, domainRows, connectedSourceRows, profileDetails] = await Promise.all([
                 this.accounts.lowestAge(e164, own.person),
                 this.people.listMemberDomains(own.person.id).catch(() => []),
@@ -6757,22 +6758,26 @@ export class NetworkService implements RuntimeHost {
                     tx<{ tag_id: string; polarity: string }[]>`
                       select distinct tag_id, polarity from network.entity_tags
                       where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'
+                        and confirmed_by_member = true
                       order by tag_id limit 30`.catch(() => []),
                     tx<{ kind: string; value: string }[]>`
                       select kind, value from network.facets
                       where app_id = ${rt.app.id} and member_id = ${memberId}
                         and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
+                        and (valid_from is null or valid_from <= ${nowDate})
+                        and (valid_to is null or valid_to > ${nowDate})
                       order by observed_at desc, id limit 20`.catch(() => []),
                     tx<{ objective: string }[]>`
                       select objective from network.intents
                       where app_id = ${rt.app.id} and member_id = ${memberId} and status = 'active'
+                        and (created_at + make_interval(days => horizon_days)) > ${nowDate}
                       order by created_at desc, id limit 10`.catch(() => []),
                   ]);
                   return { tagRows, facetRows, intentRows };
                 }).catch(() => ({ tagRows: [], facetRows: [], intentRows: [] })),
               ]);
               const entityTags = profileDetails.tagRows
-                .filter(r => r.polarity !== "avoids" || SELF_AVOIDANCE_DISPLAY_TAGS.has(r.tag_id))
+                .filter(r => r.polarity === "has" || (r.polarity === "avoids" && SELF_AVOIDANCE_DISPLAY_TAGS.has(r.tag_id)))
                 .map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id);
               const availability = profileDetails.facetRows.filter(f => f.kind === "availability_pattern").map(f => f.value);
               const redLines = profileDetails.facetRows.filter(f => f.kind === "boundary").map(f => f.value);
@@ -10438,9 +10443,18 @@ export class NetworkService implements RuntimeHost {
         }
         if (!memberId || memberId.length > 200) return json({ ok: false, error: "memberId_required" }, 400);
         if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
-        const mode = b.mode === "reverse_no_show" || b.mode === "reduce_strikes" || b.mode === "clear_all" ? b.mode : "clear_all";
-        const reduceBy = typeof b.reduceBy === "number" && Number.isInteger(b.reduceBy) && b.reduceBy > 0 ? b.reduceBy : undefined;
-        const notifyMember = typeof b.notifyMember === "boolean" ? b.notifyMember : true;
+        if (b.mode !== undefined && b.mode !== "reverse_no_show" && b.mode !== "reduce_strikes" && b.mode !== "clear_all") {
+          return json({ ok: false, error: "invalid_mode" }, 400);
+        }
+        if (b.reduceBy !== undefined && (typeof b.reduceBy !== "number" || !Number.isSafeInteger(b.reduceBy) || b.reduceBy <= 0)) {
+          return json({ ok: false, error: "invalid_reduce_by" }, 400);
+        }
+        if (b.notifyMember !== undefined && typeof b.notifyMember !== "boolean") {
+          return json({ ok: false, error: "invalid_notify_member" }, 400);
+        }
+        const mode: "clear_all" | "reverse_no_show" | "reduce_strikes" = b.mode ?? "clear_all";
+        const reduceBy: number | undefined = b.reduceBy;
+        const notifyMember: boolean = b.notifyMember ?? true;
         const r = await this.clearMemberReliability(user, rt, memberId as MemberId, { note: b.note.trim(), mode, reduceBy, notifyMember });
         return json(r, r.ok ? 200 : 404);
       }
