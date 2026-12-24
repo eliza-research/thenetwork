@@ -422,7 +422,7 @@ export class LoveTwinAdapter implements ExternalPlatformAdapter {
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string | null {
     if (this.explicitBaseUrl?.trim()) {
-      return stripTrailingSlashes(this.explicitBaseUrl.trim());
+      return resolveCredentialBaseUrl(this.explicitBaseUrl.trim(), env) ?? null;
     }
     const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
@@ -716,7 +716,12 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
     const base = this.resolveBaseUrl(ctx.env);
     const res = await ctx.fetchImpl(`${base}/proposals/${encodeURIComponent(threadId)}/award`, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      redirect: "error",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...(ctx.env.UPWORK_API_TOKEN ? { authorization: `Bearer ${ctx.env.UPWORK_API_TOKEN}` } : {}),
+      },
       body: JSON.stringify({}),
     });
     return {
@@ -842,7 +847,12 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
     const base = this.resolveBaseUrl(ctx.env);
     const res = await ctx.fetchImpl(`${base}/intros/${encodeURIComponent(threadId)}/accept`, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      redirect: "error",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...(ctx.env.YC_API_TOKEN ? { authorization: `Bearer ${ctx.env.YC_API_TOKEN}` } : {}),
+      },
       body: JSON.stringify({}),
     });
     return {
@@ -1302,12 +1312,299 @@ export class ExternalMatchmakerRunner {
     readonly channel: ExternalRecruitingChannel;
     readonly externalHandle: string;
     readonly phoneE164?: string;
+    readonly email?: string;
   }): Promise<boolean> {
     const now = this.clock.now();
     const dedupeHash = await this.computeDedupeHash(input.channel, input.externalHandle);
     const phoneHash = input.phoneE164 ? await this.computePhoneHash(input.phoneE164) : undefined;
-    const emailCandidate = input.externalHandle.includes("@") ? input.externalHandle : undefined;
+    const emailCandidate = input.email ?? (input.externalHandle.includes("@") ? input.externalHandle : undefined);
     return this.isHashSuppressed(dedupeHash, phoneHash, now, input.phoneE164, emailCandidate);
+  }
+
+  private async memberStandingInDb(
+    appId: AppId,
+    memberId: MemberId,
+  ): Promise<{ readonly found: boolean; readonly minor: boolean; readonly banned: boolean; readonly held: boolean }> {
+    if (!this.meetup) return { found: false, minor: false, banned: false, held: false };
+    try {
+      const [row] = await this.meetup.sql<{
+        person_id: string;
+        state: string;
+        review: string | null;
+        left_at: Date | string | null;
+        lowest_age: number | null;
+        deleted_at: Date | string | null;
+        person_phone_hash: string | null;
+        phone_held: boolean;
+        e164s: string[] | null;
+      }[]>`
+        select m.person_id::text as person_id, m.state, m.review, m.left_at,
+               p.lowest_age, p.deleted_at, p.phone_hash as person_phone_hash,
+               coalesce(bool_or(pi.hold is not null), false) as phone_held,
+               coalesce(array_agg(distinct pi.e164) filter (where pi.e164 is not null), '{}'::text[]) as e164s
+        from platform.memberships m
+        join platform.people p on p.id = m.person_id
+        left join platform.phone_identities pi on pi.person_id = m.person_id
+        where m.app_id = ${appId} and m.member_id = ${memberId}
+        group by m.person_id, m.state, m.review, m.left_at, p.lowest_age, p.deleted_at, p.phone_hash
+        limit 1
+      `;
+      if (!row) return { found: false, minor: false, banned: false, held: false };
+      const e164s = Array.isArray(row.e164s)
+        ? row.e164s.filter((v): v is string => typeof v === "string" && v.length > 0)
+        : [];
+      const pHashSet = new Set<string>();
+      if (row.person_phone_hash) pHashSet.add(row.person_phone_hash);
+      for (const e164 of e164s) {
+        pHashSet.add(await this.platformPhoneHash(e164.replace(/\s+/g, "")));
+      }
+      const pHashes = [...pHashSet];
+      const [checks] = await this.meetup.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', ${appId}, true), set_config('app.current_app', ${appId}, true)`;
+        let ageCheckFailed = false;
+        for (const checkApp of ["love", "friendship", "ntwrk", "career"] as const) {
+          await tx`select set_config('app.app_id', ${checkApp}, true), set_config('app.current_app', ${checkApp}, true)`;
+          const [ageHit] = await tx<{ hit: boolean }[]>`
+            select (
+              exists(select 1 from platform.age_check_carryovers where person_id = ${row.person_id}::uuid and app_id = ${checkApp})
+              or exists(
+                select 1 from network.facets f
+                join network.members nm on nm.app_id = f.app_id and nm.id = f.member_id
+                where f.app_id = ${checkApp}
+                  and nm.person_id = ${row.person_id}::uuid
+                  and f.source = 'staff'
+                  and f.status = 'confirmed'
+                  and 'verify:age:fail' = any(f.tags)
+              )
+            ) as hit
+          `;
+          if (ageHit?.hit) {
+            ageCheckFailed = true;
+            break;
+          }
+        }
+        await tx`select set_config('app.app_id', ${appId}, true), set_config('app.current_app', ${appId}, true)`;
+        const pHashesArr = tx.array(pHashes, "TEXT");
+        const e164sArr = tx.array(e164s, "TEXT");
+        const rows = await tx<{
+          minor_signal: boolean;
+          age_floor_minor: boolean;
+          banned: boolean;
+          quarantined: boolean;
+          staff_hold: boolean;
+          report_hold: boolean;
+          opted_out: boolean;
+        }[]>`
+          select
+            exists(select 1 from platform.person_minor_signals where person_id = ${row.person_id}::uuid) as minor_signal,
+            (cardinality(${pHashesArr}) > 0 and exists(
+              select 1 from platform.age_floor where phone_hash = any(${pHashesArr}) and lowest_age < ${ADULT_AGE}
+            )) as age_floor_minor,
+            exists(
+              select 1 from platform.bans
+              where person_id = ${row.person_id}::uuid
+                 or (cardinality(${pHashesArr}) > 0 and phone_hash = any(${pHashesArr}))
+            ) as banned,
+            exists(select 1 from platform.person_safety_quarantine where person_id = ${row.person_id} and active = true) as quarantined,
+            exists(
+              select 1 from platform.staff_safety_holds
+              where person_id = ${row.person_id}::uuid
+                and (app_id = ${appId} or (app_id is null and not (${appId} = any(released_apps))))
+            ) as staff_hold,
+            exists(select 1 from platform.report_safety_carryovers where person_id = ${row.person_id}::uuid) as report_hold,
+            (cardinality(${e164sArr}) > 0 and exists(
+              select 1
+              from unnest(${e164sArr}) as ph(e164)
+              where coalesce((
+                select ce.state = 'opted_out' from platform.consent_events ce
+                where ce.e164 = ph.e164 and (ce.app_id is null or ce.app_id = ${appId})
+                order by ce.at desc, ce.id desc
+                limit 1
+              ), false)
+            )) as opted_out
+        `;
+        return rows.map(r => ({ ...r, age_check_failed: ageCheckFailed }));
+      });
+      const minor =
+        (row.lowest_age !== null && row.lowest_age < ADULT_AGE)
+        || Boolean(checks?.minor_signal)
+        || Boolean(checks?.age_floor_minor)
+        || Boolean(checks?.age_check_failed);
+      const banned = Boolean(checks?.banned);
+      const held =
+        row.deleted_at !== null
+        || row.left_at !== null
+        || row.review !== null
+        || row.state === "removed"
+        || row.state === "restricted"
+        || row.state === "paused"
+        || Boolean(row.phone_held)
+        || Boolean(checks?.quarantined)
+        || Boolean(checks?.staff_hold)
+        || Boolean(checks?.report_hold)
+        || Boolean(checks?.opted_out);
+      return { found: true, minor, banned, held };
+    } catch (err) {
+      if ((err as { code?: string })?.code === "42P01") {
+        return { found: false, minor: false, banned: false, held: false };
+      }
+      throw err;
+    }
+  }
+
+  private async isAlreadyContactedInDb(dedupeHash: string, ticketId: string): Promise<boolean> {
+    if (!this.meetup) return false;
+    try {
+      const [row] = await this.meetup.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'love', true), set_config('app.current_app', 'love', true)`;
+        return tx<{ hit: boolean }[]>`
+          select (
+            exists(
+              select 1 from platform.external_sourcing_tickets
+              where prospect_dedupe_hash = ${dedupeHash}
+                and id <> ${ticketId}
+                and (state <> 'closed' or closed_reason = 'converted')
+            )
+            or exists(
+              select 1 from platform.external_prospects
+              where dedupe_hash = ${dedupeHash}
+                and (
+                  invite_attempts > 0
+                  or converted_member_id is not null
+                  or held
+                  or red_flagged
+                  or consent_state in ('declined', 'stopped', 'banned')
+                )
+            )
+          ) as hit
+        `;
+      });
+      return row?.hit === true;
+    } catch (err) {
+      if ((err as { code?: string })?.code === "42P01") return false;
+      throw err;
+    }
+  }
+
+  private async prospectPlatformStanding(
+    effectivePhone: string | undefined,
+    dedupeHash: string,
+    appId: AppId,
+    ticketId: string,
+  ): Promise<{
+    readonly banned: boolean;
+    readonly held: boolean;
+    readonly underage: boolean;
+    readonly optedOut: boolean;
+    readonly alreadyMember: boolean;
+    readonly inviteAttempts: number;
+  }> {
+    if (!this.meetup) {
+      return { banned: false, held: false, underage: false, optedOut: false, alreadyMember: false, inviteAttempts: 0 };
+    }
+    const trimmedPhone = effectivePhone?.replace(/\s+/g, "") || null;
+    const platformHash = trimmedPhone ? await this.platformPhoneHash(trimmedPhone) : null;
+    const legacyHash = trimmedPhone ? await this.computePhoneHash(trimmedPhone) : null;
+    try {
+      const [row] = await this.meetup.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'love', true), set_config('app.current_app', 'love', true)`;
+        return tx<{
+          banned: boolean;
+          held: boolean;
+          underage: boolean;
+          opted_out: boolean;
+          already_member: boolean;
+          invite_attempts: number;
+        }[]>`
+          with phone_rec as (
+            select pi.person_id, pi.hold, p.lowest_age, p.deleted_at
+            from platform.phone_identities pi
+            join platform.people p on p.id = pi.person_id
+            where ${trimmedPhone}::text is not null and pi.e164 = ${trimmedPhone}
+            limit 1
+          )
+          select
+            (
+              exists(
+                select 1 from platform.bans b
+                where (${platformHash}::text is not null and b.phone_hash = ${platformHash})
+                   or (${legacyHash}::text is not null and b.phone_hash = ${legacyHash})
+                   or exists(select 1 from phone_rec pr where b.person_id = pr.person_id)
+              )
+            ) as banned,
+            (
+              exists(select 1 from phone_rec pr where pr.hold is not null or pr.deleted_at is not null)
+              or exists(
+                select 1 from platform.person_safety_quarantine q
+                join phone_rec pr on q.person_id = pr.person_id::text
+                where q.active = true
+              )
+              or exists(
+                select 1 from platform.staff_safety_holds h
+                join phone_rec pr on h.person_id = pr.person_id
+                where h.app_id = ${appId} or (h.app_id is null and not (${appId} = any(h.released_apps)))
+              )
+              or exists(
+                select 1 from platform.report_safety_carryovers r
+                join phone_rec pr on r.person_id = pr.person_id
+              )
+            ) as held,
+            (
+              exists(select 1 from phone_rec pr where pr.lowest_age is not null and pr.lowest_age < ${ADULT_AGE})
+              or (${platformHash}::text is not null and exists(
+                select 1 from platform.age_floor where phone_hash = ${platformHash} and lowest_age < ${ADULT_AGE}
+              ))
+              or exists(
+                select 1 from platform.person_minor_signals ms
+                join phone_rec pr on ms.person_id = pr.person_id
+              )
+            ) as underage,
+            (
+              ${trimmedPhone}::text is not null and coalesce((
+                select state = 'opted_out' from platform.consent_events
+                where e164 = ${trimmedPhone} and (app_id is null or app_id = ${appId})
+                order by at desc, id desc
+                limit 1
+              ), false)
+            ) as opted_out,
+            exists(
+              select 1 from platform.memberships m
+              join phone_rec pr on m.person_id = pr.person_id
+              where m.app_id = ${appId}
+                and m.state not in ('removed', 'invited')
+                and m.left_at is null
+            ) as already_member,
+            greatest(
+              coalesce((
+                select max(ep.invite_attempts)
+                from platform.external_prospects ep
+                where ep.dedupe_hash = ${dedupeHash}
+                   or (${platformHash}::text is not null and ep.phone_hash = ${platformHash})
+                   or (${legacyHash}::text is not null and ep.phone_hash = ${legacyHash})
+              ), 0),
+              case when exists(
+                select 1 from platform.external_sourcing_tickets t
+                where t.id <> ${ticketId}
+                  and t.prospect_dedupe_hash = ${dedupeHash}
+                  and t.state = 'warm_invite'
+              ) then 1 else 0 end
+            )::int as invite_attempts
+        `;
+      });
+      return {
+        banned: row?.banned === true,
+        held: row?.held === true,
+        underage: row?.underage === true,
+        optedOut: row?.opted_out === true,
+        alreadyMember: row?.already_member === true,
+        inviteAttempts: Number(row?.invite_attempts ?? 0),
+      };
+    } catch (err) {
+      if ((err as { code?: string })?.code === "42P01") {
+        return { banned: false, held: false, underage: false, optedOut: false, alreadyMember: false, inviteAttempts: 0 };
+      }
+      throw err;
+    }
   }
 
   private async isHashSuppressed(
@@ -1444,7 +1741,14 @@ export class ExternalMatchmakerRunner {
         };
       }
     }
-    const injection = detectExternalPromptInjection(candidate.bioText);
+    const combinedText = [
+      candidate.bioText,
+      candidate.firstName,
+      candidate.promptDetail ?? "",
+      candidate.neighborhood,
+      ...candidate.interests,
+    ].filter(Boolean).join(" | ");
+    const injection = detectExternalPromptInjection(combinedText);
     if (injection) {
       return {
         ok: false,
@@ -1453,7 +1757,8 @@ export class ExternalMatchmakerRunner {
         detail: `injection=${injection}`,
       };
     }
-    const bioReading = parseExternalProspectReply(candidate.bioText);
+    const nowYear = new Date(this.clock.now()).getUTCFullYear();
+    const bioReading = parseExternalProspectReply(combinedText, { nowYear });
     if (bioReading.underage) {
       return {
         ok: false,
@@ -1462,7 +1767,7 @@ export class ExternalMatchmakerRunner {
         detail: "minor_cue_in_bio",
       };
     }
-    if (PRE_CONTACT_SCAM_EXTRA_RE.test(candidate.bioText)) {
+    if (PRE_CONTACT_SCAM_EXTRA_RE.test(combinedText)) {
       return {
         ok: false,
         reason: "scam_or_spam_bio",
@@ -1473,7 +1778,7 @@ export class ExternalMatchmakerRunner {
     const pps = scoreExternalProspect({
       app: req.appId === "career" ? "friendship" : req.appId,
       statedAge: candidate.statedAge,
-      bioText: candidate.bioText,
+      bioText: combinedText,
       estimatedFitProb: 0.75,
     });
     if (!pps.components.safetyPass) {
@@ -1503,27 +1808,33 @@ export class ExternalMatchmakerRunner {
       warmInviteGate?: InviteExternalProspectInput;
       nowMs: number;
     },
-  ): Promise<void> {
-    if (!this.meetup) return;
+  ): Promise<boolean> {
+    if (!this.meetup) return true;
     // Formal Dafny law `lawCareerCannotReadExternalProspects`: Career NEVER writes to external_sourcing_tickets.
-    if (appId === "career") return;
+    if (appId === "career") return true;
     // In PG schema, warm_invite requires `canReadExternalProspectInApp` (love only).
-    if (ticket.state === "warm_invite" && appId !== "love") return;
-    await this.meetup.upsertSourcingTicket(appId, {
-      id: ticket.id,
-      city: ticket.city,
-      appId,
-      memberId: ticket.memberId,
-      prospectId: opts.prospectId ?? null,
-      prospectDedupeHash: ticket.prospectDedupeHash ?? null,
-      assignedPersonaId: ticket.personaId,
-      state: ticket.state,
-      offAppSmsOptedIn: ticket.offAppSmsOptedIn,
-      venueId: ticket.venueId ?? null,
-      closedReason: ticket.closedReason ?? null,
-      ...(opts.warmInviteGate ? { warmInviteGate: opts.warmInviteGate } : {}),
-      nowMs: opts.nowMs,
-    }).catch(() => {});
+    if (ticket.state === "warm_invite" && appId !== "love") return true;
+    try {
+      const res = await this.meetup.upsertSourcingTicket(appId, {
+        id: ticket.id,
+        city: ticket.city,
+        appId,
+        memberId: ticket.memberId,
+        prospectId: opts.prospectId ?? null,
+        prospectDedupeHash: ticket.prospectDedupeHash ?? null,
+        assignedPersonaId: ticket.personaId,
+        state: ticket.state,
+        offAppSmsOptedIn: ticket.offAppSmsOptedIn,
+        venueId: ticket.venueId ?? null,
+        closedReason: ticket.closedReason ?? null,
+        ...(opts.warmInviteGate ? { warmInviteGate: opts.warmInviteGate } : {}),
+        nowMs: opts.nowMs,
+      });
+      if (ticket.state === "warm_invite") return res.ok;
+      return true;
+    } catch {
+      return ticket.state !== "warm_invite";
+    }
   }
 
   /**
@@ -1590,6 +1901,28 @@ export class ExternalMatchmakerRunner {
         continue;
       }
 
+      const memberStanding = await this.memberStandingInDb(req.appId, req.memberId);
+      if (memberStanding.minor) {
+        blocked.push({
+          reason: "minor_member_blocked",
+          memberId: req.memberId,
+          ticketId,
+          detail: "db_member_minor",
+          timestampMs: this.clock.now(),
+        });
+        continue;
+      }
+      if (memberStanding.banned || memberStanding.held) {
+        blocked.push({
+          reason: "contact_policy_refused",
+          memberId: req.memberId,
+          ticketId,
+          detail: memberStanding.banned ? "member_banned" : "member_held",
+          timestampMs: this.clock.now(),
+        });
+        continue;
+      }
+
       const persona = this.selectPersonaForRequest(req);
       const cityLabel = getCity(req.city)?.name ?? req.city.toUpperCase();
       const channels = req.channels?.length ? req.channels : DEFAULT_CHANNELS_BY_APP[req.appId];
@@ -1619,13 +1952,19 @@ export class ExternalMatchmakerRunner {
         if (coreTicket.state === nextState) return true;
         const step = transitionSourcingTicket(coreTicket, nextState, this.clock.now(), extra);
         if (!step.ok) return false;
+        const prevTicket = coreTicket;
         coreTicket = step.ticket;
         stateHistory.push(nextState);
-        await this.persistTicketStep(coreTicket, req.appId, {
+        const persisted = await this.persistTicketStep(coreTicket, req.appId, {
           prospectId: storedProspectId,
           warmInviteGate: extra.inviteGateInput,
           nowMs: this.clock.now(),
         });
+        if (!persisted) {
+          coreTicket = prevTicket;
+          stateHistory.pop();
+          return false;
+        }
         return true;
       };
 
@@ -1668,7 +2007,7 @@ export class ExternalMatchmakerRunner {
 
       for (const candidate of candidatePool) {
         const dedupeHash = await this.computeDedupeHash(candidate.channel, candidate.externalHandle);
-        if (await this.isHashSuppressed(dedupeHash, undefined, this.clock.now())) {
+        if (await this.isHashSuppressed(dedupeHash, undefined, this.clock.now(), undefined, candidate.contactEmail)) {
           blocked.push({
             reason: "suppressed_tombstone",
             channel: candidate.channel,
@@ -1704,8 +2043,8 @@ export class ExternalMatchmakerRunner {
           continue;
         }
 
-        // Skip candidates already contacted by this runner to prevent duplicate outreach
-        if (this.contactedDedupeHashes.has(dedupeHash)) {
+        // Skip candidates already contacted by this runner or recorded in Postgres to prevent duplicate outreach across restarts
+        if (this.contactedDedupeHashes.has(dedupeHash) || await this.isAlreadyContactedInDb(dedupeHash, ticketId)) {
           continue;
         }
 
@@ -2002,8 +2341,18 @@ export class ExternalMatchmakerRunner {
             acceptsNetworkSignup: true,
           };
 
-      const reading = parseExternalProspectReply(qualDecision.replyText);
-      const effectiveAge = qualDecision.confirmedAge ?? selectedCandidate.statedAge ?? (reading.confirmedAdult18Plus ? 25 : null);
+      const replyNowYear = new Date(this.clock.now()).getUTCFullYear();
+      const reading = parseExternalProspectReply(qualDecision.replyText, { nowYear: replyNowYear });
+      const confirmedRaw = qualDecision.confirmedAge;
+      const statedRaw = selectedCandidate.statedAge;
+      const confirmedInvalid = confirmedRaw !== undefined && (!Number.isInteger(confirmedRaw) || !canBeMatched(confirmedRaw) || isMinor(confirmedRaw));
+      const statedInvalid = statedRaw !== null && (!Number.isInteger(statedRaw) || !canBeMatched(statedRaw) || isMinor(statedRaw));
+      const effectiveAge =
+        confirmedInvalid || statedInvalid
+          ? null
+          : confirmedRaw !== undefined && statedRaw !== null
+            ? Math.min(confirmedRaw, statedRaw)
+            : confirmedRaw ?? statedRaw ?? (reading.confirmedAdult18Plus ? 25 : null);
       const effectivePhone = qualDecision.phoneE164 ?? reading.phoneE164;
       const phoneHash = effectivePhone ? await this.computePhoneHash(effectivePhone) : undefined;
 
@@ -2050,7 +2399,14 @@ export class ExternalMatchmakerRunner {
       }
 
       // Hard Fence 3: Underage reply detected -> permanent underage tombstone
-      if (reading.underage || effectiveAge === null || effectiveAge < ADULT_AGE || isMinor(effectiveAge)) {
+      if (
+        reading.underage
+        || effectiveAge === null
+        || !Number.isInteger(effectiveAge)
+        || !canBeMatched(effectiveAge)
+        || effectiveAge < ADULT_AGE
+        || isMinor(effectiveAge)
+      ) {
         await this.writeSuppressionTombstone(selectedDedupeHash, phoneHash, req.city, "underage", this.clock.now());
         tombstonesCreated += 1;
         blocked.push({
@@ -2190,7 +2546,7 @@ export class ExternalMatchmakerRunner {
       }
 
       // A phone can first become available in the reply, after the handle-only check.
-      if (effectivePhone && await this.isHashSuppressed(selectedDedupeHash, phoneHash, this.clock.now(), effectivePhone)) {
+      if (effectivePhone && await this.isHashSuppressed(selectedDedupeHash, phoneHash, this.clock.now(), effectivePhone, selectedCandidate.contactEmail)) {
         blocked.push({
           reason: "suppressed_tombstone",
           channel: selectedCandidate.channel,
@@ -2200,6 +2556,60 @@ export class ExternalMatchmakerRunner {
           timestampMs: this.clock.now(),
         });
         await advance("closed", { closedReason: "suppressed" });
+        continue;
+      }
+
+      const preQualStanding = await this.prospectPlatformStanding(effectivePhone, selectedDedupeHash, req.appId, ticketId);
+      if (preQualStanding.underage) {
+        await this.writeSuppressionTombstone(selectedDedupeHash, phoneHash, req.city, "underage", this.clock.now());
+        tombstonesCreated += 1;
+        blocked.push({
+          reason: "minor_reply_detected",
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          memberId: req.memberId,
+          ticketId,
+          detail: "db_prospect_underage",
+          timestampMs: this.clock.now(),
+        });
+        if (sendRes.externalThreadId && adapter.disengage) {
+          await adapter.disengage(sendRes.externalThreadId, selectedCandidate, "underage", adapterCtx);
+        }
+        await advance("closed", { closedReason: "underage" });
+        continue;
+      }
+      if (preQualStanding.optedOut) {
+        await this.writeSuppressionTombstone(selectedDedupeHash, phoneHash, req.city, "stopped", this.clock.now());
+        tombstonesCreated += 1;
+        blocked.push({
+          reason: "stop_opt_out_tombstoned",
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          memberId: req.memberId,
+          ticketId,
+          detail: "db_prospect_opted_out",
+          timestampMs: this.clock.now(),
+        });
+        if (sendRes.externalThreadId && adapter.disengage) {
+          await adapter.disengage(sendRes.externalThreadId, selectedCandidate, "stopped", adapterCtx);
+        }
+        await advance("closed", { closedReason: "stopped" });
+        continue;
+      }
+      if (preQualStanding.banned || preQualStanding.held) {
+        blocked.push({
+          reason: "contact_policy_refused",
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          memberId: req.memberId,
+          ticketId,
+          detail: preQualStanding.banned ? "prospect_banned" : "prospect_held",
+          timestampMs: this.clock.now(),
+        });
+        if (sendRes.externalThreadId && adapter.disengage) {
+          await adapter.disengage(sendRes.externalThreadId, selectedCandidate, preQualStanding.banned ? "banned" : "held", adapterCtx);
+        }
+        await advance("closed", { closedReason: preQualStanding.banned ? "prospect_banned" : "prospect_held" });
         continue;
       }
 
@@ -2412,19 +2822,20 @@ export class ExternalMatchmakerRunner {
       await advance("quality_gate");
 
       // Enforce formal Dafny quality gate (`canInviteExternalProspectToNetwork`) before warm invite
+      const warmStanding = await this.prospectPlatformStanding(effectivePhone, selectedDedupeHash, req.appId, ticketId);
       const inviteGate: InviteExternalProspectInput = {
         meetupCompleted: true,
         memberAttended: true,
         prospectAttended: true,
-        safetyOrRedFlag: Boolean(memberReview.safetyOrRedFlag),
-        catfishOrAgeMismatch: Boolean(memberReview.catfishOrAgeMismatch),
+        safetyOrRedFlag: Boolean(memberReview.safetyOrRedFlag) || warmStanding.held,
+        catfishOrAgeMismatch: Boolean(memberReview.catfishOrAgeMismatch) || warmStanding.underage,
         memberQualityPositive: memberReview.memberQualityPositive === true,
         memberVouchedForOthers: Boolean(memberReview.memberVouchedForOthers),
         statedAge: effectiveAge,
-        optedOut: false,
-        banned: false,
-        alreadyMember: false,
-        inviteAttempts: 0,
+        optedOut: warmStanding.optedOut,
+        banned: warmStanding.banned,
+        alreadyMember: warmStanding.alreadyMember,
+        inviteAttempts: warmStanding.inviteAttempts,
         safeFollowupWindow: true,
       };
       const warmInvite = buildAutonomousWarmInviteScript(inviteGate, {
@@ -2442,11 +2853,24 @@ export class ExternalMatchmakerRunner {
           detail: warmInvite.ok ? "quality_gate_failed" : warmInvite.reason,
           timestampMs: this.clock.now(),
         });
-        if (memberReview.safetyOrRedFlag) {
+        if (memberReview.safetyOrRedFlag || memberReview.catfishOrAgeMismatch) {
           await this.writeSuppressionTombstone(selectedDedupeHash, phoneHash, req.city, "red_flag", this.clock.now());
           tombstonesCreated += 1;
+          if (sendRes.externalThreadId && adapter.disengage) {
+            await adapter.disengage(sendRes.externalThreadId, selectedCandidate, "red_flag", adapterCtx);
+          }
         }
         await advance("closed", { closedReason: "quality_gate_failed" });
+        const failedGateRec: RunnerSourcingTicketRecord = {
+          ...probedRecord,
+          state: coreTicket.state,
+          stateHistory: [...stateHistory],
+          closedReason: coreTicket.closedReason,
+          offAppSmsOptedIn: coreTicket.offAppSmsOptedIn,
+          updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, failedGateRec);
+        processedTickets.push(failedGateRec);
         continue;
       }
 
@@ -2458,8 +2882,20 @@ export class ExternalMatchmakerRunner {
           candidateId: selectedCandidate.platformCandidateId,
           memberId: req.memberId,
           ticketId,
+          detail: "warm_invite_db_rejected",
           timestampMs: this.clock.now(),
         });
+        await advance("closed", { closedReason: "warm_invite_db_rejected" });
+        const dbRejectedRec: RunnerSourcingTicketRecord = {
+          ...probedRecord,
+          state: coreTicket.state,
+          stateHistory: [...stateHistory],
+          closedReason: coreTicket.closedReason,
+          offAppSmsOptedIn: coreTicket.offAppSmsOptedIn,
+          updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, dbRejectedRec);
+        processedTickets.push(dbRejectedRec);
         continue;
       }
 
