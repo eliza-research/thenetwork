@@ -452,6 +452,17 @@ function fullyDecodeUrlPart(raw: string): string | null {
   return cur;
 }
 
+/** A quarantined domain covers its subdomains too: quarantining meetup.com must also stop www.meetup.com. */
+export function isQuarantinedHost(host: string, quarantinedDomains?: ReadonlySet<string>): boolean {
+  if (!quarantinedDomains) return false;
+  const cleanHost = host.trim().toLowerCase().replace(/\.$/, "");
+  for (const domain of quarantinedDomains) {
+    const cleanDomain = domain.trim().toLowerCase().replace(/^\./, "").replace(/\.$/, "");
+    if (cleanDomain && (cleanHost === cleanDomain || cleanHost.endsWith(`.${cleanDomain}`))) return true;
+  }
+  return false;
+}
+
 function checkExternalUrl(
   rawUrl: string,
   quarantinedDomains?: ReadonlySet<string>,
@@ -475,7 +486,7 @@ function checkExternalUrl(
   const host = parsed.hostname.toLowerCase();
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) return { ok: false, reason: "ip_literal_url" };
   if (SHORTENER_HOSTS.has(host)) return { ok: false, reason: "url_shortener_blocked" };
-  if (quarantinedDomains?.has(host)) return { ok: false, reason: "quarantined_domain" };
+  if (isQuarantinedHost(host, quarantinedDomains)) return { ok: false, reason: "quarantined_domain" };
   const hostRules = ALLOWED_EXTERNAL_RULES.filter(rule => rule.host.test(host));
   if (hostRules.length === 0) return { ok: false, reason: "unallowlisted_host" };
   if (!hostRules.some(rule => !rule.pathPrefix || (rule.pathPrefix.test(parsed.pathname) && rule.pathPrefix.test(decodedPath)))) {
