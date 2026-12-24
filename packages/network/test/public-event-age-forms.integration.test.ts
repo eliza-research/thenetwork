@@ -204,6 +204,27 @@ test("an attendance or inventory noun cannot cancel a stated age limit", () => {
   expect(listedEventMinimumAge({ title: "Late Lounge — 21+ nightclub", tags: ["nightlife"] })).toBe(21);
 });
 
+test("an apostrophe plural age gate keeps minors and under-age adults out like the plain plural", () => {
+  for (const [title, age] of [
+    ["Rooftop Jazz — Over 21's only", 21],
+    ["Late Lounge — Over 21’s only", 21],
+    ["Comedy Club — OVER 18'S ONLY", 18],
+    ["Open Mic — Over-18's night", 18],
+    ["Late Lounge (21's and over)", 21],
+    ["Wine Tasting — 21’s & over", 21],
+    ["Gallery Late — Under 18's will not be admitted", 18],
+    ["Trivia Night — Under 21ʼs not allowed", 21],
+  ] as const) {
+    const minimum = listedEventMinimumAge({ title, tags: ["All ages"] });
+    expect(minimum, title).toBe(age);
+    expect(soloEventAgeAllowed(16, minimum, true), title).toBe(false);
+    expect(publicEventMemberAllowsMatch(true, 16 >= minimum, true, true), title).toBe(false);
+  }
+  expect(publicEventMemberAllowsMatch(true, 19 >= listedEventMinimumAge({ title: "Supper Club — Over 21's only" }), true, true)).toBe(false);
+  expect(listedEventMinimumAge({ title: "Hits of the 70's, 80's and 90's", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Kids' Corner — Under 12's free", tags: ["family"] })).toBe(0);
+});
+
 test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
   const cases: [string, number][] = [
     ["Must be over 21", 21],
