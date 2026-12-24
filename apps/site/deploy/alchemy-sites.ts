@@ -90,20 +90,25 @@ export function resolveStateBackendConfig(
     return { kind: "local" };
   }
   const accountId = trimmedEnv(env, "CLOUDFLARE_ACCOUNT_ID");
-  if (trimmedEnv(env, "ALCHEMY_STATE_STORE") === "cloudflare") {
+  const stateStore = trimmedEnv(env, "ALCHEMY_STATE_STORE")?.toLowerCase();
+  if (stateStore && stateStore !== "cloudflare" && stateStore !== "r2" && stateStore !== "local") {
+    throw new Error(`Unsupported ALCHEMY_STATE_STORE "${stateStore}": expected "cloudflare", "r2", or "local"`);
+  }
+  if (stateStore === "cloudflare") {
     return { kind: "cloudflare", ...(accountId ? { accountId } : {}) };
   }
   const bucket = trimmedEnv(env, "R2_STATE_BUCKET");
   const accessKeyId = trimmedEnv(env, "R2_STATE_ACCESS_KEY_ID");
   const secretAccessKey = trimmedEnv(env, "R2_STATE_SECRET_ACCESS_KEY");
-  if (bucket && accountId && accessKeyId && secretAccessKey) {
+  if (stateStore !== "local" && bucket && accountId && accessKeyId && secretAccessKey) {
+    const rawPrefix = trimmedEnv(env, "R2_STATE_PREFIX")?.replace(/^\/+/, "").replace(/\/+$/, "/");
     return {
       kind: "r2",
       accountId,
       bucket,
       accessKeyId,
       secretAccessKey,
-      prefix: trimmedEnv(env, "R2_STATE_PREFIX") ?? defaultPrefix,
+      prefix: rawPrefix && rawPrefix !== "/" ? rawPrefix : defaultPrefix,
     };
   }
   if (stageTarget.kind === "production" || stageTarget.kind === "staging") {
@@ -182,20 +187,40 @@ export function validateBackendOrigin(raw: string): string {
 }
 
 export function resolveCommitSha(): string {
-  const raw = (process.env.BUILD_ID ?? process.env.GITHUB_SHA ?? "").trim();
+  const raw = (process.env.BUILD_ID ?? process.env.GITHUB_SHA ?? "").trim().toLowerCase();
   return /^[a-f0-9]{40}$/.test(raw) ? raw : "0".repeat(40);
 }
 
 export function dnsStageSlug(stage: string, maxLen = 28): string {
+  const limit = Number.isInteger(maxLen) && maxLen >= 1 ? maxLen : 28;
   const cleaned = stage
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, maxLen)
+    .slice(0, limit)
     .replace(/-+$/g, "");
   return cleaned.length > 0 ? cleaned : "dev";
+}
+
+export function resolveVerifySiteUrl(subdomain: string): string {
+  const trimmed = subdomain.trim();
+  if (!trimmed) throw new Error("Empty verification subdomain");
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const parsed = new URL(candidate);
+  const loopback =
+    parsed.hostname === "localhost" ||
+    parsed.hostname === "127.0.0.1" ||
+    parsed.hostname === "::1" ||
+    parsed.hostname === "[::1]";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
+    throw new Error(`Refusing non-HTTPS verification target: ${candidate}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Refusing verification target with credentials: ${candidate}`);
+  }
+  return parsed.origin;
 }
 
 export function resolveDeployPolicy(stageName: string): {
@@ -315,8 +340,9 @@ export const DeployPagesSite = Alchemy.Action(
         input.branch,
         "--commit-dirty=false",
       ];
-      if (/^[a-f0-9]{40}$/.test(input.commitSha) && input.commitSha !== "0".repeat(40)) {
-        args.push("--commit-hash", input.commitSha);
+      const normalizedCommitSha = input.commitSha.trim().toLowerCase();
+      if (/^[a-f0-9]{40}$/.test(normalizedCommitSha) && normalizedCommitSha !== "0".repeat(40)) {
+        args.push("--commit-hash", normalizedCommitSha);
       }
       await runCommand("pnpm", args, process.env);
       return {
@@ -343,9 +369,7 @@ export const VerifyPagesSite = Alchemy.Action(
       if (!input.deployed) {
         throw new Error(`Deployment did not complete for ${input.app}`);
       }
-      const siteUrl = input.subdomain.startsWith("http")
-        ? input.subdomain
-        : `https://${input.subdomain}`;
+      const siteUrl = resolveVerifySiteUrl(input.subdomain);
       const checks = await smoke(siteUrl, input.app, { api: input.backendLive });
       const failed = checks.filter((check) => !check.ok);
       if (failed.length > 0) {
