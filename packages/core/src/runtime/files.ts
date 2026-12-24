@@ -1,6 +1,6 @@
 import { openAsBlob, statSync } from "node:fs";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, extname } from "node:path";
+import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { nodeReadable } from "./streams.ts";
@@ -38,12 +38,23 @@ type Data = string | ArrayBuffer | ArrayBufferView | Blob | Response | ReturnTyp
 export async function writePath(path: Path, value: Data): Promise<void> {
   const local = path instanceof URL ? fileURLToPath(path) : path;
   await mkdir(dirname(local), { recursive: true });
-  if (typeof value === "string") return writeFile(local, value);
-  if (value instanceof ArrayBuffer) return writeFile(local, new Uint8Array(value));
-  if (ArrayBuffer.isView(value)) return writeFile(local, new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
-  const stream = value instanceof Response ? value.body
-    : value instanceof Blob ? value.stream()
-      : "blob" in value ? (await value.blob()).stream() : value;
-  if (stream) await pipeline(nodeReadable(stream), createWriteStream(local));
-  else await writeFile(local, "");
+  // Write beside the destination and rename over it, so a source that fails
+  // mid-write leaves the previous file intact instead of a truncated one.
+  const temp = join(dirname(local), `.${basename(local)}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  try {
+    if (typeof value === "string") await writeFile(temp, value);
+    else if (value instanceof ArrayBuffer) await writeFile(temp, new Uint8Array(value));
+    else if (ArrayBuffer.isView(value)) await writeFile(temp, new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+    else {
+      const stream = value instanceof Response ? value.body
+        : value instanceof Blob ? value.stream()
+          : "blob" in value ? (await value.blob()).stream() : value;
+      if (stream) await pipeline(nodeReadable(stream), createWriteStream(temp));
+      else await writeFile(temp, "");
+    }
+    await rename(temp, local);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
 }
