@@ -576,10 +576,21 @@ export class CompositeExternalRecProvider {
       }
     }
 
+    // A pool is only fresh while at least one item is still usable: ranking
+    // drops expired recs and events that have already started, so a pool of
+    // soon-starting events must not serve empty cache hits for the full TTL.
+    const poolUsableUntil = accepted.reduce((latest, rec) => {
+      const startBound = rec.startsAt ?? rec.startsBefore;
+      const usableUntil = Math.min(
+        Number.isFinite(rec.expiresAt) ? rec.expiresAt : Number.POSITIVE_INFINITY,
+        startBound !== undefined && Number.isFinite(startBound) ? startBound : Number.POSITIVE_INFINITY,
+      );
+      return Math.max(latest, usableUntil);
+    }, 0);
     const entry: CacheEntry = {
       items: accepted,
       fetchedAt: now,
-      expiresAt: now + minTtlMs,
+      expiresAt: accepted.length > 0 ? Math.min(now + minTtlMs, poolUsableUntil) : now + minTtlMs,
       staleUntil: now + minTtlMs + maxStaleMs,
       providersCalled,
     };
