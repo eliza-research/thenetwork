@@ -42,13 +42,14 @@ export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopb
 export function pgEnv(url: string): Record<string, string> {
   const u = new URL(url);
   const q = u.searchParams;
+  const last = (name: string): string | null => q.getAll(name).at(-1) ?? null;
   const env: Record<string, string> = {
-    PGHOST: q.get("host") || u.hostname.replace(/^\[|\]$/g, ""),
-    PGPORT: q.get("port") || (u.port || "5432"),
-    PGDATABASE: q.get("dbname") || decodeURIComponent(u.pathname.slice(1)),
-    PGUSER: q.get("user") || decodeURIComponent(u.username),
+    PGHOST: last("host") || u.hostname.replace(/^\[|\]$/g, ""),
+    PGPORT: last("port") || (u.port || "5432"),
+    PGDATABASE: last("dbname") || decodeURIComponent(u.pathname.slice(1)),
+    PGUSER: last("user") || decodeURIComponent(u.username),
   };
-  const password = q.get("password") || (u.password ? decodeURIComponent(u.password) : null);
+  const password = last("password") || (u.password ? decodeURIComponent(u.password) : null);
   if (password) env.PGPASSWORD = password;
   const params: Record<string, string> = {
     sslmode: "PGSSLMODE", sslrootcert: "PGSSLROOTCERT", sslcert: "PGSSLCERT",
@@ -59,7 +60,7 @@ export function pgEnv(url: string): Record<string, string> {
     sslpassword: "PGSSLPASSWORD", passfile: "PGPASSFILE", service: "PGSERVICE",
   };
   for (const [param, name] of Object.entries(params)) {
-    const value = q.get(param);
+    const value = last(param);
     if (value) env[name] = value;
   }
   return env;
