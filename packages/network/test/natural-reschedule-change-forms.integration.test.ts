@@ -60,3 +60,46 @@ test("change-form reschedule texts parse to the named start and refusals stay un
   expect(parseNaturalReschedule("change it to McCarren Park", opts)).toBeUndefined();
   expect(parseNaturalReschedule("change it to Sunday at 2pm if it rains", opts)).toBeUndefined();
 });
+
+test("conditional natural reschedule texts ask for a direct time instead of starting an offer", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 17);
+  const opts = { nowMs, tz: "America/New_York", originalAt };
+  for (const text of [
+    "move it to Sunday at 2pm if it rains",
+    "shift it to Sunday at 2pm if it rains",
+    "push it to Sunday at 2pm unless it is sunny",
+    "delay it to Sunday at 2pm in case it rains",
+    "postpone it to Sunday at 2pm if it rains",
+    "bump it to Sunday at 2pm if it rains",
+    "change the time to Sunday at 2pm if it rains",
+    "push it back an hour if it rains",
+  ]) {
+    expect(parseNaturalReschedule(text, opts), text).toEqual({ kind: "format" });
+  }
+  expect(parseNaturalReschedule("move it to Sunday at 2pm", opts)).toEqual({ kind: "request", originalAt, proposedAt });
+});
+
+test("a trailing confirmation ask does not block an unconditional reschedule request", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 17);
+  const opts = { nowMs, tz: "America/New_York", originalAt };
+  const expected = { kind: "request", originalAt, proposedAt };
+  for (const text of [
+    "move it to Sunday at 2pm, let me know if that works",
+    "move it to Sunday at 2pm, tell me if that works for you",
+    "move it to Sunday at 2pm if that works",
+    "move it to Sunday at 2pm if you're ok with that",
+    "move it to Sunday at 2pm, lmk if that's ok",
+    "push it back an hour, let me know if that works",
+  ]) {
+    expect(parseNaturalReschedule(text, opts), text).toEqual(
+      text.startsWith("push") ? { kind: "request", originalAt, proposedAt: originalAt + HOUR } : expected,
+    );
+  }
+  for (const text of [
+    "move it to Sunday at 2pm if it rains, let me know if that works",
+    "move it to Sunday at 2pm, let me know if it rains",
+    "move it to Sunday at 2pm unless it is sunny, tell me if that works",
+  ]) {
+    expect(parseNaturalReschedule(text, opts), text).toEqual({ kind: "format" });
+  }
+});
