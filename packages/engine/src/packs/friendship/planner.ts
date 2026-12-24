@@ -508,6 +508,19 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
     if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;
     if (!p.partner && invited.length < pcfg.size.min && source === "new") return null;
+    // spec/friendshipWeek.md: a repeat rechecks the current fit of every seat.
+    // Red lines stated since the first meetup (or a venue record that lost a
+    // verified flag) must fail closed, as they do for new plans. The visited
+    // exclusion in venueFits must not apply: the repeat venue was visited.
+    if (source !== "new" && venue) {
+      // Partner venues already passed venueFits for the invited pair; the
+      // recheck keeps every non-new source fail-closed the same way. The
+      // roster includes the host anchor, who travel filtering can leave
+      // out of invited while hostId still seats them.
+      const roster = planRoster({ invited, alternates, hostId: p.hostId });
+      if (!roster.every(id => w.get(id)!.m.age >= venue.ageMin)) return null;
+      if (!venueFitsRedLines(venue, a, roster, p.window.start)) return null;
+    }
     const plan: FriendshipPlan = {
       ...p, invited, alternates, minutes, source, options: [p.window],
       ...(venue ? { venueId: venue.id, place: { name: venue.name, area: venue.area } } : {}),
@@ -521,7 +534,10 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const timeOptions = (p: FriendshipPlan, venue: Venue | undefined): TimeSlot[] => {
     const a = activityById.get(p.activityId)!;
     const teen = hasMinor(planRoster(p));
-    const cands = slotsFor(a).filter(s => (!venue || venueOpen(venue, s, a.durationMin, tz, att)) && (!teen || teenPlanWindowAllowed(s, tz)));
+    // Start-dependent red lines (daytime-only after dark) must hold at each
+    // offered slot's own start, not only at the plan window start.
+    const roster = planRoster(p);
+    const cands = slotsFor(a).filter(s => (!venue || (venueOpen(venue, s, a.durationMin, tz, att) && venueFitsRedLines(venue, a, roster, s.start))) && (!teen || teenPlanWindowAllowed(s, tz)));
     const scored = cands.map(s => ({ s, e: p.invited.reduce((sum, id) => sum + (inp.evidence.get(id) ? planFreeProb(inp.evidence.get(id)!, s, now, pcfg, att).p : 0.3), 0) }))
       .filter(x => dayKey(x.s.start) !== dayKey(p.window.start)).sort((x, y) => (y.e - x.e) || (x.s.start - y.s.start));
     const opts: TimeSlot[] = [p.window];
