@@ -32,6 +32,15 @@ describe("areaOf city scoping", () => {
     expect(extractProfile("don't meet in Williamsburg anymore, Greenpoint is better", "nyc").area).toBe("Greenpoint");
     expect(extractProfile("not Williamsburg anymore", "nyc").area).toBeUndefined();
   });
+  it("does not record a neighborhood refused as not working or to avoid", () => {
+    expect(areaOf("Williamsburg doesn't work for me, Greenpoint please", "nyc").area).toBe("Greenpoint");
+    expect(areaOf("Williamsburg does not work for me, Greenpoint please", "nyc").area).toBe("Greenpoint");
+    expect(areaOf("Williamsburg won't work, Greenpoint please", "nyc").area).toBe("Greenpoint");
+    expect(areaOf("avoid Williamsburg, Greenpoint please", "nyc").area).toBe("Greenpoint");
+    expect(areaOf("skip Williamsburg, Greenpoint please", "nyc").area).toBe("Greenpoint");
+    expect(areaOf("Williamsburg works for me", "nyc").area).toBe("Williamsburg");
+    expect(extractProfile("Williamsburg doesn't work for me, Greenpoint please", "nyc").area).toBe("Greenpoint");
+  });
   it("keeps direct area statements after the rejection guard", () => {
     expect(areaOf("I live in Williamsburg", "nyc").area).toBe("Williamsburg");
     expect(areaOf("used to live in Williamsburg, now I'm in Greenpoint", "nyc").area).toBe("Greenpoint");
