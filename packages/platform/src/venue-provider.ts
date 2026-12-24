@@ -343,6 +343,7 @@ const GOOGLE_SEARCH_FIELD_MASK = [
   "places.priceLevel",
   "places.businessStatus",
   "places.currentOpeningHours",
+  "places.regularOpeningHours",
   "places.types",
   "places.rating",
   "places.servesVegetarianFood",
@@ -488,7 +489,9 @@ export class GooglePlacesProvider implements VenueExternalProvider {
       const cat = mapGoogleTypes(p.types);
       const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
       if (!point) continue;
-      const hours = parseGoogleHours(p.currentOpeningHours ?? p.regularOpeningHours);
+      // Stored hours are a recurring weekly schedule: prefer the regular week over
+      // currentOpeningHours, which carries special (holiday) hours for the next 7 days.
+      const hours = parseGoogleHours(p.regularOpeningHours ?? p.currentOpeningHours);
       const rating = typeof p.rating === "number" ? p.rating : 4.3;
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
@@ -1064,6 +1067,7 @@ export const GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK = [
   "places.priceLevel",
   "places.businessStatus",
   "places.currentOpeningHours",
+  "places.regularOpeningHours",
   "places.types",
   "places.rating",
   "places.accessibilityOptions",
@@ -1152,6 +1156,10 @@ interface GooglePlaceNewPayload {
   priceLevel?: string;
   businessStatus?: string;
   currentOpeningHours?: {
+    openNow?: boolean;
+    periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }>;
+  };
+  regularOpeningHours?: {
     openNow?: boolean;
     periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }>;
   };
@@ -1290,7 +1298,9 @@ export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
       const cat = mapGoogleTypes(p.types);
       const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
       if (!point) continue;
-      const hours = parseGoogleHours(p.currentOpeningHours);
+      // Stored hours are a recurring weekly schedule: prefer the regular week over
+      // currentOpeningHours, which carries special (holiday) hours for the next 7 days.
+      const hours = parseGoogleHours(p.regularOpeningHours ?? p.currentOpeningHours);
       const rating = typeof p.rating === "number" ? p.rating : 4.3;
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
