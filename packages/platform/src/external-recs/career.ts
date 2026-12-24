@@ -378,6 +378,14 @@ function extractDepartmentName(job: Record<string, unknown>, categories?: { team
 }
 
 function structuredCompCents(midDollars: number, interval: string): number {
+  // Ashby intervals carry a numeric span ("0.5 MONTH", "3 MONTH", "6 MONTH");
+  // the amount covers that many months, so divide instead of reading it as monthly.
+  const monthSpan = /^(\d+(?:\.\d+)?)\s*months?\b/.exec(interval);
+  if (monthSpan) {
+    const months = Number(monthSpan[1]);
+    if (months > 0) return Math.round((midDollars * 100) / months);
+  }
+  if (/\btime\b/.test(interval)) return 0; // one-time amount is not a monthly salary
   const unit = /bi[-_ ]?week|(?:^|[^a-z0-9])(?:two|2)[-_ ]*(?:weeks?|w)(?:[^a-z]|$)/.test(interval) ? "biweekly"
     : /week|(?:^|[^a-z])1w(?:[^a-z]|$)/.test(interval) ? "week"
     : /month|(?:^|[^a-z])1m(?:[^a-z]|$)/.test(interval) ? "month"
