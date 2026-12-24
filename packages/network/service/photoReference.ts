@@ -91,6 +91,7 @@ interface PartReading {
   content: string[];
   contentMatched: boolean;
   marker: boolean;
+  pureNegation: boolean;
 }
 
 interface Resolved { result: PhotoPickResult; wantsSet: boolean; why: PickWhy; hadFeature: boolean }
@@ -305,7 +306,7 @@ function draftMask(s: Scope, nums: number[]): number {
 }
 
 function readPart(t: Tok[], s: Scope, negation = true): PartReading {
-  const r: PartReading = { masks: [], base: null, excluded: 0, exact: 0, wantsSet: false, why: null, content: [], contentMatched: false, marker: false };
+  const r: PartReading = { masks: [], base: null, excluded: 0, exact: 0, wantsSet: false, why: null, content: [], contentMatched: false, marker: false, pureNegation: false };
   const note = (why: PickWhy) => { r.why ??= why; };
   const draft = s.ctx.draft;
   const word = (k: number) => (t[k]?.nums ? "" : (t[k]?.w ?? ""));
@@ -370,6 +371,7 @@ function readPart(t: Tok[], s: Scope, negation = true): PartReading {
       const ref = readPart(t.slice(i + 1), s, false);
       const named = refMask(ref, s);
       if (named !== null) {
+        if (!r.masks.length && r.base === null) r.pureNegation = true;
         r.excluded = r.excluded | named;
         r.base = draft?.proposed.length ? draftMask(s, draft.proposed) : draft?.shown.length ? draftMask(s, draft.shown) : s.own;
         if (draft) r.wantsSet = draft.wantsSet;
@@ -451,7 +453,11 @@ function resolve(words: string[], s: Scope, flags: Flags, recipients: number): R
     } else groups[groups.length - 1]!.push(tok);
   }
   const read = groups.map(g => readPart(g, s));
-  const parts = read.filter(featured);
+  const featuredParts = read.filter(featured);
+  const negated = featuredParts.filter(r => r.pureNegation);
+  const parts = negated.length && negated.length < featuredParts.length
+    ? featuredParts.filter(r => !r.pureNegation) : featuredParts;
+  const negatedMask = parts === featuredParts ? 0 : negated.reduce((m, r) => m | r.excluded, 0);
   const wantsSet = read.some(r => r.wantsSet);
   const shared = sharedWith(s, s.target);
   const pick = (hadFeature: boolean, wants: boolean, candidates: number, exact: number, excluded: number) =>
@@ -459,15 +465,15 @@ function resolve(words: string[], s: Scope, flags: Flags, recipients: number): R
   if (parts.length <= 1) {
     const r = parts[0];
     if (!r) return { result: pick(false, wantsSet, 0, 0, 0), wantsSet, why: "list", hadFeature: false };
-    return { result: pick(true, r.wantsSet, candidatesOf(r, s), r.exact, r.excluded), wantsSet: r.wantsSet, why: r.why ?? "list", hadFeature: true };
+    return { result: pick(true, r.wantsSet, candidatesOf(r, s), r.exact, r.excluded | negatedMask), wantsSet: r.wantsSet, why: r.why ?? "list", hadFeature: true };
   }
   const each = parts.map(r => ({ r, result: pick(true, false, candidatesOf(r, s), r.exact, r.excluded) }));
-  const excluded = parts.reduce((m, r) => m | r.excluded, 0);
+  const excluded = parts.reduce((m, r) => m | r.excluded, 0) | negatedMask;
   if (!alternatives && each.every(e => e.result.pick === "ProposePhotos")) {
     const union = each.reduce((m, e) => m | e.result.chosen, 0);
     return { result: pick(true, true, union, 0, excluded), wantsSet: true, why: "and", hadFeature: true };
   }
-  const open = each.reduce((m, e) => m | (candidatesOf(e.r, s) & ~e.r.excluded), 0);
+  const open = each.reduce((m, e) => m | (candidatesOf(e.r, s) & ~e.r.excluded), 0) & ~negatedMask;
   return { result: pick(true, false, open, 0, excluded), wantsSet: false, why: "and", hadFeature: true };
 }
 
