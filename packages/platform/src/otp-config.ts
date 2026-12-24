@@ -2,7 +2,8 @@ import type { Env } from "./env.ts";
 import { resolveSenderLine } from "@thenetwork/blooio";
 
 export function otpCredential(value: string | undefined): string | undefined {
-  return value?.trim() ? value : undefined;
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 /** Provider-specific deployed requirements. Does not send or read credentials from anywhere else. */
