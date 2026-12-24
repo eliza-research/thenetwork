@@ -2749,6 +2749,103 @@ export class NetworkService implements RuntimeHost {
     return delivered;
   }
 
+  private async loadEligibleExternalMatchmakerMembers(
+    rt: NetworkRuntime,
+    opts: { city?: City; memberIds?: readonly string[] },
+  ): Promise<Array<{ id: MemberId; name: string | null; age: number; homeArea: string | null }>> {
+    if (opts.memberIds && opts.memberIds.length === 0) return [];
+    const now = this.clock.now();
+    const rows = await rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      return tx<(AgeRow & {
+        id: string;
+        person_id: string | null;
+        name: string | null;
+        age: number | null;
+        home_area: string | null;
+        participation_state: ParticipationState;
+        participation_window: unknown;
+        prefs: Partial<Preferences> | null;
+        age_conflict: boolean | null;
+      })[]>`
+        select m.id, m.person_id::text as person_id, m.name, coalesce(a.age, m.age) as age, a.age as matching_age,
+          m.home_area, m.participation_state, m.participation_window, m.prefs,
+          (greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+          ${birthColumns(tx)}
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${rt.app.id}
+          ${opts.city ? tx`and m.home_city = ${opts.city}` : tx``}
+          ${opts.memberIds ? tx`and m.id = any(${tx.array([...opts.memberIds], "TEXT")})` : tx``}
+          and m.account_status = 'active'
+          and not m.opted_out
+          and not (m.participation_state = 'paused' and m.participation_window is null)
+          and not coalesce((m.prefs->>'onlyWhenAsked')::boolean, false)
+          and a.minor_signal_at is null
+          and not coalesce(a.banned, false)
+          and not coalesce(a.staff_held, false)
+          and not coalesce(a.report_held, false)
+          and not coalesce(a.age_check_failed, false)
+          and not (
+            greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
+          )
+          and not exists (
+            select 1 from network.facets f
+            where f.app_id = m.app_id and f.member_id = m.id
+              and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+          )
+          and (m.person_id is null or not exists (
+            select 1 from platform.age_check_carryovers ac
+            where ac.person_id = m.person_id and ac.app_id = m.app_id
+          ))
+        order by m.joined_at asc nulls last, m.id asc
+      `;
+    }).catch(() => []);
+
+    const eligible: Array<{ id: MemberId; name: string | null; age: number; homeArea: string | null }> = [];
+    for (const row of rows) {
+      if (effectiveParticipation(row, now).state === "paused") continue;
+      if (row.prefs?.onlyWhenAsked === true) continue;
+      if (row.age_conflict === true || birthFieldsOf(row, now).ageConflict === true) continue;
+      const age = effectiveAgeOf(row, now) ?? row.age ?? 0;
+      if (!canBeMatched(age) || isMinor(age)) continue;
+
+      const memberId = row.id as MemberId;
+      if (rt.net.externalMatchmakerBlocked(memberId)) continue;
+
+      if (row.person_id) {
+        try {
+          const person = await this.people.getPerson(row.person_id);
+          if (!person || person.deletedAt !== null) continue;
+          if (await this.people.minorSignalOpen(row.person_id)) continue;
+          if (await this.accounts.hasActiveSafetyHoldOrQuarantine(row.person_id)) continue;
+          const membership = await this.people.getMembership(row.person_id, rt.app.id);
+          if (membership && (membership.state !== "active" || membership.review != null)) continue;
+          const phones = await this.sql<{ e164: string; hold: string | null }[]>`
+            select e164, hold from platform.phone_identities where person_id = ${row.person_id}::uuid
+          `;
+          let phoneBlocked = false;
+          for (const ph of phones) {
+            if (ph.hold !== null || resolveConsent(await this.people.lastConsent(ph.e164, rt.app.id)) === "opted_out") {
+              phoneBlocked = true;
+              break;
+            }
+          }
+          if (phoneBlocked) continue;
+        } catch {
+          continue;
+        }
+      }
+
+      eligible.push({ id: memberId, name: row.name, age, homeArea: row.home_area });
+    }
+    return eligible;
+  }
+
   /**
    * Execute one autonomous external-matchmaker recruiting tick via `ExternalMatchmakerRunner`.
    * Safe default OFF unless `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS="1"` or `opts.force === true`.
@@ -2781,8 +2878,26 @@ export class NetworkService implements RuntimeHost {
     if (!this.externalMatchmaker.isEnabled() && opts.force !== true) {
       return this.externalMatchmaker.runTick({ ...opts, requests: opts.requests ?? [] });
     }
-    const requests: SparseMemberSourcingRequest[] = opts.requests ? [...opts.requests] : [];
-    if (!opts.requests) {
+    const requests: SparseMemberSourcingRequest[] = [];
+    if (opts.requests) {
+      for (const req of opts.requests) {
+        if (req.memberAge !== undefined && (!canBeMatched(req.memberAge) || isMinor(req.memberAge))) continue;
+        if (req.city !== undefined && !isCity(req.city)) continue;
+        const rt = this.runtimeFor(req.appId, req.city) ?? this.runtimeFor(req.appId);
+        if (!rt) continue;
+        const [eligible] = await this.loadEligibleExternalMatchmakerMembers(rt, {
+          ...(req.city ? { city: req.city } : {}),
+          memberIds: [req.memberId],
+        });
+        if (!eligible) continue;
+        requests.push({
+          ...req,
+          memberFirstName: eligible.name ?? req.memberFirstName ?? undefined,
+          memberAge: eligible.age,
+          neighborhood: req.neighborhood ?? eligible.homeArea ?? undefined,
+        });
+      }
+    } else {
       const appFilter = opts.appIds ? new Set(opts.appIds) : null;
       const cityFilter = opts.cities ? new Set(opts.cities) : null;
       const seenKeys = new Set<string>();
@@ -2796,15 +2911,8 @@ export class NetworkService implements RuntimeHost {
           if (cityFilter && !cityFilter.has(city)) continue;
           const rt = this.runtimeFor(appId, city);
           if (!rt) continue;
-          const [memberRow] = await rt.scoped(tx => tx<{ name: string | null; age: number | null; home_area: string | null }[]>`
-            select m.name, coalesce(a.age, m.age) as age, m.home_area
-            from network.members m
-            left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
-            where m.app_id = ${appId} and m.id = ${t.memberId} and m.account_status = 'active' and not m.opted_out
-            limit 1
-          `).catch(() => []);
-          if (!memberRow) continue;
-          const age = Number(memberRow.age ?? 0);
+          const [eligible] = await this.loadEligibleExternalMatchmakerMembers(rt, { city, memberIds: [t.memberId] });
+          if (!eligible) continue;
           const facetRows = await rt.scoped(tx => tx<{ tags: string[] | null }[]>`
             select tags from network.facets
             where app_id = ${appId} and member_id = ${t.memberId} and status = 'confirmed'
@@ -2816,10 +2924,10 @@ export class NetworkService implements RuntimeHost {
             ticketId: t.id,
             appId,
             city,
-            memberId: t.memberId as MemberId,
-            memberFirstName: memberRow.name ?? undefined,
-            memberAge: age,
-            neighborhood: memberRow.home_area ?? undefined,
+            memberId: eligible.id,
+            memberFirstName: eligible.name ?? undefined,
+            memberAge: eligible.age,
+            neighborhood: eligible.homeArea ?? undefined,
             interests: tags,
             initialState: t.state,
             assignedPersonaId: t.assignedPersonaId,
@@ -2832,19 +2940,9 @@ export class NetworkService implements RuntimeHost {
         if (!isCity(rt.city)) continue;
         const city = rt.city as City;
         if (cityFilter && !cityFilter.has(city)) continue;
-        const rows = await rt.scoped(tx => tx<{ id: string; name: string | null; age: number | null; home_area: string | null }[]>`
-          select m.id, m.name, coalesce(a.age, m.age) as age, m.home_area
-          from network.members m
-          left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
-          where m.app_id = ${rt.app.id}
-            and m.home_city = ${city}
-            and m.account_status = 'active'
-            and not m.opted_out
-          order by m.joined_at asc, m.id asc
-        `).catch(() => []);
-        const adultRows = rows.filter(r => canBeMatched(Number(r.age ?? 0)) && !isMinor(Number(r.age ?? 0)));
-        if (adultRows.length === 0 || adultRows.length >= externalDefaultMinInNetwork) continue;
-        for (const r of adultRows) {
+        const eligibleAdults = await this.loadEligibleExternalMatchmakerMembers(rt, { city });
+        if (eligibleAdults.length === 0 || eligibleAdults.length >= externalDefaultMinInNetwork) continue;
+        for (const r of eligibleAdults) {
           const key = `${rt.app.id}:${r.id}`;
           if (seenKeys.has(key)) continue;
           seenKeys.add(key);
@@ -2857,10 +2955,10 @@ export class NetworkService implements RuntimeHost {
           requests.push({
             appId: rt.app.id,
             city,
-            memberId: r.id as MemberId,
+            memberId: r.id,
             memberFirstName: r.name ?? undefined,
-            memberAge: Number(r.age ?? 0),
-            neighborhood: r.home_area ?? undefined,
+            memberAge: r.age,
+            neighborhood: r.homeArea ?? undefined,
             interests: tags,
           });
         }

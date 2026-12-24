@@ -3736,6 +3736,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     return pendingReportHold(this.reports, id, reporterId => this.trust.level(reporterId) === "hold");
   }
 
+  externalMatchmakerBlocked(id: MemberId): boolean {
+    const m = this.members.get(id);
+    if (m && (m.account || m.optedOut || m.minor || m.minorSignal || m.state === "paused" || m.onlyWhenAsked)) return true;
+    return !this.trust.ok(id) || this.reportHeld(id);
+  }
+
   reportRestrictionsForLeave(id: MemberId, ordinaryLeave: boolean): string[] {
     const member = this.members.get(id);
     const reportedMinor = member?.minorSignal === true && member.minorReported === true;
