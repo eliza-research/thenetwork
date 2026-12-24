@@ -245,7 +245,16 @@ const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
+const GIG_RATE_AMOUNT = String.raw`(?:\$\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\$?\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?|\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?\s+(?:dollars?|bucks?)(?:\s+(?:(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?)`;
+const GIG_RATE_AMOUNT_USD = String.raw`(?:usd\s*\$?\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\$?\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?|\d+(?:[.,]+\d+)*(?:k(?![a-z]))?\s+usd(?:\s+(?:(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?)`;
+const GIG_REFUSED_RATE = new RegExp(
+  String.raw`\b(?:not|no|never|without|instead of|rather than)\s+(?:at\s+)?${GIG_RATE_AMOUNT}\b`
+  + String.raw`|(?<![\w$])(?:${GIG_RATE_AMOUNT}|${GIG_RATE_AMOUNT_USD})\s*,?\s*(?:(?:is not|isn't)(?:\s+\w+ly)?\s+(?:an option|possible|available|offered)|is unavailable|is off the table|(?:won't|will not|doesn't|does not|can't|cannot)\s+work)\b`,
+  "gi",
+);
+
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+  text = text.replace(GIG_REFUSED_RATE, " ");
   const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
   if (usd) {
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
