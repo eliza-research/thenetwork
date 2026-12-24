@@ -71,8 +71,10 @@ const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}/conne
 
 type TerminalNotice = "acceptance" | "booking";
 
-const bookedNear = (starts: number[] | null, at: number): boolean =>
-  Array.isArray(starts) && starts.some(start => Math.abs(start - at) < BOOKING_GAP);
+// Whole-session check, matching ConsentNetwork.bookedNear: a booking inside the slot or at its
+// end clashes even when it is BOOKING_GAP or more after the slot starts.
+const bookedNear = (starts: number[] | null, at: number, end = at): boolean =>
+  Array.isArray(starts) && starts.some(start => start > at - BOOKING_GAP && start < Math.max(at, end) + BOOKING_GAP);
 
 async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "reschedule_changed" };
@@ -722,8 +724,8 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
   const allowed = friendshipPlanOfferedWindows(reviewed, picks, slot => slot.start > now
     && plans.planWindowMatchesStated(current.stated ?? undefined, slot, now)
     && plans.planWindowMatchesStated(current.peer_stated ?? undefined, slot, now)
-    && !bookedNear(current.recipient_booked_starts, slot.start)
-    && !bookedNear(current.peer_booked_starts, slot.start)
+    && !bookedNear(current.recipient_booked_starts, slot.start, slot.end)
+    && !bookedNear(current.peer_booked_starts, slot.start, slot.end)
     && slotPresent(slot));
   const currentOptions = friendshipPlanTimeOptions(reviewed, allowed, tzForCity(city));
   let reviewedIndex = -1;

@@ -113,6 +113,32 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect((w.net as unknown as { bookedNear(id: string, t: number): boolean }).bookedNear("a", fakeWork.meetingAt)).toBe(false);
   });
 
+  test("bookedNear checks the whole session window, not only its start", () => {
+    const net = new ConsentNetwork({ app: "ntwrk", city: "nyc", probes: false });
+    const start = WED_14_NYC + 24 * HOUR;
+    net.opps.set("opp-booked", {
+      id: "opp-booked",
+      participants: ["a", "b"],
+      status: new Map([["a", "yes"], ["b", "yes"]]),
+      stage: "scheduled",
+      meetingAt: start + 4 * HOUR,
+    } as never);
+    const bookedNear = (net as unknown as {
+      bookedNear(id: string, t: number, exceptOpp?: string, end?: number): boolean;
+    }).bookedNear.bind(net);
+    // A 4-hour session ending exactly when the booked meeting starts clashes, even though
+    // the meeting is exactly BOOKING_GAP after the session start.
+    expect(bookedNear("a", start, undefined, start + 4 * HOUR)).toBe(true);
+    // So does a longer session that contains the booked meeting.
+    expect(bookedNear("a", start, undefined, start + 8 * HOUR)).toBe(true);
+    // Boundaries are preserved: exactly BOOKING_GAP after the session end is allowed,
+    // and a point check exactly BOOKING_GAP from the booking is still allowed.
+    expect(bookedNear("a", start - 6 * HOUR, undefined, start)).toBe(false);
+    expect(bookedNear("a", start)).toBe(false);
+    // The booked opportunity itself is still excluded.
+    expect(bookedNear("a", start, "opp-booked", start + 8 * HOUR)).toBe(false);
+  });
+
   test("venue swap preserves meetup state, increments scheduleRevision, sets peer.awaiting, and invokes onVenueRejection", async () => {
     const rejections: Array<{ venueId: string; memberId: string; reason: string; rejectedAt: number }> = [];
     const w = new Mini([], {

@@ -2731,7 +2731,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return roster.every(id => {
       const member = this.members.get(id);
       if (!member || !this.checkRecipient(id, "scheduling", { about: [...roster], reply: false, opp: o }).ok
-        || this.bookedNear(id, start, o.id)) return false;
+        || this.bookedNear(id, start, o.id, slot.end)) return false;
       const availability = this.evidence(member, now, o.id);
       return plans.planWindowMatchesStated(member.stated, slot, now)
         && attention.availabilityProb(availability, slot, now) > 0;
@@ -6026,7 +6026,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return h >= 7 && h < 19;
     };
     const present = (slot: attention.TimeSlot) => o.participants.every(memberId => this.inNyc(memberId, slot.start, slot.end));
-    const notDoubleBooked = (slot: attention.TimeSlot) => o.participants.every(memberId => !this.bookedNear(memberId, slot.start, o.id));
+    const notDoubleBooked = (slot: attention.TimeSlot) => o.participants.every(memberId => !this.bookedNear(memberId, slot.start, o.id, slot.end));
     const calendarAllows = (slot: attention.TimeSlot) =>
       evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
       && notDoubleBooked(slot)
@@ -7071,7 +7071,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const offered = Object.values(o.offered ?? {}).flat();
     const slotFor = (start: number) => offered.find(slot => slot.start === start) ?? { start, end: start + DEFAULT_ATTENTION.availability.slotHours * HOUR };
     const calendarAllows = (slot: attention.TimeSlot) => evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
-      && o.participants.every(id => !this.bookedNear(id, slot.start, o.id))
+      && o.participants.every(id => !this.bookedNear(id, slot.start, o.id, slot.end))
       && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
       && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs })
       && o.participants.every(id => plans.planWindowMatchesStated(this.member(id).stated, slot, now));
@@ -8129,11 +8129,16 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { ...this.evidence(m, now, undefined, opps), ...(m.stated && m.stated.until > now ? { stated: m.stated } : {}) };
   }
 
-  /** Is the member booked into a meeting within 4 hours of `t` (other than `exceptOpp`)? */
-  private bookedNear(id: MemberId, t: number, exceptOpp?: string): boolean {
+  /**
+   * Is the member booked into a meeting within 4 hours of the session `[t, end]` (other than
+   * `exceptOpp`)? The whole session counts, not just its start: a booked meeting inside a long
+   * session, or at its end, is a clash even when it is 4+ hours after the session starts.
+   * A point check (`end` omitted) keeps the original start-only rule and its exact-gap boundary.
+   */
+  private bookedNear(id: MemberId, t: number, exceptOpp?: string, end = t): boolean {
     for (const o of this.opps.values()) {
       if (o.id === exceptOpp || this.isNonVideoWorkIntro(o) || o.stage !== "scheduled" || o.meetingAt === undefined || o.status.get(id) !== "yes") continue;
-      if (Math.abs(o.meetingAt - t) < BOOKING_GAP) return true;
+      if (o.meetingAt > t - BOOKING_GAP && o.meetingAt < Math.max(t, end) + BOOKING_GAP) return true;
     }
     return false;
   }
@@ -8532,7 +8537,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const made: plans.Plan[] = pack && isFriendshipDomain(pack.id) ? this.friendshipWeekPlans(now, evidence) : plans.planProposals(this.planWorld(now, true), {
       now, city, tz, evidence, venues: cityPlanVenues, exclude, carry: this.planCarry, lastPlannedAt: this.lastPlannedAt,
       hints: new Map([...this.members.values()].filter(m => m.hints?.length && m.stated && m.stated.until > now).map(m => [m.id, m.hints!] as [MemberId, string[]])),
-      busyAt: (id, slot) => this.bookedNear(id, slot.start),
+      busyAt: (id, slot) => this.bookedNear(id, slot.start, undefined, slot.end),
       travelMinutes: (id, destination) => {
         const memberArea = this.members.get(id)?.area;
         const home = memberArea ? findCityNeighborhood(memberArea, city)?.neighborhood : undefined;
@@ -8594,7 +8599,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const item = this.opps.get(oppId);
     return !!venue && slot.start >= now + PARTNER_LEAD && duration > 0 && (!item || this.teenSlotAllowed(item, slot, venue.id))
       && plans.venueOpenForSlot(venue, slot, duration, this.cityTz())
-      && roster.every(id => this.inNyc(id, slot.start, slot.end) && !this.bookedNear(id, slot.start, oppId)
+      && roster.every(id => this.inNyc(id, slot.start, slot.end) && !this.bookedNear(id, slot.start, oppId, slot.end)
         && plans.planWindowMatchesStated(this.member(id).stated, slot, now))
       && this.calendarAllows(roster, slot, now);
   }
@@ -8678,7 +8683,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (duration <= 0 || !plans.venueOpenForSlot(venue, slot, duration, this.cityTz())) return false;
     return roster.every(id => {
       const evidence = this.planEvidence(this.member(id), now);
-      return this.inNyc(id, slot.start, slot.end) && !this.bookedNear(id, slot.start)
+      return this.inNyc(id, slot.start, slot.end) && !this.bookedNear(id, slot.start, undefined, slot.end)
         && plans.hasWindow(evidence, slot, now, this.pcfg) > 0;
     });
   }
@@ -9083,7 +9088,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Yes-sayers left out here were told "I'll tell you once enough people are in": they hear that it did not come together (never why).
     const left: MemberId[] = [];
     let keep = going.filter(id => {
-      if (!this.bookedNear(id, plan.window.start, o.id) && this.calendarAllows([id], plan.window, now)) return true;
+      if (!this.bookedNear(id, plan.window.start, o.id, plan.window.end) && this.calendarAllows([id], plan.window, now)) return true;
       o.status.set(id, "unavailable"); this.plansCounters.planConflictsDropped++;
       this.ctx.log("plan_conflict", { oppId: o.id, memberId: id });
       left.push(id);
@@ -9215,7 +9220,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (this.publicEventRefusal(o)) { o.status.set(id, "unavailable"); return; }
     const going = o.participants.filter(p => o.status.get(p) === "yes");
     const now = this.now();
-    if (this.bookedNear(id, plan.window.start, o.id) || !this.calendarAllows([id], plan.window, now)
+    if (this.bookedNear(id, plan.window.start, o.id, plan.window.end) || !this.calendarAllows([id], plan.window, now)
       || !this.checkRecipient(id, "reveal", { about: [...going, id], reply: false, opp: o }).ok
       || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true, [], o), id, going, o))) {
       o.status.set(id, "unavailable");
@@ -9461,7 +9466,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private crewWindowAvailable(member: MemberState, slot: attention.TimeSlot, now: number): boolean {
     const statedAllows = plans.planWindowMatchesStated(member.stated, slot, now);
     // spec/crewOffer.md, "A new recurring session needs a currently usable time"
-    return crewMemberWindowAvailable(this.inNyc(member.id, slot.start, slot.end), !this.bookedNear(member.id, slot.start), statedAllows);
+    return crewMemberWindowAvailable(this.inNyc(member.id, slot.start, slot.end), !this.bookedNear(member.id, slot.start, undefined, slot.end), statedAllows);
   }
 
   /**
