@@ -18,12 +18,13 @@ import { pairKey, type World } from "./world.ts";
 
 export interface Selected { s: Scored; exploration: boolean; rank: number; probability: number; value?: number }
 
-export interface SelectionResult { selected: Selected[]; budgetSkips: number }
+export interface SelectionResult { selected: Selected[]; budgetSkips: number; refusedMembers?: MemberId[]; refusedValues?: Record<MemberId, number> }
 
 export interface SelectOptions {
   exclude?: ReadonlySet<MemberId>;
   extraProactive?: ReadonlyMap<MemberId, number>;
   reuseEquilibrium?: boolean;
+  refused?: ReadonlyMap<MemberId, number>;
 }
 
 export const ASK_QUESTIONS: Record<AskReason, string> = NETWORK_ASK_QUESTIONS;
@@ -619,6 +620,7 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
 
   advance({ type: "beginGreedy" });
   const refused = new Set<MemberId>();
+  const refusedValues: Record<MemberId, number> = Object.create(null);
   const runLoadPen = cfg.selection.runLoadPenalty;
   const runLoadPenaltyPm = (x: Scored, u: Use): number => {
     if (!(runLoadPen > 0)) return 0;
@@ -636,6 +638,7 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
       if (!shell.timeFree(use, x) || !shell.packAllows(use, x)) continue;
       advance({ type: "refuseSelection", choice, value, blockedMember: blocked });
       refused.add(blocked.id);
+      refusedValues[blocked.id] ??= value;
     }
   } else {
     type HeapItem = { x: Scored; base: number; value: number };
@@ -696,12 +699,13 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
       if (!shell.timeFree(use, x) || !shell.packAllows(use, x)) continue;
       advance({ type: "refuseSelection", choice, value: cur, blockedMember: blocked });
       refused.add(blocked.id);
+      refusedValues[blocked.id] ??= cur;
     }
   }
   advance({ type: "completeRun" });
   let budgetSkips = 0;
   for (const { x } of greedy) if (!use.keys.has(x.c.key)) budgetSkips++;
-  return { selected, budgetSkips };
+  return { selected, budgetSkips, refusedMembers: [...refused], refusedValues };
 }
 
 export function lorenz(xs: number[], pointsInput = 10): number[] {
@@ -778,6 +782,7 @@ export function blockingPairs(w: World, selected: readonly Selected[], scored: r
       penalty = Math.round((runLoadPen * 1000 * load) / Math.max(1, x.c.participants.length));
     }
     const value = (mkt.values.get(x) ?? valueOf(x)) - penalty;
+    if (opts.refused && x.c.participants.some(id => (opts.refused!.get(id) ?? -Infinity) >= value)) continue;
     if (choice.members.every(m => !shell.full(use, m) || (lowest.get(m.id) ?? Infinity) < value)) n++;
   }
   return n;
