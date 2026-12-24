@@ -61,13 +61,17 @@ export function usePhotosMinePage(): PhotosMineController {
   const current = useRef(start);
   const token = useRef("");
   const urls = useRef<string[]>([]);
+  const mounted = useRef(true);
+  const generation = useRef(0);
 
   const [actions] = useState(() => {
     const commit = (next: PhotosMineData) => {
+      if (!mounted.current) return;
       current.current = next;
       setData(next);
     };
     const send = (event: Event, fields: Partial<PhotosMineData> = {}): PhotoHoldingsPage | undefined => {
+      if (!mounted.current) return undefined;
       const before = current.current;
       if (!enabled(before.page, event)) return undefined;
       const page = step(before.page, event);
@@ -80,14 +84,19 @@ export function usePhotosMinePage(): PhotosMineController {
     };
     const forgetIfClosed = (page: PhotoHoldingsPage | undefined) => {
       if (!page || page.linkHeld) return;
+      generation.current += 1;
       token.current = "";
       release();
       commit({ ...current.current, photos: [], marks: {}, images: {} });
     };
-    const loadImages = async (photos: readonly HoldingPhoto[]) => {
+    const loadImages = async (photos: readonly HoldingPhoto[], gen: number, link: string) => {
       for (const photo of photos) {
-        if (!current.current.page.linkHeld) return;
-        const result = await holdingImage(token.current, photo.n);
+        if (!mounted.current || generation.current !== gen || token.current !== link || !current.current.page.linkHeld) return;
+        const result = await holdingImage(link, photo.n);
+        if (!mounted.current || generation.current !== gen || token.current !== link) {
+          if (result.url) URL.revokeObjectURL(result.url);
+          return;
+        }
         if (result.url) urls.current.push(result.url);
         const image: HoldingImage = result.url ? { tile: photoTileFor(result.kind), url: result.url } : { tile: photoTileFor(result.kind) };
         const after = send({ type: "answerImage", imageAnswer: result.kind }, { images: { ...current.current.images, [photo.n]: image } });
@@ -95,10 +104,15 @@ export function usePhotosMinePage(): PhotosMineController {
       }
     };
     const read = async () => {
-      const result = await openHoldings(token.current);
+      const link = token.current;
+      if (link === "") return;
+      const gen = ++generation.current;
+      const result = await openHoldings(link);
+      if (!mounted.current || generation.current !== gen || token.current !== link) return;
+      release();
       const after = send({ type: "answerOpen", opened: result.answer }, { photos: result.photos, marks: marksOf(result.photos), images: loadingImages(result.photos) });
       forgetIfClosed(after);
-      if (after?.screen === "HoldingsList") await loadImages(current.current.photos);
+      if (after?.screen === "HoldingsList") await loadImages(current.current.photos, gen, link);
     };
     return {
       open: async () => {
@@ -114,26 +128,44 @@ export function usePhotosMinePage(): PhotosMineController {
       },
       onTakeBack: async (key: ShareKey) => {
         const before = current.current;
+        if (!Object.hasOwn(before.marks, key)) return;
         const mark = before.marks[key];
         if (mark === undefined || !grantOffersTakeBack(before.page, mark)) return;
+        const link = token.current;
+        if (link === "") return;
         const next = send({ type: "takeBack" }, { marks: { ...before.marks, [key]: "GrantTakingBack" } });
         if (!next || !canAnswerTakeBack(next)) return;
-        const kind = await takeBackShare(token.current, key);
+        const kind = await takeBackShare(link, key);
+        if (!mounted.current || token.current !== link) return;
         const after = send({ type: "answerTakeBack", takeBackAnswer: kind }, { marks: { ...current.current.marks, [key]: grantMarkAfter(kind) } });
         forgetIfClosed(after);
         const reopened = send({ type: "reopenAfterTakeBack" });
         if (!reopened || !canAnswerOpen(reopened)) return;
+        generation.current += 1;
         release();
         commit({ ...current.current, photos: [], marks: {}, images: {} });
         await read();
       },
-      release,
+      cleanup: () => {
+        mounted.current = false;
+        generation.current += 1;
+        token.current = "";
+        release();
+      },
     };
   });
 
   useEffect(() => {
-    void actions.open();
-    return actions.release;
+    mounted.current = true;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || !mounted.current) return;
+      void actions.open();
+    });
+    return () => {
+      active = false;
+      actions.cleanup();
+    };
   }, [actions]);
 
   return {
