@@ -8,7 +8,7 @@
 // The OpenAI plugin leaves out slop.date: OpenAI requires plugins that suit people aged 13-17
 // (developers.openai.com/plugins/plugin-guidelines). Its copy of the hub skill is cut down to the
 // other apps, and the build fails if slop.date or a dating word is left anywhere in packages/openai-plugin.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
 import { dirname, join, relative } from "node:path";
 import { type Plugin, appOpenAiEndpointPath, endpointHost, endpointPath, openAiManifestApp, pluginEndpoint, pluginListsSkill, skillFor } from "../../packages/core/src/generated/agentEntry.ts";
@@ -69,10 +69,13 @@ export const OPENAI_EXCLUDED = /slop|\blove\b|dating|\bdates?\b|romantic|romance
 export function openAiExcludedFiles(root = join(ROOT, "openai-plugin")): string[] {
   const excluded: string[] = [];
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
+    const rel = relative(root, path);
+    if (OPENAI_EXCLUDED.test(rel)) { excluded.push(rel); continue; }
+    const isFile = entry.isFile() || (entry.isSymbolicLink() && statSync(path, { throwIfNoEntry: false })?.isFile());
+    if (!isFile) continue;
     const content = readFileSync(path);
-    if (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8"))) excluded.push(relative(root, path));
+    if (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8"))) excluded.push(rel);
   }
   return excluded.sort();
 }
