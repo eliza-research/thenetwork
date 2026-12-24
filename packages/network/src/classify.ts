@@ -1581,6 +1581,267 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Cherokee (Tsalagi Gawonihisdi, the
+// Iroquoian language of the Cherokee
+// people) counterpart feedback, read
+// from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "osda udohiyu", "agehya
+// gawoniha osda", "tla asiyvwi",
+// "utlvgi", "igalugi" and "tla
+// yigalugi ana" land in the same
+// positive / negative / again /
+// decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Forms are
+// checked against Feeling, Cherokee-
+// English Dictionary (1975, ed.
+// Pulte) and its Outline of Cherokee
+// Grammar, and the Cherokee-English
+// Dictionary Online Database
+// (cherokeedictionary.net): osda
+// good/well, udohiyu very
+// (postposed: osda udohiyu, very
+// good; uyoi udohiyu, very bad),
+// aliheligi happy, uwoduhi
+// beautiful/pretty, gagoga he/she is
+// lying, utlvgi sick, udilega hot,
+// usdi little/small, agehya woman,
+// asiyvwi person, etsi mother, edoda
+// father, gawoniha he/she speaks,
+// gawonihisdi speech/language,
+// alisdayvdi food, nvda sun/moon,
+// atsilvsgi flower, galitsode house,
+// sunalei morning (osda sunalei,
+// good morning), osiyo hello, tla
+// no/not, vtla no, vv yes, galugi
+// he/she is coming, agwaduliha I
+// want it, uduliha he/she wants it,
+// wado thanks, donadagohvi until we
+// meet again (goodbye), asehno but.
+// Grammar is Cherokee's own and
+// differs from Hawaiian maika'i loa
+// / 'a'ole and Cacaopera yala bacaca
+// / waka: the intensifier "udohiyu"
+// follows the adjective ("osda
+// udohiyu", "agehya uwoduhi
+// udohiyu"), the adjective follows
+// the noun in person praise ("agehya
+// osda", "agehya aliheligi",
+// distinct from "agehya uwoduhi"),
+// feeling well is "osda aliheligi"
+// and shared gladness "osda uwoduhi"
+// (good and beautiful), sickness is
+// "utlvgi", negation is "tla" with
+// the negative prefix yi-/y- on the
+// verb ("tla osda yigi", it is not
+// good; "tla yuduliha", he/she does
+// not want it; "tla asiyvwi", no
+// person), the hedge is "tla
+// yigoliga" (I don't understand),
+// refusal is "tla yuduliha", and a
+// repeat is the iterative prefix i-
+// ("again") on the verb with the
+// name after it, so a repeat is
+// "igalugi ana" (Ana is coming
+// again) or "igawoniha ana" (Ana
+// speaks again) and a decline puts
+// "tla" with the negative prefix
+// before the iterative verb: "tla
+// yigalugi ana" / "tla yigawoniha
+// ana", goodbye is "donadagohvi"
+// (until we meet again -- guarded
+// first, so it is a goodbye, not a
+// repeat cue), "wado donadagohvi"
+// thanks and goodbye, and the clause
+// linker is "asehno" (but), so a
+// captured name is one or two full
+// Unicode tokens, matched literally
+// and only that name: "jose" is
+// never read as "gagoga" (lying),
+// declining "robin" never declines
+// "rob", and an internal hyphen is
+// part of the name, so declining
+// "alpha-beta" never declines "beta"
+// (or "alpha") alone. Guards run
+// first: goodbye ("donadagohvi" is
+// goodbye, not a repeat; "wado
+// donadagohvi" is thanks and
+// goodbye), a hedge ("tla yigoliga,
+// igalugi", I don't understand) and
+// a negated negative ("tla yutlvgi",
+// "agehya tla yigagoga") stay
+// unread, matching the English
+// readers; a hedge prefix before a
+// meet-again cue never sets again,
+// the hedge consumes its repeat cue
+// for a named counterpart exactly as
+// for an unnamed one, never swallows
+// a negated decline, and stops at a
+// clause boundary, so "tla yigoliga,
+// asehno igalugi" still reads as a
+// yes. A negated meet-again, with
+// any refusal frame ("tla yigalugi",
+// "tla yigawoniha agehya", "tla
+// yuduliha"), is a decline, never an
+// again, and is matched before the
+// generic fallback, so praise plus
+// refusal still declines and
+// declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: the language as subject
+// with a feedback adjective
+// ("gawonihisdi osda" / "gawonihisdi
+// tla osda yigi", "alisdayvdi osda")
+// is not counterpart sentiment, and
+// neither are food ("alisdayvdi"),
+// the moon ("nvda"), a flower
+// ("atsilvsgi"), a house
+// ("galitsode", "agehya alisdayvdi
+// galitsode") or its people, the
+// morning greeting ("osda sunalei"),
+// and the language or a parent ("tla
+// yigalugi etsi", kin "etsi" mother
+// and "edoda" father, or the
+// affirmative "igalugi etsi") never
+// flips the counterpart on file.
+// Chemistry praise ("osda uwoduhi",
+// glad together) rewrites to "really
+// enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Cherokee
+// marker is left untouched. Word
+// boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const CHE_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:cherokee|tsalagi|wado donadagohvi|donadagohvi|osda uwoduhi|osda aliheligi|igalugi|igawoniha|aliheligi|sunalei|osiyo|atsilvsgi|udohiyu|osda|gawonihisdi|alisdayvdi|nvda|utlvgi|asiyvwi|yigoliga|agehya|galitsode|udilega|gagoga|usdi|yuduliha|tla|uwoduhi|asehno|wado|vv|vtla|etsi|edoda)(?![\p{L}\p{M}])/u;
+const CHE_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const CHE_NAME_STOP = String.raw`(?:etsi|edoda|gawonihisdi|alisdayvdi|nvda|atsilvsgi|donadagohvi|asehno|igalugi|igawoniha|osda|agehya|udohiyu|gagoga|aliheligi|uwoduhi|yigoliga|utlvgi|yuduliha|asiyvwi|galitsode|udilega|usdi|osiyo|sunalei|wado|tla|vv|vtla|galugi|gawoniha)`;
+const CHE_NAME = String.raw`(?<name>(?!${CHE_NAME_STOP}(?![\p{L}\p{M}]))${CHE_WORD}(?: (?!${CHE_NAME_STOP}(?![\p{L}\p{M}]))${CHE_WORD})?)`;
+const CHE_GUARDED_NAME = String.raw`(?:(?!${CHE_NAME_STOP}(?![\p{L}\p{M}]))${CHE_WORD}(?: (?!${CHE_NAME_STOP}(?![\p{L}\p{M}]))${CHE_WORD})?)`;
+const CHE_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])tla yigalugi ${CHE_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CHE_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])tla yigawoniha ${CHE_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CHE_REPEAT_CUE = String.raw`(?:igawoniha ${CHE_GUARDED_NAME}|igalugi ${CHE_GUARDED_NAME}|igawoniha agehya|igalugi|igawoniha)`;
+const CHE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "donadagohvi"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])wado donadagohvi(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])donadagohvi(?![\p{L}\p{M}])/gu, "thanks"],
+  // The morning greeting is not praise.
+  [/(?<![\p{L}\p{M}])osda sunalei(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("asehno") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])tla yigoliga,? ${CHE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CHE_REPEAT_CUE},? asehno tla yigoliga(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])tla yigalugi (?:etsi|edoda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])igalugi (?:etsi|edoda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tla yigawoniha (?:etsi|edoda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])igawoniha (?:etsi|edoda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tla yigalugi gawonihisdi|igalugi gawonihisdi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tla yigawoniha atsilvsgi|igawoniha atsilvsgi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])agehya gawoniha uyoi(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])agehya gawoniha (?:osda udohiyu|osda)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("gawonihisdi osda" / "gawonihisdi tla osda yigi
+  //", "alisdayvdi osda"), food, the moon,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(gawonihisdi|atsilvsgi|alisdayvdi|nvda|galitsode) (?:osda udohiyu|tla osda yigi|osda|aliheligi|utlvgi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])agehya alisdayvdi galitsode (?:osda udohiyu|tla osda yigi|osda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])osda (?:alisdayvdi|gawonihisdi|nvda|atsilvsgi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tla osda yigi (?:alisdayvdi|gawonihisdi|nvda|atsilvsgi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])tla yutlvgi(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])agehya tla yigagoga(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [CHE_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [CHE_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:tla yigalugi agehya|tla yigalugi)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:tla yigawoniha agehya|tla yigawoniha)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tla yigalugi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tla yigawoniha(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tla yuduliha(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])tla asiyvwi(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])usdi asiyvwi(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])tla osda uwoduhi(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])agehya tla osda yigi(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])agehya gagoga(?: udohiyu)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:tla osda aliheligi|tla osda yigi)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])tla yaliheligi(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning sun
+  // ("sunalei") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:utlvgi udohiyu|utlvgi)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:utlvgi udohiyu|utlvgi)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:udilega udohiyu|udilega)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])usdi osda(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])osda uwoduhi(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:osda udohiyu aliheligi|osda aliheligi)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:agehya osda udohiyu|agehya osda)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:agehya aliheligi udohiyu|agehya aliheligi)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:osda udohiyu|osda)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:agehya uwoduhi udohiyu|agehya uwoduhi)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CHE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function cherokeeFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!CHE_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(CHE_NAMED_DECLINE_SEE, keep);
+    out = out.replace(CHE_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of CHE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1857,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = cherokeeFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1910,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = cherokeeFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
