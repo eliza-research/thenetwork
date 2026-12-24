@@ -171,11 +171,28 @@ export function filterExcludedEmployers(
 ): ExternalRecommendation[] {
   const needles = (excludedEmployers ?? [])
     .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.length >= 2);
+    .filter((e) => e.length >= 2)
+    // Whole-name match: excluding "Meta" must not drop "metadata"/"metal" roles,
+    // and "Block" must not drop "blockchain" roles.
+    .map((e) => new RegExp(`(?<![\\p{L}\\p{N}])${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u"));
   if (needles.length === 0) return [...items];
   return items.filter((item) => {
-    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${item.url}`.toLowerCase();
-    return !needles.some((needle) => haystack.includes(needle));
+    // Keep the hostname so an employer identified only by its domain or
+    // tenant subdomain (careers.meta.com, meta.wd5.myworkdayjobs.com) still
+    // matches; omit it only for shared multi-tenant ATS hosts, where the
+    // host names the platform and the employer is the path slug.
+    const SHARED_ATS_HOSTS = new Set([
+      "boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io",
+      "jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com",
+    ]);
+    let urlText = item.url;
+    try {
+      const parsed = new URL(item.url);
+      const host = SHARED_ATS_HOSTS.has(parsed.hostname.toLowerCase()) ? "" : parsed.hostname;
+      urlText = `${host}${parsed.pathname}`;
+    } catch { /* keep the raw url */ }
+    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlText}`.toLowerCase();
+    return !needles.some((needle) => needle.test(haystack));
   });
 }
 

@@ -904,6 +904,34 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(filterExcludedEmployers([], ["Acme"])).toEqual([]);
   });
 
+  test("excluded employers match whole names, not substrings or ATS hosts", () => {
+    const job = (title: string, summary: string, venue: string, url: string) => ({
+      id: title, provider: "public_ats" as const, kind: "ExtJobOrGig" as const, domain: "business" as const,
+      city: "nyc" as const, title, summary, url, venue, audienceCeiling: "AudienceAdult18" as const,
+      vettedAllAges: false, tags: [], attribution: "test", simHashHex: "0", fetchedAt: START_MS, expiresAt: START_MS,
+    });
+    const kept = (item: ReturnType<typeof job>, excluded: string[]) => filterExcludedEmployers([item], excluded).length;
+    // A name inside a longer word is not that employer.
+    expect(kept(job("Data Engineer", "Build metadata pipelines", "FreshCo", "https://jobs.lever.co/freshco/1"), ["Meta"])).toBe(1);
+    expect(kept(job("Metal Fabrication Lead", "Shop role", "FreshCo", "https://example.com/j/2"), ["Meta"])).toBe(1);
+    expect(kept(job("Blockchain Engineer", "Smart contracts", "FreshCo", "https://example.com/j/3"), ["Block"])).toBe(1);
+    expect(kept(job("Trader", "Notional value reporting", "FreshCo", "https://example.com/j/4"), ["Notion"])).toBe(1);
+    expect(kept(job("Ops Lead", "Rampant growth team", "FreshCo", "https://example.com/j/5"), ["Ramp"])).toBe(1);
+    // The ATS host is not the employer; the board slug in the path still is.
+    expect(kept(job("Engineer", "Build things", "FreshCo", "https://jobs.lever.co/freshco/6"), ["Lever"])).toBe(1);
+    expect(kept(job("Engineer", "Build things", "FreshCo", "https://jobs.ashbyhq.com/freshco/7"), ["Ashby"])).toBe(1);
+    expect(kept(job("Engineer", "Build things", "", "https://jobs.lever.co/meta/8"), ["Meta"])).toBe(0);
+    // Whole-name matches still exclude.
+    expect(kept(job("Engineer", "Build things", "Meta", "https://example.com/j/9"), ["Meta"])).toBe(0);
+    expect(kept(job("Engineer", "Build things", "Acme Secret Corp", "https://example.com/j/10"), ["Acme Secret Corp"])).toBe(0);
+    // Employer identified only by domain / tenant subdomain still excludes,
+    // while a longer domain label containing the name does not.
+    expect(kept(job("Engineer", "Build things", "", "https://careers.meta.com/jobs/11"), ["Meta"])).toBe(0);
+    expect(kept(job("Engineer", "Build things", "", "https://meta.wd5.myworkdayjobs.com/job/12"), ["Meta"])).toBe(0);
+    expect(kept(job("Engineer", "Build things", "FreshCo", "https://metadata.example.com/j/13"), ["Meta"])).toBe(1);
+    expect(kept(job("Engineer", "Build things", "FreshCo", "https://boards.greenhouse.io/freshco/14"), ["Greenhouse"])).toBe(1);
+  });
+
   test("solo concierge fallback lists only events in the member's city when the city term sits inside another place name", async () => {
     const clock = new SimClock(START_MS);
     const fetchMock: ExternalRecFetchFn = async (input) => {
