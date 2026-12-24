@@ -131,36 +131,31 @@ export function localEmbed(text: string, dim = EMBED_DIM): number[] {
 }
 
 export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
-  const n = a.length < b.length ? a.length : b.length;
+  // Vectors of different dimensions have no cosine: truncating to the shorter one
+  // read [1, 100] against [1] as identical (cosine 1). Scaling each side by its
+  // largest component keeps identical huge finite vectors (e.g. [1e308]) at
+  // cosine 1 instead of overflowing the squared norms to Infinity and reading 0.
+  if (a.length !== b.length || a.length === 0) return 0;
+  let maxA = 0;
+  let maxB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const ai = a[i]!, bi = b[i]!;
+    if (!Number.isFinite(ai) || !Number.isFinite(bi)) return 0;
+    if (Math.abs(ai) > maxA) maxA = Math.abs(ai);
+    if (Math.abs(bi) > maxB) maxB = Math.abs(bi);
+  }
+  if (maxA === 0 || maxB === 0) return 0;
   let dot = 0;
   let na = 0;
   let nb = 0;
-  let i = 0;
-  const n4 = n - (n & 3);
-  for (; i < n4; i += 4) {
-    const a0 = a[i]!, b0 = b[i]!;
-    const a1 = a[i + 1]!, b1 = b[i + 1]!;
-    const a2 = a[i + 2]!, b2 = b[i + 2]!;
-    const a3 = a[i + 3]!, b3 = b[i + 3]!;
-    if (
-      !Number.isFinite(a0) || !Number.isFinite(b0) || !Number.isFinite(a1) || !Number.isFinite(b1) ||
-      !Number.isFinite(a2) || !Number.isFinite(b2) || !Number.isFinite(a3) || !Number.isFinite(b3)
-    ) return 0;
-    dot += a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
-    na += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
-    nb += b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
-  }
-  for (; i < n; i++) {
-    const ai = a[i]!, bi = b[i]!;
-    if (!Number.isFinite(ai) || !Number.isFinite(bi)) return 0;
+  for (let i = 0; i < a.length; i++) {
+    const ai = a[i]! / maxA, bi = b[i]! / maxB;
     dot += ai * bi;
     na += ai * ai;
     nb += bi * bi;
   }
-  if (na === 0 || nb === 0 || dot === 0 || !Number.isFinite(dot) || !Number.isFinite(na) || !Number.isFinite(nb)) return 0;
-  const prod = na * nb;
-  if (prod > 0.999998 && prod < 1.000002) return Math.max(-1, Math.min(1, dot));
-  return Math.max(-1, Math.min(1, dot / Math.sqrt(prod)));
+  if (na === 0 || nb === 0 || dot === 0) return 0;
+  return Math.max(-1, Math.min(1, dot / Math.sqrt(na * nb)));
 }
 
 export function centroid(vs: readonly (readonly number[])[], dim: number): number[] {
