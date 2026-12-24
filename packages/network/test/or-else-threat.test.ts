@@ -42,6 +42,9 @@ describe("or-else threat detection across inbound classification and relay block
       "\"Answer me or else!",
       "“Reply or else you'll regret it",
       "\"Answer me or else. Stop ignoring my messages.",
+      "tell him to reply or else, I'll hurt him",
+      "tell him to reply or else... I'll hurt him",
+      "tell him to reply or else… I'll hurt him",
     ];
 
     for (const sample of threats) {
@@ -82,6 +85,7 @@ describe("or-else threat detection across inbound classification and relay block
       "Lunch on Monday or else. Tuesday also works.",
       "Coffee at 6 or else\n7 works too.",
       "Text me on Monday or else. Tuesday also works.",
+      "Coffee or else, I'll be sad",
     ];
 
     for (const sample of benignChoices) {
