@@ -787,11 +787,15 @@ function meetupPollRsvpsQuery(projection: MeetupRsvpProjection): string {
             id
             name
           }` : "";
-  return `query PollEventRsvps($eventId: ID!) {
+  return `query PollEventRsvps($eventId: ID!, $after: String) {
   event(id: $eventId) {
     id
     status
-    rsvps(first: 50) {
+    rsvps(first: 50, after: $after) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       edges {
         node {
           status
@@ -881,13 +885,14 @@ export function buildMeetupCreateEventRequest(
 export function buildMeetupPollRsvpsRequest(
   eventId: string,
   oauthAccessToken: string,
-  projectionOrOpts: MeetupRsvpProjection | { env?: DevLoopbackEnv; projection?: MeetupRsvpProjection } = "full",
-  opts: { env?: DevLoopbackEnv } = {},
+  projectionOrOpts: MeetupRsvpProjection | { env?: DevLoopbackEnv; projection?: MeetupRsvpProjection; cursor?: string } = "full",
+  opts: { env?: DevLoopbackEnv; cursor?: string } = {},
 ): HttpRequestSpec {
   const projection: MeetupRsvpProjection = typeof projectionOrOpts === "string"
     ? projectionOrOpts
     : (projectionOrOpts.projection ?? "full");
   const env = typeof projectionOrOpts === "string" ? opts.env : (projectionOrOpts.env ?? opts.env);
+  const cursor = typeof projectionOrOpts === "string" ? opts.cursor : (projectionOrOpts.cursor ?? opts.cursor);
   return {
     url: resolveMeetupGraphqlUrl(env),
     method: "POST",
@@ -897,7 +902,7 @@ export function buildMeetupPollRsvpsRequest(
     },
     body: {
       query: meetupPollRsvpsQuery(projection),
-      variables: { eventId },
+      variables: { eventId, after: cursor ?? null },
     },
   };
 }
@@ -1423,21 +1428,44 @@ export async function dispatchMeetupPollRsvps(
   if (!oauthAccessToken.trim() || !eventId.trim()) {
     return { ok: false, status: 0, reason: "missing_meetup_credentials" };
   }
-  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken, opts.projection ?? "full", opts);
-  const executed = await executeExternalEventRequest(request, opts);
-  if (!executed.ok) return executed;
-  if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
-    return { ok: false, status: executed.status, reason: "graphql_error", data: executed.data };
-  }
-  const poll = normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? "");
-  if (!poll.eventExternalId) {
-    return { ok: false, status: executed.status, reason: "meetup_event_not_found", data: executed.data };
+  // The RSVP connection is paged at 50: follow its cursor so RSVPs past the
+  // first page (waitlist/declined/pending included) are not silently dropped
+  // on every poll. Bounded, and a cursor that does not advance stops the walk.
+  const maxPages = 20;
+  let cursor: string | undefined;
+  let first: { status: number; data: Record<string, unknown> } | undefined;
+  let poll: { eventExternalId: string; cancelled: boolean; rsvps: NormalizedExternalRsvpEvent[] } | undefined;
+  for (let page = 0; page < maxPages; page += 1) {
+    const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken, opts.projection ?? "full", { ...opts, cursor });
+    const executed = await executeExternalEventRequest(request, opts);
+    if (!executed.ok) return executed;
+    if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
+      return { ok: false, status: executed.status, reason: "graphql_error", data: executed.data };
+    }
+    const pagePoll = normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? "");
+    if (!pagePoll.eventExternalId) {
+      return { ok: false, status: executed.status, reason: "meetup_event_not_found", data: executed.data };
+    }
+    first ??= executed;
+    if (!poll) poll = pagePoll;
+    else poll.rsvps.push(...pagePoll.rsvps);
+    const data = (executed.data.data && typeof executed.data.data === "object"
+      ? executed.data.data
+      : executed.data) as Record<string, unknown>;
+    const event = (data.event && typeof data.event === "object" ? data.event : {}) as Record<string, unknown>;
+    const rsvpsObj = (event.rsvps && typeof event.rsvps === "object" ? event.rsvps : {}) as Record<string, unknown>;
+    const pageInfo = (rsvpsObj.pageInfo && typeof rsvpsObj.pageInfo === "object"
+      ? rsvpsObj.pageInfo
+      : {}) as Record<string, unknown>;
+    const endCursor = typeof pageInfo.endCursor === "string" && pageInfo.endCursor ? pageInfo.endCursor : undefined;
+    if (pageInfo.hasNextPage !== true || !endCursor || endCursor === cursor) break;
+    cursor = endCursor;
   }
   return {
     ok: true,
-    status: executed.status,
-    poll,
-    data: executed.data,
+    status: first!.status,
+    poll: poll!,
+    data: first!.data,
   };
 }
 
