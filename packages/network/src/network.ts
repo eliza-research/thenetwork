@@ -8666,7 +8666,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const member = this.members.get(id);
       const record = world.get(id)?.m;
       return !!member && !!record && this.adultMember(id) && this.planSeatOk(member, exceptOpp) && record.homeCity === plan.city
-        && record.age >= Math.max(activity.ageMin, venue.ageMin) && record.prefs.categoriesOptIn.includes(plan.category)
+        && !this.venues.rejectedBy(id).includes(venue.id) && !this.venueRuntimeCtx.memberVenueHistory?.get(id)?.rejected.includes(venue.id) && record.age >= Math.max(activity.ageMin, venue.ageMin) && record.prefs.categoriesOptIn.includes(plan.category)
         && record.prefs.formats.includes("small_group") && plans.planMemberReason(world, id) === null
         && (plans.activityFit(world, id, this.pcfg, member.hints).get(plan.activityId) ?? 0) >= this.pcfg.minFit
         && this.planFriendSeatFits(world, id, roster.filter(peer => peer !== id));
