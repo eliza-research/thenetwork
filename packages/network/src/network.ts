@@ -7117,6 +7117,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (o.stage !== "scheduled" || o.status.get(m.id) !== "yes") return;
     const now = this.now();
     const acceptedAndTold = o.bookedAt?.[m.id] !== undefined && o.bookedTold?.includes(m.id) === true;
+    // Confirmation by silence happens when the 48-hour opt-out window expires (or the meeting
+    // starts), not when a later tick happens to record it: materialize a due silent confirmation
+    // before the drop, so a late cancellation after that deadline is not treated as an
+    // unconfirmed decline (and the capital ledger sees plan_confirmed before plan_cancelled).
+    const bookedAt = o.bookedAt?.[m.id];
+    if (!minorClose && acceptedAndTold && bookedAt !== undefined
+      && silentConfirmationDue(true, true, (o.confirmed ?? []).includes(m.id), now - bookedAt,
+        o.meetingAt !== undefined && now >= o.meetingAt)) this.confirmPlan(o, m.id, false);
     if (!minorClose && o.bookedTold?.includes(m.id) && !(o.confirmed ?? []).includes(m.id)) this.counters.revealNo++;
     o.status.set(m.id, "dropped");
     this.meetups.removeMember(m.id, o.id);
