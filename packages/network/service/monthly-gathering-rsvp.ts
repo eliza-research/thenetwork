@@ -1,12 +1,12 @@
-import type { ParticipationState } from "@thenetwork/core";
+import { isAppId, isCity, type ParticipationState } from "@thenetwork/core";
 import {
   gatheringInvitationPriority, gatheringRsvpAttendanceAllowed, gatheringRsvpGroupingAllowed,
   gatheringRsvpHasSeat, gatheringRsvpNeedsListingCheck, gatheringRsvpReplaces, gatheringRsvpRosterAllowed, gatheringRsvpWindow,
-} from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { lowestAge } from "../../platform/src/age.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
+} from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { lowestAge } from "@thenetwork/platform/age";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
 import type { MemberCommandOwner } from "./member-command.ts";
 import { gatheringVenueStillCurrent, type StoredGatheringVenue } from "./monthly-gatherings.ts";
 import { lockPublicEventCatalog } from "./public-events.ts";
@@ -59,7 +59,7 @@ interface MemberRow extends AgeRow {
 }
 
 function gathering(tx: SQL, app: AppInfo, key: GatheringRsvpKey, lock: boolean) {
-  if (app.id !== "ntwrk" || !UUID.test(key.id) || !Number.isSafeInteger(key.revision) || key.revision < 1) return;
+  if (!isAppId(app.id) || !UUID.test(key.id) || !Number.isSafeInteger(key.revision) || key.revision < 1) return;
   return tx<GatheringRow[]>`select city,status,revision,capacity,reviewed_at,starts_at,ends_at,month,venue_kind,venue_ref,venue_name
     from network.monthly_gatherings where app_id=${app.id} and id=${key.id} ${lock ? tx`for update` : tx``}`;
 }
@@ -96,7 +96,7 @@ async function eligible(accounts: RsvpAccounts, owner: MemberCommandOwner, city:
   return gatheringRsvpAttendanceAllowed(true, adult, member.home_city === city, effectiveParticipation(member, now).state !== "paused");
 }
 export async function currentGatheringMember(tx: SQL, accounts: RsvpAccounts, owner: MemberCommandOwner, city: string, now: number): Promise<boolean> {
-  if (owner.app.id !== "ntwrk" || city !== "nyc") return false;
+  if (!isAppId(owner.app.id) || !isCity(city)) return false;
   const membership = await ownerMembership(tx, accounts, owner, false);
   return !!membership && await eligible(accounts, owner, city, membership, now);
 }

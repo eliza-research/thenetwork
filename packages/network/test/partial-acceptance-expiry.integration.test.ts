@@ -5,7 +5,7 @@ import { nextAt } from "../src/outreach.ts";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 
-test.each(["expiry", "expiry followed by STOP", "quorum failure"] as const)("the Network releases only contacted acceptors on %s", async cause => {
+test.each(["expiry", "expiry followed by STOP", "quorum failure", "local plans expiry"] as const)("the Network releases only contacted acceptors on %s", async cause => {
   // spec/opportunityLifecycle.md, "Closing an underfilled proposal releases the members who accepted"
   const group = cause === "quorum failure";
   const ids = group ? ["a", "b", "c"] : ["a", "b"];
@@ -14,7 +14,12 @@ test.each(["expiry", "expiry followed by STOP", "quorum failure"] as const)("the
     skills: ["belaying"], quietHours: id === "c" ? [20, 19] : [21, 9],
   })), { inlineJudge: holdEveryItem.inline, plans: false, growth: false });
   await w.onboard(...ids);
-  const id = w.propose(ids);
+  if (cause === "local plans expiry") {
+    await w.say("b", "Any plans this weekend?");
+    await w.say("a", "Any plans this weekend?");
+  }
+  const id = cause === "local plans expiry" ? w.net.exportState().opps.find(o => o.origin === "plans")?.id : w.propose(ids);
+  if (!id) throw new Error("No invitation reached the review queue");
   const opportunity = () => w.net.exportState().opps.find(o => o.id === id);
   const notices = () => w.sent.filter(s => s.meta.type === "cancellation" && s.meta.proposalId === id);
   expect(await w.runUntil(() => w.net.reviewQueue().some(item => item.oppId === id), 2 * DAY)).toBe(true);

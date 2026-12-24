@@ -166,7 +166,7 @@ export function staffStepEveryApp(staffStep: StaffStep): boolean {
 /** Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs (spec/staffPermissions.md) @throws {never} */
 //@ pure
 export function staffStepOffered(staffStep: StaffStep, appName: string): boolean {
-  return staffStep === "ReadPostings" ? appName === "peon" : staffStep === "SavePosting" ? appName === "peon" : staffStep === "ClosePosting" ? appName === "peon" : staffStep === "VerifyEmployer" ? appName === "peon" : staffStep === "ReadMatchmakers" ? appName !== "peon" : staffStep === "UpdateMatchmakerStatus" ? appName !== "peon" : true;
+  return staffStep === "ReadPostings" ? appName === "career" : staffStep === "SavePosting" ? appName === "career" : staffStep === "ClosePosting" ? appName === "career" : staffStep === "VerifyEmployer" ? appName === "career" : staffStep === "ReadMatchmakers" ? appName !== "career" : staffStep === "UpdateMatchmakerStatus" ? appName !== "career" : true;
 }
 
 /** Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs (spec/staffPermissions.md) @throws {never} */
@@ -191,16 +191,16 @@ export function lawStepWithoutAppRoleRefused(staffStep: StaffStep, appName: stri
 
 /** Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs (spec/staffPermissions.md) @throws {never} */
 //@ pure
-export function lawEmployerVerificationOnlyOnPeon(appName: string, appRoles: string[], globalRoles: string[]): boolean {
+export function lawEmployerVerificationOnlyOnCareer(appName: string, appRoles: string[], globalRoles: string[]): boolean {
   //@ ensures \result === true
-  return !staffStepAdmitted("VerifyEmployer", appName, appRoles, globalRoles) || appName === "peon";
+  return !staffStepAdmitted("VerifyEmployer", appName, appRoles, globalRoles) || appName === "career";
 }
 
 /** Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs (spec/staffPermissions.md) @throws {never} */
 //@ pure
-export function lawMatchmakerStepsRefusedOnPeon(appRoles: string[], globalRoles: string[]): boolean {
+export function lawMatchmakerStepsRefusedOnCareer(appRoles: string[], globalRoles: string[]): boolean {
   //@ ensures \result === true
-  return !staffStepAdmitted("ReadMatchmakers", "peon", appRoles, globalRoles) && !staffStepAdmitted("UpdateMatchmakerStatus", "peon", appRoles, globalRoles);
+  return !staffStepAdmitted("ReadMatchmakers", "career", appRoles, globalRoles) && !staffStepAdmitted("UpdateMatchmakerStatus", "career", appRoles, globalRoles);
 }
 
 /** Story: Take a gate or safety step in the console as myself / The staff API takes a step that needs a person only from a named person (spec/staffPermissions.md) @throws {never} */

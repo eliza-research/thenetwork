@@ -16,6 +16,9 @@ export type ApiError =
   | "account_changed"
   | "turnstile"
   | "under_age"
+  | "adults_only"
+  | "google_connect_unavailable"
+  | "conflict"
   | "invite_only"
   | "review"
   | "unauthorized"
@@ -38,6 +41,9 @@ export const platformErrors: Readonly<Record<string, ApiError>> = {
   account_changed: "account_changed",
   turnstile: "turnstile",
   under_age: "under_age",
+  adults_only: "adults_only",
+  google_connect_unavailable: "google_connect_unavailable",
+  conflict: "conflict",
   invite_only: "invite_only",
   review: "review",
   unauthorized: "unauthorized",
@@ -74,10 +80,13 @@ export const apiMessages: Readonly<Record<ApiError, string>> = {
   invalid_code: "That code is not right, or it has expired. Check the text and try again.",
   invalid: "Some details are missing or not valid. Check the fields and try again.",
   account_changed: "Your account changed. Please check your details again.",
-  under_age: "You must be 13 or older to join. We did not save your details.",
+  under_age: "You must be 18 or older to join. We did not save your details.",
+  adults_only: "Connecting Google is available only for adults (18 and older).",
+  google_connect_unavailable: "Google connect isn't available right now. Please try again in a minute.",
+  conflict: "Those suggestions changed before your choices were saved. Reload and review them again.",
   invite_only: "You can join only with an invitation.",
   unauthorized: "Your session ended. Please log in again.",
-  stopped: "You texted STOP, so we did not change your lanes. Reply START to our text to resume, then try again.",
+  stopped: "You texted STOP, so we did not change your lanes. Reply start to our text to resume, then try again.",
   unknown: "Something went wrong. Nothing was changed. Please try again.",
 };
 
@@ -87,7 +96,7 @@ export type ApiAnswer = { ok: true; data: Readonly<Record<string, unknown>> } | 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Sends one request to `/api/*` on the page's own origin. Every POST is JSON, also with no fields, because the API refuses other POSTs. */
-export async function call(method: "GET" | "POST", path: string, body?: Readonly<Record<string, unknown>>, headers?: Readonly<Record<string, string>>): Promise<ApiAnswer> {
+export async function call(method: "GET" | "POST" | "DELETE", path: string, body?: Readonly<Record<string, unknown>>, headers?: Readonly<Record<string, string>>): Promise<ApiAnswer> {
   let response: Response;
   try {
     response = await fetch(path, {

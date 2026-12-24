@@ -11,7 +11,7 @@ Four public sites share one backend: ntwrk.party (The Network), slop.date, peon.
 The brand record is the only data that differs between the four sites. The name is the text in the header mark and the title of the landing page. The other pages put the name after the page name in their titles. The keyword is the word that joins the app on the shared text line. The headline has three parts: the text before the highlighted word, the highlighted word, and the text after it. The skill name is the folder of the app's agent skill.
 
 ```quint
-type AppKey = Ntwrk | Slop | Peon | Friends
+type AppKey = Ntwrk | Love | Career | Friendship
 type JoinMode = InviteOnly | OpenJoin
 type Accent = Black | Chartreuse | Orange | Green
 type LogoMark = GraphMark | HeartMark | NecktieMark | TwoCirclesMark
@@ -29,37 +29,37 @@ type Brand = {
   skillName: str,
 }
 
-pure val appKeys: List[AppKey] = List(Ntwrk, Slop, Peon, Friends)
+pure val appKeys: List[AppKey] = List(Ntwrk, Love, Career, Friendship)
 pure val joinModes: List[JoinMode] = List(InviteOnly, OpenJoin)
 pure val accents: List[Accent] = List(Black, Chartreuse, Orange, Green)
 pure val logoMarks: List[LogoMark] = List(GraphMark, HeartMark, NecktieMark, TwoCirclesMark)
 
 pure val ntwrkBrand: Brand = {
-  app: Ntwrk, name: "The Network", domain: "ntwrk.party", keyword: "network", joinMode: InviteOnly,
+  app: Ntwrk, name: "The Network", domain: "ntwrk.party", keyword: "network", joinMode: OpenJoin,
   accent: Black, logo: GraphMark, headlineLead: "Build your ", headlineMark: "network", headlineTail: ".",
   skillName: "ntwrk-party",
 }
-pure val slopBrand: Brand = {
-  app: Slop, name: "slop.date", domain: "slop.date", keyword: "slop", joinMode: OpenJoin,
+pure val loveBrand: Brand = {
+  app: Love, name: "slop.date", domain: "slop.date", keyword: "slop", joinMode: OpenJoin,
   accent: Chartreuse, logo: HeartMark, headlineLead: "Let your agent find you the perfect ", headlineMark: "date", headlineTail: ".",
   skillName: "slop-date",
 }
-pure val peonBrand: Brand = {
-  app: Peon, name: "peon.biz", domain: "peon.biz", keyword: "peon", joinMode: OpenJoin,
+pure val careerBrand: Brand = {
+  app: Career, name: "peon.biz", domain: "peon.biz", keyword: "peon", joinMode: OpenJoin,
   accent: Orange, logo: NecktieMark, headlineLead: "Let your agent find you the perfect ", headlineMark: "job", headlineTail: ".",
   skillName: "peon-biz",
 }
-pure val friendsBrand: Brand = {
-  app: Friends, name: "friends.help", domain: "friends.help", keyword: "friends", joinMode: OpenJoin,
+pure val friendshipBrand: Brand = {
+  app: Friendship, name: "friends.help", domain: "friends.help", keyword: "friends", joinMode: OpenJoin,
   accent: Green, logo: TwoCirclesMark, headlineLead: "Let your agent find your best ", headlineMark: "friends", headlineTail: ".",
   skillName: "friends-help",
 }
 
 pure def brandFor(app: AppKey): Brand =
   if (app == Ntwrk) ntwrkBrand
-  else if (app == Slop) slopBrand
-  else if (app == Peon) peonBrand
-  else friendsBrand
+  else if (app == Love) loveBrand
+  else if (app == Career) careerBrand
+  else friendshipBrand
 
 pure def lawBrandNamesItsApp(app: AppKey): bool = brandFor(app).app == app
 ```
@@ -85,21 +85,21 @@ The design system keeps the tokens of each brand in one folder. The name of the 
 ```quint
 pure def designBrandId(app: AppKey): str =
   if (app == Ntwrk) "network"
-  else if (app == Slop) "slop"
-  else if (app == Peon) "peon"
-  else "friends"
+  else if (app == Love) "love"
+  else if (app == Career) "career"
+  else "friendship"
 
 pure def lawDesignBrandIdsAreDistinct(a: AppKey, b: AppKey): bool =
   a != b implies designBrandId(a) != designBrandId(b)
 ```
 
-### Only The Network asks for an invitation
+### Every site is open to join
 
-ntwrk.party is invite-only. slop.date, peon.biz and friends.help are open to every person who is old enough to join.
+All four front doors — ntwrk.party, slop.date, peon.biz and friends.help — are open to every person who is old enough to join. Optional invitation tokens remain supported for future vouch or seed cohorts without blocking open signup.
 
 ```quint
-pure def lawOnlyTheNetworkIsInviteOnly(app: AppKey): bool =
-  (brandFor(app).joinMode == InviteOnly) iff (app == Ntwrk)
+pure def lawEverySiteIsOpen(app: AppKey): bool =
+  brandFor(app).joinMode == OpenJoin
 ```
 
 ### Each accent has one color for light mode and one for dark mode
@@ -126,7 +126,7 @@ pure def lawAccentInkDiffersFromAccent(accent: Accent): bool =
 
 ### An app site keeps its own brand and names The Network only on unified signup and lanes surfaces
 
-slop.date, peon.biz and friends.help name only themselves on their landing page, legal pages, not-found page, agent skill and skill catalog, and never name another sibling app on any surface. There are four exceptions. The support address help@ntwrk.party can show on every surface, because it is the only inbox that receives mail. The agent skill of an app can also name the connector endpoint of that app, because ntwrk.party serves the connector of every app ([agent entry](./agentEntry.md)). This endpoint is `https://ntwrk.party/mcp/<app>`, and `https://ntwrk.party/mcp/<app>/openai` in ChatGPT. The agent skill of an app can also name the page where the person sees and removes the access of an agent, `https://ntwrk.party/oauth/consents`, because the person gives that access on ntwrk.party. The unified signup surface (`JoinSurface`) and the one-step lanes surface (`LanesSurface`) may name "The Network" and the generic relationship lanes (`Dating`, `Friends`, `Work`), while never naming sibling app domains (`slop.date`, `peon.biz`, `friends.help`). The skill names only the endpoint of its own app, and it does not name The Network in other words. The skill of The Network names its own endpoint, `https://ntwrk.party/mcp`.
+slop.date, peon.biz and friends.help name only themselves on their landing page, legal pages, not-found page, agent skill and skill catalog, and never name another sibling app on any surface. There are four exceptions. The support address help@ntwrk.party can show on every surface, because it is the only inbox that receives mail. The agent skill of an app can also name the connector endpoint of that app, because ntwrk.party serves the connector of every app ([agent entry](./agentEntry.md)). This endpoint is `https://ntwrk.party/mcp/<app>`, and `https://ntwrk.party/mcp/<app>/openai` in ChatGPT. The path uses the public keyword `slop`, `peon` or `friends`. The agent skill of an app can also name the page where the person sees and removes the access of an agent, `https://ntwrk.party/oauth/consents`, because the person gives that access on ntwrk.party. The unified signup surface (`JoinSurface`) and the one-step lanes surface (`LanesSurface`) may name "The Network" and the generic lane labels (`Dating`, `Friends`, `Work`), while never naming sibling app domains (`slop.date`, `peon.biz`, `friends.help`). The skill names only the endpoint of its own app, and it does not name The Network in other words. The skill of The Network names its own endpoint, `https://ntwrk.party/mcp`.
 
 ```quint
 type Surface = LandingSurface | LegalSurface | NotFoundSurface | JoinSurface | LanesSurface | SkillSurface | CatalogSurface
@@ -137,14 +137,14 @@ pure val agentAccessPage = "https://ntwrk.party/oauth/consents"
 
 pure def connectorEndpoint(app: AppKey): str =
   if (app == Ntwrk) "https://ntwrk.party/mcp"
-  else if (app == Slop) "https://ntwrk.party/mcp/slop"
-  else if (app == Peon) "https://ntwrk.party/mcp/peon"
+  else if (app == Love) "https://ntwrk.party/mcp/slop"
+  else if (app == Career) "https://ntwrk.party/mcp/peon"
   else "https://ntwrk.party/mcp/friends"
 
 pure def openaiConnectorEndpoint(app: AppKey): str =
   if (app == Ntwrk) "https://ntwrk.party/mcp/openai"
-  else if (app == Slop) "https://ntwrk.party/mcp/slop/openai"
-  else if (app == Peon) "https://ntwrk.party/mcp/peon/openai"
+  else if (app == Love) "https://ntwrk.party/mcp/slop/openai"
+  else if (app == Career) "https://ntwrk.party/mcp/peon/openai"
   else "https://ntwrk.party/mcp/friends/openai"
 
 pure def hubTextsOnAppSurface(site: AppKey, surface: Surface): List[str] =
@@ -189,18 +189,18 @@ pure def lawHubLandingNamesNoApp(named: AppKey, surface: Surface): bool =
 
 > As the owner of the four sites, I want every site to use the same components with different brand data, so that a fix or a design change reaches all four sites at the same time.
 
-### Every site uses the same parts, and only peon.biz adds the browser join flow
+### Every site uses the same parts, including the browser join flow
 
-The four sites use the same header mark, headline, prompt field, agent row, Messages entry, status line, footer, legal text and not-found notice. Each part, the logo included, gets its brand only from the brand record and the accent tokens of the site's brand. Every part of one site takes the same accent tokens, and no part holds a color of its own for one brand. peon.biz is the only site that keeps a browser join flow.
+The four sites use the same header mark, headline, prompt field, agent row, Messages entry, status line, footer, legal text, not-found notice and optional browser join flow. Each part, the logo included, gets its brand only from the brand record and the accent tokens of the site's brand. Every part of one site takes the same accent tokens, and no part holds a color of its own for one brand.
 
 ```quint
 type SharedPart = PartMark | PartHeadline | PartPrompt | PartAgentRow | PartMessages | PartStatus |
   PartFooter | PartLegalText | PartNotFound | PartJoinFlow
 
-pure def siteUsesPart(app: AppKey, part: SharedPart): bool = part != PartJoinFlow or app == Peon
+pure def siteUsesPart(app: AppKey, part: SharedPart): bool = true
 
 pure def lawSitesShareParts(a: AppKey, b: AppKey, part: SharedPart): bool =
-  siteUsesPart(a, part) != siteUsesPart(b, part) implies (part == PartJoinFlow and (a == Peon or b == Peon))
+  siteUsesPart(a, part) == siteUsesPart(b, part)
 
 pure def partTokens(app: AppKey, part: SharedPart): AccentTokens = accentTokens(brandFor(app).accent)
 

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { spawnProcess } from "../../core/src/runtime/process.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { backendWebhookServed } from "../../core/src/generated/bootPolicy.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { serveService, startTicks } from "../service/serve.ts";
@@ -22,7 +22,7 @@ beforeAll(async () => {
   service = new NetworkService({
     url, clock, photoStorage: null, instance: "service-entry", log: () => {}, webhookSecret, network: { seed: 1 },
     env: { PLATFORM_ENV: "dev", PLATFORM_HASH_KEY: "synthetic-service-entry-hash-key" },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     adapter: () => new DryRunAdapter(() => {}),
   });
   await service.start();
@@ -52,7 +52,7 @@ test("a staging or production main.ts refuses a missing or weak turn secret, mis
   expect(missing.code).not.toBe(0);
   expect(missing.err).toContain("refusing to start (PLATFORM_ENV=production)");
   for (const word of ["SERVICE_TURN_SECRET of at least 32", "NETWORK_SERVICE_TOKENS (the staff API"]) expect(missing.err).toContain(word);
-  const weak = await runMain({ SERVICE_TURN_SECRET: "t".repeat(31), NETWORK_SERVICE_TOKENS: `${staff},reviewer@friends:short-token` });
+  const weak = await runMain({ SERVICE_TURN_SECRET: "t".repeat(31), NETWORK_SERVICE_TOKENS: `${staff},reviewer@friendship:short-token` });
   expect(weak.code).not.toBe(0);
   for (const word of ["SERVICE_TURN_SECRET of at least 32", "every NETWORK_SERVICE_TOKENS token"]) expect(weak.err).toContain(word);
   const reused = await runMain({ SERVICE_TURN_SECRET: "a".repeat(40), NETWORK_SERVICE_TOKENS: staff });

@@ -1,12 +1,13 @@
 import type { CandidateRule, MemberRule, PairRule } from "../../pack.ts";
 import { NETWORK_MEMBER_RULES, NETWORK_PAIR_RULES } from "../network/rules.ts";
-import { friendsMutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
-import { friendsVerifyPasses, teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
+import { friendshipMutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
+import { friendshipVerifyPasses, teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
 import { isMinor } from "../../filters.ts";
+import { attendance } from "../../match/circles.ts";
 import { transitMinutesInCity, type Neighborhood } from "./geo.ts";
-import { friendsInfo } from "./info.ts";
+import { friendshipInfo } from "./info.ts";
 import type { World } from "../../world.ts";
-import type { MemberId } from "@thenetwork/core";
+import { ageSideOf, type MemberId } from "@thenetwork/core";
 
 const net = (id: string) => {
   const r = NETWORK_MEMBER_RULES.find(x => x.id === id);
@@ -24,46 +25,26 @@ export function attendedGroup(w: World, id: MemberId): boolean {
   let s = groupVeterans.get(w);
   if (!s) {
     s = new Set();
-    // A completed record names every booked seat, not who came: each attendee's
-    // feedback writes one such record, and a member who said they did not come
-    // writes a sibling no_show record for the same opportunity. group_first
-    // credits attending a group, so a member any record for that opportunity
-    // marks absent (noShowBy or declinedBy) earns no credit from it. A legacy
-    // no_show feedback record may carry no noShowBy mark (restore only adds
-    // one for dating records), so its :fb: author suffix names the absent
-    // member too.
-    const absent = new Map<string, Set<MemberId>>();
-    const keyOf = (r: World["interactions"][number]) => r.opportunityId ?? r.id.split(":fb:")[0]!;
-    for (const r of w.interactions) {
-      const marks = [...(r.noShowBy ?? []), ...(r.declinedBy ?? [])];
-      if (r.outcome === "no_show") {
-        const marker = r.id.lastIndexOf(":fb:");
-        const author = marker >= 0 ? r.id.slice(marker + 4) : "";
-        if (author && r.participants.includes(author) && !marks.includes(author)) marks.push(author);
-      }
-      if (!marks.length) continue;
-      const k = keyOf(r);
-      let gone = absent.get(k);
-      if (!gone) absent.set(k, gone = new Set());
-      for (const m of marks) gone.add(m);
-    }
+    const attended = attendance(w);
     for (const r of w.interactions) {
       if (r.outcome !== "completed" || r.participants.length < 3 || r.at > w.now) continue;
-      const gone = absent.get(keyOf(r));
-      for (const p of r.participants) if (!gone?.has(p)) s.add(p);
+      for (const p of attended(r)) s.add(p);
     }
     groupVeterans.set(w, s);
   }
   return s.has(id);
 }
 
-export function friendsSeatVerified(w: World, id: MemberId, withMinor: boolean): boolean {
-  return friendsVerifyPasses(withMinor && w.teenIntros, w.get(id)?.m.teenReady === true, friendsInfo(w).get(id)?.verified === true);
+export function friendshipSeatVerified(w: World, id: MemberId, withMinor: boolean): boolean {
+  const member = w.get(id)?.m;
+  if (!member || (withMinor && !w.teenIntros)) return false;
+  return friendshipVerifyPasses(withMinor, ageSideOf(member).ready, friendshipInfo(w).get(id)?.verified === true,
+    member.ageCheckFailed === true, member.ageCheckPassed === true);
 }
 
-export function friendsRosterVerified(w: World, roster: readonly MemberId[]): boolean {
+export function friendshipRosterVerified(w: World, roster: readonly MemberId[]): boolean {
   const withMinor = roster.some(id => isMinor(w, id));
-  return roster.every(id => friendsSeatVerified(w, id, withMinor));
+  return roster.every(id => friendshipSeatVerified(w, id, withMinor));
 }
 
 export const SPARSE_ZONE_THRESHOLD = 6;
@@ -86,7 +67,7 @@ function zoneDensityOf(w: World): ZoneDensityCache {
     const teenCounts = new Map<string, { city: Neighborhood["city"]; hood: Neighborhood; count: number }>();
     const adultByCity = new Map<string, number>();
     const teenByCity = new Map<string, number>();
-    const info = friendsInfo(w);
+    const info = friendshipInfo(w);
     const bumpHood = (
       map: Map<string, { city: Neighborhood["city"]; hood: Neighborhood; count: number }>,
       cityMap: Map<string, number>,
@@ -107,11 +88,11 @@ function zoneDensityOf(w: World): ZoneDensityCache {
       if (!fi?.home || fi.safetyCue) continue;
       const city = fi.city ?? mi.m.homeCity;
       if (!isMinor(w, id)) {
-        if (friendsSeatVerified(w, id, false)) bumpHood(adultCounts, adultByCity, city, fi.home);
-      } else if (w.teenIntros && friendsSeatVerified(w, id, true)) {
+        if (friendshipSeatVerified(w, id, false)) bumpHood(adultCounts, adultByCity, city, fi.home);
+      } else if (w.teenIntros && friendshipSeatVerified(w, id, true)) {
         bumpHood(teenCounts, teenByCity, city, fi.home);
       }
-      if (w.teenIntros && !isMinor(w, id) && mi.m.age <= teenFriendMaxAge && mi.m.teenReady === true && friendsSeatVerified(w, id, true)) {
+      if (w.teenIntros && !isMinor(w, id) && mi.m.age <= teenFriendMaxAge && ageSideOf(mi.m).ready && friendshipSeatVerified(w, id, true)) {
         bumpHood(teenCounts, teenByCity, city, fi.home);
       }
     }
@@ -142,8 +123,8 @@ function zoneDensityOf(w: World): ZoneDensityCache {
   return cached;
 }
 
-export function friendsZoneDensity(w: World, id: MemberId): number {
-  const fi = friendsInfo(w).get(id);
+export function friendshipZoneDensity(w: World, id: MemberId): number {
+  const fi = friendshipInfo(w).get(id);
   const mi = w.get(id);
   if (!fi?.home || !mi) return 0;
   const key = `${fi.city ?? mi.m.homeCity}|${fi.home.id}`;
@@ -151,14 +132,14 @@ export function friendsZoneDensity(w: World, id: MemberId): number {
   return isMinor(w, id) ? (cache.teenByHood.get(key) ?? 0) : (cache.adultByHood.get(key) ?? 0);
 }
 
-export function isSparseFriendsZone(w: World, id: MemberId): boolean {
-  const fi = friendsInfo(w).get(id);
+export function isSparseFriendshipZone(w: World, id: MemberId): boolean {
+  const fi = friendshipInfo(w).get(id);
   if (!fi?.home) return false;
-  return friendsZoneDensity(w, id) < SPARSE_ZONE_THRESHOLD;
+  return friendshipZoneDensity(w, id) < SPARSE_ZONE_THRESHOLD;
 }
 
-function isSparseFriendsCity(w: World, id: MemberId): boolean {
-  const fi = friendsInfo(w).get(id);
+function isSparseFriendshipCity(w: World, id: MemberId): boolean {
+  const fi = friendshipInfo(w).get(id);
   const mi = w.get(id);
   if (!fi?.home || !mi) return false;
   const cityKey = fi.city ?? mi.m.homeCity ?? "nyc";
@@ -168,31 +149,31 @@ function isSparseFriendsCity(w: World, id: MemberId): boolean {
 }
 
 let memberRules: readonly MemberRule[] | undefined;
-export const friendsMemberRules = (): readonly MemberRule[] => (memberRules ??= [
+export const friendshipMemberRules = (): readonly MemberRule[] => (memberRules ??= [
   { id: "romance_excluded", check: (_w, _id, _mi, c) => (c.category === "romance" ? "romance_excluded" : null) },
   net("category_opt_out"),
-  { id: "unverified", check: (w, id) => (friendsSeatVerified(w, id, true) ? null : "unverified") },
-  { id: "safety_review", check: (w, id) => (friendsInfo(w).get(id)?.safetyCue ? "safety_review" : null) },
+  { id: "unverified", check: (w, id) => ((!isMinor(w, id) && friendshipSeatVerified(w, id, false)) || friendshipSeatVerified(w, id, true) ? null : "unverified") },
+  { id: "safety_review", check: (w, id) => (friendshipInfo(w).get(id)?.safetyCue ? "safety_review" : null) },
   net("only_when_asked"),
   net("reliability_holdout"),
   net("quality_quarantine"),
   net("vampire_quarantine"),
-  { id: "group_first", check: (w, id, _mi, c) => (c.format === "one_to_one" && !attendedGroup(w, id) && !(isSparseFriendsZone(w, id) && isSparseFriendsCity(w, id)) ? "group_first" : null) },
+  { id: "group_first", check: (w, id, _mi, c) => (c.format === "one_to_one" && !attendedGroup(w, id) && !(isSparseFriendshipZone(w, id) && isSparseFriendshipCity(w, id)) ? "group_first" : null) },
 ]);
 
 let pairRules: readonly PairRule[] | undefined;
-export const friendsPairRules = (): readonly PairRule[] => (pairRules ??= [
+export const friendshipPairRules = (): readonly PairRule[] => (pairRules ??= [
   { id: "romance_excluded", check: (_w, _a, _b, lane) => (lane === "romance" ? "romance_excluded" : null) },
   netPair("negative_feedback_cooldown"),
   netPair("unknown_member"),
   netPair("dealbreaker"),
   { id: "friend_openness", check: (w, a, b) => {
-    const info = friendsInfo(w), fa = info.get(a)?.friend, fb = info.get(b)?.friend;
-    return fa && fb && friendsMutuallyOpen(fa, fb) ? null : "friend_openness";
+    const info = friendshipInfo(w), fa = info.get(a)?.friend, fb = info.get(b)?.friend;
+    return fa && fb && friendshipMutuallyOpen(fa, fb) ? null : "friend_openness";
   } },
 ]);
 
-export const FRIENDS_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
+export const FRIENDSHIP_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
   { id: "romance_excluded", check: (_w, c) => (c.category === "romance" ? "romance_excluded" : null) },
   {
     id: "group_size", check: (_w, c) => {
@@ -202,12 +183,6 @@ export const FRIENDS_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
     },
   },
 ];
-export const FRIENDS_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
-  { id: "unverified", check: (w, c) => friendsRosterVerified(w, c.participants) ? null : "unverified" },
+export const FRIENDSHIP_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
+  { id: "unverified", check: (w, c) => friendshipRosterVerified(w, c.participants) ? null : "unverified" },
 ];
-export const friendshipSeatVerified = friendsSeatVerified;
-export const friendshipRosterVerified = friendsRosterVerified;
-export const friendshipMemberRules = friendsMemberRules;
-export const friendshipPairRules = friendsPairRules;
-export const FRIENDSHIP_CANDIDATE_PRE_RULES = FRIENDS_CANDIDATE_PRE_RULES;
-export const FRIENDSHIP_CANDIDATE_POST_RULES = FRIENDS_CANDIDATE_POST_RULES;

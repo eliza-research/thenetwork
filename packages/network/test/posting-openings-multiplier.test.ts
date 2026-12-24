@@ -55,4 +55,10 @@ test("a malformed multiplier is not a valid headcount or a partial count", () =>
   expect(parsePosting("Hiring six designers").openings).toBe(6);
   expect(parseGigPosting("Need two dozen movers").slots).toBe(24);
   expect(parsePosting("Hiring 2x dozen designers").openings).toBe(24);
+  expect(parsePosting("Hiring a half dozen data analysts, $90k-$120k, remote").openings).toBe(6);
+  expect(parsePosting("Hiring a couple of dozen data analysts, $90k-$120k, remote").openings).toBe(24);
+  expect(parsePosting("Hiring half a dozen data analysts, $90k-$120k, remote").openings).toBe(6);
+  expect(parsePosting("Hiring a couple dozen data analysts, $90k-$120k, remote").openings).toBe(24);
+  expect(parseGigPosting("post a gig: need a half dozen movers in Brooklyn, $50/hr").slots).toBe(6);
+  expect(parseGigPosting("post a gig: need a couple of dozen movers in Brooklyn, $50/hr").slots).toBe(24);
 });

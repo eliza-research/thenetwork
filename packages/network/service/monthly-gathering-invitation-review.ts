@@ -1,12 +1,13 @@
+import { isAppId, isCity, publicAppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
-import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "../../core/src/generated/monthlyGathering.ts";
-import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "../../core/src/generated/monthlyGatheringInvitationReview.ts";
-import { gatheringRsvpWindow } from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
+import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "@thenetwork/core/rules/monthlyGatheringInvitationReview";
+import { gatheringRsvpWindow } from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import { readCappedText } from "@thenetwork/core/body";
 import type { GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
 
 type Recommendation = (tx: SQL, key: GatheringRsvpKey, capacity: number) => Promise<readonly string[]>;
@@ -71,7 +72,7 @@ async function recordGatheringInvitationReview(
     from network.monthly_gatherings where app_id=${app} and city=${ctx.city} and id=${key.id} for update`;
   if (!event) return failure("not_found", 404);
 
-  const hash = createHash("sha256").update(JSON.stringify(["monthly-gathering-invitation", app, key.id, key.revision, memberIds])).digest("hex");
+  const hash = createHash("sha256").update(JSON.stringify(["monthly-gathering-invitation", publicAppId(app), key.id, key.revision, memberIds])).digest("hex");
   const [saved] = await tx<RecordedReview[]>`select selection_hash,recipient_count,reviewed_at,reviewed_by
     from network.monthly_gathering_invitation_reviews where app_id=${app} and gathering_id=${key.id} and revision=${key.revision}`;
   const replay = gatheringSelectionReplay(!!saved, saved?.selection_hash === hash);
@@ -103,7 +104,8 @@ async function recordGatheringInvitationReview(
 export async function handleMonthlyGatheringInvitationReview(req: Request, path: string, ctx: GatheringInvitationReviewContext): Promise<Response | undefined> {
   const matched = PATH.exec(path);
   if (!matched) return;
-  if (!monthlyGatheringStaffAllowed(ctx.app.id === "ntwrk", ctx.city === "nyc", allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
+  const city = ctx.city || "nyc";
+  if (!monthlyGatheringStaffAllowed(isAppId(ctx.app.id), isCity(city), allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
   if (req.method !== "POST") return failure("method_not_allowed", 405);
   let body: unknown;
   try {

@@ -13,7 +13,7 @@ import { parseMemberTagCommand } from "../service/service.ts";
 
 const START_MS = Date.UTC(2026, 10, 20, 15, 0, 0);
 
-describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, warm peers, multi-slot Peon", () => {
+describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, warm peers, multi-slot Career", () => {
   test("parseMemberTagCommand handles natural swaps, removals, additions, CLI shortcuts, and rejects normal prose", () => {
     expect(parseMemberTagCommand("my tags")).toEqual({ kind: "list" });
     expect(parseMemberTagCommand("my tags 2")).toEqual({ kind: "list", page: 2 });
@@ -347,11 +347,64 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(res.recs).toHaveLength(1);
   });
 
+  test("ExternalFallbackOrchestrator fetches past recs already shown to the member", async () => {
+    const items = Array.from({ length: 9 }, (_, i) => ({
+      id: `rec-${i + 1}`,
+      provider: "luma",
+      kind: "ExtPublicEvent",
+      domain: "friendship",
+      city: "nyc",
+      title: `Rec ${i + 1}`,
+      summary: "s",
+      url: `https://example.com/${i + 1}`,
+      tags: ["interest:hiking"],
+      audienceCeiling: "AudienceAllAges",
+      vettedAllAges: true,
+    }));
+    let requestedLimit = 0;
+    const provider = {
+      getHealthSnapshots: () => ({ luma: {} }),
+      query: async (q: { limit: number }) => {
+        requestedLimit = q.limit;
+        return { ok: true, items: items.slice(0, q.limit) };
+      },
+    };
+    const orch = new ExternalFallbackOrchestrator({
+      clock: new SimClock(START_MS),
+      provider: provider as never,
+    });
+    const tx = Object.assign(
+      async (strings: TemplateStringsArray) => {
+        const sql = strings.join(" ");
+        if (sql.includes("as daily")) return [{ daily: 0, weekly: 6 }];
+        if (sql.includes("distinct rec_id")) {
+          return items.slice(0, 6).map((r) => ({ rec_id: r.id }));
+        }
+        return [];
+      },
+      { array: (v: unknown) => v },
+    );
+    const res = await orch.fetchRecommendations(tx as never, {
+      appId: "ntwrk",
+      memberId: "m-adult" as MemberId,
+      memberAge: 28,
+      city: "nyc",
+      domain: "friendship",
+      candidateTags: ["interest:hiking"],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 3,
+    });
+    expect(requestedLimit).toBeGreaterThan(6);
+    expect(res.recs.map((r) => r.id)).toEqual(["rec-7", "rec-8", "rec-9"]);
+  });
+
   test("groupWarmSharedExternalEventPeers pairs >=2 adult members only and excludes minors", () => {
     const groups = groupWarmSharedExternalEventPeers(
       [
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m1" as MemberId,
           memberAge: 26,
           recId: "evt-1",
@@ -363,7 +416,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - HOUR,
         },
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m2" as MemberId,
           memberAge: 29,
           recId: "evt-1",
@@ -376,7 +429,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
         },
         // Minor saving evt-1 and evt-minor must NEVER be included
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m-teen-1" as MemberId,
           memberAge: 16,
           recId: "evt-1",
@@ -388,7 +441,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - 10 * 60_000,
         },
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m-teen-2" as MemberId,
           memberAge: 15,
           recId: "evt-minor",
@@ -400,7 +453,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - 10 * 60_000,
         },
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m-adult-solo" as MemberId,
           memberAge: 25,
           recId: "evt-minor",
@@ -412,7 +465,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - 10 * 60_000,
         },
       ],
-      { appId: "friends", city: "nyc", now: START_MS },
+      { appId: "friendship", city: "nyc", now: START_MS },
     );
 
     expect(groups).toHaveLength(1);

@@ -37,12 +37,12 @@ During authoring and triage, **you** (the coding agent) already provide the reas
 Plan the minimal set of affected stories first:
 
 ```bash
-pnpm exec vibestack qa plan --changed --json
+pnpm run spec:qa plan --changed --json
 ```
 
-(In scaffolded apps with `packages/cli`, `pnpm cli qa plan --changed --json` runs the same command. Use `--base <ref>` to diff against a base branch, `--story <query>` to target specific stories, or `--all` for a full sweep.)
+Use `--base <ref>` to diff against a base branch, `--story <query>` to target specific stories, or `--all` for a full sweep.
 
-`planQa` computes a content-addressed `storyFingerprint` (SHA-256 over the story's prose, its rules, imported specs, citing `src/`/`test/` files and their local relative imports, `emulators/manifest.json` + referenced emulator files, and QA schema version) and classifies every story:
+`planMonorepoQa` computes a content-addressed `storyFingerprint` (SHA-256 over the story's prose, its rules, imported specs, citing `src/`/`test/` files and their local relative imports, `packages/test/emulation/emulators/manifest.json` + referenced emulator files, and QA schema version) and classifies every story:
 
 - **`cached`** — matching passing receipt exists and no changed file touches its closure (**skipped**).
 - **`stale`** — story prose, rules, citing code, imported helper, or emulator changed since the last pass.
@@ -57,10 +57,10 @@ Check **`unmappedChangedFiles`** in the plan output: if modified `src/` files ci
 Check emulator readiness before running the app or tests:
 
 ```bash
-pnpm exec vibestack emulate status --json
+pnpm run spec:emulate status --json
 ```
 
-- If the change added or modified an external integration, also run `pnpm exec vibestack emulate audit --json`.
+- If the change added or modified an external integration, also run `pnpm run spec:emulate audit --json`.
 - If any external service lacks a stateful emulator, run the [external-service-testing skill](../external-service-testing/SKILL.md) first so QA runs deterministically offline.
 - Note every `unverified` or `stale` emulator in your QA report (and run live capture/verify locally when sandbox credentials are available).
 
@@ -69,7 +69,7 @@ pnpm exec vibestack emulate status --json
 Run automated tests strictly for the selected non-cached stories:
 
 ```bash
-pnpm exec vibestack qa run --changed --json
+pnpm run spec:qa run --changed --json
 ```
 
 - When every selected story is `cached`, `qa run` skips Vitest completely in milliseconds.
@@ -98,18 +98,18 @@ If a check fails during exploratory QA, write a structured evidence bundle via `
 2. **Crystallize every finding into deterministic coverage:** extend the existing story-cited Vitest/Playwright journey test (or add a `defineStoryFlow` flow) per [AGENTS.md, "Tests"](../../../AGENTS.md#tests). Target controls by accessible role and exact accessible name (`getByRole("button", { name: "..." })`) — never brittle selectors, markup snapshots, or screenshot diffs.
 3. **Re-run `pnpm check`** (and the [sync skill](../sync/SKILL.md) if any spec changed).
 4. **Stamp passing receipts** so unchanged stories stay cached on subsequent runs:
-   - Re-run `pnpm exec vibestack qa run --changed --json` so automated story receipts match the final code.
+   - Re-run `pnpm run spec:qa run --changed --json` so automated story receipts match the final code.
    - After completing exploratory and UX QA on a story, record its verified receipt against its current fingerprint:
      ```bash
-     pnpm exec vibestack qa record --story "<spec/path.md, \"Story: Title\">" --status pass [--evidence <path>] [--note "<what was verified>"] --json
+     pnpm run spec:qa record --story "<spec/path.md, \"Story: Title\">" --status pass [--evidence <path>] [--note "<what was verified>"] --json
      ```
-   - Inspect overall coverage and cache health with `pnpm exec vibestack qa status --json` (use `pnpm exec vibestack qa clean --json` only when intentionally clearing `.cache/qa/`).
+   - Inspect overall coverage and cache health with `pnpm run spec:qa status --json` (use `pnpm run spec:qa clean --json` only when intentionally clearing `.cache/qa/`).
 
 ## Report
 
 Open with the user's goal ([AGENTS.md, "Working on a task"](../../../AGENTS.md#working-on-a-task)), then summarize concisely:
 
 1. **Scope & cache summary:** stories `cached` (skipped) vs `stale` / `new` / `failed` / `uncovered`, plus any `unmappedChangedFiles` resolved.
-2. **Emulator readiness:** `pnpm exec vibestack emulate status --json` result, explicitly flagging any `unverified` or `stale` emulators.
+2. **Emulator readiness:** `pnpm run spec:emulate status --json` result, explicitly flagging any `unverified` or `stale` emulators.
 3. **Bugs, UX gaps, and inconsistencies found & fixed:** root-cause fixes applied and deterministic story-cited tests/flows crystallized.
 4. **Verification & receipts:** exact `qa run`, `qa record`, `qa status`, and `pnpm check` results.

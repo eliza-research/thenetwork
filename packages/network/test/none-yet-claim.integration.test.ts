@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { copy } from "../src/copy.ts";
@@ -21,8 +21,8 @@ test.skipIf(!pgAvailable).each([
   async (kind, scenario) => {
     const url = await migratedDb(`none_yet_claim_${kind}_${scenario}`);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const e164 = "+12125550961";
     const calls: SendRequest[] = [];
     const adapter = new BlooioAdapter({

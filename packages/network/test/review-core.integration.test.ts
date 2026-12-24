@@ -40,12 +40,12 @@ const TEEN_BORN: Record<string, number> = { "member-tess-16": 20100315, "member-
 const TESS = climber("member-tess-16", "Tess Ruiz", 16);
 const UMA = climber("member-uma-17", "Uma Park", 17);
 
-async function world(specs: Spec[], judge: InlineReviewJudge, app: "friends" | "ntwrk" = "friends") {
+async function world(specs: Spec[], judge: InlineReviewJudge, app: "friendship" | "ntwrk" = "friendship") {
   const w = new Mini(specs, { app, inlineJudge: judge, growth: false });
   for (const s of specs) {
-    if (app === "friends" && canBeMatched(s.age)) w.verify(s.id);
+    if (app === "friendship" && canBeMatched(s.age)) w.verify(s.id);
     const born = TEEN_BORN[s.id];
-    if (born !== undefined) Object.assign(w.members.find(m => m.id === s.id)!, { birthKey: born, birthExact: true, ageConflict: false, teenBarred: false });
+    if (born !== undefined) Object.assign(w.members.find(m => m.id === s.id)!, { birthKey: born, birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
   }
   await w.onboard(...specs.map(s => s.id));
   return w;
@@ -78,7 +78,7 @@ describe("automated review core (owner decision 2026-11-22, D15 to D17)", () => 
     const item = await requestItem(w, ARI.id);
     const from = w.mark();
     await tickNow(w);
-    const queue = w.net.reviewQueue().filter(x => x.kind !== "fraud");
+    const queue = w.net.reviewQueue();
     expect(queue.map(x => x.oppId)).toEqual([item.id]);
     expect(queue[0]!.exception).toMatchObject({ verdict: "flag", reason: "other_concern", revision: 0 });
     expect(itemMessages(w, item.id, from)).toEqual([]);
@@ -136,7 +136,7 @@ describe("automated review core (owner decision 2026-11-22, D15 to D17)", () => 
     const w = await world([ARI, BEA], holdEveryItem.inline, "ntwrk");
     const item = await requestItem(w, ARI.id);
     await tickNow(w);
-    expect(w.net.reviewQueue().filter(x => x.kind !== "fraud").map(x => x.oppId)).toEqual([item.id]);
+    expect(w.net.reviewQueue().map(x => x.oppId)).toEqual([item.id]);
     const from = w.mark();
     const at = w.members.findIndex(m => m.id === BEA.id);
     w.members[at] = { ...w.members[at]!, age: 16 };

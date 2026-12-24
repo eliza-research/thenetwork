@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { seedCity } from "../../network/db/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ALL_SEED_VENUES,
@@ -49,8 +50,8 @@ import {
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
-import { listActiveVenues, venueCatalogSnapshot } from "../../network/service/meetup-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import * as meetupStore from "../../network/service/meetup-store.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const urls: string[] = [];
@@ -86,7 +87,7 @@ describe("5-city platform & MCP validation (offline)", () => {
         firstName: "Ari",
         age: 28,
         homeCity: c,
-        consent: { sms: true, version: APPS.friends.consent.version },
+        consent: { sms: true, version: APPS.friendship.consent.version },
       });
       expect(joined?.homeCity).toBe(c);
     }
@@ -100,13 +101,13 @@ describe("5-city platform & MCP validation (offline)", () => {
     expect(parseHome({ homeCity: "chicago", neighborhood: "Miami" })).toBeUndefined();
 
     const apps = defaultApps();
-    const friendsDef = toolDefs(apps, "full", apps.friends, apps.friends).find(t => t.name === "prepare_signup")!;
-    expect((friendsDef.inputSchema as any).properties.homeCity.enum).toEqual([...LAUNCH_CITIES]);
+    const friendshipDef = toolDefs(apps, "full", apps.friendship, apps.friendship).find(t => t.name === "prepare_signup")!;
+    expect((friendshipDef.inputSchema as any).properties.homeCity.enum).toEqual([...LAUNCH_CITIES]);
     for (const c of LAUNCH_CITIES) {
-      const ok = checkArgs("prepare_signup", { firstName: "Ari", homeCity: c }, ["friends"], apps.friends);
-      expect(ok).toEqual({ ok: true, app: "friends", draft: { firstName: "Ari", homeCity: c } });
+      const ok = checkArgs("prepare_signup", { firstName: "Ari", homeCity: c }, ["friendship"], apps.friendship);
+      expect(ok).toEqual({ ok: true, app: "friendship", draft: { firstName: "Ari", homeCity: c } });
     }
-    const bad = checkArgs("prepare_signup", { firstName: "Ari", homeCity: "boston" }, ["friends"], apps.friends);
+    const bad = checkArgs("prepare_signup", { firstName: "Ari", homeCity: "boston" }, ["friendship"], apps.friendship);
     expect(bad.ok).toBe(false);
   });
 
@@ -212,11 +213,11 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect({
       status: former?.status,
       staticCandidate: seedVenuesForCity("nyc").some(venue => venue.id === venueId),
-      storedCandidate: (await listActiveVenues(sql, "nyc")).some(venue => venue.id === venueId),
+      storedCandidate: (await meetupStore.listActiveVenues(sql, "nyc")).some(venue => venue.id === venueId),
     }).toEqual({ status: "closed_permanent", staticCandidate: false, storedCandidate: false });
     expect(former).toMatchObject({ address: "69 Grand St, Brooklyn, NY 11249", hours: [], openEventEligible: false });
 
-    await recordVenueVisit(sql, "friends", {
+    await recordVenueVisit(sql, "friendship", {
       id: "former-williamsburg-cafe-visit", memberId: "williamsburg-cafe-member", venueId, visitedAt: visitAt,
     });
     await sql`
@@ -224,14 +225,14 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         hours = '[{"weekday":1,"openMin":480,"closeMin":1140}]'::jsonb
       where id = ${venueId}
     `;
-    const before = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    const before = await meetupStore.venueCatalogSnapshot(sql, "nyc", [venueId]);
     expect(before.get(venueId)?.status).toBe("active");
     const migration = await readFile(new URL("../../db/migrations/0113_retire_former_williamsburg_cafe.sql", import.meta.url), "utf8");
     await sql.begin(tx => tx.unsafe(migration));
-    const after = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    const after = await meetupStore.venueCatalogSnapshot(sql, "nyc", [venueId]);
     expect(after.get(venueId)).toBeNull();
     expect(after.get("nyc-threes-brewing")).toEqual(before.get("nyc-threes-brewing"));
-    expect(await listVisitedVenueIds(sql, "friends", ["williamsburg-cafe-member"])).toEqual([venueId]);
+    expect(await listVisitedVenueIds(sql, "friendship", ["williamsburg-cafe-member"])).toEqual([venueId]);
     const retired = await sql`select status, address, hours, open_event_eligible, updated_at from platform.venues where id = ${venueId}`;
     expect(retired).toMatchObject([{ status: "closed_permanent", address: former?.address, hours: [], open_event_eligible: false }]);
     await sql.begin(tx => tx.unsafe(migration));
@@ -370,10 +371,10 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       const eligibleMarketIds: string[] = [];
       for (const [city, id] of markets) {
         const at = fromLocal(2026, 11, 18, 13, timeZoneOf(city));
-        const catalog = await listActiveVenues(sql, city);
+        const catalog = await meetupStore.listActiveVenues(sql, city);
         const request: VenueRankRequest = {
           city, memberAreas: [], members: [adultPrefs({ maxBudgetTier: 4 })],
-          startMs: at, mode: "solo", app: "friends",
+          startMs: at, mode: "solo", app: "friendship",
         };
         expect(rankVenuesForMatch(catalog, request, at).some(pick => pick.venue.id === id), id).toBe(true);
         const restricted = { ...request, members: [adultPrefs({ maxBudgetTier: 4, severeAllergen: true })] };
@@ -405,9 +406,9 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       const eligible: string[] = [];
       for (const [city, id] of markets) {
         const at = fromLocal(2026, 11, 19, 13, timeZoneOf(city));
-        const catalog = await listActiveVenues(sql, city);
+        const catalog = await meetupStore.listActiveVenues(sql, city);
         const request: VenueRankRequest = {
-          city, memberAreas: [], members: [adultPrefs()], startMs: at, mode: "solo", app: "friends",
+          city, memberAreas: [], members: [adultPrefs()], startMs: at, mode: "solo", app: "friendship",
         };
         expect(rankVenuesForMatch(catalog, request, at).some(result => result.venue.id === id), id).toBe(true);
         const filtered = { ...request, members: [adultPrefs({ halal: true })] };
@@ -436,8 +437,8 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     await seedCuratedVenues(sql);
     const qualifies = async (hour: number) => {
       const at = fromLocal(2026, 11, 19, hour, timeZoneOf("miami"));
-      const catalog = await listActiveVenues(sql, "miami");
-      return rankVenuesForMatch(catalog, { city: "miami", memberAreas: [], members, startMs: at, mode: "group", app: "friends" }, at)
+      const catalog = await meetupStore.listActiveVenues(sql, "miami");
+      return rankVenuesForMatch(catalog, { city: "miami", memberAreas: [], members, startMs: at, mode: "group", app: "friendship" }, at)
         .some(result => result.venue.id === venueId);
     };
     expect(await qualifies(13)).toBe(true);
@@ -471,7 +472,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       { prefs: { drinksAlcohol: false }, allows: (v: VenueRecord) => !v.isBarOnly && v.alcoholOptional },
     ] satisfies readonly { prefs: Partial<MemberVenuePrefs>; allows: (venue: VenueRecord) => boolean }[];
     const hobby = "pokemon_tcg";
-    const catalogs = await Promise.all(LAUNCH_CITIES.map(async city => ({ city, curated: await listActiveVenues(sql, city) })));
+    const catalogs = await Promise.all(LAUNCH_CITIES.map(async city => ({ city, curated: await meetupStore.listActiveVenues(sql, city) })));
     expect(catalogs.map(({ city }) => city).sort()).toEqual(["chicago", "la", "miami", "nyc", "sf"]);
     expect(catalogs.reduce((count, { curated }) => count + curated.length, 0)).toBeGreaterThanOrEqual(75);
 
@@ -482,7 +483,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         Array.from({ length: count }, (_, i) => adultPrefs({ memberId: `m${i}`, ...prefs }));
       const pair = (prefs: Partial<MemberVenuePrefs>) => [adultPrefs({ memberId: "a" }), adultPrefs({ memberId: "b", ...prefs })];
       const rank = (input: Partial<VenueRankRequest> = {}, venues = curated) => rankVenuesForMatch(venues, {
-        city, memberAreas: [], members: members(), startMs: at(13), mode: "group", app: "friends", ...input,
+        city, memberAreas: [], members: members(), startMs: at(13), mode: "group", app: "friendship", ...input,
       }, at(13)).map(result => result.venue);
       const openExample = rank()[0];
       if (!openExample) throw new Error(`No serving venue at 13:00 in ${city}`);
@@ -493,7 +494,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         severeAllergenSafe: false, priceTier: 4, noiseLevel: "lively",
       });
       try {
-        const venueInputs = await listActiveVenues(sql, city);
+        const venueInputs = await meetupStore.listActiveVenues(sql, city);
         expect(rank({}, venueInputs).some(v => v.id === controlId), city).toBe(true);
         for (const { prefs, allows } of redLines) {
           const eligible = rank({ members: pair(prefs) }, venueInputs);
@@ -517,15 +518,15 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         expect(rank({ ...seven, members: members({}, 7) }).length, city).toBeGreaterThan(0);
         expect(rank({ ...seven, members: members(teen, 7) }), city).toEqual([]);
 
-        const professional = rank({ app: "peon", mode: "professional" }, venueInputs);
+        const professional = rank({ app: "career", mode: "professional" }, venueInputs);
         expect(professional.length, city).toBeGreaterThan(0);
         expect(professional.every(v => !v.isAlcoholCentric && !v.isBarOnly && v.alcoholOptional && v.isSmokeFree
           && (v.noiseLevel === "quiet" || v.noiseLevel === "conversational")), city).toBe(true);
-        expect(rank({ app: "peon", mode: "professional", startMs: at(20) }), city).toEqual([]);
+        expect(rank({ app: "career", mode: "professional", startMs: at(20) }), city).toEqual([]);
 
         const hobbyRequest = { members: members({ hobbies: [hobby] }), targetHobbies: [hobby] };
         expect(rank(hobbyRequest)[0]?.hobbies, city).toContain(hobby);
-        const date = rank({ ...hobbyRequest, app: "slop", mode: "date" })[0];
+        const date = rank({ ...hobbyRequest, app: "love", mode: "love" })[0];
         expect(date, city).toBeDefined();
         expect(date?.hobbies ?? [], city).not.toContain(hobby);
       } finally {
@@ -536,7 +537,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
   test("ranked NYC tearooms use the operators' opening hours (spec/venueSelection.md)", async () => {
     await seedCuratedVenues(sql);
-    const venues = await listActiveVenues(sql, "nyc");
+    const venues = await meetupStore.listActiveVenues(sql, "nyc");
     const members = [adultPrefs({ memberId: "tea-a" }), adultPrefs({ memberId: "tea-b" })];
     const times = [
       { id: "nyc-te-company-wv", at: "2026-12-07T14:00:00-05:00", ranked: false },
@@ -548,7 +549,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     ];
     for (const { id, at, ranked } of times) {
       const startMs = Date.parse(at);
-      const request = { city: "nyc", members, memberAreas: [], startMs, mode: "date", app: "slop" } satisfies VenueRankRequest;
+      const request = { city: "nyc", members, memberAreas: [], startMs, mode: "love", app: "love" } satisfies VenueRankRequest;
       const candidates = rankVenuesForMatch(venues, request, startMs - HOUR);
       expect.soft(candidates.some(candidate => candidate.venue.id === id), `${id} at ${at}`).toBe(ranked);
     }
@@ -615,7 +616,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["Hayes Valley", "Mission District"],
       members: [adultPrefs({ memberId: "u1" }), adultPrefs({ memberId: "u2" })],
       startMs: WED_14_SF,
-      mode: "date",
+      mode: "love",
     };
     const sfRes = await composite.findAndRankVenues(sfRequest, nowMs);
     expect(sfRes.localQualifiedBeforeFetch).toBeGreaterThanOrEqual(10);
@@ -631,7 +632,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         adultPrefs({ memberId: "c2", maxBudgetTier: 1, archetype: "budget" }),
       ],
       startMs: WED_14_CHI,
-      mode: "date",
+      mode: "love",
     };
     const chiRes1 = await composite.findAndRankVenues(chiRequest, WED_14_CHI);
     expect(chiRes1.localQualifiedBeforeFetch).toBeLessThan(10);
@@ -645,7 +646,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(persisted?.name).toBe("Budget Loop Coffee 1");
     expect(persisted?.geoExpiresAt).toBe(WED_14_CHI + 30 * DAY);
 
-    const cacheRow = await getCachedSearch(sql, "venues:chicago:date:1:the loop,west loop / fulton market", WED_14_CHI + HOUR);
+    const cacheRow = await getCachedSearch(sql, "venues:chicago:love:1:the loop,west loop / fulton market", WED_14_CHI + HOUR);
     expect(cacheRow?.resultCount).toBe(3);
 
     const chiRes2 = await composite.findAndRankVenues(chiRequest, WED_14_CHI + HOUR);
@@ -664,7 +665,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["Hayes Valley", "SoMa / Yerba Buena"],
       members: [adultPrefs({ memberId: "d1" }), adultPrefs({ memberId: "d2" })],
       startMs: SAT_15_SF,
-      mode: "date",
+      mode: "love",
     };
     const beforeVenues = await listVenues(sql, { city: "sf", status: "active" });
     const beforeRanked = rankVenuesForMatch(beforeVenues, sfRequest, nowMs);
@@ -677,7 +678,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     });
     const composite = new CompositeVenueProvider({ pool: sql, providers: [simProvider], now: () => nowMs });
 
-    const rec = await composite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs });
+    const rec = await composite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "love", nowMs });
     expect(rec.quarantinedIds).toContain(topId);
     expect(rec.primary?.venue.id).toBe(secondId);
     expect(rec.backup).toBeDefined();
@@ -687,7 +688,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(quarantined?.status).toBe("closed_permanent");
 
     simProvider.resetCounters();
-    const rec2 = await composite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs: nowMs + HOUR });
+    const rec2 = await composite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "love", nowMs: nowMs + HOUR });
     expect(rec2.primary?.venue.id).toBe(secondId);
     expect(rec2.quarantinedIds).toEqual([]);
     expect(simProvider.verifyCalls).toBe(0);
@@ -775,7 +776,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["Hayes Valley", "SoMa / Yerba Buena"],
       members: [adultPrefs({ memberId: "cap1" }), adultPrefs({ memberId: "cap2" })],
       startMs: SAT_15_SF,
-      mode: "date",
+      mode: "love",
     };
     const sfActive = await listVenues(sql, { city: "sf", status: "active" });
     const ranked = rankVenuesForMatch(sfActive, sfRequest, nowMs);
@@ -787,7 +788,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     const cappedProvider = new SimulatedVenueProvider({ closedStatuses });
     const cappedComposite = new CompositeVenueProvider({ pool: sql, providers: [cappedProvider], now: () => nowMs });
 
-    const cappedRec = await cappedComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs });
+    const cappedRec = await cappedComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "love", nowMs });
     expect(cappedProvider.verifyCalls).toBe(5);
     expect(cappedRec.externalVerifyCalls).toBe(5);
     expect(cappedRec.quarantinedIds).toHaveLength(5);
@@ -805,18 +806,18 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       now: () => nowMs,
     });
 
-    const firstUnknown = await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs });
+    const firstUnknown = await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "love", nowMs });
     expect(firstUnknown.primary).toBeDefined();
     expect(firstUnknown.backup).toBeDefined();
     expect(unknownProvider.verifyCalls).toBe(2);
 
     // Within 15m cooldown: zero external verify calls for the same venues.
     unknownProvider.resetCounters();
-    await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs: nowMs + 5 * MINUTE });
+    await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "love", nowMs: nowMs + 5 * MINUTE });
     expect(unknownProvider.verifyCalls).toBe(0);
 
     // After 15m cooldown expires: retries verification.
-    await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs: nowMs + 20 * MINUTE });
+    await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "love", nowMs: nowMs + 20 * MINUTE });
     expect(unknownProvider.verifyCalls).toBe(2);
   }, T);
 
@@ -825,15 +826,46 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     const observed = await upsertVenue(sql, { ...anchor, id: "provider-closure-race", googlePlaceId: "provider-closure-race", lastVerifiedAt: WED_14_SF });
     const openAt = WED_14_SF + DAY;
     try {
-      const initial = await recordVenueProviderObservation(sql, observed, { status: "operational" }, "friends", openAt);
+      const initial = await recordVenueProviderObservation(sql, observed, { status: "operational" }, "friendship", openAt);
       expect(initial).toMatchObject({ recorded: true, venue: { status: "active", lastVerifiedAt: openAt } });
-      const closure = await recordVenueProviderObservation(sql, observed, { status: "closed_permanent" }, "friends", openAt + 1);
+      const closure = await recordVenueProviderObservation(sql, observed, { status: "closed_permanent" }, "friendship", openAt + 1);
       expect(closure).toMatchObject({ recorded: true, venue: { status: "closed_permanent" } });
-      const delayed = await recordVenueProviderObservation(sql, observed, { status: "operational" }, "friends", openAt);
+      const delayed = await recordVenueProviderObservation(sql, observed, { status: "operational" }, "friendship", openAt);
       expect(delayed).toMatchObject({ recorded: false, venue: { status: "closed_permanent" } });
     } finally {
       await sql`delete from platform.venues where id='provider-closure-race'`;
     }
+  }, T);
+
+  test("a venue save and city reseed preserve permanent closures and temporary quarantine", async () => {
+    await seedCuratedVenues(sql);
+    const shippedClosed = (await getVenue(sql, "la-citizens-public-market"))!;
+    expect(shippedClosed.status).toBe("closed_permanent");
+    const reSaved = await meetupStore.upsertVenue(sql, { ...shippedClosed, status: "active", closureReports: 0 });
+    expect(reSaved).toMatchObject({ status: "closed_permanent", closureReports: 0 });
+
+    const targetId = "chi-wormhole-coffee";
+    const held = await applyVenueFeedbackPg(sql, "friendship", targetId, [], {
+      venueId: targetId, memberId: "m1", at: WED_14_CHI, outcome: "closed",
+      reportedClosed: true, providerConfirmedStatus: "closed_temporary",
+    }, WED_14_CHI);
+    const quarantine = {
+      status: "closed_temporary", closureReports: 1, lastVerifiedAt: WED_14_CHI, quarantinedUntil: WED_14_CHI + 30 * DAY,
+    };
+    expect(held).toMatchObject(quarantine);
+    await seedCity(sql, "chicago");
+    expect.soft(await getVenue(sql, targetId)).toMatchObject(quarantine);
+    expect.soft((await meetupStore.venueCatalogSnapshot(sql, "chicago", [targetId])).get(targetId)).toBeNull();
+
+    await meetupStore.updateVenueStatus(sql, targetId, "closed_permanent", "gone for good");
+    await seedCity(sql, "chicago");
+    expect(await getVenue(sql, targetId)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
+    expect((await meetupStore.listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(false);
+
+    const restored = await meetupStore.updateVenueStatus(sql, targetId, "active", "re-verified open");
+    expect(restored?.venue).toMatchObject({ status: "active", closureReports: 2 });
+    expect(restored?.venue.quarantinedUntil).toBeUndefined();
+    expect((await meetupStore.listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(true);
   }, T);
 
   test("a venue check stores no provider payload and respects current venue status, slot, and expiry", async () => {
@@ -944,7 +976,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
     const after1 = await applyVenueFeedbackPg(
       sql,
-      "friends",
+      "friendship",
       targetId,
       ["foodie"],
       { venueId: targetId, memberId: "m1", at: nowMs, outcome: "closed", reportedClosed: true },
@@ -960,13 +992,13 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["West Loop / Fulton Market"],
       members: [adultPrefs({ memberId: "m2" })],
       startMs: WED_14_CHI,
-      mode: "date",
+      mode: "love",
     }, nowMs);
     expect(rankedAfter1.some(c => c.venue.id === targetId)).toBe(false);
 
     const after2 = await applyVenueFeedbackPg(
       sql,
-      "friends",
+      "friendship",
       targetId,
       ["foodie"],
       { venueId: targetId, memberId: "m2", at: nowMs + HOUR, outcome: "closed", reportedClosed: true },
@@ -980,7 +1012,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     const prevCreativeAlpha = beforeLearn.personaPriors.creative?.alpha ?? beforeLearn.personaPriors.default?.alpha ?? 4;
     const afterGreat = await applyVenueFeedbackPg(
       sql,
-      "slop",
+      "love",
       learnId,
       ["creative"],
       { venueId: learnId, memberId: "m3", at: nowMs, outcome: "great", reportedClosed: false },
@@ -1005,7 +1037,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["Mission District"],
       members: [adultPrefs({ memberId: "d1", drinksAlcohol: true }), adultPrefs({ memberId: "d2", drinksAlcohol: true })],
       startMs: fromLocal(2026, 11, 18, 17, "America/Los_Angeles"),
-      mode: "date",
+      mode: "love",
     }, nowMs);
     expect(drinkerRanked.some(c => c.venue.id === "sf-elixir-mission")).toBe(true);
 
@@ -1014,15 +1046,15 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["Mission District"],
       members: [adultPrefs({ memberId: "d1", drinksAlcohol: true }), adultPrefs({ memberId: "d2", drinksAlcohol: false })],
       startMs: fromLocal(2026, 11, 18, 17, "America/Los_Angeles"),
-      mode: "date",
+      mode: "love",
     }, nowMs);
     expect(nonDrinkerRanked.some(c => c.venue.id === "sf-elixir-mission")).toBe(false);
 
-    await recordVenueVisit(sql, "slop", { memberId: "m-vis", venueId: "sf-ferry-building", visitedAt: nowMs - DAY, sentiment: "great" });
-    await recordVenueRejection(sql, "slop", { memberId: "m-rej", venueId: "sf-sightglass-soma", reason: "too far", rejectedAt: nowMs - DAY });
+    await recordVenueVisit(sql, "love", { memberId: "m-vis", venueId: "sf-ferry-building", visitedAt: nowMs - DAY, sentiment: "great" });
+    await recordVenueRejection(sql, "love", { memberId: "m-rej", venueId: "sf-sightglass-soma", reason: "too far", rejectedAt: nowMs - DAY });
 
-    const visited = await listVisitedVenueIds(sql, "slop", ["m-vis", "m-rej"]);
-    const rejected = await listRejectedVenueIds(sql, "slop", ["m-vis", "m-rej"]);
+    const visited = await listVisitedVenueIds(sql, "love", ["m-vis", "m-rej"]);
+    const rejected = await listRejectedVenueIds(sql, "love", ["m-vis", "m-rej"]);
     expect(visited).toEqual(["sf-ferry-building"]);
     expect(rejected).toEqual(["sf-sightglass-soma"]);
 
@@ -1034,7 +1066,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         adultPrefs({ memberId: "m-rej", visitedVenueIds: [], rejectedVenueIds: rejected }),
       ],
       startMs: WED_14_SF,
-      mode: "date",
+      mode: "love",
     }, nowMs);
     expect(historyFiltered.some(c => c.venue.id === "sf-ferry-building")).toBe(false);
     expect(historyFiltered.some(c => c.venue.id === "sf-sightglass-soma")).toBe(false);
@@ -1045,7 +1077,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["SoMa / Yerba Buena"],
       members: [adultPrefs({ memberId: "b1", maxBudgetTier: 1 }), adultPrefs({ memberId: "b2", maxBudgetTier: 4 })],
       startMs: eveningSf,
-      mode: "date",
+      mode: "love",
     }, nowMs);
     expect(budget1.every(c => c.venue.priceTier <= 1)).toBe(true);
     expect(budget1.some(c => c.venue.id === "sf-view-lounge")).toBe(false);
@@ -1055,30 +1087,30 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       memberAreas: ["SoMa / Yerba Buena"],
       members: [adultPrefs({ memberId: "b1", maxBudgetTier: 4 }), adultPrefs({ memberId: "b2", maxBudgetTier: 4 })],
       startMs: eveningSf,
-      mode: "date",
+      mode: "love",
     }, nowMs);
     expect(budget4.some(c => c.venue.id === "sf-view-lounge")).toBe(true);
   }, T);
 
-  test("RLS isolation across slop, friends, and peon on venue_visits, venue_rejections, meetup_arrivals, and work_intros", async () => {
+  test("RLS isolation across love, friends, and career on venue_visits, venue_rejections, meetup_arrivals, and work_intros", async () => {
     await seedCuratedVenues(sql);
     const nowMs = WED_14_SF;
 
-    await recordVenueVisit(sql, "slop", { id: "rls-visit-slop", memberId: "s1", venueId: "nyc-devocion-williamsburg", visitedAt: nowMs });
-    await recordVenueVisit(sql, "friends", { id: "rls-visit-friends", memberId: "f1", venueId: "nyc-domino-park", visitedAt: nowMs });
+    await recordVenueVisit(sql, "love", { id: "rls-visit-love", memberId: "s1", venueId: "nyc-devocion-williamsburg", visitedAt: nowMs });
+    await recordVenueVisit(sql, "friendship", { id: "rls-visit-friendship", memberId: "f1", venueId: "nyc-domino-park", visitedAt: nowMs });
 
-    await recordVenueRejection(sql, "slop", { memberId: "s1", venueId: "nyc-veselka-ev", reason: "crowded", rejectedAt: nowMs });
-    await recordVenueRejection(sql, "friends", { memberId: "f1", venueId: "nyc-eataly-flatiron", reason: "loud", rejectedAt: nowMs });
+    await recordVenueRejection(sql, "love", { memberId: "s1", venueId: "nyc-veselka-ev", reason: "crowded", rejectedAt: nowMs });
+    await recordVenueRejection(sql, "friendship", { memberId: "f1", venueId: "nyc-eataly-flatiron", reason: "loud", rejectedAt: nowMs });
 
-    await upsertMeetupArrival(sql, "slop", {
-      id: "arr-slop-1", opportunityId: "opp-slop-1", memberId: "s1", state: "en_route", etaMins: 7, safeCue: "green jacket", updatedAt: nowMs,
+    await upsertMeetupArrival(sql, "love", {
+      id: "arr-love-1", opportunityId: "opp-love-1", memberId: "s1", state: "en_route", etaMins: 7, safeCue: "green jacket", updatedAt: nowMs,
     });
-    await upsertMeetupArrival(sql, "friends", {
-      id: "arr-friends-1", opportunityId: "opp-friends-1", memberId: "f1", state: "arrived", safeCue: "by the archway", backupVenueId: "nyc-conwell-coffee", updatedAt: nowMs,
+    await upsertMeetupArrival(sql, "friendship", {
+      id: "arr-friendship-1", opportunityId: "opp-friendship-1", memberId: "f1", state: "arrived", safeCue: "by the archway", backupVenueId: "nyc-conwell-coffee", updatedAt: nowMs,
     });
 
-    await upsertWorkIntro(sql, "peon", {
-      opportunityId: "opp-peon-1",
+    await upsertWorkIntro(sql, "career", {
+      opportunityId: "opp-career-1",
       channel: "warm_email",
       introSentAt: nowMs,
       followupDueAt: nowMs + 3 * DAY,
@@ -1094,11 +1126,11 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       updatedAt: nowMs,
     });
 
-    expect((await listMeetupArrivals(sql, "friends", "opp-friends-1")).map(a => a.id)).toEqual(["arr-friends-1"]);
-    expect(await listMeetupArrivals(sql, "slop", "opp-friends-1")).toEqual([]);
-    expect((await getWorkIntro(sql, "peon", "opp-peon-1"))?.channel).toBe("warm_email");
+    expect((await listMeetupArrivals(sql, "friendship", "opp-friendship-1")).map(a => a.id)).toEqual(["arr-friendship-1"]);
+    expect(await listMeetupArrivals(sql, "love", "opp-friendship-1")).toEqual([]);
+    expect((await getWorkIntro(sql, "career", "opp-career-1"))?.channel).toBe("warm_email");
     expect((await getWorkIntro(sql, "ntwrk", "opp-ntwrk-1"))?.channel).toBe("scheduled_video");
-    expect(await getWorkIntro(sql, "slop", "opp-peon-1")).toBeUndefined();
+    expect(await getWorkIntro(sql, "love", "opp-career-1")).toBeUndefined();
 
     const asRole = (role: string, app: string | undefined, fn: (tx: SQL) => Promise<any>): Promise<any> =>
       sql.begin(async tx => {
@@ -1107,31 +1139,31 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         return fn(tx);
       });
 
-    expect((await asRole("network_service", "slop", tx => tx`select id from network.venue_visits`)).map((r: any) => r.id)).toContain("rls-visit-slop");
-    expect((await asRole("network_service", "slop", tx => tx`select id from network.venue_visits`)).map((r: any) => r.id)).not.toContain("rls-visit-friends");
-    expect((await asRole("network_service", "friends", tx => tx`select venue_id from network.venue_rejections`)).map((r: any) => r.venue_id)).toEqual(["nyc-eataly-flatiron"]);
-    expect((await asRole("network_service", "friends", tx => tx`select id from network.meetup_arrivals`)).map((r: any) => r.id)).toEqual(["arr-friends-1"]);
-    expect((await asRole("network_service", "peon", tx => tx`select opportunity_id from network.work_intros`)).map((r: any) => r.opportunity_id)).toEqual(["opp-peon-1"]);
-    expect((await asRole("network_service", "slop", tx => tx`select opportunity_id from network.work_intros`))).toEqual([]);
+    expect((await asRole("network_service", "love", tx => tx`select id from network.venue_visits`)).map((r: any) => r.id)).toContain("rls-visit-love");
+    expect((await asRole("network_service", "love", tx => tx`select id from network.venue_visits`)).map((r: any) => r.id)).not.toContain("rls-visit-friendship");
+    expect((await asRole("network_service", "friendship", tx => tx`select venue_id from network.venue_rejections`)).map((r: any) => r.venue_id)).toEqual(["nyc-eataly-flatiron"]);
+    expect((await asRole("network_service", "friendship", tx => tx`select id from network.meetup_arrivals`)).map((r: any) => r.id)).toEqual(["arr-friendship-1"]);
+    expect((await asRole("network_service", "career", tx => tx`select opportunity_id from network.work_intros`)).map((r: any) => r.opportunity_id)).toEqual(["opp-career-1"]);
+    expect((await asRole("network_service", "love", tx => tx`select opportunity_id from network.work_intros`))).toEqual([]);
 
-    const crossWriteErr = await asRole("network_service", "slop", tx =>
-      tx`insert into network.work_intros (opportunity_id, app_id, channel) values ('opp-bad', 'peon', 'warm_email')`,
+    const crossWriteErr = await asRole("network_service", "love", tx =>
+      tx`insert into network.work_intros (opportunity_id, app_id, channel) values ('opp-bad', 'career', 'warm_email')`,
     ).then(() => "ok", e => String(e.message));
     expect(crossWriteErr).toContain("row-level security");
 
-    expect((await asRole("network_observatory_peon", undefined, tx => tx`select opportunity_id from network.work_intros`)).map((r: any) => r.opportunity_id)).toEqual(["opp-peon-1"]);
-    expect((await asRole("network_observatory_slop", undefined, tx => tx`select opportunity_id from network.work_intros`))).toEqual([]);
-    expect((await asRole("network_observatory_friends", undefined, tx => tx`select id from network.meetup_arrivals`)).map((r: any) => r.id)).toEqual(["arr-friends-1"]);
+    expect((await asRole("network_observatory_career", undefined, tx => tx`select opportunity_id from network.work_intros`)).map((r: any) => r.opportunity_id)).toEqual(["opp-career-1"]);
+    expect((await asRole("network_observatory_love", undefined, tx => tx`select opportunity_id from network.work_intros`))).toEqual([]);
+    expect((await asRole("network_observatory_friendship", undefined, tx => tx`select id from network.meetup_arrivals`)).map((r: any) => r.id)).toEqual(["arr-friendship-1"]);
 
-    expect((await asRole("network_observatory_friends", undefined, tx => tx`select count(*)::int as n from platform.venues`))[0].n).toBeGreaterThanOrEqual(60);
-    const cacheReadErr = await asRole("network_observatory_friends", undefined, tx => tx`select 1 from platform.venue_api_cache`).then(() => "ok", e => String(e.message));
+    expect((await asRole("network_observatory_friendship", undefined, tx => tx`select count(*)::int as n from platform.venues`))[0].n).toBeGreaterThanOrEqual(60);
+    const cacheReadErr = await asRole("network_observatory_friendship", undefined, tx => tx`select 1 from platform.venue_api_cache`).then(() => "ok", e => String(e.message));
     expect(cacheReadErr).toContain("permission denied");
   }, T);
 
   test("0100 meetup_arrivals enforces UNIQUE (app_id, opportunity_id, member_id) and state CHECK constraint", async () => {
     const nowMs = WED_14_SF;
 
-    const first = await upsertMeetupArrival(sql, "friends", {
+    const first = await upsertMeetupArrival(sql, "friendship", {
       id: "arr-0100-first",
       opportunityId: "opp-0100-uniq",
       memberId: "m-0100",
@@ -1143,7 +1175,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(first.state).toBe("en_route");
 
     // Upserting the same (app_id, opportunity_id, member_id) with a different id updates in place via ON CONFLICT.
-    const second = await upsertMeetupArrival(sql, "friends", {
+    const second = await upsertMeetupArrival(sql, "friendship", {
       id: "arr-0100-second",
       opportunityId: "opp-0100-uniq",
       memberId: "m-0100",
@@ -1156,21 +1188,21 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(second.state).toBe("venue_full");
     expect(second.backupVenueId).toBe("sf-ferry-building");
 
-    const listed = await listMeetupArrivals(sql, "friends", "opp-0100-uniq");
+    const listed = await listMeetupArrivals(sql, "friendship", "opp-0100-uniq");
     expect(listed).toHaveLength(1);
     expect(listed[0]!.state).toBe("venue_full");
 
     // Raw duplicate INSERT violating UNIQUE (app_id, opportunity_id, member_id) fails.
     const dupErr = await sql`
       insert into network.meetup_arrivals (id, app_id, opportunity_id, member_id, state, updated_at)
-      values ('arr-0100-raw-dup', 'friends', 'opp-0100-uniq', 'm-0100', 'arrived', ${new Date(nowMs)})
+      values ('arr-0100-raw-dup', 'friendship', 'opp-0100-uniq', 'm-0100', 'arrived', ${new Date(nowMs)})
     `.then(() => "ok", e => String(e.message));
     expect(dupErr).not.toBe("ok");
 
     // Invalid state fails CHECK constraint from migration 0100.
     const badStateErr = await sql`
       insert into network.meetup_arrivals (id, app_id, opportunity_id, member_id, state, updated_at)
-      values ('arr-0100-bad-state', 'friends', 'opp-0100-bad', 'm-0100', 'teleporting', ${new Date(nowMs)})
+      values ('arr-0100-bad-state', 'friendship', 'opp-0100-bad', 'm-0100', 'teleporting', ${new Date(nowMs)})
     `.then(() => "ok", e => String(e.message));
     expect(badStateErr).not.toBe("ok");
   }, T);

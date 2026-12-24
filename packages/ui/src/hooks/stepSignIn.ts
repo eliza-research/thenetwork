@@ -1,5 +1,5 @@
 // spec/oneStepPage.md, "The sign-in moves as the browser join sign-in does"
-import type { AuthLookup, VerifyResult } from "../../../core/src/generated/browserJoin.ts";
+import type { AuthLookup, VerifyResult } from "@thenetwork/core/rules/browserJoin";
 import {
   retryMinutesShown,
   type SignInAnswer,
@@ -9,7 +9,7 @@ import {
   signInAttemptNone,
   type SignInLookup,
   type StepSignIn,
-} from "../../../core/src/generated/oneStepPage.ts";
+} from "@thenetwork/core/rules/oneStepPage";
 import { maskPhone, readAuthLookup, startCloud, toE164, verifyCode } from "../api/join.ts";
 import { startStepCode } from "../api/stepPages.ts";
 
@@ -50,7 +50,7 @@ export interface SignInOptions {
   /** The security check key; "" when the site has no security check. */
   siteKey: string;
   /** Where the Cloud sign-in comes back to. */
-  returnPath: "/phone" | "/home-help" | "/lanes";
+  returnPath: "/phone" | "/home-help" | "/lanes" | "/connect";
   /** Sends `moveSignIn` with the attempt to the page machine. Returns the new sign-in, or undefined when the machine refused the event. */
   move: (attempt: SignInAttempt) => StepSignIn | undefined;
   /** The page's current sign-in fields. */

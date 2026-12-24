@@ -24,7 +24,7 @@ import {
   type OutboundTransport,
   type TransportChannelId,
 } from "../src/transport/index.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const START_MS = Date.UTC(2026, 10, 5, 16, 0, 0); // 11:00 AM America/New_York (outside quiet hours)
 
@@ -71,47 +71,47 @@ class StubHttpTransport implements OutboundTransport {
 }
 
 describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", () => {
-  test("Brand Sender Firewall enforces strict BrandSlop != BrandPeon isolation at construction and send time", async () => {
+  test("Brand Sender Firewall enforces strict BrandLove != BrandCareer isolation at construction and send time", async () => {
     expect(() => assertBrandSenderFirewall(DEFAULT_BRAND_SENDER_POOLS)).not.toThrow();
 
-    // Sharing a phone number between slop and peon must throw immediately.
+    // Sharing a phone number between love and career must throw immediately.
     expect(() =>
       assertBrandSenderFirewall({
         ...DEFAULT_BRAND_SENDER_POOLS,
-        peon: {
-          ...DEFAULT_BRAND_SENDER_POOLS.peon,
-          phoneNumber: DEFAULT_BRAND_SENDER_POOLS.slop.phoneNumber,
+        career: {
+          ...DEFAULT_BRAND_SENDER_POOLS.career,
+          phoneNumber: DEFAULT_BRAND_SENDER_POOLS.love.phoneNumber,
         },
       }),
     ).toThrow(BrandSenderFirewallError);
 
-    // Sharing a 10DLC campaign ID between slop and peon must throw.
+    // Sharing a 10DLC campaign ID between love and career must throw.
     expect(() =>
       assertBrandSenderFirewall({
         ...DEFAULT_BRAND_SENDER_POOLS,
-        peon: {
-          ...DEFAULT_BRAND_SENDER_POOLS.peon,
-          campaignId: DEFAULT_BRAND_SENDER_POOLS.slop.campaignId,
+        career: {
+          ...DEFAULT_BRAND_SENDER_POOLS.career,
+          campaignId: DEFAULT_BRAND_SENDER_POOLS.love.campaignId,
         },
       }),
     ).toThrow(BrandSenderFirewallError);
 
-    // Sharing an RCS agent ID or WhatsApp sender ID between slop and peon must throw.
+    // Sharing an RCS agent ID or WhatsApp sender ID between love and career must throw.
     expect(() =>
       assertBrandSenderFirewall({
         ...DEFAULT_BRAND_SENDER_POOLS,
-        slop: {
-          ...DEFAULT_BRAND_SENDER_POOLS.slop,
-          rcsAgentId: DEFAULT_BRAND_SENDER_POOLS.peon.rcsAgentId,
+        love: {
+          ...DEFAULT_BRAND_SENDER_POOLS.love,
+          rcsAgentId: DEFAULT_BRAND_SENDER_POOLS.career.rcsAgentId,
         },
       }),
     ).toThrow(BrandSenderFirewallError);
     expect(() =>
       assertBrandSenderFirewall({
         ...DEFAULT_BRAND_SENDER_POOLS,
-        slop: {
-          ...DEFAULT_BRAND_SENDER_POOLS.slop,
-          whatsappSenderId: DEFAULT_BRAND_SENDER_POOLS.peon.whatsappSenderId,
+        love: {
+          ...DEFAULT_BRAND_SENDER_POOLS.love,
+          whatsappSenderId: DEFAULT_BRAND_SENDER_POOLS.career.whatsappSenderId,
         },
       }),
     ).toThrow(BrandSenderFirewallError);
@@ -124,7 +124,7 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
       personId: "p_brand",
       phone: "+12125550191",
       channelType: "twilio_sms",
-      brandFamily: "peon",
+      brandFamily: "career",
       source: "web_double_opt_in",
       optInText: "I agree to peon.biz SMS updates.",
     });
@@ -137,11 +137,11 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     const blocked = await router.send({
       idempotencyKey: "brand-cross-1",
       personId: "p_brand",
-      brand: "peon",
+      brand: "career",
       recipient: "+12125550191",
       text: "Your work interview intro is confirmed for Thursday.",
       preferredChannel: "twilio_sms",
-      senderPoolOverride: DEFAULT_BRAND_SENDER_POOLS.slop,
+      senderPoolOverride: DEFAULT_BRAND_SENDER_POOLS.love,
     });
     expect(blocked.ok).toBe(false);
     expect(blocked.suppressedReason).toBe("brand_sender_firewall_violation");
@@ -258,7 +258,7 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
         personId: "p_stop",
         phone,
         channelType: ch,
-        brandFamily: "friends",
+        brandFamily: "friendship",
         source: "web_double_opt_in",
         optInText: "Friends opt in",
       });
@@ -266,7 +266,7 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
 
     const rcs = new StubHttpTransport("twilio_rcs", "twilio_rcs", 0.0095);
     const sms = new StubHttpTransport("twilio_sms", "twilio_10dlc_sms", 0.0083);
-    const wa = new StubHttpTransport("whatsapp", "whatsapp_business", 0.005);
+    const wa = new StubHttpTransport("whatsapp", "whatsapp_career", 0.005);
     const tg = new StubHttpTransport("telegram", "telegram_bot", 0.0005);
     const mcp = new McpInboxAdapter();
     const web = new WebPwaEmailAdapter();
@@ -283,7 +283,7 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
       personId: "p_stop",
       phone,
       channelType: "twilio_sms",
-      brandFamily: "friends",
+      brandFamily: "friendship",
       text: "Please lose my number and take me off this list",
       ipAddress: "198.51.100.7",
       sessionId: "sess_stop_1",
@@ -295,7 +295,7 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
       const res = await router.send({
         idempotencyKey: `post-stop-${ch}`,
         personId: "p_stop",
-        brand: "friends",
+        brand: "friendship",
         recipient: phone,
         text: "Weekend board game invite",
         preferredChannel: ch,
@@ -423,7 +423,7 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
         personId: "person_pg_1",
         phone,
         channelType: "twilio_sms",
-        brandFamily: "peon",
+        brandFamily: "career",
         source: "web_double_opt_in",
         ipAddress: "203.0.113.10",
         sessionId: "sess_pg_1",
@@ -440,7 +440,7 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
         personId: "person_pg_1",
         phone,
         channelType: "twilio_sms",
-        brandFamily: "peon",
+        brandFamily: "career",
         source: "web_double_opt_in",
         optInText: "I agree to receive peon.biz SMS updates.",
       } as const;
@@ -451,8 +451,8 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
       await expect(store.recordOptIn({ ...retry, wordingVersion: "2026-12-v2" }))
         .rejects.toThrow("tcpa_idempotency_conflict");
       expect(await store.listProofs(phone)).toEqual([optIn]);
-      expect((await store.evaluateConsent(phone, "twilio_sms", "peon")).allowed).toBe(true);
-      expect((await store.evaluateConsent(phone, "twilio_sms", "slop")).allowed).toBe(false);
+      expect((await store.evaluateConsent(phone, "twilio_sms", "career")).allowed).toBe(true);
+      expect((await store.evaluateConsent(phone, "twilio_sms", "love")).allowed).toBe(false);
 
       // Universal STOP 1 minute later suppresses every brand & channel.
       clock.advance(MINUTE);
@@ -461,13 +461,13 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
         personId: "person_pg_1",
         phone,
         channelType: "twilio_sms",
-        brandFamily: "peon",
+        brandFamily: "career",
         source: "inbound:twilio_sms:fcc_natural_phrase",
         revocationText: "Please lose my number",
         revocationPhraseKind: "fcc_lose_my_number",
       });
-      expect((await store.evaluateConsent(phone, "twilio_sms", "peon")).allowed).toBe(false);
-      expect(await store.isGloballyStopped(phone, "peon")).toBe(true);
+      expect((await store.evaluateConsent(phone, "twilio_sms", "career")).allowed).toBe(false);
+      expect(await store.isGloballyStopped(phone, "career")).toBe(true);
 
       // Append-only enforcement: UPDATE and DELETE must fail.
       const updateErr = await sql`
@@ -489,7 +489,7 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
       expect(rls).toEqual({ rls: true, force_rls: true });
 
       const obsErr = await sql.begin(async (tx) => {
-        await tx.unsafe("set local role network_observatory_slop");
+        await tx.unsafe("set local role network_observatory_love");
         return tx`select 1 from platform.tcpa_consent_proofs`;
       }).then(() => "ok", (e) => String(e.message));
       expect(obsErr).toContain("permission denied");

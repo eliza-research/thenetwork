@@ -6,7 +6,7 @@ import {
   formatTopOneVenueSuggestion, SMS_MAX_CHARS, styleViolations, type Category, type CityId, type StyleViolationOptions,
   type TopOneVenueSuggestionOptions,
 } from "@thenetwork/core";
-import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
+import type { MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 
 export {
   SMS_MAX_CHARS, styleViolations, formatTopOneVenueSuggestion, formatCrowdExpectation, formatBackupVenuePivot,
@@ -28,24 +28,30 @@ const ACTIVITY: Record<Category, string> = {
  * Network's agent"); `name` is the app's name inside a sentence ("the Network"). They come from the
  * platform app registry (packages/platform/src/apps.ts, brandOf below).
  */
-export interface CopyBrand { agent: string; name: string }
+export interface CopyBrand { agent: string; name: string; domain?: string }
 /** The Network (ntwrk): the copy every earlier run used, word for word. */
-export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the Network" };
+export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the Network", domain: "ntwrk.party" };
 /** The copy brand of an app in the registry: "The Network" reads "the Network" inside a sentence. */
-export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => ({ agent: app.brand.agentName, name: app.name.replace(/^The /, "the ") });
+export const brandOf = (app: { name: string; domain?: string; brand: { agentName: string } }): CopyBrand => ({
+  agent: app.brand.agentName,
+  name: app.name.replace(/^The /, "the "),
+  ...(app.domain ? { domain: app.domain } : {}),
+});
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const MINOR_BIRTHDAY_ASK = "If you tell me your birthday (month, day and year), I can look for friends close to your age.";
-const MINOR_TEEN_FRIENDS = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
-const MINOR_SLOP = "slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
-const MINOR_PEON = "peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
+const MINOR_WAITING = "I can suggest public places and events now.";
+const MINOR_BIRTHDAY_ASK = "For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.";
+const MINOR_TEEN_FRIENDSHIP = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
+const MINOR_LOVE = "slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
+const MINOR_CAREER = "peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
 const MINOR_SINGLE_PLAYER_WELCOME = "Since you're under 18, I won't introduce you to other members, but I can suggest public places and events.";
 const MINOR_NOTICE = "Thanks for telling me. Since you're under 18, I won't introduce you to other members, but I'm happy to suggest public places and events.";
 const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
   MinorSinglePlayerNotice: singlePlayer,
-  MinorBirthdayNotice: `${singlePlayer} ${MINOR_BIRTHDAY_ASK}`,
-  MinorTeenFriendNotice: MINOR_TEEN_FRIENDS,
-  MinorSlopNotice: MINOR_SLOP,
-  MinorPeonNotice: MINOR_PEON,
+  MinorAgeCheckNotice: `${MINOR_WAITING} Before a friendship introduction, we need to verify everyone's age.`,
+  MinorBirthdayNotice: `${MINOR_WAITING} ${MINOR_BIRTHDAY_ASK}`,
+  MinorTeenFriendNotice: MINOR_TEEN_FRIENDSHIP,
+  MinorLoveNotice: MINOR_LOVE,
+  MinorCareerNotice: MINOR_CAREER,
 } satisfies Record<MinorNotice, string>)[notice];
 const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
 
@@ -59,22 +65,29 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     if (cityTimezone(label)) return cityTzLabel(label as CityId);
     return label;
   };
+  const normieRejoinWord = b.domain === "ntwrk.party" ? "network"
+    : b.domain === "friends.help" ? "friends"
+    : b.domain === "slop.date" ? "dating"
+    : b.domain === "peon.biz" ? "work"
+    : b.name.replace(/^the /i, "").toLowerCase();
   return {
   welcome: (first: string, inviter?: string) => {
     const name = first.trim() || "there";
     const by = inviter?.trim();
-    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
+    const connect = b.domain ? ` Optional: build your profile faster at https://${b.domain}/connect.` : "";
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something.${connect} Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
   },
   welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) => {
     const name = first.trim() || "there";
     const by = inviter?.trim();
     const hint = learnedHint?.trim();
-    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`;
+    const connect = b.domain ? ` Optional: build your profile faster at https://${b.domain}/connect.` : "";
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"} Reply STOP anytime to opt out.${connect}`;
   },
   welcomeMinor: (first: string, notice: MinorNotice) => {
     const name = first.trim() || "there";
     const scope = minorScope(notice, MINOR_SINGLE_PLAYER_WELCOME);
-    if (notice === "MinorSlopNotice" || notice === "MinorPeonNotice") {
+    if (notice === "MinorLoveNotice" || notice === "MinorCareerNotice") {
       return `Hi ${name}, I'm ${b.agent} (an AI) — ${scope} If you want local all-ages ideas, tell me a hobby or neighborhood, or reply STOP anytime to opt out.`;
     }
     return `Hi ${name}, I'm ${b.agent} (an AI). ${scope} Reply STOP anytime to opt out. What are you into?`;
@@ -181,7 +194,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   weeklyOptIn: "Done. Once a week I'll ask what your week looks like. Reply WEEKLY OFF anytime to stop.",
   weeklyOff: "Done, no more weekly check-ins.",
   weeklyCheckin: "What's your week like? A couple of evenings or times you're free is plenty, or reply PAUSE anytime.",
-  /** A request in a category this app does not cover (slop is dating only, peon is work only). */
+  /** A request in a category this app does not cover (love is love only, career is work only). */
   requestOutOfScope: "That's not something I can help with here, so I won't look for it. Ask me anytime about something else.",
   /** A member on watch asked for an introduction: nothing starts until a person has looked. */
   requestOnWatch: "I can't start new introductions for you right now. A person on our team will look at your account first.",
@@ -252,13 +265,14 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   minorNotice: MINOR_NOTICE,
   minorScopeNotice: (notice: MinorNotice) => minorScope(notice, MINOR_NOTICE),
   minorBirthdayAsk: MINOR_BIRTHDAY_ASK,
-  minorTeenFriends: MINOR_TEEN_FRIENDS,
-  minorSlop: MINOR_SLOP,
-  minorPeon: MINOR_PEON,
+  minorTeenFriendship: MINOR_TEEN_FRIENDSHIP,
+  minorLove: MINOR_LOVE,
+  minorCareer: MINOR_CAREER,
   birthdayWhich: (monthFirst: string, dayFirst: string) => `Just to check: is your birthday ${monthFirst} or ${dayFirst}? Reply with the month as a word, like ${monthFirst}.`,
   minorConcierge: (topic: string, ideas: string) => `For ${topic}, ${ideas}. Happy to suggest more anytime.`,
   emptyIntentFollowup: "I haven't found a match I can offer yet. Text “Show me public events” for ideas you can try on your own.",
   stopWelcomeBack: "Welcome back. I'll only reach out when something looks worth it.",
+  stopWelcomeBackPaused: "Welcome back — messages are back on. New introductions are paused here right now, so I'll stay quiet until they open and you can chat anytime.",
   // Plans (plans v1.1). The probe itself is the engine's buildPlanProbe (no names, leak-checked).
   /** The booked plan, sent only once enough people said yes: names, time, public place, own way. Silence for 48 hours = in. */
   planBooked: (activity: string, others: string[], venue: string, when: string, offer = false) =>
@@ -277,8 +291,16 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   crewNotFormed: "Not enough people for a weekly crew this time. I'll keep you in mind for the next plan.",
   // Joining by text (the platform service, before a member record exists). Nothing is stored until the age check passes.
   /** First message from someone who is not a member of an open app. */
-  joinAsk: (minAge: number) => `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
-  invited: (minAge: number) => `Hi, I'm ${b.agent} (an AI). You're invited to join ${b.name}. To accept, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
+  joinAsk: (minAge: number) => b.name === "the Network"
+    ? (minAge >= 18
+      ? `Hey, I'm Eliza — your AI agent for The Network. I help you meet people worth your time for friends, dating, or work, right here in this thread. To join (${minAge}+), reply with your first name, year born, and zip code or city. (Msg & data rates may apply; STOP to opt out, or help for info.)`
+      : `Hey, I'm Eliza — your AI agent for The Network. To join (${minAge}+), reply with your first name, birthday (month, day and year), and home city. Message frequency varies; msg & data rates may apply. STOP to opt out, or help for info.`)
+    : (minAge >= 18
+      ? `Hi, I'm ${b.agent} (an AI). To join ${b.name} (${minAge}+), reply with your first name, year born, and zip code (or city). Reply STOP anytime to opt out.`
+      : `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`),
+  invited: (minAge: number) => minAge >= 18
+    ? `Hi, I'm ${b.agent} (an AI). You're invited to join ${b.name} (${minAge}+). To accept, reply with your first name, year born, and zip code (or city). Reply STOP anytime to opt out.`
+    : `Hi, I'm ${b.agent} (an AI). You're invited to join ${b.name}. To accept, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
   /** An age came, but no first name. */
   joinNeedName: "Thanks. And your first name?",
   /** A person who already uses another app with this number joined this one. It never names the other app. */
@@ -286,7 +308,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   shareDone: "Done. I'll reuse the interests you confirmed before. Nothing else is shared. Reply UNSHARE to stop sharing from now on.",
   unshareDone: "Done. Nothing is shared between this app and your other apps now. Interests I already copied stay here until you ask me to remove them.",
   /** "leave <app>": this app only; the member's data in it is deleted. */
-  leftApp: `Done. You've left ${b.name} and I deleted what you shared here. Other apps you use with this number are not affected.`,
+  leftApp: `Done. You've left ${b.name} and I deleted what you shared here. Other apps you use with this number are not affected. Text "join ${normieRejoinWord}" anytime if you want to come back.`,
   notInApp: `You're not in ${b.name}, so there is nothing to leave and nothing changed. Other apps you use with this number are not affected.`,
   topOneVenueSuggestion: (venue: string, area: string, when: string, opts?: TopOneVenueSuggestionOptions) =>
     formatTopOneVenueSuggestion(venue, area, when, opts),
@@ -308,7 +330,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     formatWeatherPivot(activity, opts),
   externalFlakeRecovery: (opts?: { activity?: string; venue?: string }) =>
     formatExternalFlakeRecovery(opts),
-  crossDomainBridge: (target: "dating" | "work" | "friends") =>
+  crossDomainBridge: (target: "love" | "work" | "friendship") =>
     formatCrossDomainBridge(target, { brandName: b.name }),
   };
 }
@@ -419,19 +441,19 @@ export function formatExternalFlakeRecovery(opts: { activity?: string; venue?: s
 }
 
 export function formatCrossDomainBridge(
-  target: "dating" | "work" | "friends",
+  target: "love" | "work" | "friendship",
   opts: { brandName?: string } = {}
 ): string {
   const brand = cleanPhrase(opts.brandName ?? "") || "the Network";
-  if (target === "dating") {
+  if (target === "love") {
     return clampSms(
-      `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into dating intros on ${brand} separately?`,
+      `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into love intros on ${brand} separately?`,
       "I keep friend hangs strictly platonic. Want me to opt you into separate dating intros?"
     );
   }
   if (target === "work") {
     return clampSms(
-      `Glad that went well. Work intros stay completely separate from social and dating here, with nothing shared across lanes. Want me to opt you into work intros on ${brand}?`,
+      `Glad that went well. Work intros stay completely separate from social and love here, with nothing shared across lanes. Want me to opt you into work intros on ${brand}?`,
       "Work intros stay completely separate here. Want me to opt you into work intros?"
     );
   }
