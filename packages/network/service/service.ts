@@ -677,7 +677,7 @@ export function zipHomeOf(raw: string): { city: City; neighborhood?: string; zip
   }
   const p3 = Number(zip.slice(0, 3));
   if ((p3 >= 100 && p3 <= 104) || (p3 >= 110 && p3 <= 114) || p3 === 116 || (p3 >= 70 && p3 <= 73)) return { city: "nyc", zip };
-  if (p3 >= 940 && p3 <= 949) return { city: "sf", zip };
+  if ((p3 >= 940 && p3 <= 949) || zip === "95050" || zip === "95112" || zip === "95476") return { city: "sf", zip };
   if ((p3 >= 900 && p3 <= 918) || (p3 >= 926 && p3 <= 928)) return { city: "la", zip };
   if (p3 >= 600 && p3 <= 608) return { city: "chicago", zip };
   if (p3 >= 330 && p3 <= 334) return { city: "miami", zip };
