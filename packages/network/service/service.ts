@@ -2517,7 +2517,7 @@ export class NetworkService implements RuntimeHost {
           }
         }
       }
-      const computedExternalRecScore = await this.fallback.estimateBestExternalRecScore({
+      const computedExternalRecScore = await rt.scoped(tx => this.fallback.estimateBestExternalRecScore({
         appId,
         memberId,
         memberAge: age,
@@ -2531,7 +2531,7 @@ export class NetworkService implements RuntimeHost {
         ...(Object.keys(redLines).length > 0 ? { redLines } : {}),
         ...(maxBudgetCents !== undefined ? { maxBudgetCents } : {}),
         limit: 3,
-      }).catch(() => 0);
+      }, tx)).catch(() => 0);
       const route = evaluateOpportunityRoute({
         app: appId,
         age,
