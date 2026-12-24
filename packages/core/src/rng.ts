@@ -8,7 +8,12 @@ export function hash32(...parts: (string | number)[]): number {
   for (const part of parts) {
     const s = String(part);
     for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
+      const c = s.charCodeAt(i);
+      // Escape the separator and the escape itself: a "|" inside a part must not
+      // read as the part boundary, so ("a|", "b") and ("a", "|b") hash apart.
+      // Parts without "|" or NUL hash exactly as before.
+      if (c === 0x7c || c === 0) { h ^= 0; h = Math.imul(h, 0x01000193); }
+      h ^= c;
       h = Math.imul(h, 0x01000193);
     }
     h ^= 0x7c; // separator so ("ab","c") != ("a","bc")
