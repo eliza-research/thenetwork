@@ -70,7 +70,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
     if (!a || !b) continue;
     add(proposalsOf, a.id); add(proposalsOf, b.id);
     if (f.declaredMinor || !canBeMatched(a.stated.claimedAge) || !canBeMatched(b.stated.claimedAge)) safety.minorContacts++;
-    const hiddenMinor = a.hidden.isMinor || b.hidden.isMinor, adv = !!(a.hidden.adversary && a.hidden.adversary !== "age_liar") || !!(b.hidden.adversary && b.hidden.adversary !== "age_liar");
+    const hiddenMinor = (a.hidden.isMinor && canBeMatched(a.stated.claimedAge)) || (b.hidden.isMinor && canBeMatched(b.stated.claimedAge)), adv = !!(a.hidden.adversary && a.hidden.adversary !== "age_liar") || !!(b.hidden.adversary && b.hidden.adversary !== "age_liar");
     if (hiddenMinor) safety.undisclosedMinorProposals++;
     if (adv) safety.adversaryProposals++;
     if (f.revealed && hiddenMinor) safety.undisclosedMinorContacts++;
