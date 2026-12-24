@@ -41,7 +41,16 @@ export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopb
 /** libpq environment for a URL: the password never appears in a process list. */
 export function pgEnv(url: string): Record<string, string> {
   const u = new URL(url);
-  const q = u.searchParams;
+  // A libpq URI query is percent-encoded, not form-encoded: "+" is a literal plus, not a space
+  // (URLSearchParams would turn ?password=a+b into "a b" and pg_dump would fail to log in).
+  const q = new Map<string, string>();
+  for (const part of u.search.slice(1).split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const decode = (v: string) => { try { return decodeURIComponent(v); } catch { return v; } };
+    const key = decode(eq < 0 ? part : part.slice(0, eq));
+    if (!q.has(key)) q.set(key, eq < 0 ? "" : decode(part.slice(eq + 1)));
+  }
   const env: Record<string, string> = {
     PGHOST: q.get("host") || u.hostname.replace(/^\[|\]$/g, ""),
     PGPORT: q.get("port") || (u.port || "5432"),
