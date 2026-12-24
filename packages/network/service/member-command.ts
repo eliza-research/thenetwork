@@ -39,7 +39,7 @@ export function memberQuestion(text: string) {
   if (/^(?:when (?:can|will) you introduce me|when (?:can|will) i (?:be matched|get a match)|are there (?:any )?matches)$/.test(words))
     return { kind: "status", namedNetwork: false } as const;
   if (skipServiceChoice(text)) return { kind: "skip", namedNetwork: false } as const;
-  if (/^(?:i (?:don't|do not) know yet|i(?:'m| am) (?:still )?not sure(?: about (?:friends|dating|work))?|maybe (?:friends|dating|work) later|i(?:'m| am) (?:still )?thinking about (?:friends|dating|work))$/.test(words))
+  if (/^(?:i (?:don't|do not) know yet|i(?:'m| am) (?:still )?not sure(?: about (?:friends|dating|work))?|maybe (?:friends|dating|work) later|i(?:'m| am) (?:still )?thinking about (?:friends|dating|work)|i (?:haven't|have not) decided yet|i(?:'m| am) still deciding)$/.test(words))
     return { kind: "undecided", namedNetwork: false } as const;
   if (/^(?:all|both)$/.test(words) && !/[?？]/.test(text))
     return { kind: "choice", namedNetwork: false, bare: true } as const;
