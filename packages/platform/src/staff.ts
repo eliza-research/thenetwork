@@ -1,4 +1,5 @@
 import { RealClock, type Clock } from "@thenetwork/core";
+import { readCappedText } from "@thenetwork/core/body";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -251,12 +252,22 @@ export class AccessVerifier {
   private async load() {
     const ms = this.c.timeoutMs ?? 5_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const r = await Promise.race([
-      (this.c.fetch ?? ((u: string) => fetch(u, { redirect: "error", signal: AbortSignal.timeout(ms) })))(this.certsUrl),
+    // The timeout covers the body too, not only the headers, and the JWKS body
+    // is capped: a certs endpoint that trickles or floods must not hang staff
+    // sign-in past the timeout or buffer an unbounded body here.
+    const body = await Promise.race([
+      (async () => {
+        const r = await (this.c.fetch ?? ((u: string) => fetch(u, { redirect: "error", signal: AbortSignal.timeout(ms) })))(this.certsUrl);
+        if (!r.ok) {
+          await r.body?.cancel().catch(() => {});
+          throw new Error(`certs request failed: HTTP ${r.status}`);
+        }
+        const text = await readCappedText(r, 256 * 1024);
+        if (text === "too_large") throw new Error("certs response exceeds the size limit");
+        return JSON.parse(text) as { keys?: (JsonWebKey & { kid?: string; alg?: string })[] };
+      })(),
       new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`certs request timed out after ${ms} ms`)), ms); }),
     ]).finally(() => clearTimeout(timer));
-    if (!r.ok) throw new Error(`certs request failed: HTTP ${r.status}`);
-    const body = await r.json() as { keys?: (JsonWebKey & { kid?: string; alg?: string })[] };
     const keys = new Map<string, CryptoKey>();
     for (const k of body.keys ?? []) {
       if (!k.kid || k.kty !== "RSA" || (k.alg && k.alg !== "RS256")) continue;
