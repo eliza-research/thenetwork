@@ -241,3 +241,14 @@
 {"text": "I no longer want to receive these messages", "match": "likely"}
 {"text": "I no longer want these texts at night", "match": "none"}
 {"text": "I no longer want these shoes", "match": "none"}
+{"text":"Don't text me between 10 pm and 8 am","match":"none"}
+{"text":"Please don't text me from 10pm to 8am","match":"none"}
+{"text":"Stop texting me between 10pm and 8am","match":"none"}
+{"text":"Don't text me past 10pm","match":"none"}
+{"text":"no me escribas entre las 10 pm y las 8 am","match":"none"}
+{"text":"no me escribas de 10pm a 8am","match":"none"}
+{"text":"don't text me later than 10pm","match":"none"}
+{"text":"don't text me earlier than 8am","match":"none"}
+{"text":"don't text me until 8am","match":"none"}
+{"text":"don't text me at work","match":"likely"}
+{"text":"don't text me on Saturdays","match":"likely"}

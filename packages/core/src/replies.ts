@@ -679,15 +679,16 @@ const BOUNDED_LEAD = "(?:(?:hey|hi|hello|please|pls|seriously|ok|okay|listen|loo
 const BOUNDED_ES_HEAD = `(?:(?:por favor|porfavor) )?(?:(?:(?:ya )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme))(?: (?:mas )?mensajes)?|${STOP_RECEIVING_ES}|${FAVOR_DE_NO_ES})`;
 const BOUNDED_REQUEST = `(?:${BOUNDED_LEAD}${BOUNDED_HEAD}|${BOUNDED_ES_HEAD})`;
 const BOUND_ES_DIRECTION = "(?:despues|antes) de las?";
-const BOUND_DIRECTION = `(after|before|${BOUND_ES_DIRECTION})`;
+const BOUND_DIRECTION = `(after|before|past|later than|earlier than|until|till|${BOUND_ES_DIRECTION})`;
 const CLOCK_BOUND = `${BOUND_DIRECTION}\\s+(${BOUNDED_TIME})\\b(.*)$`;
 const BOUNDED_CLAUSE = new RegExp(`^${BOUNDED_REQUEST}\\s+${CLOCK_BOUND}`);
+const BOUNDED_RANGE_CLAUSE = new RegExp(`^${BOUNDED_REQUEST}\\s+(?:between (${BOUNDED_TIME}) and (${BOUNDED_TIME})|from (${BOUNDED_TIME}) (?:to|until|till) (${BOUNDED_TIME})|entre (?:las? )?(${BOUNDED_TIME}) y (?:las? )?(${BOUNDED_TIME})|de (?:las? )?(${BOUNDED_TIME}) a (?:las? )?(${BOUNDED_TIME}))(.*)$`);
 const SECOND_BOUND = new RegExp(`^\\s*(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${CLOCK_BOUND}`);
-const CLOCK_BOUNDED_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} ${BOUNDED_TIME}\\b`);
+const CLOCK_BOUNDED_ES = new RegExp(`^${BOUNDED_ES_HEAD} (?:${BOUND_ES_DIRECTION} ${BOUNDED_TIME}|entre (?:las? )?${BOUNDED_TIME} y (?:las? )?${BOUNDED_TIME}|de (?:las? )?${BOUNDED_TIME} a (?:las? )?${BOUNDED_TIME})\\b`);
 const ES_COURTESY_SUFFIX = "(?: (?:por favor|porfavor|gracias))*";
 const TEMPORARY_ES = new RegExp(`^(?:${BOUNDED_ES_HEAD} por ahora|por ahora ${BOUNDED_ES_HEAD})${ES_COURTESY_SUFFIX}$`);
-const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3])${ES_COURTESY_SUFFIX}$`);
-const SPANISH_SCOPE_MARKER = new RegExp(`\\b(?:${BOUND_ES_DIRECTION}|por ahora)\\b`);
+const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} (?:${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3])|entre (?:las? )?(?:[01]?\\d|2[0-3]) y (?:las? )?(?:[01]?\\d|2[0-3])|de (?:las? )?(?:[01]?\\d|2[0-3]) a (?:las? )?(?:[01]?\\d|2[0-3]))${ES_COURTESY_SUFFIX}$`);
+const SPANISH_SCOPE_MARKER = new RegExp(`\\b(?:${BOUND_ES_DIRECTION}|por ahora|entre las?|de las? \\d|de \\d)`);
 const BOUNDED_DIRECT_REPORTER = /^i (?:already |just )?(?:said|told you)$/;
 const SPANISH_REPORTER_TAIL = /\b(?:dijo|dice|pidio|pregunto)(?: que)?$/;
 const BOUNDED_JOKE = /\b(?:lol|haha|lmao|jk|just kidding)\b/;
@@ -697,14 +698,14 @@ const BOUNDED_COURTESY_TAG = / (?:ok|okay)$/;
 const SCOPED_WINDOW = "(?:tonight|today|tomorrow|weekends?|weekdays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|(?:this|next) week|for now)";
 const BOUNDED_SCOPED = new RegExp(`\\b${SCOPED_WINDOW}\\b`);
 const BOUNDED_CONDITIONAL = /\b(?:if|when|unless|maybe|sometimes|in case)\b/;
-const ALL_TIMES = /^(?:(?:or|and) )?(?:any ?time|ever|forever|never|at all)\b/;
+const ALL_TIMES = /^(?:(?:or|and|o|y) )?(?:any ?time|ever|forever|never|at all|nunca|jamas|en absoluto|para siempre)\b/;
 const refusesAllTimes = (rest: string) => ALL_TIMES.test(rest) && !BOUNDED_SCOPED.test(rest) && !BOUNDED_CONDITIONAL.test(rest);
 const RECEIVING_MENTION = new RegExp(`\\b${STOP_RECEIVING}\\b`);
 const DIRECT_RECEIVING = `${BOUNDED_LEAD}${RECEIVING_REQUEST}`;
-const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${BOUNDED_TIME}\\b`);
+const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:${BOUND_DIRECTION} ${BOUNDED_TIME}|between ${BOUNDED_TIME} and ${BOUNDED_TIME}|from ${BOUNDED_TIME} (?:to|until|till) ${BOUNDED_TIME})\\b`);
 const TEMPORARY_RECEIVING = new RegExp(`^(?:${DIRECT_RECEIVING} ${SCOPED_WINDOW}|${SCOPED_WINDOW} ${DIRECT_RECEIVING})(?: ${BOUNDED_COURTESY_WORD})*$`);
-const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) (?:[01]?\\d|2[0-3])(?: ${BOUNDED_COURTESY_WORD})*$`);
-const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${BOUND_DIRECTION}\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
+const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:${BOUND_DIRECTION} (?:[01]?\\d|2[0-3])|between (?:[01]?\\d|2[0-3]) and (?:[01]?\\d|2[0-3])|from (?:[01]?\\d|2[0-3]) (?:to|until|till) (?:[01]?\\d|2[0-3]))(?: ${BOUNDED_COURTESY_WORD})*$`);
+const AMBIGUOUS_BOUNDED = new RegExp(`^(?:${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${BOUND_DIRECTION}\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?|${BOUNDED_REQUEST}\\s+(?:between\\s+(?:(?:[01]?\\d|2[0-3])\\s+and\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3]))|${BOUNDED_TIME}\\s+and\\s+(?:[01]?\\d|2[0-3]))|from\\s+(?:(?:[01]?\\d|2[0-3])\\s+(?:to|until|till)\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3]))|${BOUNDED_TIME}\\s+(?:to|until|till)\\s+(?:[01]?\\d|2[0-3]))|entre\\s+(?:las?\\s+)?(?:(?:[01]?\\d|2[0-3])\\s+y\\s+(?:las?\\s+)?(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3]))|${BOUNDED_TIME}\\s+y\\s+(?:las?\\s+)?(?:[01]?\\d|2[0-3]))|de\\s+(?:las?\\s+)?(?:(?:[01]?\\d|2[0-3])\\s+a\\s+(?:las?\\s+)?(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3]))|${BOUNDED_TIME}\\s+a\\s+(?:las?\\s+)?(?:[01]?\\d|2[0-3]))))(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
 
 const UNBOUNDED_RECEIVING = new RegExp(`^${DIRECT_RECEIVING}$`);
 
@@ -770,7 +771,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
     const spanishScopes = clauses.map((clause, index) => spanishRefusalScope(clause, clauses[index - 1]));
     const reported = clauses.map((_, index) => isIndirectReporter(clauses[index - 1] ?? ""));
     const boundedIndex = clauses.findIndex((clause, index) => !reported[index]
-      && (BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined || AMBIGUOUS_BOUNDED.test(clause)));
+      && (BOUNDED_CLAUSE.test(clause) || BOUNDED_RANGE_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined || AMBIGUOUS_BOUNDED.test(clause)));
     if (boundedIndex === -1) {
       if (hasScopedRefusal && isStopKeyword(sentence)) return undefined;
       if (clauses.some((clause, index) => boundedClauseRefuses(clause)
@@ -803,15 +804,17 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
         continue;
       }
       const match = BOUNDED_CLAUSE.exec(scope?.statement ?? clause) ?? ((receivingClock || spanishClock) && index > 0 ? SECOND_BOUND.exec(clause) : null);
-      if (!match) {
+      const range = match ? null : BOUNDED_RANGE_CLAUSE.exec(scope?.statement ?? clause);
+      if (!match && !range) {
         if (boundedClauseRefuses(clause) || refusesAllTimes(clause)) return undefined;
         if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause) || (spanishClock && !BOUNDED_COURTESY.test(clause))) askScoped = true;
         if (BOUNDED_JOKE.test(clause)) askWhole = true;
         continue;
       }
       if (BOUNDED_JOKE.test(clause)) askWhole = true;
-      const stated: [string, string][] = [[match[1]!, match[2]!]];
-      let tail = match[3]!.trim();
+      const stated: [string, string][] = match ? [[match[1]!, match[2]!]]
+        : [["after", (range![1] ?? range![3] ?? range![5] ?? range![7])!], ["before", (range![2] ?? range![4] ?? range![6] ?? range![8])!]];
+      let tail = (match ? match[3]! : range![9]!).trim();
       let second = SECOND_BOUND.exec(tail);
       while (second) {
         stated.push([second[1]!, second[2]!]);
@@ -821,7 +824,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
       for (const [direction, time] of stated) {
         const { hour, whole } = boundedHour(time);
         if (!whole) askWhole = true;
-        const key = direction === "after" || direction.startsWith("despues") ? "start" : "end";
+        const key = direction === "after" || direction === "past" || direction === "later than" || direction.startsWith("despues") ? "start" : "end";
         if (bounds[key] !== undefined && bounds[key] !== hour) askWhole = true;
         bounds[key] = hour;
       }
@@ -855,7 +858,7 @@ function isThirdPersonStopRequest(clause: string): boolean {
   return words.some(word => THIRD_PARTY.has(word)) ||
     (!words.some(word => SPEAKER_OR_ADDRESSEE.has(word)) && !addressedService);
 }
-const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
+const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:${BOUND_DIRECTION}\\s+${BOUNDED_TIME}|between\\s+${BOUNDED_TIME}\\s+and\\s+${BOUNDED_TIME}|from\\s+${BOUNDED_TIME}\\s+(?:to|until|till)\\s+${BOUNDED_TIME})\\b|\\b(?:dijo|dice|pidio|pregunto)(?: que)?\\b[^.!?]*\\b${BOUNDED_ES_HEAD}\\s+(?:${BOUND_ES_DIRECTION}\\s+${BOUNDED_TIME}|entre\\s+(?:las?\\s+)?${BOUNDED_TIME}\\s+y\\s+(?:las?\\s+)?${BOUNDED_TIME}|de\\s+(?:las?\\s+)?${BOUNDED_TIME}\\s+a\\s+(?:las?\\s+)?${BOUNDED_TIME})\\b`);
 // A question about the words "unsubscribe" and "opt out" (what they mean, how or where they work, whether
 // to use them, what happens after) names the words. That clause loses the words before the rows read it,
 // so a request in the clause stands. A question that puts "you" before the word or the person after it
@@ -1164,6 +1167,7 @@ const OPT_OUT_ES: RegExp[] = [
   new RegExp(`^(?:no )?${FAVOR_DE_NO_ES}$`),
   /\bno (?:me )?(?:envies|envie|envien|mandes|mande|manden) (?:mas )?mensajes\b/,
   /\bno quiero (?:recibir )?(?:mas )?mensajes\b/,
+  /^(?:por favor |porfavor )?(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme)) (?:despues|antes|entre|de) .* (?:o|y) (?:nunca|jamas|en absoluto|para siempre)$/,
   new RegExp(`\\b${STOP_RECEIVING_ES}\\b`),
   new RegExp(`${NOT_ES_NEGATED}\\b${UNSUBSCRIBE_ES}\\b`),
   new RegExp(`\\b${REMOVE_ME_ES}\\b`),
