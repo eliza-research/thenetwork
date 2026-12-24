@@ -91,7 +91,9 @@ export async function startGoogleSourceConnect(input?: {
   if (!answer.ok) return { ok: false, error: answer.error };
   const url = answer.data.url;
   if (typeof url !== "string" || !URL.canParse(url, window.location.href)) return { ok: false, error: "unknown" };
-  return { ok: true, url };
+  const target = new URL(url, window.location.href);
+  if (target.protocol !== "https:" && target.protocol !== "http:") return { ok: false, error: "unknown" };
+  return { ok: true, url: target.href };
 }
 
 function parseGoogleSyncResponse(data: Record<string, unknown>): Extract<GoogleSyncAnswer, { ok: true }> {
