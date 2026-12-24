@@ -76,7 +76,7 @@ export class SessionService {
         rowLive: !!current && sessionRowLive(current.app === app, current.expiresAt, current.revokedAt !== null, current.revokedAt ?? 0, now),
         rotatedMeanwhile: current?.revokedAt != null });
       next = revoked.phase === "IssuingReplacement"
-        ? this.next(app, s.e164, current?.personId ?? s.personId, s.tokenHash, s.startedAt, cloud ? s.expiresAt : undefined, cloud ? true : undefined) : undefined;
+        ? this.next(app, s.e164, current ? current.personId : s.personId, s.tokenHash, s.startedAt, cloud ? s.expiresAt : undefined, cloud ? true : undefined) : undefined;
       return next?.session;
     });
     if (revoked.phase === "Usable") return { session: s, token, rotated: false };
