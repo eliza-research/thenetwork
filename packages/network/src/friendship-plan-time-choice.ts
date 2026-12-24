@@ -7,7 +7,7 @@ import {
 import { parseProbeReply } from "./classify.ts";
 
 const KEYS = ["a", "b", "c"] as const;
-const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|interested|i'?d love to|i would love to)[, ]+(?:but )?)?(?:neither(?: of (?:those|these|them)(?: (?:times|options|slots|days|dates))?| (?:one|option|time|slot|day|date))?(?: (?:really )?(?:works?|does)(?: for me)?| for me)?|none work|(?:those|these) (?:times |options |slots |days |dates )?don'?t work(?: for me)?|(?:both|all)(?: of (?:those|these|them)| the (?:times|options|slots|days|dates)| (?:two|three))? don'?t work(?: for me)?|not (?:those|these) times)(?:[, ]+(?:sorry|thanks|thank you))?[.! ]*$/;
+const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|interested|i'?d love to|i would love to)[, ]+(?:but )?)?(?:neither(?: of (?:those|these|them)(?: (?:times|options|slots|days|dates))?| (?:one|option|time|slot|day|date))?(?: (?:really )?(?:works?|does)(?: for me)?| for me)?|none work|(?:those|these) (?:times |options |slots |days |dates )?don'?t work(?: for me)?|(?:both|all)(?: of (?:those|these|them)| of the (?:times|options|slots|days|dates)| the (?:times|options|slots|days|dates)| (?:two|three))? don'?t work(?: for me)?|not (?:those|these) times)(?:[, ]+(?:sorry|thanks|thank you))?[.! ]*$/;
 const exactTimes = (window: FriendshipPlanWindow) => Number.isSafeInteger(window.start) && Number.isSafeInteger(window.end);
 
 export function friendshipPlanProbeDeliveryKey(oppId: string, revision: number, memberId: string): string {
