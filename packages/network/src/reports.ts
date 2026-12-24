@@ -225,13 +225,16 @@ const NOBODY_ARRIVED = /^(?:nobody|no one) (?:came|showed up|turned up)$/i;
 const ABSENT_COUNTERPART = /^(.+?) (?:flaked(?: out)?(?: on (?:me|us))?|bailed on (?:me|us))$/i;
 const DIRECT_COUNTERPART = /^(?:he|she|they|my date|the person i met)$/i;
 
+const foldName = (value: string): string => value.normalize("NFKC").trim().toLowerCase()
+  .normalize("NFKD").replace(/\p{M}/gu, "").replace(/[‘’ʼ']/g, "").replace(/-/g, " ").replace(/\s+/g, " ");
+
 /** Read a direct absence statement in a receipt-backed check-in about one accepted counterpart. */
 export function directFeedbackAbsence(text: string, counterpartNames: readonly string[]): boolean {
   const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase();
   const statement = normalize(text).replace(/[.!]$/, "").replace(ARRIVAL_LEAD, "");
   if (NOBODY_ARRIVED.test(statement)) return true;
   const subject = ABSENT_COUNTERPART.exec(statement)?.[1];
-  return subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject));
+  return subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => foldName(name) === foldName(subject)));
 }
 
 export function absenceAboutDifferentPerson(text: string, counterpartNames: readonly string[], knownOtherNames: readonly string[] = []): boolean {
@@ -280,7 +283,7 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
     if (!named) continue;
     const subjects = named.trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
     const ids = subjects.map(subject => {
-      const names = attendees.filter(attendee => attendee.names.some(name => name.normalize("NFKC").trim().toLowerCase() === subject));
+      const names = attendees.filter(attendee => attendee.names.some(name => foldName(name) === foldName(subject)));
       return names.length === 1 ? names[0]!.id : undefined;
     });
     if (ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
