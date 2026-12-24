@@ -13081,7 +13081,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(waiting ?? {}),
       ...(parsed.title ? { title: parsed.title } : plainTitle && plainTitle.length >= 2 ? { title: plainTitle } : {}),
       ...(parsed.category ? { category: parsed.category } : {}),
-      ...(parsed.rateUnit ? { rateUnit: waiting?.asked === "rate" && waiting.rateUnit && !/(\/\s*(?:hr|hour|day)\b|per\s+(?:hour|day)\b|\b(?:hourly|daily|fixed|flat|total)\b)/i.test(body) ? waiting.rateUnit : parsed.rateUnit } : {}),
+      ...(parsed.rateUnit ? { rateUnit: (waiting?.asked === "rate" || waiting?.ready) && waiting.rateUnit && !parsed.rateUnitExplicit ? waiting.rateUnit : parsed.rateUnit } : {}),
       ...(parsed.rateMinCents !== undefined ? { rateMinCents: parsed.rateMinCents } : {}),
       ...(parsed.rateMaxCents !== undefined ? { rateMaxCents: parsed.rateMaxCents } : {}),
       ...(parsed.rateConflict ? { rateUnit: undefined, rateMinCents: undefined, rateMaxCents: undefined } : {}),

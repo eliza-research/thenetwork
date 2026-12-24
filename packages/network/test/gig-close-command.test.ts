@@ -187,6 +187,22 @@ describe("gig close command", () => {
     expect(gigs[0]).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
   });
 
+  test.each([
+    ["$150 a day", "daily", 15000],
+    ["$150 per day", "daily", 15000],
+    ["$200 flat", "fixed", 20000],
+  ] as const)("an explicit rate-unit correction (%s) overrides the previous hourly unit", async (correction, expectedUnit, expectedCents) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $10/hr");
+    expect(last()).toMatch(/between \$15 and \$500 an hour/);
+    await w.say("mgr", correction);
+    expect(last()).toContain(`Ready to post gig: mover (`);
+    expect(last()).toContain(expectedUnit);
+    await w.say("mgr", "yes");
+    expect(gigs[0]).toMatchObject({ rateUnit: expectedUnit, rateMinCents: expectedCents });
+  });
+
   test("a correction that completes the gig draft is read back at the retry cap", async () => {
     const { w, gigs, last } = world();
     await w.onboard("mgr");
@@ -421,5 +437,28 @@ describe("gig close command", () => {
       .toMatchObject({ rateUnit: "hourly", rateMinCents: 5_000, rateMaxCents: 5_000 });
     expect(parseGigPosting("need a photographer in Brooklyn $1,500 fixed"))
       .toMatchObject({ rateUnit: "fixed", rateMinCents: 150_000, rateMaxCents: 150_000 });
+  });
+
+  test("an amount-only edit keeps the hourly unit in a ready draft while explicit fixed phrases switch to fixed", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr");
+    expect(last()).toContain("Ready to post gig: mover ($50 hourly");
+    await w.say("mgr", "$60");
+    expect(last()).toContain("Ready to post gig: mover ($60 hourly");
+    expect(gigs).toHaveLength(0);
+    await w.say("mgr", "yes");
+    expect(gigs[0]).toMatchObject({ rateUnit: "hourly", rateMinCents: 6_000 });
+
+    for (const phrase of ["$200 in total", "a flat $200", "flat $200", "fixed $200"]) {
+      const { w: w2, gigs: g2, last: last2 } = world();
+      await w2.onboard("mgr");
+      await w2.say("mgr", "need a mover in Brooklyn $10/hr");
+      expect(last2()).toContain("outside the range");
+      await w2.say("mgr", phrase);
+      expect(last2(), phrase).toContain("Ready to post gig: mover ($200 fixed");
+      await w2.say("mgr", "yes");
+      expect(g2[0], phrase).toMatchObject({ rateUnit: "fixed", rateMinCents: 20_000 });
+    }
   });
 });
