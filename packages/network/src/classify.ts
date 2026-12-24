@@ -1554,7 +1554,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
   // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
   // plural-weekday schedule before testing, so only a real closure counts.
-  const report = t.replace(/\bclosed(?:\s+down)?\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)\b/g, "");
+  const report = t.replace(/\bclosed(?:[^\S\r\n]+down)?[^\S\r\n]+(?:on[^\S\r\n]+)?(?:(?:every(?:[^\S\r\n]+other)?|each)[^\S\r\n]+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekday|weekend)|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)\b/g, "");
   const venueClosed = sentencesOf(report).some(({ text }) =>
     !text.includes("?") && (VENUE_CLOSED_DOWN.test(text) || unnegatedMatch(VENUE_CLOSED_RX, text)));
   const venueIssues: VenueIssue[] = [];
