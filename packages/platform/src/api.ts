@@ -219,6 +219,12 @@ function filterVisiblePublicTags(raw: unknown, isAdult: boolean): string[] {
   return out;
 }
 
+const mediaTypeOf = (req: Request): string =>
+  (req.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
+const isJsonRequest = (req: Request): boolean => mediaTypeOf(req) === "application/json";
+const isImageRequest = (req: Request): boolean =>
+  /^image\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(mediaTypeOf(req));
+
 /** Cookie header -> map. A malformed value (bad %-escape) is skipped, never thrown. */
 export function parseCookies(header: string | null): Map<string, string> {
   const out = new Map<string, string>();
@@ -504,7 +510,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     if (photoPath.startsWith(PHOTO_PAGE_API)) {
       if (!o.photoPages) return json(404, { ok: false, error: "not_found" });
       if (post) {
-        if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return json(415, { ok: false, error: "json_required" });
+        if (!isJsonRequest(req)) return json(415, { ok: false, error: "json_required" });
         if (!sameSiteRequest(req, appId)) return json(403, { ok: false, error: "origin" });
       }
       return o.photoPages.route(req, photoPath, appId);
@@ -517,8 +523,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     if (o.photos && (photoPath === "/api/photos" || photoPath.startsWith("/api/photos/"))) {
       // The upload is raw image bytes, not JSON: the same cross-site checks, and an image or JSON type only.
       if (post) {
-        const ct = (req.headers.get("content-type") ?? "").toLowerCase();
-        if (!(photoPath === "/api/photos" ? ct.startsWith("image/") : ct.startsWith("application/json"))) return json(415, { ok: false, error: "json_required" });
+        if (!(photoPath === "/api/photos" ? isImageRequest(req) : isJsonRequest(req))) return json(415, { ok: false, error: "json_required" });
         if (!sameSiteRequest(req, appId)) return json(403, { ok: false, error: "origin" });
       }
       let authenticated: Awaited<ReturnType<typeof auth>>;
@@ -531,7 +536,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     }
     if (post) {
       // CSRF: JSON only (a cross-site form cannot send it without CORS), a cross-site Origin or fetch is refused.
-      if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return json(415, { ok: false, error: "json_required" });
+      if (!isJsonRequest(req)) return json(415, { ok: false, error: "json_required" });
       if (!sameSiteRequest(req, appId)) return json(403, { ok: false, error: "origin" });
     }
     const parsed = post ? await body(req) : {};
