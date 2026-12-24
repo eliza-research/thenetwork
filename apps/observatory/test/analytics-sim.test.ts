@@ -188,6 +188,21 @@ describe("slice query filter normalization", () => {
     expect(all.ok && all.query.filter).toEqual({ appId: "ntwrk" });
   });
 
+  it("trims and de-duplicates groupBy dimensions before the two-dimension cap", () => {
+    const norm = normalizeSliceQuery({
+      metric: "verified_signups",
+      groupBy: ["city", "city", "channel", "ageBand"],
+    }, "ntwrk");
+    expect(norm.ok).toBe(true);
+    if (norm.ok) expect(norm.query.groupBy).toEqual(["city", "channel"]);
+    const padded = normalizeSliceQuery({
+      metric: "verified_signups",
+      groupBy: [" city ", " channel "],
+    }, "ntwrk");
+    expect(padded.ok).toBe(true);
+    if (padded.ok) expect(padded.query.groupBy).toEqual(["city", "channel"]);
+  });
+
   it("filters the requested surface and age band before suppressing a small group", () => {
     const engine = new AnalyticsEngine({ clock: new SimClock(DAY) });
     const events: FunnelEvent[] = [];
