@@ -289,6 +289,27 @@ async function registerStackWebhooks(
 
 let ephemeralSeq = 0;
 
+/**
+ * Run every cleanup step in reverse order, even when some fail, then reject with the
+ * collected failures: a resolved stop() must mean the stack is actually down.
+ */
+export async function runEmulateCleanupSteps(
+  steps: Array<() => Promise<void> | void>,
+): Promise<void> {
+  const errors: unknown[] = [];
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    try {
+      await steps[i]?.();
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  steps.length = 0;
+  if (errors.length) {
+    throw new AggregateError(errors, `emulate stack cleanup failed (${errors.length} step${errors.length === 1 ? "" : "s"})`);
+  }
+}
+
 export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Promise<EmulateStackHandle> {
   assertNonDeployedEnvironment(process.env);
 
@@ -338,12 +359,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   };
 
   const cleanupSteps: Array<() => Promise<void> | void> = [];
-  const runCleanup = async (): Promise<void> => {
-    for (let i = cleanupSteps.length - 1; i >= 0; i -= 1) {
-      await Promise.resolve(cleanupSteps[i]?.()).catch(() => undefined);
-    }
-    cleanupSteps.length = 0;
-  };
+  const runCleanup = (): Promise<void> => runEmulateCleanupSteps(cleanupSteps);
 
   try {
     for (const k of LIVE_PROVIDER_ENV_KEYS) {
@@ -748,7 +764,11 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       },
     };
   } catch (err) {
-    await runCleanup();
+    try {
+      await runCleanup();
+    } catch (cleanupErr) {
+      throw new AggregateError([err, cleanupErr], "emulate stack boot and cleanup failed");
+    }
     throw err;
   }
 }
