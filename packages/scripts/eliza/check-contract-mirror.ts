@@ -26,8 +26,8 @@ for (const problem of problems) {
 }
 
 if (failures.length === 0) {
-  const at = prepared();
-  const vibePath = path.join(at.linkPath, "packages", "plugin-network", "src", "index.vibe");
+  const pluginRoot = path.join(prepared().repo, "packages", "plugin-network");
+  const vibePath = path.join(pluginRoot, "src", "index.vibe");
   const vibeSource = readFileSync(vibePath, "utf8");
 
   for (const endpoint of [SET_STATE_PATH, RELAY_PATH, UPDATES_PATH]) {
@@ -81,9 +81,7 @@ if (failures.length === 0) {
         failures.push(`@elizaos/plugin-network export "${name}" is not a function (got ${typeof mod[name]})`);
       }
     }
-    const datesUrl = pathToFileURL(
-      path.join(at.linkPath, "packages", "plugin-network", "dist", "src", "dates.js"),
-    ).href;
+    const datesUrl = pathToFileURL(path.join(pluginRoot, "dist", "src", "dates.js")).href;
     const datesMod = (await import(datesUrl)) as Record<string, unknown>;
     for (const name of ["statedNetworkWindow", "isoEpochDay"] as const) {
       if (typeof datesMod[name] !== "function") {

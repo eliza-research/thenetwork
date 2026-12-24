@@ -24,6 +24,7 @@
       ],
       "outputs": [
         "dist/**",
+        "gen/**",
         "generated/**"
       ]
     },
@@ -45,6 +46,7 @@
     },
     "gen": {
       "outputs": [
+        "gen/**",
         "generated/**"
       ]
     },
@@ -65,6 +67,7 @@
       "inputs": [
         "packages/**/*.ts",
         "packages/ui/src/**/*.tsx",
+        "packages/plugin-network/**",
         "apps/backend/**/*.ts",
         "apps/backup/**/*.ts",
         "apps/site/**/*.ts",
@@ -173,6 +176,7 @@
       "inputs": [
         "eliza.lock.json",
         "packages/scripts/eliza/**",
+        "packages/plugin-network/**",
         "packages/core/src/**"
       ],
       "outputs": []
