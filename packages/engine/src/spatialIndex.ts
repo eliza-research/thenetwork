@@ -341,6 +341,11 @@ function resolveMemberCoords(m: Member, presence: readonly Presence[], allFacets
 
   for (let i = 0; i < allFacets.length; i++) {
     const f = allFacets[i]!;
+    // allFacets carries every scope; only matchable/shareable facets may place a member.
+    // A zip tag on an agent_private / opportunity_specific facet must not put the member
+    // in that zip's hex cells or city shard (the availability and tag-posting reads of
+    // allFacets in this file already filter scope the same way).
+    if (f.scope !== "matchable" && f.scope !== "shareable") continue;
     for (let t = 0; t < f.tags.length; t++) {
       const tag = f.tags[t]!;
       if (tag.startsWith("love:zip:")) {
