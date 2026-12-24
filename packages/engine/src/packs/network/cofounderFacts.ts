@@ -61,6 +61,9 @@ const RISK_TAG: Readonly<Record<CofounderRisk, string>> = {
   RiskUnstated: "",
 };
 
+const own = <T,>(map: Readonly<Record<string, T>>, key: string): T | undefined =>
+  Object.hasOwn(map, key) ? map[key] : undefined;
+
 export function cofounderFactsOf(w: World, id: MemberId, app: AppId): CofounderFacts {
   const tags = (w.get(id)?.match ?? [])
     .filter(f => (isCareerDomain(app) ? isCareerDomain(f.app ?? app) : (f.app ?? app) === app)
@@ -74,11 +77,11 @@ export function cofounderFactsOf(w: World, id: MemberId, app: AppId): CofounderF
   const remoteFromEntity = entityTags.some(t => (t.tagId === "work_mode:remote" || t.tagId === "work_mode:remote_only") && (t.polarity === "has" || t.polarity === "wants" || t.polarity === "offers"));
   return {
     ...unstatedCofounderFacts,
-    role: ROLE[value("cofounder:role:")] ?? "RoleUnstated", roleImportance: importance("role"),
-    commitment: COMMITMENT[value("cofounder:commitment:")] ?? "CommitmentUnstated", commitmentImportance: importance("commitment"),
-    idea: IDEA[value("cofounder:idea:")] ?? "IdeaUnstated", ideaImportance: importance("idea"),
-    stage: STAGE[value("cofounder:stage:")] ?? "StageUnstated", stageImportance: importance("stage"),
-    risk: RISK[value("cofounder:risk:")] ?? "RiskUnstated", riskImportance: importance("risk"),
+    role: own(ROLE, value("cofounder:role:")) ?? "RoleUnstated", roleImportance: importance("role"),
+    commitment: own(COMMITMENT, value("cofounder:commitment:")) ?? "CommitmentUnstated", commitmentImportance: importance("commitment"),
+    idea: own(IDEA, value("cofounder:idea:")) ?? "IdeaUnstated", ideaImportance: importance("idea"),
+    stage: own(STAGE, value("cofounder:stage:")) ?? "StageUnstated", stageImportance: importance("stage"),
+    risk: own(RISK, value("cofounder:risk:")) ?? "RiskUnstated", riskImportance: importance("risk"),
     remoteOk: remoteFromFacet || remoteFromEntity,
   };
 }
