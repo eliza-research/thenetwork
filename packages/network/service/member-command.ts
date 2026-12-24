@@ -141,7 +141,7 @@ export function networkQaCommand(text: string): NetworkQaCommand | undefined {
 
 export function reliabilityDisputeCommand(text: string): { kind: "dispute" | "status" } | undefined {
   const words = text.normalize("NFKC").trim().toLowerCase().replace(/’/g, "'").replace(/[?!.]+$/, "").trim().replace(/\s+/g, " ");
-  if (/^(?:dispute (?:my )?(?:no[- ]?show|strike|strikes|reliability)|mistaken no[- ]?show|i (?:actually |really )?(?:showed up|attended|was there)(?:,| )?(?: that no[- ]?show was a mistake)?|that no[- ]?show was a mistake|appeal (?:my )?(?:no[- ]?show|strike|cool[- ]?off))$/.test(words)) {
+  if (/^(?:dispute (?:my )?(?:no[- ]?show|strike|strikes|reliability)|mistaken no[- ]?show|i (?:(?:actually |really )?(?:showed up|attended|was there)|did (?:show up|attend))(?:,| )?(?: that no[- ]?show was a mistake)?|that no[- ]?show was a mistake|appeal (?:my )?(?:no[- ]?show|strike|cool[- ]?off))$/.test(words)) {
     return { kind: "dispute" };
   }
   if (/^(?:(?:my )?reliability(?: status)?|how many strikes do i have|when do my strikes expire|why am i in cool[- ]?off)$/.test(words)) {
