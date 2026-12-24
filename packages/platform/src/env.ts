@@ -1,6 +1,6 @@
 import { declaredEnvironment, devShortcuts, minimumSecretLength, networkBoot, networkBootRefused, productionDeclared, type Environment } from "@thenetwork/core/rules/bootPolicy";
 import { otpConfigProblems } from "./otp-config.ts";
-import { providerKeyPresent } from "../../core/src/llm.ts";
+import { isFrontierProvider, providerKeyPresent } from "../../core/src/llm.ts";
 export type Env = Record<string, string | undefined>;
 export type PlatformEnv = "production" | "staging" | "dev";
 export const PLATFORM_ENVS: readonly PlatformEnv[] = ["production", "staging", "dev"];
@@ -26,7 +26,13 @@ export function requirePlatformEnv(env: Env = process.env): PlatformEnv {
 export const MIN_SECRET_LENGTH = minimumSecretLength;
 
 export function modelProviderFacts(env: Env): { modelProvider: boolean; unknown: boolean } {
-  const keys = [providerKeyPresent(env, env.JUDGE_PROVIDER || "surplus"), providerKeyPresent(env, env.RECOMMENDER_PROVIDER || "surplus")];
+  const judge = providerKeyPresent(env, env.JUDGE_PROVIDER || "surplus");
+  // The minor-safety review judge is frontier-locked (frontierJudgeLLM): a self-hosted
+  // JUDGE_PROVIDER still needs a Surplus/OpenAI key for it, so the judge slot is only
+  // satisfied when both the configured provider and a frontier provider have a key.
+  const frontier = isFrontierProvider(env.JUDGE_PROVIDER || "surplus") ? judge : providerKeyPresent(env, "surplus");
+  const judgeKey = judge === "unknown" ? judge : judge === "present" && frontier === "present" ? "present" : "missing";
+  const keys = [judgeKey, providerKeyPresent(env, env.RECOMMENDER_PROVIDER || "surplus")];
   return { modelProvider: keys.every(k => k === "present"), unknown: keys.includes("unknown") };
 }
 
