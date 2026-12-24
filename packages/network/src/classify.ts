@@ -1731,6 +1731,9 @@ const CANT = /\b(?:can'?t|cannot|can not|won'?t be able to|unable to|not able to
 /** "Busy now, ask me later": a deferral, not a refusal of the offer. */
 const DEFER = /\b(?:ask|text|message|ping|try) me (?:later|again|tomorrow|tmrw|tonight|in a bit)\b|\bget back to you\b|\btalk later\b|\btext later\b/;
 const CANT_HARMLESS = /^\s*(?:wait|believe|say no|complain|go wrong|resist|beat|miss (?:it|this))/;
+const UNAVAILABLE = /\b(?:i(?:'ve got|\s+(?:already\s+)?(?:have|got))\s+(?:other\s+)?(?:plans|work|class|(?:a|an)\s+(?:shift|meeting|class|appointment))|(?:i'?m|i am|im|i'?ll be|i will be)\s+(?:away|working|at work))\b/g;
+const UNAVAILABLE_TAIL = /^(?:[\s,.!;:)]|(?:(?:on|for) )?that (?:day|night|week)\b|(?:though|tho|sadly|unfortunately|sorry|lol|haha|already|anyway|then|this time|too)\b)*$/;
+const UNAVAILABLE_FRAME = /\b(?:like|if|unless|whether|so|when|once)\s*$/;
 const AFFIRM_RX = /(?:^|[^\w'])(?:yes+|yess+|yeah+|yea|yah|yep|yup|yessir|aye|sure|sure thing|surely|ok+|okay+|okie|okey|kk?|alright|all right|aight|absolutely|definitely|def|of course|ofc|for sure|fs|fosho|bet|deal|perfect|great|awesome|amazing|certainly|indeed|by all means|i accept|(?:i(?:'d| would)|would) be delighted|delighted(?: to)?|splendid|gladly|with pleasure|yes sir|yes ma'?am|say less|lfg|lessgo|lesgo|love (?:to|that|it)|i'?d love|would love|i'?d like that|would like that|happy to|i(?:'d| would) be happy to|glad to|i(?:'d| would) be glad to|let'?s (?:do (?:it|this|that)|go)|lets (?:do it|go)|(?:i'?m|im|i am) in|count me in|sign me up|i'?m down|im down|i am down|down for (?:it|that|this)|down to\b|so down|totally down|i'?m game|im game|works for me|that works|works|sounds (?:good|great|fun|lovely|perfect|wonderful|nice|like a plan|amazing|awesome)|why not|please do|go for it|go ahead|yes please|can do|i can (?:make it|do (?:it|that))|that'?d be (?:great|nice|fun|lovely|wonderful)|would be (?:great|nice|fun|wonderful)|count on me|can'?t wait|^\s*down\s*[!.]*\s*$|good with (?:that|it|me|this)|that'?s (?:good|great|fine|perfect)|fine by me|fine with me|si claro|claro que si|por supuesto que si|claro|dale|vale|orale|por supuesto|de acuerdo|me apunto|cuenta conmigo|me encantaria|con gusto|encantad[oa]|excelente|perfecto|genial|listo|hecho)(?![\w'])|(?<=^|[\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))|💯|👍|🙌|✅|👌|🤝/;
 /** A word just before a yes that negates it ("not ok", "never down", "don't love it"). "Not sure" is a hedge. */
 const AFFIRM_NEG_BEFORE = /\b(?:not|never|don'?t|didn'?t|wouldn'?t|won'?t|isn'?t)\s+(?:\w+\s+)?$/;
@@ -1759,7 +1762,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
     .replace(POSITIVE_NO_WAY_MISS, " yes ")
     .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
-  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false;
+  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, unavailableAt = -1, cond = false, hedge = false, question = false;
   for (const s of sentencesOf(t)) {
     // A question of the member's own ("Anyone around who'd want to meet someone to date?") is not an
     // answer: a yes elsewhere in the message ("Honestly this is great timing") is not consent to the probe.
@@ -1784,6 +1787,10 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
         if (deferred) continue;
         if (CANT_HARMLESS.test(x.slice(m.index! + m[0].length)) || TIME_AHEAD.test(x.slice(m.index! + m[0].length))) continue;
         refusalAt = Math.min(refusalAt, at + m.index!);
+      }
+      for (const m of x.matchAll(UNAVAILABLE)) {
+        if (UNAVAILABLE_FRAME.test(x.slice(0, m.index)) || !UNAVAILABLE_TAIL.test(s.text.slice(c.index! + m.index! + m[0].length))) continue;
+        unavailableAt = Math.max(unavailableAt, at + m.index!);
       }
       const am0 = AFFIRM_RX.exec(y);
       // An emoji is a yes only in a short reply with no question: "Still hoping to meet someone. Anything
@@ -1823,7 +1830,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   // it found no word it knows ("aight", "I'm game") or only about the time (this reader reads the time
   // options itself) is no veto.
   if (affirmAt < Infinity || STANDALONE_AFFIRMATION.test(t.trim())) {
-    const veto = shared.answer === "no" || (shared.answer === "unsure" && !shared.counter && shared.reason !== "no_signal");
+    const veto = shared.answer === "no" || (shared.answer === "unsure" && !shared.counter && shared.reason !== "no_signal") || unavailableAt > affirmAt;
     return veto ? { answer: "unclear", why: "mixed" } : { answer: "yes", why: "affirm" };
   }
   return { answer: "unclear", why: qualifiedWithdrawal ? "hedged" : "none" };
