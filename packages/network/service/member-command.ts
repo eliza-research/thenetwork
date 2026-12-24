@@ -280,7 +280,7 @@ export function extractMemberDealbreakers(text: string): string[] {
   // "dealbreakers: smokers, but I love dogs" must not save "but I love dogs"
   // as a dealbreaker. A bare "anything but smokers" has no pronoun clause
   // after "but", so it is left untouched.
-  const listText = match[1].split(/,?\s+(?:but|however)\s+(?:i|we)\b/i)[0] ?? "";
+  const listText = match[1].split(/,?\s+(?:but|however)(?:\s*,\s*|\s+)(?:i|we)\b/i)[0] ?? "";
   const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
