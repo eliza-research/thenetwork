@@ -32,3 +32,18 @@ test.each([
     ...(sendsCustomName ? { CustomFriendlyName: APPS.career.name } : {}),
   });
 });
+
+test("an oversized Twilio Verify response body is not read into memory or trusted", async () => {
+  // Only `status` and `sid` are ever read, so a body far past 16 KiB is not a
+  // Verify answer this server should buffer whole on the OTP auth path.
+  const padding = "x".repeat(64 * 1024);
+  const send = vi.fn<typeof fetch>(async (url) => String(url).endsWith("/Verifications")
+    ? Response.json({ sid: "test-verification", padding }, { status: 201 })
+    : Response.json({ status: "approved", padding }, { status: 200 }));
+  const provider = new TwilioVerifyProvider(twilioEnv, send);
+
+  // The send itself was accepted, so it still resolves (without the untrusted
+  // ref, exactly like a malformed body today); the check must not approve.
+  await expect(provider.send("+12125550101", APPS.career)).resolves.toEqual({});
+  await expect(provider.check("+12125550101", "123456")).resolves.toBe(false);
+});
