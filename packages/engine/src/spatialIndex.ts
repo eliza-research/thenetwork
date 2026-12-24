@@ -145,10 +145,29 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
 const AVAIL_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:problem|worries|issues?)\b)|can(?:not|'t|’t)|don(?:'t|’t)|doesn(?:'t|’t)|isn(?:'t|’t)|aren(?:'t|’t))\b/i;
 const AVAIL_EXCEPTION = /\b(?:except|other than|apart from|instead of)\b/i;
 
+const SINGLE_DAY: Readonly<Record<string, number>> = {
+  sun: 0, sunday: 0, sundays: 0,
+  mon: 1, monday: 1, mondays: 1,
+  tue: 2, tues: 2, tuesday: 2, tuesdays: 2,
+  wed: 3, wednesday: 3, wednesdays: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, thursdays: 4,
+  fri: 5, friday: 5, fridays: 5,
+  sat: 6, saturday: 6, saturdays: 6,
+};
+const DAY_RANGE_RE = /\b(sundays?|sun|mondays?|mon|tuesdays?|tues?|wednesdays?|wed|thursdays?|thurs?|thu|fridays?|fri|saturdays?|sat)\.?\s*(?:[-–—]|\b(?:to|through|thru)\b)\s*(sundays?|sun|mondays?|mon|tuesdays?|tues?|wednesdays?|wed|thursdays?|thurs?|thu|fridays?|fri|saturdays?|sat)\b\.?/gi;
+
 function availDays(text: string): Set<number> {
   const days = new Set<number>();
   for (const pattern of DAY_PATTERNS) {
     if (pattern.re.test(text)) for (const d of pattern.days) days.add(d);
+  }
+  for (const match of text.matchAll(DAY_RANGE_RE)) {
+    const from = SINGLE_DAY[match[1]!.toLowerCase()]!;
+    const to = SINGLE_DAY[match[2]!.toLowerCase()]!;
+    for (let d = from; ; d = (d + 1) % 7) {
+      days.add(d);
+      if (d === to) break;
+    }
   }
   return days;
 }
@@ -159,6 +178,45 @@ function availHours(text: string): (readonly [number, number])[] {
     if (pattern.re.test(text)) ranges.push(pattern.hours);
   }
   return ranges;
+}
+
+function availWindows(
+  text: string,
+  fallbackDays: readonly number[],
+  fallbackRanges: readonly (readonly [number, number])[],
+): { days: readonly number[]; ranges: readonly (readonly [number, number])[] }[] {
+  const segmented = text.replace(
+    /\b(mornings?|breakfast|coffee|lunch|midday|noon|afternoons?|daytime|evenings?|nights?|dinner|after\s*work|after\s*[567])\s+(?=(?:weekends?|weekdays?|weeknights?|sundays?|sun|mondays?|mon|tuesdays?|tues?|wednesdays?|wed|thursdays?|thurs?|thu|fridays?|fri|saturdays?|sat)\b)/gi,
+    "$1, ",
+  );
+  const segments = segmented
+    .split(/[,;]|\band\b/i)
+    .map(part => ({ days: [...availDays(part)], ranges: availHours(part) }))
+    .filter(segment => segment.days.length || segment.ranges.length);
+  if (segments.filter(segment => segment.days.length && segment.ranges.length).length < 2) {
+    const days = availDays(text);
+    const ranges = availHours(text);
+    return [{ days: days.size ? [...days] : fallbackDays, ranges: ranges.length ? ranges : fallbackRanges }];
+  }
+  const windows: { days: readonly number[]; ranges: readonly (readonly [number, number])[] }[] = [];
+  let pending: typeof segments = [];
+  let lastBoth: (typeof segments)[number] | undefined;
+  for (const segment of segments) {
+    if (segment.days.length && segment.ranges.length) {
+      for (const part of pending) {
+        windows.push(part.days.length ? { days: part.days, ranges: segment.ranges } : { days: segment.days, ranges: part.ranges });
+      }
+      pending = [];
+      windows.push(segment);
+      lastBoth = segment;
+    } else {
+      pending.push(segment);
+    }
+  }
+  for (const part of pending) {
+    windows.push(part.days.length ? { days: part.days, ranges: fallbackRanges } : { days: lastBoth!.days, ranges: part.ranges });
+  }
+  return windows;
 }
 
 function setAvailWindow(mask: Uint32Array, days: readonly number[], ranges: readonly (readonly [number, number])[]): void {
@@ -194,7 +252,9 @@ export function buildWeeklyAvailabilityMask(
       const hourRanges = availHours(raw);
       if (!days.size && !hourRanges.length) continue;
       matchedAny = true;
-      setAvailWindow(stated, days.size ? [...days] : [0, 1, 2, 3, 4, 5, 6], hourRanges.length ? hourRanges : [[8, 22]]);
+      for (const window of availWindows(raw, [0, 1, 2, 3, 4, 5, 6], [[8, 22]])) {
+        setAvailWindow(stated, window.days, window.ranges);
+      }
       continue;
     }
     let inheritedDays: number[] = [];
@@ -207,13 +267,14 @@ export function buildWeeklyAvailabilityMask(
       if (days.size) inheritedDays = [...days];
       if (refusedClause) {
         refusedAny = true;
-        setAvailWindow(refused, activeDays, hourRanges.length ? hourRanges : [[0, 24]]);
+        for (const window of availWindows(text, activeDays, [[0, 24]])) setAvailWindow(refused, window.days, window.ranges);
       } else {
         matchedAny = true;
-        setAvailWindow(stated, activeDays, hourRanges.length ? hourRanges : [[8, 22]]);
+        for (const window of availWindows(text, activeDays, [[8, 22]])) setAvailWindow(stated, window.days, window.ranges);
       }
     };
-    for (const part of raw.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
+    const clauseText = raw.replace(DAY_RANGE_RE, range => range.replace(/\./g, ""));
+    for (const part of clauseText.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
       if (/^(?:except|other than|apart from|instead of)$/i.test(part.trim())) {
         nextRefused = true;
         continue;
