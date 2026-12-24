@@ -1464,6 +1464,28 @@ describe("trajectory trace across flush chunks", () => {
     const manifest = await manifestStore.getByTraceId("love", "trace-many-chunks");
     expect(manifest?.spanCount).toBe(1001);
   });
+
+  it("orders manifest chunks with one startedAt by object key and byte offset", async () => {
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const startedAt = Date.UTC(2026, 10, 27, 12, 0, 0);
+    const row = (objectKey: string, byteOffset: number): TrajectoryManifestRow => ({
+      traceId: "trace-same-start", appId: "slop", city: "nyc", kind: "llm",
+      entityType: null, entityId: null, personId: null, status: "ok", model: "m",
+      spanCount: 1, inputTokens: 1, outputTokens: 1, costMicros: 1, durationMs: 1,
+      flags: [], storageDriver: "local", objectKey, byteOffset, byteLength: 10, startedAt,
+    });
+    await manifestStore.insertBatch([
+      row("trajectories/chunk-0002", 0),
+      row("trajectories/chunk-0001", 10),
+      row("trajectories/chunk-0001", 0),
+    ]);
+    const page = await manifestStore.query({ appId: "slop", traceId: "trace-same-start", limit: 1000, offset: 0 });
+    expect(page.map(r => `${r.objectKey}:${r.byteOffset}`)).toEqual([
+      "trajectories/chunk-0001:0",
+      "trajectories/chunk-0001:10",
+      "trajectories/chunk-0002:0",
+    ]);
+  });
 });
 
 const pgEnabled = pgAvailable || process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1";
