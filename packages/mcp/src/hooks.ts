@@ -433,6 +433,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     async minorMember(personId, key) {
       const who = await p.accounts.byPhoneHash(key);
       if (!who || who.person.id !== personId) return true;
+      if (await p.store.minorSignalOpen(personId)) return true;
       return !canBeMatched(await p.accounts.lowestAge(who.e164, who.person));
     },
     async leakContext(personId, id, key) {
@@ -450,8 +451,9 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       if (!app || !e164) return;
       const own = await p.accounts.activeMembership(app, { e164, personId });
       if (!own || await p.memberHeld?.(app.id, own.membership.memberId)) return;
+      if (await p.accounts.banned(e164, own.person) || await p.accounts.held(e164) || await p.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return;
       const { firstName, profile } = own.membership;
-      const isAdult = canBeMatched(await p.accounts.lowestAge(e164, own.person));
+      const isAdult = !(await p.store.minorSignalOpen(personId)) && canBeMatched(await p.accounts.lowestAge(e164, own.person));
       const allMemberships = await p.store.memberships(personId);
       const prefsHost = typeof profile.lanesPreferences === "object" && profile.lanesPreferences !== null
         ? own.membership
@@ -493,7 +495,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       return {
         firstName, about: profile.about, interests: profile.interests, neighborhood: profile.neighborhood, homeCity: profile.homeCity,
         ...(profile.waitlistCity !== undefined ? { waitlistCity: profile.waitlistCity } : {}),
-        ...(profile.dealbreakers !== undefined ? { dealbreakers: profile.dealbreakers } : {}),
+        ...(isAdult && profile.dealbreakers !== undefined ? { dealbreakers: profile.dealbreakers } : {}),
         ...(profile.redLines !== undefined ? { redLines: profile.redLines } : {}),
         ...(filteredTags.length ? { tags: filteredTags } : {}),
         ...(workModes !== undefined ? { workModes } : {}),
