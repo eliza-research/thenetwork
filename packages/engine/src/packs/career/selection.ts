@@ -43,7 +43,7 @@ function companyBudget(w: World, job: JobProfile) {
       const key = probationGroupOf(w, seat);
       const budget = result.get(key) ?? { openSeats: [], sent: 0 };
       if (seat.open) budget.openSeats.push(seat.id);
-      budget.sent += w.get(seat.id)?.recentProactive ?? 0;
+      budget.sent += count(w.get(seat.id)?.recentProactive);
       result.set(key, budget);
     }
     return result;
@@ -51,29 +51,32 @@ function companyBudget(w: World, job: JobProfile) {
   return budgets.get(probationGroupOf(w, job))!;
 }
 
+/** A whole count read from profile/history data: a non-finite count is no count, never NaN room. */
+const count = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v!)) : 0);
+
 /** How close a role is to its stated fill-by date (0 = far or no date, 1 = at the date). */
 function closeness(w: World, j: JobProfile): number {
-  if (j.fillBy === undefined) return 0;
+  if (j.fillBy === undefined || !Number.isFinite(j.fillBy) || !Number.isFinite(w.now)) return 0;
   const weeksLeft = (j.fillBy - w.now) / (7 * DAY);
   return Math.max(0, Math.min(1, 1 - weeksLeft / SLATE.pacingWeeks));
 }
 
 export function slateCap(w: World, j: JobProfile, reservedFor?: (id: MemberId) => number): number {
   const cl = closeness(w, j);
-  const target = Math.min(SLATE.max + SLATE.pacingExtraMax * cl, (SLATE.base + SLATE.perOpening * Math.max(0, j.openings)) * (1 + SLATE.pacingSlate * cl));
+  const target = Math.min(SLATE.max + SLATE.pacingExtraMax * cl, (SLATE.base + SLATE.perOpening * count(j.openings)) * (1 + SLATE.pacingSlate * cl));
   // Applications the employer has not reviewed yet use up the slate (no pile-ups, no ghosted queues).
-  const room = Math.max(0, target - historyOf(w, j.id).pendingReview);
+  const room = Math.max(0, target - count(historyOf(w, j.id).pendingReview));
   const planned = Math.ceil(room * 100 / SLATE.expectedYesPercent);
   // spec/careerCapacity.md, "The next slate stays within remaining openings"
-  const fullCap = j.seatCap === undefined ? planned : capSlate(planned, j.seatCap);
-  const seatReserved = reservedFor?.(j.id) ?? 0;
+  const fullCap = j.seatCap === undefined ? planned : capSlate(planned, count(j.seatCap));
+  const seatReserved = count(reservedFor?.(j.id));
   const cap = Math.max(0, fullCap - seatReserved);
   if (companyTrusted(w, j)) return cap;
   const probation = j.verified && j.urgency >= SLATE.urgentMinUrgency ? SLATE.probationUrgentProbes : SLATE.probationProbes;
   const { openSeats, sent } = companyBudget(w, j);
   const share = Math.ceil(probation / Math.max(1, openSeats.length));
-  const seatRemaining = careerProbationRemaining(share, w.get(j.id)?.recentProactive ?? 0, seatReserved);
-  const reserved = reservedFor ? openSeats.reduce((count, id) => count + reservedFor(id), 0) : 0;
+  const seatRemaining = careerProbationRemaining(share, count(w.get(j.id)?.recentProactive), seatReserved);
+  const reserved = reservedFor ? openSeats.reduce((total, id) => total + count(reservedFor(id)), 0) : 0;
   return Math.min(cap, seatRemaining, careerProbationRemaining(probation, sent, reserved));
 }
 
