@@ -230,6 +230,34 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await w.call("open", { token: w.token(second.link!), extra: 1 }, phone)).toMatchObject({ status: 400 });
   }, T);
 
+  test("a stale check cancel does not delete a newer draft revision", async () => {
+    const w = await world();
+    const first = await w.draft([1]);
+    const phone = (await w.call("open", { token: w.token(first.link!) })).cookie!;
+    const watcher = new SQL({ url, max: 1 });
+    let held!: () => void, release!: () => void;
+    const holding = new Promise<void>(r => { held = r; }), gate = new Promise<void>(r => { release = r; });
+    const barrier = sql.begin(async tx => {
+      await tx`select id from platform.photo_relay_drafts where id = ${first.draftId} for update`;
+      held();
+      await gate;
+      await tx`update platform.photo_relay_drafts set revision = 2, proposed_ids = ${[w.ids[1]!]}::text[] where id = ${first.draftId}`;
+    });
+    await holding;
+    const cancelling = w.call("answer", { token: w.token(first.link!), revision: first.revision, answer: "cancel" }, phone);
+    let waiting = 0;
+    for (let i = 0; i < 200 && waiting === 0; i++) {
+      waiting = Number((await watcher`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)[0].n);
+      if (waiting === 0) await new Promise(r => setTimeout(r, 25));
+    }
+    expect(waiting).toBe(1);
+    release();
+    await barrier;
+    expect(await cancelling).toMatchObject({ status: 200, body: { state: "changed" } });
+    expect(await w.relay.draftOf(w.sender, "slop")).toMatchObject({ id: first.draftId, revision: 2, proposedIds: [w.ids[1]] });
+    await watcher.close();
+  }, T);
+
   test("the view link opens for the receiver's bound browser with no time limit; another browser is refused; a take-back ends it at once and lists it as taken back; a new link replaces the old one", async () => {
     const w = await world();
     const { offerId, link } = await w.ready([1, 2]);
@@ -770,3 +798,4 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(loaded.numberOf({ bytes: loadedThird.bytes!, contentType: "image/jpeg" })).toBe(3);
   }, T);
 });
+
