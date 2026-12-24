@@ -51,11 +51,13 @@ function segmentsOf(sorted: readonly MatchProfile[]): SegmentSpan[] {
 function segmentLookup(segments: readonly SegmentSpan[]): CandidateBlock["reachableSegments"] {
   const bySegment = new Map(segments.map(span => [span.segment, span]));
   const unsegmented = bySegment.get(undefined);
-  const cached = new WeakMap<ReadonlySet<string>, readonly SegmentSpan[]>();
+  const cached = new WeakMap<ReadonlySet<string>, { snapshot: ReadonlySet<string>; reachable: readonly SegmentSpan[] }>();
   return partners => {
     if (!partners) return segments;
     const found = cached.get(partners);
-    if (found) return found;
+    // The cache is keyed by the set object, so a caller that reuses one set and
+    // adds or removes a partner between calls must not get the old answer.
+    if (found && found.snapshot.size === partners.size && [...found.snapshot].every(name => partners.has(name))) return found.reachable;
     let reachable: SegmentSpan[];
     if (partners.size < segments.length) {
       reachable = unsegmented ? [unsegmented] : [];
@@ -67,7 +69,7 @@ function segmentLookup(segments: readonly SegmentSpan[]): CandidateBlock["reacha
     } else {
       reachable = segments.filter(span => span.segment === undefined || partners.has(span.segment));
     }
-    cached.set(partners, reachable);
+    cached.set(partners, { snapshot: new Set(partners), reachable });
     return reachable;
   };
 }
