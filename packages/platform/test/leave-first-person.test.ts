@@ -50,4 +50,23 @@ describe("a first-person leave request leaves one app only", () => {
     expect(leaveTarget("remove me from your list")).toBeUndefined();
     expect(detectKeyword("remove me from your list")).toBe("stop");
   });
+
+  test("smart-apostrophe and explicit lane-alias leave requests stay app-scoped", () => {
+    for (const [text, expected] of [
+      ["I\u2019d like to leave dating", "love"],
+      ["I\u2019d like to unsubscribe from dating", "love"],
+      ["I\u2019d like to quit work", "career"],
+      ["Id like to leave work", "career"],
+      ["I\u2019d like to exit business", "career"],
+      ["could you unsubscribe me from dating", "love"],
+      ["leave dating", "love"],
+      ["leave work", "career"],
+    ] as const) {
+      expect(leaveTarget(text), text).toBe(expected);
+      expect(detectKeyword(text), text).toBeUndefined();
+    }
+    expect(leaveTarget("stop dating")).toBeUndefined();
+    expect(leaveTarget("stop work")).toBeUndefined();
+    expect(leaveTarget("quit the dating app")).toBeUndefined();
+  });
 });
