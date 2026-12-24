@@ -108,6 +108,12 @@ const slotTime = (week: number, slot: number, city: LoveCity) => {
 export function createLoveWorld(o: Omit<LoveRunOptions, "matcher">): LoveWorld {
   const weeks = o.weeks ?? 4;
   requireSimulationCount(weeks, "weeks", 1);
+  if (o.platform?.photos !== undefined) {
+    const noiseSd = o.platform.photos.noiseSd;
+    if (typeof noiseSd !== "number" || !Number.isFinite(noiseSd) || noiseSd < 0) {
+      throw new RangeError(`createLoveWorld: platform.photos.noiseSd must be a finite non-negative number, got ${String(noiseSd)}`);
+    }
+  }
   const personas = o.personas ? structuredClone(o.personas) : generateLovePersonas({ ...o, seed: o.seed, weeks });
   const oracle = new LoveOracle(personas, o.seed, o.bodyTypes);
   const real = personas.filter(isSafe);
