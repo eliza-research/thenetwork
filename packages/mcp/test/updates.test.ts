@@ -26,6 +26,11 @@ describe("assistantOf", () => {
     expect(assistantOf({ surface: "full", redirectUris: ["https://grok.com/connectors-oauth-exchange-code"] })).toBe("grok");
     expect(assistantOf({ surface: "openai", redirectUris: ["https://chatgpt.com/connector_platform_oauth_redirect"] })).toBe("chatgpt");
     expect(assistantOf({ surface: "full", redirectUris: ["https://evilclaude.ai/cb", "not a url"] })).toBe("web");
+    // A client that can also receive the code on an unrelated host is not that assistant:
+    // otherwise a grant completed through the unrelated redirect spoofs its surface signal.
+    expect(assistantOf({ surface: "full", redirectUris: [CLAUDE_CB, "https://evil.example/cb"] })).toBe("web");
+    expect(assistantOf({ surface: "full", redirectUris: [CLAUDE_CB, "https://grok.com/cb"] })).toBe("web");
+    expect(assistantOf({ surface: "openai", redirectUris: ["https://chatgpt.com/cb", "https://evil.example/cb"] })).toBe("web");
   });
 });
 
