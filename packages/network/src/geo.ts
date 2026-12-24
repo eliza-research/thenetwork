@@ -216,6 +216,7 @@ export interface MeetingSpotOptions {
   excludeIds?: ReadonlySet<string>;
   nonDrinker?: boolean;
   maxBudgetTier?: VenuePriceTier;
+  maxTravelMinutes?: number;
   venues?: readonly VenueRecord[];
 }
 
@@ -242,10 +243,14 @@ export function meetingSpot(
     const fallbackArea = getCity(city)?.neighborhoods[0]?.name ?? "Central";
     const areas = known.length ? known : [fallbackArea];
     const midpoint = chooseFairMidpoint(city, areas, "love");
+    const maxTravel = typeof opts?.maxTravelMinutes === "number" && Number.isFinite(opts.maxTravelMinutes) && opts.maxTravelMinutes > 0
+      ? opts.maxTravelMinutes
+      : undefined;
     let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
     for (const v of pool) {
       const mins = areas.map(a => estimateTravelMinutes(city, a, v.neighborhood));
       const worst = Math.max(...mins);
+      if (maxTravel !== undefined && worst > maxTravel) continue;
       const match = v.tags.filter(t => want.has(t)).length;
       const midBonus = midpoint && midpoint.neighborhood.name === v.neighborhood ? 4 : 0;
       const cost = worst - 9 * Math.min(2, match) - midBonus;
@@ -261,15 +266,19 @@ export function meetingSpot(
   const homes = areas.map(neighborhood);
   const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id));
   if (pool.length === 0) return undefined;
+  const maxTravel = typeof opts?.maxTravelMinutes === "number" && Number.isFinite(opts.maxTravelMinutes) && opts.maxTravelMinutes > 0
+    ? opts.maxTravelMinutes
+    : undefined;
   let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
   for (const v of pool) {
     const mins = homes.map(h => travelMinutes(h, v));
     const worst = Math.max(...mins);
+    if (maxTravel !== undefined && worst > maxTravel) continue;
     const match = v.tags.filter(t => want.has(t)).length;
     const cost = worst - 9 * Math.min(2, match);
     if (!best || cost < best.cost) best = { venue: v, minutes: Object.fromEntries(homes.map((h, i) => [areas[i] ?? h.name, mins[i]!])), worst, cost };
   }
-  return { venue: best!.venue, minutes: best!.minutes, worst: best!.worst };
+  return best ? { venue: best.venue, minutes: best.minutes, worst: best.worst } : undefined;
 }
 
 /** Public suggestions near an area for a concierge answer (no people involved). Unknown area: by fit only, nearest to the center. */

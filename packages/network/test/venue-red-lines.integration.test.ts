@@ -585,3 +585,58 @@ test("a member's own access request excludes a venue with steps", async () => {
   expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: true }, ["a"], start)).toBe(true);
   expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: false }, ["a"], start)).toBe(false);
 });
+
+test("booking honors members' maxTravelMinutes ceiling (spec/venueSelection.md)", async () => {
+  const runWithLimit = async (maxTravelMinutes: number) => {
+    const ids = ["a", "b"] as const;
+    const v = new Mini(
+      ids.map((id, i) => ({
+        id,
+        name: ["Alice Able", "Boris Bell"][i]!,
+        age: 30,
+        area: "SoHo",
+        interests: ["coffee", "books"],
+      })),
+      { app: "friendship", plans: false, growth: false, arrivalBriefs: false },
+    );
+    for (const m of v.members) m.prefs.maxTravelMinutes = maxTravelMinutes;
+    v.verify(...ids);
+    await v.onboard(...ids);
+    v.propose([...ids]);
+    await v.answerProbes([...ids]);
+    return {
+      meetings: v.meetings.length,
+      venueLogs: v.log("venue"),
+    };
+  };
+
+  const relaxed = await runWithLimit(30);
+  expect(relaxed.meetings).toBe(1);
+  expect(relaxed.venueLogs[0]?.detail.worstMinutes).toBeLessThanOrEqual(30);
+
+  const strict = await runWithLimit(1);
+  expect(strict.venueLogs.map(({ detail }) => detail.worstMinutes)).toEqual([]);
+  expect(strict.meetings).toBe(0);
+
+  // Also ensure hook-supplied venues respect member maxTravelMinutes (e.g. Williamsburg 22m from SoHo vs 10m cap).
+  const farVenue = { id: "nyc-qahwah-house-williamsburg", name: "Qahwah House", neighborhood: "Williamsburg", lat: 40.718, lng: -73.957 };
+  const hookWorld = new Mini(
+    [
+      { id: "h1", name: "Alice Able", age: 30, area: "SoHo", interests: ["coffee", "books"] },
+      { id: "h2", name: "Boris Bell", age: 30, area: "SoHo", interests: ["coffee", "books"] },
+    ],
+    {
+      app: "friendship",
+      plans: false,
+      growth: false,
+      arrivalBriefs: false,
+      hooks: { venue: () => farVenue },
+    },
+  );
+  hookWorld.members[0]!.prefs.maxTravelMinutes = 10;
+  hookWorld.verify("h1", "h2");
+  await hookWorld.onboard("h1", "h2");
+  hookWorld.propose(["h1", "h2"]);
+  await hookWorld.answerProbes(["h1", "h2"]);
+  expect(hookWorld.log("venue").some(({ detail }) => detail.venueId === farVenue.id)).toBe(false);
+});
