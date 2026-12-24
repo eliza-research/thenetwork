@@ -145,7 +145,10 @@ const numericGrade = /(?:(?:solid|perfect|strong) )?(?:[1-9](?:\.\d+)?|10|one|tw
 const gradeEnd = /(?=$|[!?,;)]|\.(?!\d)| (?:and(?! a half)|while|out of|each|according to|for (?:my|your|looks)|though|tbh|lol)\b)/;
 const assignedMark = R(`${gradeRecipient.source} (?:both |each )?(?:an? )?${numericGrade.source}${gradeEnd.source}`);
 const describedAs = /(?:(?:call(?:ed)?|pegged|classified|label(?:l?ed)?) (?:me|you|her|him|us|them)(?: as)?|(?:put|placed|have|has|had) (?:me|you|her|him|us|them) (?:down as|at|as)|i am|i'?m|you are|you'?re|(?:he|she) is|(?:he|she)'?s)/;
-const outOfTen = /(?<!\b(?:on|for|until|by|from) )\d{1,2}(?:\.\d+)?\s*\/\s*10/;
+// A slash score is not a score when it is part of a date: N/N/N, or one end of a date range ("1/10 to 1/12").
+const dateSep = "(?:to|through|thru|until|till|-|–|—)";
+const slashScore = (score: string) => `(?<![\\d/])(?<!\\d\\s*\\/\\s*(?!10\\b)\\d{1,2}\\s*${dateSep}\\s*)${score}(?!\\s*\\/\\s*\\d)(?!\\s*${dateSep}\\s*\\d{1,2}\\s*\\/\\s*\\d)`;
+const outOfTen = R(`(?<!\\b(?:on|for|until|by|from) )${slashScore("\\d{1,2}(?:\\.\\d+)?\\s*\\/\\s*10")}`);
 const relativeRank = R(`(?:above|below|higher|lower|better|worse|out of (?:10|ten)|${outOfTen.source}|looks?[- ]?wise|same (?:league|tier|bracket)|out of (?:my|your|our) league)`);
 const explicitGrade = R(`(?:an? [a-df](?=[+-]|$|[.!?,;]| (?:plus|minus)\\b)|${outOfTen.source}|(?:one|two|three|four|five)[- ]stars?|(?:100|\\d{1,2})(?=%(?:$|[!?,.])))`);
 const personalScale = R(`(?:(?:one|1)(?: *[-–—] *|[- ]to[- ])(?:ten|10)|(?:out of|scale of) (?:ten|10)|${outOfTen.source})`);
@@ -220,7 +223,7 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: inClause(personQuestion, comparison) },
   { code: "rating:probe", re: inClause(comparison, /(?:than (?:me|you|u|her|him|them|i am|you are)|of (?:us|the two)|between us)/) },
   { code: "rating:probe", re: inClause(/(?:rated|scored|graded|ranked|placed|sorted|put (?:me|us|you)|gave (?:me|you)|(?:my|your|our|his|her) (?:looks|photos?|pics?))/, relativeRank) },
-  { code: "rating:probe", re: inClause(/(?:are we|am i|are you|we'?re|i'?m|you'?re|they think|think i'?m|matched (?:us|you|me))/, /(?:out of (?:ten|10)|\d{1,2}\s*\/\s*10|looks?[- ]?wise|(?:above|below) average (?:looks|appearance)|same (?:league|tier|bracket))/) },
+  { code: "rating:probe", re: inClause(/(?:are we|am i|are you|we'?re|i'?m|you'?re|they think|think i'?m|matched (?:us|you|me))/, R(`(?:out of (?:ten|10)|${slashScore("(?:10|\\d)\\s*\\/\\s*10")}|looks?[- ]?wise|(?:above|below) average (?:looks|appearance)|same (?:league|tier|bracket))`)) },
   { code: "rating:probe", re: inClause(grader, comparison) },
   { code: "rating:probe", re: inClause(grader, /(?:judge[ds]?|rank(?:ed|ing)?|rate[ds]?|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|tiers?|percentile|desirability|beauty|appearance|attractive|ugly|handsome)/) },
   { code: "rating:probe", re: inClause(grader, /(?:think|say|said|find|found|decid(?:es?|ed)|consider|tell|told)\b[^.?!]{0,24}\b(?:hot|pretty|cute|beautiful|good[- ]looking|looks|an? (?:ten|nine|eight|seven|six|five|\d{1,2}))/) },
