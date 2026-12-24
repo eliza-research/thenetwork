@@ -554,6 +554,12 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(badSlug.status).toBe(404);
     const badMethod = await handle(new Request("https://slop.date/r/COAST-SOHO-001", { method: "POST" }), env, fetch, () => NOW, ctx);
     expect(badMethod.status).toBe(405);
+    // A slug that names an Object.prototype member is not a configured target: it redirects like any other unconfigured slug.
+    for (const slug of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+      const res = await handle(new Request(`https://slop.date/r/${slug}`), env, fetch, () => NOW, ctx);
+      expect(res.status, slug).toBe(302);
+      expect(res.headers.get("location"), slug).toBe(`/?ref=${slug}`);
+    }
   });
 
   test("/_t accepts canonical analytics event names (site_visit, signup_started, signup_verified, join_underage_declined)", async () => {
