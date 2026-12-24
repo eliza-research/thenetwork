@@ -62,7 +62,7 @@ export async function signProxyHeaders(
     path: f.path,
     host: f.host,
     ip: f.ip,
-    ts: f.ts !== undefined ? f.ts : Math.floor(f.clock.now() / 1000),
+    ts: Math.floor(f.ts !== undefined ? f.ts : f.clock.now() / 1000),
   };
   return {
     [PROXY_HEADERS.ip]: facts.ip,
