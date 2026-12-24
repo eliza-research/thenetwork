@@ -56,6 +56,18 @@ async function tableExists(sql: SQL, regclass: string): Promise<boolean> {
   }
 }
 
+/** The writer's worker id: the first non-blank of the option and the deploy env names.
+ * A blank env value (set but empty in the deploy config) must not shadow the replica id
+ * and collapse every worker onto the writer's generic "worker" object-key segment. */
+export function trajectoryWorkerId(
+  configured: string | undefined,
+  env: Record<string, string | undefined>,
+): string {
+  return [configured, env.NETWORK_SERVICE_INSTANCE, env.RAILWAY_REPLICA_ID]
+    .map(value => value?.trim())
+    .find((value): value is string => !!value) ?? `backend-${process.pid}`;
+}
+
 export async function createTrajectorySystem(options: TrajectorySystemOptions): Promise<TrajectorySystem> {
   const env = options.env ?? process.env;
   const log = options.log ?? (() => {});
@@ -95,7 +107,7 @@ export async function createTrajectorySystem(options: TrajectorySystemOptions): 
     }
   }
 
-  const workerId = options.workerId ?? env.NETWORK_SERVICE_INSTANCE ?? env.RAILWAY_REPLICA_ID ?? `backend-${process.pid}`;
+  const workerId = trajectoryWorkerId(options.workerId, env);
   const writer = new BufferedTrajectoryWriter({
     workerId,
     blobStore,
