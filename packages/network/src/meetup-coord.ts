@@ -361,39 +361,251 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+const KJH_FOLD: Record<string, string> = {
+  "а": "a", "ӑ": "aa", "б": "b", "в": "v", "г": "g", "ҕ": "gh",
+  "д": "d", "е": "e", "ё": "yo", "ӗ": "ee", "ж": "zh", "җ": "j",
+  "з": "z", "и": "i", "і": "i", "й": "y", "к": "k", "ҡ": "q",
+  "қ": "q", "л": "l", "м": "m", "н": "n", "ң": "ng", "ҥ": "ng",
+  "о": "o", "ө": "oe", "п": "p", "р": "r", "с": "s", "ҫ": "th",
+  "т": "t", "у": "u", "ұ": "u", "ү": "ue", "ӳ": "uu", "ӱ": "uu",
+  "ф": "f", "х": "h", "һ": "hh", "ц": "ts", "ч": "ch", "ҷ": "j",
+  "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e",
+  "ю": "yu", "я": "ya", "ә": "ea", "ғ": "gh", "ҙ": "dh",
+};
+const KJH_AMOUNT =
+  String.raw`(?:\d{1,3}|chibirgi\s+toert|chibirgi\s+alty|doerten\s+besh|chibirgi\s+pir|chibirgi\s+iki|chibirgi\s+uus|chibirgi\s+pis|uezhen\s+besh|on\s+toghys|hyryh\s+pis|on\s+toert|on\s+chiti|on\s+sigis|chibirgi|otys\s+pis|toghyzon|doerten|on\s+alty|sigizon|uezhen|toghys|on\s+pir|on\s+iki|on\s+uus|on\s+pis|chiton|toert|chiti|sigis|hyryh|alton|alty|otys|ilig|pir|iki|uus|pis|on)`;
+const KJH_ETA_RX = new RegExp(
+  String.raw`\b(?:charym\s+chas|(?:${KJH_AMOUNT})\s+(?:minut|chas))\b`,
+  "g",
+);
+const KJH_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bpu\s+oryn\s+chabyghlygh\b|\bkafe\s+chabyghlygh\b|\brestoran\s+chabyghlygh\b|\bbar\s+chabyghlygh\b|\bpuuuun\s+chabyghlygh\b|\bam\s+daa\s+azylbaan\b|\bizik\s+chabyghlygh\b|\bchabyghlygh\s+tip\s+pazylghan\b|\bchabyldy\b/g],
+  ["venue_full", /\bpu\s+oryn\s+toldyra\b|\bpu\s+oryn\s+kizilernen\s+toldyra\b|\bpos\s+stol\s+choh\b|\bpray\s+stollar\s+toldyra\b|\buzah\s+ochered\s+par\b|\bpir\s+chas\s+saghyrgha\s+kirek\b/g],
+  ["met", /\bmin\s+sini\s+koerchem\b|\bmin\s+sining\s+chanyngdabyn\b|\bpis\s+hadabys\b|\bpis\s+pray\s+hadabys\b|\bhada\s+odyrchabys\b|\bpray\s+myndalar\b|\bpray\s+kildiler\b|\bpis\s+pray\s+myndabys\b/g],
+  ["cannot_find", /\bmin\s+sini\s+koerbinchem\b|\bmin\s+sini\s+tappincham\b|\bmin\s+pir\s+dee\s+kizini\s+koerbinchem\b|\bkirer\s+oryn\s+tappincham\b|\bmin\s+sini\s+tilepchem\b/g],
+  ["cannot_find", /\bsin\s+haydazyng\b|\bsirer\s+haydazar\b/g, true],
+  ["seated", /\bmining\s+stolym\s+par\b|\bpisting\s+stolybys\s+par\b|\bmin\s+odyrdym\b|\btashar\s+odyrchabys\b|\bpis\s+odyrdybys\b/g],
+  ["arrived", /\bmin\s+kildim\b|\bpis\s+kildibis\b|\bmin\s+myndabyn\b|\bpis\s+myndabys\b|\bmin\s+sini\s+saghypcham\b|\bizik\s+alnynda\s+turcham\b|\bmin\s+istindebin\b|\bmin\s+tasharbyn\b/g],
+  ["en_route", /\bmin\s+choldabyn\b|\bpis\s+choldabys\b|\bkilerge\s+chaghynmyn\b|\bmin\s+chaghynmyn\b|\bmin\s+naa\s+syhtym\b|\bmin\s+taksidabyn\b|\btaksi\s+hyghyrdym\b|\bmin\s+kilchem\b|\bpis\s+kilchebis\b|\bcholgha\s+syhtym\b/g],
+];
+const KJH_WHOLE_ROSTER_RX = /\bpray\s+myndalar\b|\bpray\s+kildiler\b|\bpis\s+pray\s+myndabys\b/g;
+const KJH_AMOUNT_VALUES: Record<string, number> = { "doerten besh": 45, "uezhen besh": 35, "doerten": 40, "uezhen": 30, "pir": 1, "iki": 2, "uus": 3, "toert": 4, "pis": 5, "alty": 6, "chiti": 7, "sigis": 8, "toghys": 9, "on": 10, "on pir": 11, "on iki": 12, "on uus": 13, "on toert": 14, "on pis": 15, "on alty": 16, "on chiti": 17, "on sigis": 18, "on toghys": 19, "chibirgi": 20, "chibirgi pir": 21, "chibirgi iki": 22, "chibirgi uus": 23, "chibirgi toert": 24, "chibirgi pis": 25, "chibirgi alty": 26, "otys": 30, "otys pis": 35, "hyryh": 40, "hyryh pis": 45, "ilig": 50, "alton": 60, "chiton": 70, "sigizon": 80, "toghyzon": 90 };
+
+function khakasCueBlocked(s: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    s.lastIndexOf(".", index - 1), s.lastIndexOf("!", index - 1),
+    s.lastIndexOf("?", index - 1), s.lastIndexOf(";", index - 1),
+    s.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = s.slice(clauseStart, index);
+  const tail = s.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = s.slice(index, end);
+  const negativeCue = /^(?:pos\s+stol\s+choh|min\s+pir\s+dee\s+kizini\s+koerbinchem)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:choh|nimes|hajan\s+daa|chok|eves|kazhan\-daa)\b/.test(lastSegment)) return true;
+  if (/^\s+(?:nimes|eves)\b/.test(tail)) return true;
+  if (/\bchaghyn|chook\s*$/.test(lastSegment)) return true;
+  if (/\b(?:ol|olar)\b/.test(lastSegment)) return true;
+  if (/\bpolar|poljang|bolur|bolza\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:tangda|kiler\s+nedelyada|irtken\s+nedelyada|erten|keer\s+nedelyada|ertken\s+nedelyada)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+(?:\S+\s+)?${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function khakasArrivalEta(s: string): number | undefined {
+  for (const match of s.matchAll(KJH_ETA_RX)) {
+    if (khakasCueBlocked(s, match.index, match.index + match[0].length, false)) continue;
+    if (/^charym\s+chas$/.test(match[0])) return 30;
+    const amountMatch = new RegExp(String.raw`(${KJH_AMOUNT})\s+(minut|chas)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : KJH_AMOUNT_VALUES[amountText];
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "chas" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function khakasArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const s = t
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[؟،]/g, ch => ch === "؟" ? "?" : ",")
+    .replace(/[0-9]/g, ch => String(ch.charCodeAt(0) - 0x30))
+    .replace(/[а-яёіңөӱҷүғһәҗҙҡқұӑӗҫӳҕҥ]/g, ch => KJH_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of KJH_ARRIVAL_CUES) {
+    for (const match of s.matchAll(cue)) {
+      if (khakasCueBlocked(s, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "arrived" &&
+        (/^\s*,?\s+(?:\S+\s+){0,3}?(?:minut|chas|shak)\b/.test(s.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}(?:minut|chas|shak)\s*,\s*$/.test(s.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...s.matchAll(KJH_WHOLE_ROSTER_RX)]
+          .some(m => !khakasCueBlocked(s, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: khakasArrivalEta(s) } : { state };
+    }
+  }
+  for (const match of s.matchAll(KJH_WHOLE_ROSTER_RX)) {
+    if (!khakasCueBlocked(s, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = khakasArrivalEta(s);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+
+const TYV_FOLD: Record<string, string> = {
+  "а": "a", "ӑ": "aa", "б": "b", "в": "v", "г": "g", "ҕ": "gh",
+  "д": "d", "е": "e", "ё": "yo", "ӗ": "ee", "ж": "zh", "җ": "j",
+  "з": "z", "и": "i", "і": "i", "й": "y", "к": "k", "ҡ": "q",
+  "қ": "q", "л": "l", "м": "m", "н": "n", "ң": "ng", "ҥ": "ng",
+  "о": "o", "ө": "oe", "п": "p", "р": "r", "с": "s", "ҫ": "th",
+  "т": "t", "у": "u", "ұ": "u", "ү": "ue", "ӳ": "uu", "ӱ": "uu",
+  "ф": "f", "х": "h", "һ": "hh", "ц": "ts", "ч": "ch", "ҷ": "j",
+  "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e",
+  "ю": "yu", "я": "ya", "ә": "ea", "ғ": "gh", "ҙ": "dh",
+};
+const TYV_AMOUNT =
+  String.raw`(?:\d{1,3}|cheerbi\s+doert|cheerbi\s+uesh|cheerbi\s+besh|cheerbi\s+aldy|doerten\s+besh|cheerbi\s+bir|cheerbi\s+iyi|uezhen\s+besh|hyryh\s+pis|otys\s+pis|on\s+doert|on\s+chedi|on\s+uesh|on\s+besh|on\s+aldy|cheerbi|doerten|on\s+bir|on\s+iyi|on\s+ses|on\s+tos|uezhen|bezhen|cheden|hyryh|doert|chedi|aldan|sezen|tozan|otys|uesh|besh|aldy|bir|iyi|ses|tos|on)`;
+const TYV_ETA_RX = new RegExp(
+  String.raw`\b(?:chartyk\s+shak|(?:${TYV_AMOUNT})\s+(?:minut|shak))\b`,
+  "g",
+);
+const TYV_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bbo\s+cher\s+hagdyngan\b|\bkafe\s+hagdyngan\b|\brestoran\s+hagdyngan\b|\bbar\s+hagdyngan\b|\bboeguen\s+hagdyngan\b|\bam\-daa\s+azhyttynmaan\b|\bezhik\s+hagdyngan\b|\bhagdyngan\s+dep\s+bizhittingen\b|\bhagdyndy\b/g],
+  ["venue_full", /\bbo\s+cher\s+dolu\b|\bbo\s+cher\s+kizhiler\-bile\s+dolu\b|\bhostug\s+stol\s+chok\b|\bshuptu\s+stoldar\s+dolu\b|\bulug\s+kezek\s+bar\b|\bbir\s+shak\s+manaary\s+herek\b/g],
+  ["met", /\bmen\s+seni\s+koeruep\s+tur\s+men\b|\bmen\s+seeng\s+chanyngda\s+men\b|\bbis\s+kady\s+bis\b|\bbis\s+shuptu\s+kady\s+bis\b|\bkady\s+olurup\s+tur\s+bis\b|\bshuptu\s+mynda\b|\bshuptu\s+keldi\b|\bbis\s+shuptu\s+mynda\s+bis\b/g],
+  ["cannot_find", /\bmen\s+seni\s+koerbeyn\s+tur\s+men\b|\bmen\s+seni\s+typpayn\s+tur\s+men\b|\bbir\-daa\s+kizhini\s+koerbeyn\s+tur\s+men\b|\bkirer\s+cherni\s+typpayn\s+tur\s+men\b|\bmen\s+seni\s+dilep\s+tur\s+men\b/g],
+  ["cannot_find", /\bsen\s+kayda\s+sen\b|\bsiler\s+kayda\s+siler\b/g, true],
+  ["seated", /\bmeeng\s+stolum\s+bar\b|\bbisting\s+stoluvus\s+bar\b|\bmen\s+olurdum\b|\bdashtynda\s+olurup\s+tur\s+bis\b|\bbis\s+olurduvus\b/g],
+  ["arrived", /\bmen\s+keldim\b|\bbis\s+keldivis\b|\bmen\s+mynda\s+men\b|\bbis\s+mynda\s+bis\b|\bmen\s+seni\s+manap\s+tur\s+men\b|\bezhik\s+chanynda\s+tur\s+men\b|\bishtinde\s+men\b|\bdashtynda\s+men\b/g],
+  ["en_route", /\bmen\s+orukta\s+men\b|\bbis\s+orukta\s+bis\b|\bkeeringe\s+chook\s+men\b|\bmen\s+chook\s+men\b|\bmen\s+am\s+uenduem\b|\btakside\s+men\b|\btaksi\s+chagyttym\b|\bmen\s+keep\s+chydyr\s+men\b|\bbis\s+keep\s+chydyr\s+bis\b|\borukche\s+uenduem\b/g],
+];
+const TYV_WHOLE_ROSTER_RX = /\bshuptu\s+mynda\b|\bshuptu\s+keldi\b|\bbis\s+shuptu\s+mynda\s+bis\b/g;
+const TYV_AMOUNT_VALUES: Record<string, number> = { "hyryh pis": 45, "otys pis": 35, "hyryh": 40, "otys": 30, "bir": 1, "iyi": 2, "uesh": 3, "doert": 4, "besh": 5, "aldy": 6, "chedi": 7, "ses": 8, "tos": 9, "on": 10, "on bir": 11, "on iyi": 12, "on uesh": 13, "on doert": 14, "on besh": 15, "on aldy": 16, "on chedi": 17, "on ses": 18, "on tos": 19, "cheerbi": 20, "cheerbi bir": 21, "cheerbi iyi": 22, "cheerbi uesh": 23, "cheerbi doert": 24, "cheerbi besh": 25, "cheerbi aldy": 26, "uezhen": 30, "uezhen besh": 35, "doerten": 40, "doerten besh": 45, "bezhen": 50, "aldan": 60, "cheden": 70, "sezen": 80, "tozan": 90 };
+
+function tuvanCueBlocked(s: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    s.lastIndexOf(".", index - 1), s.lastIndexOf("!", index - 1),
+    s.lastIndexOf("?", index - 1), s.lastIndexOf(";", index - 1),
+    s.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = s.slice(clauseStart, index);
+  const tail = s.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = s.slice(index, end);
+  const negativeCue = /^(?:hostug\s+stol\s+chok|bir\-daa\s+kizhini\s+koerbeyn\s+tur\s+men)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:chok|eves|kazhan\-daa|choh|nimes|hajan\s+daa)\b/.test(lastSegment)) return true;
+  if (/^\s+(?:eves|nimes)\b/.test(tail)) return true;
+  if (/\bchook|chaghyn\s*$/.test(lastSegment)) return true;
+  if (/\b(?:ol|olar)\b/.test(lastSegment)) return true;
+  if (/\bbolur|bolza|polar|poljang\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:erten|keer\s+nedelyada|ertken\s+nedelyada|tangda|kiler\s+nedelyada|irtken\s+nedelyada)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+(?:\S+\s+)?${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function tuvanArrivalEta(s: string): number | undefined {
+  for (const match of s.matchAll(TYV_ETA_RX)) {
+    if (tuvanCueBlocked(s, match.index, match.index + match[0].length, false)) continue;
+    if (/^chartyk\s+shak$/.test(match[0])) return 30;
+    const amountMatch = new RegExp(String.raw`(${TYV_AMOUNT})\s+(minut|shak)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : TYV_AMOUNT_VALUES[amountText];
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "shak" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function tuvanArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const s = t
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[؟،]/g, ch => ch === "؟" ? "?" : ",")
+    .replace(/[0-9]/g, ch => String(ch.charCodeAt(0) - 0x30))
+    .replace(/[а-яёіңөӱҷүғһәҗҙҡқұӑӗҫӳҕҥ]/g, ch => TYV_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of TYV_ARRIVAL_CUES) {
+    for (const match of s.matchAll(cue)) {
+      if (tuvanCueBlocked(s, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "arrived" &&
+        (/^\s*,?\s+(?:\S+\s+){0,3}?(?:minut|shak|chas)\b/.test(s.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}(?:minut|shak|chas)\s*,\s*$/.test(s.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...s.matchAll(TYV_WHOLE_ROSTER_RX)]
+          .some(m => !tuvanCueBlocked(s, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: tuvanArrivalEta(s) } : { state };
+    }
+  }
+  for (const match of s.matchAll(TYV_WHOLE_ROSTER_RX)) {
+    if (!tuvanCueBlocked(s, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = tuvanArrivalEta(s);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const kjhArrival = khakasArrival(t);
+  const tyvArrival = tuvanArrival(t);
+  const wholeRosterMet = kjhArrival?.wholeRoster === true || tyvArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    kjhArrival?.state === "venue_closed" || tyvArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    kjhArrival?.state === "venue_full" || tyvArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || kjhArrival?.state === "met" || tyvArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    kjhArrival?.state === "cannot_find" || tyvArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    kjhArrival?.state === "seated" || tyvArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    kjhArrival?.state === "arrived" || tyvArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +638,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (kjhArrival?.state === "en_route" || tyvArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? kjhArrival?.etaMinutes ?? tyvArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
