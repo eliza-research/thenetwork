@@ -245,7 +245,10 @@ function hasHousingOfferingCue(raw: string): boolean {
 }
 
 const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping|weights?)\b)|giving\s+away|curb\s+alert|no\s+charge)|^[^$]*\$\s*0(?:\.0{1,2})?(?![.,]\d)\b)/i;
+const EXPLICIT_FREE_RE = /^(?:(?:list(?:ing)?|post(?:ing)?|offer(?:ing)?)\s+(?:(?:a|an|my|our|this|that)\s+)?)?(?:free\b(?!\s+weights?\b)|giving\s+away\b|curb\s+alert\b|no\s+charge\b)|\b(?:giving\s+away|curb\s+alert|no\s+charge)\b/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
+const TICKET_LEAD_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving\s+away|free|iso|in\s+search\s+of|wanted|looking\s+for)\s+)?(?:(?:my|our|a|an|one|two|\d+)\s+)?(?:(?:spare|extra|face\s+value)\s+)?(?:(?:concert|show|movie|festival|event)\s+)?(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat|plus[\s-]?one)\b/i;
+const HOUSING_RENT_PRICE_RE = /(?:\$\s*\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*(?:\.\d{1,2})?\s+dollars?)\s*(?:\/\s*mo(?:nth)?\b|\bper\s+mo(?:nth)?\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_AMOUNT = String.raw`\d+(?:,\d{3})*(?:\.\d{1,2})?|\.\d{1,2}`;
 const PRICE_RE = new RegExp(String.raw`\$\s*(${PRICE_AMOUNT})(k)?(?![.,]\d)\b|(?<![\w$.,+-])(${PRICE_AMOUNT})\s+dollars?\b`, "i");
@@ -255,6 +258,9 @@ const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomor
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|wanted\\s+(?:this|that|her)\\s+to\\b|(?:free|wanted|swap(?:ping)?|offer(?:ing)?|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
 
 function isFreeListing(text: string, priceCents: number | null): boolean {
+  // When a listing carries a positive price, only explicit free/giveaway claims mark it free
+  // (so incidental perks like "free utilities" keep paid mode, while "free couch $200" hits price_invalid).
+  if (priceCents !== null && priceCents > 0) return EXPLICIT_FREE_RE.test(text);
   // A perk noun after "free" (free delivery/parking/...) only reads as a
   // perk when the offer carries its own price; unpriced, the noun can be
   // the item itself (free parking spot, free shipping boxes).
@@ -274,9 +280,6 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   subCategory: ExchangeSubCategory;
 } {
   const lower = text.toLowerCase();
-  if (isSpareSeat || /\b(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat)\b/.test(lower)) {
-    return { category: "items", subCategory: "items_tickets" };
-  }
   if (/\b(?:house\s+swap|apartment\s+swap|home\s+swap)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_swap" };
   }
@@ -292,8 +295,14 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:parking\s+spot|garage\s+spot|storage\s+(?:unit|space))\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_parking" };
   }
-  if (/\b(?:apartment|1br|2br|studio\s+apt|lease\s+takeover|flat\s+for\s+rent|condo\s+for\s+rent)\b/.test(lower)) {
+  const hasHousingAptCue = /\b(?:apartment|1br|2br|studio\s+apt)\b/.test(lower);
+  const hasHousingOfferSignal = HOUSING_RENT_PRICE_RE.test(text) || !checkFhaCompliance(text, "housing_apt").ok;
+  if (/\b(?:lease\s+takeover|(?:apartment|flat|condo)\s+for\s+rent)\b/.test(lower)
+    || (hasHousingAptCue && (!TICKET_LEAD_RE.test(lower) || hasHousingOfferSignal))) {
     return { category: "housing", subCategory: "housing_apt" };
+  }
+  if (isSpareSeat || /\b(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat)\b/.test(lower)) {
+    return { category: "items", subCategory: "items_tickets" };
   }
   if (/\b(?:rehearsal\s+space|photo\s+studio|recording\s+studio|court\s+time|tennis\s+court|makerspace|event\s+space)\b/.test(lower)) {
     return { category: "rentals", subCategory: "rentals_space" };
@@ -535,7 +544,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
           ? "iso"
           : "paid_in_person";
 
-  const priceCents = mode === "free" || mode === "swap" ? 0 : parsedPrice;
+  const priceCents = (mode === "free" || mode === "swap") && parsedPrice === null ? 0 : parsedPrice;
   if (priceCents !== null && !exchangePriceAllowed(toSpecExchangeMode(mode), priceCents)) {
     return {
       kind: "refused",
