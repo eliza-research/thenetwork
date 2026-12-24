@@ -755,20 +755,27 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         if (teen && !isMinor(w, order[next]!)) continue;
         const table = growTable(order, order[next]!, teen ? Math.min(tableInvite, teenRosterMaximum) : tableInvite, admits);
         if (!friendTableHasMinimumCandidates(table.members.length, minInvite)) continue;
-        const first = chosen.map(i => ({ i, n: table.members.filter(id => pf.get(id)![i]! > 0).length })).sort((x, y) => (y.n - x.n) || (x.i - y.i))[0]!;
-        const window = slots[first.i]!;
-        const { start } = window;
+        // The option most of the table is free at first. The venue checks depend on the time (opening
+        // hours, a daytime-only red line), so an option that fails them gives way to the next option.
+        const ranked = chosen.map(i => ({ i, n: table.members.filter(id => pf.get(id)![i]! > 0).length })).sort((x, y) => (y.n - x.n) || (x.i - y.i));
         const invited = table.members.slice(0, pcfg.size.max), alternates = table.members.slice(pcfg.size.max);
-        const plan: Plan = {
-          id: `plan_${sha256(`table|${a.id}|${start}|${[...invited].sort().join(",")}|${now}`).slice(0, 16)}`, city, activityId: a.id,
-          place: { name: a.label }, window, invited, alternates, partner: false,
-          size: { min: pcfg.size.min, target: invited.length, max: pcfg.size.max }, quorum: pcfg.quorum.group,
-          probeDeadline: Math.min(start - pcfg.deadlineBeforeStartHours * HOUR, now + pcfg.probeWindowHours * HOUR),
-          score: Math.round((1e4 * table.total) / (table.pairs * pairValueScale)) / 1e4, u: {}, familiar: {}, createdAt: now, category: "social",
-        };
-        // Venue: minimize the longest trip, then keep the options it is open for.
-        const fp = finish(plan, "new");
-        if (!fp || !seatedCircle(fp.invited)) continue;
+        let fp: FriendshipPlan | null = null;
+        for (const { i } of ranked) {
+          const window = slots[i]!;
+          const { start } = window;
+          const plan: Plan = {
+            id: `plan_${sha256(`table|${a.id}|${start}|${[...invited].sort().join(",")}|${now}`).slice(0, 16)}`, city, activityId: a.id,
+            place: { name: a.label }, window, invited, alternates, partner: false,
+            size: { min: pcfg.size.min, target: invited.length, max: pcfg.size.max }, quorum: pcfg.quorum.group,
+            probeDeadline: Math.min(start - pcfg.deadlineBeforeStartHours * HOUR, now + pcfg.probeWindowHours * HOUR),
+            score: Math.round((1e4 * table.total) / (table.pairs * pairValueScale)) / 1e4, u: {}, familiar: {}, createdAt: now, category: "social",
+          };
+          // Venue: minimize the longest trip, then keep the options it is open for.
+          fp = finish(plan, "new");
+          if (fp && seatedCircle(fp.invited)) break;
+          fp = null;
+        }
+        if (!fp) continue;
         const venue = venueById.get(fp.venueId!)!;
         fp.options = chosen.map(i => slots[i]!).sort((x, y) => x.start - y.start)
           .filter(o => venueOpen(venue, o, a.durationMin, tz, att));
