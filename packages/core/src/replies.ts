@@ -1,6 +1,6 @@
 import { coordinatedStopClause, matchesSpokenAppDomain, refusalStopsLine, sharedLineStopStatementStops, stopWordAllowsCourtesy, textRefusalStops, type StopConjunct } from "./generated/carrierConsent.ts";
 import { participationWithdrawalReading } from "./generated/probeReply.ts";
-import { isDomainId, toAppId } from "./types.ts";
+import { isDomainId, toAppId, type AppId } from "./types.ts";
 
 // Member reply understanding (audit 2026-10-08 network-consent-2, plugin-prototypes-12).
 // Deterministic, no model. One shared parser for "did the member say yes?" and "does the member
@@ -868,9 +868,10 @@ const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
 const LEAVE_COURTESY = / (?:please|pls|plz|thanks|thx|ty|thank you|now|right now|rn|for now|for good|asap|today|immediately)$/;
 
-interface AppLeaveName {
+export interface AppLeaveName {
   name: string;
   ambiguousArticle: boolean;
+  explicitLeave: boolean;
 }
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
@@ -888,7 +889,15 @@ export function readAppLeaveName(text: string): AppLeaveName | undefined {
   }
   // “Remove me from love” pauses matching. A public site or an explicit “app” names the membership to leave.
   if (verb === "remove me from" && isDomainId(name) && !/\bapp\b/.test(app)) return undefined;
-  return { name, ambiguousArticle };
+  const explicitLeave = verb === "leave" || verb === "quit" || verb === "exit" || verb.startsWith("unsubscribe");
+  return { name, ambiguousArticle, explicitLeave };
+}
+
+export function appLeaveAliasTarget(leave: AppLeaveName): AppId | undefined {
+  if (!leave.explicitLeave || leave.ambiguousArticle) return undefined;
+  if (leave.name === "dating") return "love";
+  if (leave.name === "work" || leave.name === "business") return "career";
+  return undefined;
 }
 
 export function appLeaveNamesDomain(leave: AppLeaveName, domain: string): boolean {
@@ -1031,12 +1040,13 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
   if (/^stop (?:it|this)\b.*\b(?:love|lol|haha|lmao|omg|amazing|cute|funny|so good|too good)\b/.test(t)) return { match: "none", scope: "all", lang };
   // "leave love" / "stop love": one app only (when the caller names its apps).
   const leave = o.apps?.length ? readAppLeaveName(raw) : undefined;
+  const leaveAlias = leave ? appLeaveAliasTarget(leave) : undefined;
   const app = t.match(/^(?:leave|stop|quit|salir de|dejar) ([a-z0-9.]+)$/)?.[1];
   if (o.apps?.some(a => {
     const domain = a.toLowerCase();
     const id = domain.split(".")[0];
     const canonical = toAppId(id);
-    return (leave && (appLeaveNamesDomain(leave, domain) || leave.name === id || (canonical && toAppId(leave.name) === canonical)))
+    return (leave && (appLeaveNamesDomain(leave, domain) || leave.name === id || (canonical && (toAppId(leave.name) === canonical || leaveAlias === canonical))))
       || (app && (domain === app || id === app.split(".")[0]));
   })) return { match: "likely", scope: "app", lang };
   const clauses = optOutClauses(raw, norm, clause => readsTextRefusal(clause)

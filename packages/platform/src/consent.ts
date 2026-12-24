@@ -1,5 +1,5 @@
 import { appMayText } from "@thenetwork/core/rules/carrierConsent";
-import { appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
+import { appLeaveAliasTarget, appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
 import { type AppId, type AppInfo, APPS } from "./apps.ts";
 
 export type ConsentState = "opted_in" | "opted_out";
@@ -106,8 +106,6 @@ export function optOutPhrase(text: string): boolean {
   return coreOptOutPhrase(text, t => leaveTarget(t) !== undefined);
 }
 
-const EXPLICIT_LEAVE_VERB_RE = /^\s*(?:(?:ok|okay|hey|yes|yeah)\s+)?(?:please\s+|pls\s+|plz\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?|(?:i\s+(?:want|need)\s+to|i\s+wanna|i'?d\s+like\s+to)\s+)?(?:leave|quit|exit|unsubscribe(?:\s+from|\s+me\s+from)?)\s+/i;
-
 /** "leave love", "leave dating", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
 export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain" | "name">> = APPS): AppId | undefined {
   const leave = readAppLeaveName(text);
@@ -115,11 +113,8 @@ export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id"
   const direct = Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
     || leave.name === a.name.toLowerCase().replace(/^the /, ""))?.id;
   if (direct) return direct;
-  if (EXPLICIT_LEAVE_VERB_RE.test(text)) {
-    if (leave.name === "dating" && "love" in apps) return "love";
-    if ((leave.name === "work" || leave.name === "business") && "career" in apps) return "career";
-  }
-  return undefined;
+  const alias = appLeaveAliasTarget(leave);
+  return alias && alias in apps ? alias : undefined;
 }
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */
