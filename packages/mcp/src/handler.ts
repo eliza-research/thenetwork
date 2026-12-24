@@ -470,7 +470,17 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (!doc || doc.client_id !== id) return undefined;
     const uris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris : [];
     const method = doc.token_endpoint_auth_method ?? "none";
-    if (!uris.length || uris.length > 10 || !uris.every(redirectUriAllowed) || method !== "none") return undefined;
+    // Only authorization_code (+ refresh) with response_type code ever runs
+    // here, so a document declaring other grants/responses -- or an empty or
+    // null declaration -- is not widened into that client. Absent fields
+    // keep the RFC 7591 defaults (authorization_code / code).
+    const grants = doc.grant_types === undefined ? ["authorization_code"] : doc.grant_types;
+    const responses = doc.response_types === undefined ? ["code"] : doc.response_types;
+    if (!uris.length || uris.length > 10 || !uris.every(redirectUriAllowed) || method !== "none"
+      || !Array.isArray(grants) || !grants.includes("authorization_code")
+      || !grants.every(g => g === "authorization_code" || g === "refresh_token")
+      || !Array.isArray(responses) || !responses.includes("code")
+      || !responses.every(r => r === "code")) return undefined;
     const surface: Surface = uris.some(r => isOpenAiHost(new URL(r).hostname)) || isOpenAiHost(u.hostname) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return undefined;
     const client: OAuthClient = {
