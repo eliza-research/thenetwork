@@ -361,39 +361,285 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Vietnamese arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "toi den roi", "toi o day roi",
+ * "dang tren duong", "muoi phut nua toi den", "khong tim thay ban",
+ * "ban o dau", "tim thay nhau roi", "toi co ban roi", "quan dong cua
+ * roi" and "kin cho roi" read as their English equivalents instead
+ * of falling through. Cues are first-person or impersonal venue
+ * reports, diacritics optional as typed (matched on an accent-stripped
+ * copy, d with stroke read as d). A cue denied in its clause ("toi
+ * khong o day" never matches, "quan khong dong cua hom nay"),
+ * conditioned ("neu toi o day roi"), tied to a past/future day ("toi
+ * o day roi ngay mai"), asked as a question ("quan dong cua roi?") or
+ * only almost true ("sap den roi" reads en route, never arrived) is
+ * not a current update; "ban o dau" is the one question that is
+ * itself the cue.
+ */
+const VI_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:hai|ba|bon|nam|sau)\s+muoi\s+(?:mot|hai|ba|bon|lam|nam|sau|bay|tam|chin)|muoi\s+(?:mot|hai|ba|bon|nam|sau|bay|tam|chin)|hai\s+muoi|ba\s+muoi|bon\s+muoi|nam\s+muoi|sau\s+muoi|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)`;
+const VI_ETA_RX = new RegExp(
+  String.raw`\b(?:toi|chung\s+toi)\s+(?:se\s+)?den\s+trong\s+nua\s+tieng\b|\bnua\s+tieng\s+nua\b|\b(?:toi|chung\s+toi)\s+(?:se\s+)?den\s+trong\s+(?:${VI_AMOUNT})\s+(?:phut|tieng|gio)\b|\b(?:${VI_AMOUNT})\s+(?:phut|tieng|gio)\s+nua\s+(?:toi|chung\s+toi)\s+(?:se\s+)?den\b|(?:^|[,!.]\s*)(?:${VI_AMOUNT})\s+(?:phut|tieng)\s+nua(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const VI_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bquan\s+ca\s+phe\s+dong\s+cua\b|\bquan\s+bar\s+dong\s+cua\b|\bnha\s+hang\s+dong\s+cua\b|\bcho\s+nay\s+dong\s+cua\b|\bquan\s+dong\s+cua\b|\bdong\s+cua\s+roi\b|\bchua\s+mo\s+cua\b|\bcua\s+bi\s+khoa\b|\bdong\s+cua\s+hom\s+nay\b|\bbien\s+ghi\s+dong\s+cua\b/g],
+  ["venue_full", /\bkin\s+cho\s+roi\b|\bday\s+kin\b|\bhet\s+ban\s+trong\b|\bkhong\s+con\s+ban\s+trong\b|\btat\s+ca\s+(?:cac\s+)?ban\s+da\s+(?:duoc\s+)?dat\b|\bhang\s+dai\b|\bcho\s+mot\s+tieng\b|\bphai\s+cho\s+mot\s+tieng\b/g],
+  ["met", /\btim\s+thay\s+nhau\s+roi\b|\btoi\s+tim\s+thay\s+ban\b|\btoi\s+dang\s+o\s+voi\s+ban\b|\btoi\s+dang\s+o\s+cung\s+ban\b|\bchung\s+ta\s+o\s+cung\s+nhau\b|\bngoi\s+cung\s+nhau\b|\bmoi\s+nguoi\s+deu\s+o\s+day\b|\btat\s+ca\s+moi\s+nguoi\s+o\s+day\b|\bchung\s+ta\s+deu\s+o\s+day\b/g],
+  ["cannot_find", /\btoi\s+khong\s+tim\s+thay\s+ban\b|\bkhong\s+tim\s+thay\s+ban\b|\bkhong\s+tim\s+thay\s+loi\s+vao\b|\btoi\s+khong\s+thay\s+ban\b|\btoi\s+khong\s+thay\s+ai\b|\bdang\s+tim\s+ban\b|\bchung\s+ta\s+chua\s+tim\s+thay\s+nhau\b/g],
+  ["cannot_find", /\bban\s+o\s+dau\b|\bcac\s+ban\s+o\s+dau\b/g, true],
+  ["seated", /\btoi\s+co\s+ban\s+roi\b|\bchung\s+toi\s+co\s+ban(?:\s+roi)?\b|\btoi\s+lay\s+duoc\s+ban\b|\btoi\s+dang\s+ngoi(?=\s*(?:$|[.,!]|o\s+ngoai\b|o\s+trong\b|o\s+day\b))|\bchung\s+toi\s+dang\s+ngoi(?=\s*(?:$|[.,!]|o\s+ngoai\b|o\s+trong\b|o\s+day\b))|\btoi\s+da\s+ngoi\s+xuong\b|\bchung\s+toi\s+da\s+ngoi\s+xuong\b/g],
+  ["arrived", /\btoi\s+den\s+noi\s+roi\b|\btoi\s+den\s+roi\b|\bchung\s+toi\s+den\s+roi\b|\btoi\s+da\s+den\b|\btoi\s+o\s+day\s+roi\b|\btoi\s+dang\s+o\s+day\b|\bdang\s+o\s+day\b|\bchung\s+toi\s+o\s+day\b|\btoi\s+dang\s+doi\s+ban\b|\bdang\s+doi\s+ban\b|\bdoi\s+o\s+loi\s+vao\b|\bdung\s+o\s+loi\s+vao\b|\btoi\s+o\s+trong\b|\btoi\s+o\s+ngoai\b|\bden\s+roi\b/g],
+  ["en_route", /\btoi\s+dang\s+tren\s+duong\b|\bchung\s+toi\s+dang\s+tren\s+duong\b|\bdang\s+tren\s+duong\b|\bsap\s+den\s+roi\b|\bsap\s+den\b|\bgan\s+den\s+roi\b|\btoi\s+vua\s+roi\s+di\b|\bvua\s+roi\s+di\b|\btoi\s+dang\s+ngoi\s+tren\s+taxi\b|\bdang\s+ngoi\s+tren\s+taxi\b|\btoi\s+bat\s+taxi\b|\btoi\s+den\s+ngay\b|\btoi\s+se\s+den\s+som\b/g],
+];
+const VI_WHOLE_ROSTER_RX = /\bmoi\s+nguoi\s+deu\s+o\s+day\b|\btat\s+ca\s+moi\s+nguoi\s+o\s+day\b|\bchung\s+ta\s+deu\s+o\s+day\b/g;
+const VI_AMOUNT_VALUES: Record<string, number> = {
+  mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, lam: 5, sau: 6, bay: 7,
+  tam: 8, chin: 9, muoi: 10, "hai muoi": 20, "ba muoi": 30,
+  "bon muoi": 40, "nam muoi": 50, "sau muoi": 60,
+};
+
+function vietnameseCueBlocked(vi: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    vi.lastIndexOf(".", index - 1), vi.lastIndexOf("!", index - 1),
+    vi.lastIndexOf("?", index - 1), vi.lastIndexOf(";", index - 1),
+    vi.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = vi.slice(clauseStart, index);
+  const tail = vi.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = vi.slice(index, end);
+  const negativeCue = /^(?:chua\s+mo\s+cua|khong\s+tim\s+thay|toi\s+khong|khong\s+thay|het\s+ban|khong\s+con\s+ban|chung\s+ta\s+chua)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:khong|chua)\b/.test(lastSegment)) return true;
+  if (/\b(?:sap|gan)\s*$/.test(lastSegment)) return true;
+  if (/\b(?:anh\s+ay|co\s+ay|anh\s+ta|co\s+ta|ho)\b/.test(lastSegment)) return true;
+  if (/\bneu\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:ngay\s+mai|hom\s+qua|ngay\s+kia|tuan\s+truoc|tuan\s+sau)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function vietnameseArrivalEta(vi: string): number | undefined {
+  for (const match of vi.matchAll(VI_ETA_RX)) {
+    if (vietnameseCueBlocked(vi, match.index, match.index + match[0].length, false)) continue;
+    if (/nua\s+tieng/.test(match[0])) return 30;
+    const amountMatch = new RegExp(String.raw`(${VI_AMOUNT})\s+(phut|tieng|gio)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (VI_AMOUNT_VALUES[amountText] !== undefined) amount = VI_AMOUNT_VALUES[amountText];
+    else {
+      const compound =
+        /^(hai|ba|bon|nam|sau)\s+muoi\s+(mot|hai|ba|bon|lam|nam|sau|bay|tam|chin)$/.exec(amountText) ??
+        /^muoi\s+(mot|hai|ba|bon|nam|sau|bay|tam|chin)$/.exec(amountText);
+      if (compound && compound[2] !== undefined) {
+        amount = VI_AMOUNT_VALUES[compound[1]!]! * 10 + VI_AMOUNT_VALUES[compound[2]]!;
+      } else if (compound) {
+        amount = 10 + VI_AMOUNT_VALUES[compound[1]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "phut" ? amount : amount * 60;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function vietnameseArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const vi = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  for (const [state, cue, allowQuestion] of VI_ARRIVAL_CUES) {
+    for (const match of vi.matchAll(cue)) {
+      if (vietnameseCueBlocked(vi, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "toi o day trong muoi phut" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+trong\s+(?:nua\s+tieng|(?:\S+\s+){0,3}?(?:phut|tieng|gio))\b/.test(vi.slice(match.index + match[0].length)) ||
+         /(?:phut|tieng)\s+nua\s+$/.test(vi.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...vi.matchAll(VI_WHOLE_ROSTER_RX)]
+          .some(m => !vietnameseCueBlocked(vi, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: vietnameseArrivalEta(vi) } : { state };
+    }
+  }
+  for (const match of vi.matchAll(VI_WHOLE_ROSTER_RX)) {
+    if (!vietnameseCueBlocked(vi, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = vietnameseArrivalEta(vi);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Tagalog arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "nandito na ako", "dumating na
+ * ako", "papunta na ako", "sampung minuto na lang", "hindi kita
+ * makita", "nasaan ka", "nagkita na tayo", "may mesa na ako",
+ * "sarado na" and "puno na" read as their English equivalents
+ * instead of falling through. Cues are first-person or impersonal
+ * venue reports. A cue denied in its clause ("wala pa ako dito"
+ * never matches, "hindi sarado ngayon"), conditioned ("kung nandito
+ * na ako"), tied to a past/future day ("nandito na ako bukas"),
+ * asked as a question ("sarado na?") or only almost true ("malapit
+ * na ako" reads en route, never arrived) is not a current update;
+ * "nasaan ka/kayo" is the one question that is itself the cue.
+ */
+const TL_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:dalawampu|tatlumpu|apatnapu|limampu|animnapu)(?:'t|t)?\s+(?:isang|dalawang|tatlong|apat\s+na|limang|anim\s+na|pitong|walong|siyam\s+na|isa|dalawa|tatlo|apat|lima|anim|pito|walo|siyam)|labing[-\s](?:isang|dalawang|tatlong|apat\s+na|limang|anim\s+na|pitong|walong|siyam\s+na)|isang|dalawang|tatlong|apat\s+na|limang|anim\s+na|pitong|walong|siyam\s+na|sampung|dalawampung|tatlumpung|apatnapung|limampung|animnapung)`;
+const TL_ETA_RX = new RegExp(
+  String.raw`\bdarating\s+(?:na\s+)?(?:ako|kami)\s+sa\s+loob\s+ng\s+kalahating\s+oras\b|\bkalahating\s+oras\s+(?:na\s+lang|pa)\b|\bdarating\s+(?:na\s+)?(?:ako|kami)\s+sa\s+loob\s+ng\s+(?:${TL_AMOUNT})\s+(?:minuto|oras)\b|\b(?:${TL_AMOUNT})\s+(?:minuto|oras)\s+(?:na\s+lang|pa)\b`,
+  "g",
+);
+const TL_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bsarado\s+na\s+ang\s+lugar\b|\bsarado\s+ang\s+cafe\b|\bsarado\s+ang\s+restaurant\b|\bsarado\s+ang\s+bar\b|\bhindi\s+pa\s+bukas\b|\bnakakandado\s+ang\s+pinto\b|\bsarado\s+ngayon\b|\bnakasulat\s+na\s+sarado\b|\bsarado\s+na\b/g],
+  ["venue_full", /\bpunong-puno\b|\bpuno\s+na\b|\bwalang\s+bakanteng\s+mesa\b|\bwala\s+nang\s+bakanteng\s+mesa\b|\blahat\s+ng\s+mesa\s+ay\s+reserved\b|\bmahabang\s+pila\b|\bisang\s+oras\s+ang\s+hintay\b|\bkailangan\s+(?:nating|naming)\s+maghintay\s+ng\s+isang\s+oras\b/g],
+  ["met", /\bnagkita\s+na\s+tayo\b|\bnakita\s+na\s+kita\b|\bkasama\s+kita\b|\bmagkasama\s+na\s+tayo\b|\bnakaupo\s+tayong\s+magkasama\b|\bnandito\s+na\s+ang\s+lahat\b|\blahat\s+ay\s+nandito\s+na\b|\bnandito\s+na\s+tayong\s+lahat\b/g],
+  ["cannot_find", /\bhindi\s+kita\s+makita\b|\bhindi\s+ko\s+makita\s+ang\s+pasukan\b|\bhindi\s+ko\s+makita\b|\bwala\s+akong\s+makita\b|\bhinahanap\s+kita\b|\bhindi\s+pa\s+tayo\s+nagkikita\b|\bhindi\s+pa\s+kita\s+nakikita\b/g],
+  ["cannot_find", /\bnasaan\s+ka\b|\bnasaan\s+kayo\b/g, true],
+  ["seated", /\bmay\s+mesa\s+na\s+ako\b|\bmay\s+mesa\s+na\s+kami\b|\bnakakuha\s+ako\s+ng\s+mesa\b|\bnakakuha\s+kami\s+ng\s+mesa\b|\bnakaupo\s+na\s+ako\b|\bnakaupo\s+na\s+kami\s+sa\s+labas\b|\bnakaupo\s+na\s+kami\b|\bumupo\s+na\s+ako\b|\bumupo\s+na\s+kami\b/g],
+  ["arrived", /\bdumating\s+na\s+ako\b|\bdumating\s+na\s+kami\b|\bnandito\s+na\s+ako\b|\bnandito\s+na\s+kami\b|\bhinihintay\s+kita\b|\bnaghihintay\s+sa\s+pasukan\b|\bnakatayo\s+sa\s+pasukan\b|\bnasa\s+loob\s+na\s+ako\b|\bnasa\s+labas\s+na\s+ako\b/g],
+  ["en_route", /\bpapunta\s+na\s+ako\b|\bpapunta\s+na\s+kami\b|\bpapunta\s+na\b|\bmalapit\s+na\s+ako\b|\bmalapit\s+na\s+kami\b|\bmalapit\s+na\b|\bkakaalis\s+ko\s+lang\b|\bnasa\s+taxi\s+ako\b|\bsumakay\s+ako\s+ng\s+taxi\b|\bdarating\s+na\s+ako\b|\bdarating\s+na\s+kami\b/g],
+];
+const TL_WHOLE_ROSTER_RX = /\bnandito\s+na\s+ang\s+lahat\b|\blahat\s+ay\s+nandito\s+na\b|\bnandito\s+na\s+tayong\s+lahat\b/g;
+const TL_AMOUNT_VALUES: Record<string, number> = {
+  isang: 1, dalawang: 2, tatlong: 3, "apat na": 4, limang: 5,
+  "anim na": 6, pitong: 7, walong: 8, "siyam na": 9, sampung: 10,
+  dalawampung: 20, tatlumpung: 30, apatnapung: 40, limampung: 50,
+  animnapung: 60, isa: 1, dalawa: 2, tatlo: 3, apat: 4, lima: 5,
+  anim: 6, pito: 7, walo: 8, siyam: 9, dalawampu: 20, tatlumpu: 30,
+  apatnapu: 40, limampu: 50, animnapu: 60,
+};
+
+function tagalogCueBlocked(tl: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    tl.lastIndexOf(".", index - 1), tl.lastIndexOf("!", index - 1),
+    tl.lastIndexOf("?", index - 1), tl.lastIndexOf(";", index - 1),
+    tl.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = tl.slice(clauseStart, index);
+  const tail = tl.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = tl.slice(index, end);
+  const negativeCue = /^(?:hindi\s+pa\s+bukas|walang|wala\s+nang|hindi\s+kita|hindi\s+ko|wala\s+akong|hindi\s+pa\s+tayo|hindi\s+pa\s+kita)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:hindi|wala|walang)\b/.test(lastSegment)) return true;
+  if (/\bmalapit\s+na\s*$/.test(lastSegment)) return true;
+  if (/\b(?:siya|sila)\b/.test(lastSegment)) return true;
+  if (/\bkung\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:bukas|kahapon|sa\s+susunod\s+na\s+linggo|noong\s+nakaraang\s+linggo)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function tagalogArrivalEta(tl: string): number | undefined {
+  for (const match of tl.matchAll(TL_ETA_RX)) {
+    if (tagalogCueBlocked(tl, match.index, match.index + match[0].length, false)) continue;
+    if (/kalahating\s+oras/.test(match[0])) return 30;
+    const amountMatch = new RegExp(String.raw`(${TL_AMOUNT})\s+(minuto|oras)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (TL_AMOUNT_VALUES[amountText] !== undefined) amount = TL_AMOUNT_VALUES[amountText];
+    else {
+      const compound =
+        /^(dalawampu|tatlumpu|apatnapu|limampu|animnapu)(?:'t|t)?\s+(isang|dalawang|tatlong|apat\s+na|limang|anim\s+na|pitong|walong|siyam\s+na|isa|dalawa|tatlo|apat|lima|anim|pito|walo|siyam)$/.exec(amountText) ??
+        /^labing[-\s](isang|dalawang|tatlong|apat\s+na|limang|anim\s+na|pitong|walong|siyam\s+na)$/.exec(amountText);
+      if (compound && compound[2] !== undefined) {
+        amount = TL_AMOUNT_VALUES[compound[1]!]! + TL_AMOUNT_VALUES[compound[2]]!;
+      } else if (compound) {
+        amount = 10 + TL_AMOUNT_VALUES[compound[1]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "minuto" ? amount : amount * 60;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function tagalogArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const tl = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of TL_ARRIVAL_CUES) {
+    for (const match of tl.matchAll(cue)) {
+      if (tagalogCueBlocked(tl, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "nandito na ako sa loob ng sampung minuto" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+sa\s+loob\s+ng\s+(?:kalahating\s+oras|(?:\S+\s+){0,3}?(?:minuto|oras))\b/.test(tl.slice(match.index + match[0].length)) ||
+         /(?:minuto|oras)\s+(?:na\s+lang|pa)\s+$/.test(tl.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...tl.matchAll(TL_WHOLE_ROSTER_RX)]
+          .some(m => !tagalogCueBlocked(tl, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: tagalogArrivalEta(tl) } : { state };
+    }
+  }
+  for (const match of tl.matchAll(TL_WHOLE_ROSTER_RX)) {
+    if (!tagalogCueBlocked(tl, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = tagalogArrivalEta(tl);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const viArrival = vietnameseArrival(t);
+  const tlArrival = tagalogArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = viArrival?.wholeRoster === true || tlArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    viArrival?.state === "venue_closed" || tlArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    viArrival?.state === "venue_full" || tlArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || viArrival?.state === "met" || tlArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    viArrival?.state === "cannot_find" || tlArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    viArrival?.state === "seated" || tlArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    viArrival?.state === "arrived" || tlArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +672,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (viArrival?.state === "en_route" || tlArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? viArrival?.etaMinutes ?? tlArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
