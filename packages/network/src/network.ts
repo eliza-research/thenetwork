@@ -932,7 +932,15 @@ function parseCancelClock(match: RegExpExecArray): BookingCancellation {
 export function explicitBookingCancellation(text: string): BookingCancellation | undefined {
   const command = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ");
   const booking = BOOKING_CANCEL.exec(command) ?? EXACT_ATTENDANCE_CANCEL.exec(command);
-  if (booking) return booking[1] ? { localStart: `${booking[1]} ${booking[2]}` } : {};
+  if (booking) {
+    if (!booking[1]) return {};
+    const [year, month, day] = booking[1].split("-").map(Number);
+    const date = new Date(Date.UTC(2000, month! - 1, day));
+    date.setUTCFullYear(year!);
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day
+      ? { localStart: `${booking[1]} ${booking[2]}` }
+      : { needsExactStart: true };
+  }
   const dayTime = DAY_TIME_CANCEL.exec(command) ?? ATTENDANCE_DAY_TIME_CANCEL.exec(command);
   if (dayTime) return parseCancelClock(dayTime);
   const refusal = attendanceRefusal(command);
