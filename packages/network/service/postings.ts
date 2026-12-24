@@ -329,7 +329,10 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       const timezone = str(b.timezone, 40) ?? prev?.timezone;
       posting = {
         id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: str(b.family, 48)?.toLowerCase().replace(/[^a-z0-9]+/g, "_") ?? prev?.family ?? (str(b.title, 80) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
-        ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
+        // An unstated level saves as mid-level, as in postingFromDraft: the matcher
+        // builds no Hire membership without a seniority, so the post would never be shown.
+        seniority: Number.isInteger(b.seniority) && b.seniority >= 1 && b.seniority <= 5 ? b.seniority
+          : prev?.seniority !== undefined && prev.seniority >= 1 && prev.seniority <= 5 ? prev.seniority : 3,
         ...(jobType ? { jobType: jobType as CareerJobType } : {}),
         ...(timezone ? { timezone } : {}),
         openings: b.openings ?? prev?.openings ?? 1, payMin: b.payMin ?? prev?.payMin, payMax: b.payMax ?? prev?.payMax,
