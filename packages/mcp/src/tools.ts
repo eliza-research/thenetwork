@@ -83,6 +83,15 @@ const EXCHANGE_SIDES: readonly ExchangeSide[] = ["offering", "seeking"];
 const EXTERNAL_FEEDBACK_ACTIONS: readonly ExternalRecFeedbackAction[] = ["liked", "saved", "went", "dismissed", "reported_scam"];
 const WORK_MODE_KEYS: readonly (keyof MemberWorkModes)[] = ["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"];
 
+/** Only the known boolean work-mode flags reach the assistant; anything else stored beside them stays behind. */
+function boundedWorkModes(value: unknown): Partial<MemberWorkModes> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const rec = value as Record<string, unknown>;
+  const out: { -readonly [K in keyof MemberWorkModes]?: MemberWorkModes[K] } = {};
+  for (const k of WORK_MODE_KEYS) if (typeof rec[k] === "boolean") out[k] = rec[k];
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** An update reference from a Network text (packages/notify task tokens): a pointer, never a credential. */
 export { UPDATE_TOKEN };
 /** The longest profile text the assistant may submit (a few short paragraphs). */
@@ -956,8 +965,7 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
         return [];
       })
     : [];
-  const work_modes = fields.workModes && typeof fields.workModes === "object" && !Array.isArray(fields.workModes)
-    ? fields.workModes : undefined;
+  const work_modes = boundedWorkModes(fields.workModes);
   const exchange_enabled = typeof fields.exchangeEnabled === "boolean" ? fields.exchangeEnabled : undefined;
   if (!first_name && !about && !neighborhood && !home_region && !waitlist_city && !interests.length && !dealbreakers.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
   return {
@@ -1255,7 +1263,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           looking_for: lookingFor,
           updates,
           ...(domains ? { enabled_domains, available_domains } : {}),
-          ...(showWorkModes ? { work_modes: domains!.workModes } : {}),
+          ...(showWorkModes && boundedWorkModes(domains!.workModes) ? { work_modes: boundedWorkModes(domains!.workModes) } : {}),
           ...(showExchangeEnabled ? { exchange_enabled: domains!.exchangeEnabled } : {}),
           ...(google ? {
             google_connected: google.connected,
@@ -1508,7 +1516,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
             enabled_domains,
             available_domains,
             blocked,
-            ...(showWorkModes ? { work_modes: res.workModes } : {}),
+            ...(showWorkModes && boundedWorkModes(res.workModes) ? { work_modes: boundedWorkModes(res.workModes) } : {}),
             next_step: blocked.length && !res.ok
               ? "Requested domain changes were not allowed for this account."
               : `Updated domains for ${a.name}.`,
