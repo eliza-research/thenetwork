@@ -2,7 +2,10 @@ import type { Env } from "./env.ts";
 import { resolveSenderLine } from "@thenetwork/blooio";
 
 export function otpCredential(value: string | undefined): string | undefined {
-  return value?.trim() ? value : undefined;
+  // Env values copied from a secret file often carry surrounding whitespace or a trailing
+  // newline; the provider would reject the padded credential, so hand back the trimmed one.
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 /** Provider-specific deployed requirements. Does not send or read credentials from anywhere else. */
