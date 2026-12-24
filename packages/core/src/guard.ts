@@ -211,6 +211,8 @@ const NUMBER_WORDS: Record<string, string> = {
 export function asciiDigits(s: string): string {
   return s.replace(/\p{Nd}/gu, c => {
     if (c >= "0" && c <= "9") return c;
+    const folded = c.normalize("NFKC");
+    if (/^[0-9]$/.test(folded)) return folded;
     let cp = c.codePointAt(0)!;
     let zero = cp;
     while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)) && cp - zero < 9) zero--;
