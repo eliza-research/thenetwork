@@ -996,7 +996,21 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
     }
 
     if (mcpUrl) {
-      const mcpRes = await this.fetchFromMcp(mcpUrl, query, ctx);
+      let mcpRes: ExternalRecProviderResult;
+      try {
+        mcpRes = await this.fetchFromMcp(mcpUrl, query, ctx);
+      } catch (err) {
+        if (!hasAdzuna) {
+          return {
+            ok: false,
+            provider: this.id,
+            candidates: [],
+            status: 0,
+            errorReason: err instanceof Error ? err.message : String(err),
+          };
+        }
+        return this.fetchFromAdzuna(query, ctx);
+      }
       if (mcpRes.captchaOrBlockDetected) return mcpRes;
       if (mcpRes.ok && mcpRes.candidates.length > 0) return mcpRes;
       if (!hasAdzuna) return mcpRes;
