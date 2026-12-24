@@ -34,6 +34,24 @@ function sanitizeSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 48) || "worker";
 }
 
+const MAX_FLUSH_FAILURES = 5;
+const MAX_FLUSH_BACKOFF_MS = 60_000;
+
+function spanBytes(span: TrajectorySpan): number {
+  return 256 + (span.payload ? JSON.stringify(span.payload).length : 0);
+}
+
+function withoutPerson(span: TrajectorySpan, flag: "minor_redacted" | "shredded"): TrajectorySpan {
+  const { payload: _p, personId: _pid, ...rest } = span;
+  const flags = [...new Set([...(rest.flags ?? []), flag])].sort();
+  return flag === "minor_redacted" ? { ...rest, isMinor: true, flags } : { ...rest, flags };
+}
+
+interface BatchProgress {
+  landedApps: Set<TrajectoryApp>;
+  unindexedRows: TrajectoryManifestRow[];
+}
+
 function utcDayAndHour(ms: number): { day: string; hour: string } {
   const iso = new Date(ms).toISOString();
   return { day: iso.slice(0, 10), hour: iso.slice(11, 13) };
@@ -85,6 +103,9 @@ export class BufferedTrajectoryWriter {
 
   private pending: TrajectorySpan[] = [];
   private pendingBytes = 0;
+  private unindexedRows: TrajectoryManifestRow[] = [];
+  private flushFailures = 0;
+  private nextFlushAt = 0;
   private readonly hotRing: { span: TrajectorySpan; personId?: string }[] = [];
   private readonly shreddedPeople = new Set<string>();
   private readonly minorPeople = new Set<string>();
@@ -109,7 +130,8 @@ export class BufferedTrajectoryWriter {
 
     if (this.flushIntervalMs > 0) {
       this.flushTimer = setInterval(() => {
-        if (this.pending.length > 0 && !this.activeFlush) {
+        const hasWork = this.pending.length > 0 || this.unindexedRows.length > 0;
+        if (hasWork && !this.activeFlush && this.clock.now() >= this.nextFlushAt) {
           void this.flush().catch(err => this.onError?.(err as Error));
         }
       }, this.flushIntervalMs);
@@ -124,7 +146,7 @@ export class BufferedTrajectoryWriter {
     const startedAt = Number.isFinite(span.startedAt) ? span.startedAt : this.clock.now();
     if (span.isMinor && span.personId) {
       this.minorPeople.add(span.personId);
-      this.redactBufferedMinor(span.personId);
+      this.redactBuffered(span.personId, "minor_redacted");
     }
     const isMinor = Boolean(span.isMinor || (span.personId && this.minorPeople.has(span.personId)));
     const isShredded = Boolean(span.personId && this.shreddedPeople.has(span.personId));
@@ -162,46 +184,35 @@ export class BufferedTrajectoryWriter {
       this.hotRing.splice(0, this.hotRing.length - this.ringCapacity);
     }
     this.pending.push(pendingSpan);
-    this.pendingBytes += 256 + (scrubbedPayload ? JSON.stringify(scrubbedPayload).length : 0);
+    this.pendingBytes += spanBytes(pendingSpan);
 
     if (this.pending.length >= this.maxBatchSpans || this.pendingBytes >= this.maxBatchBytes) {
       void this.flush().catch(err => this.onError?.(err as Error));
     }
   }
 
-  private redactBufferedMinor(personId: string): void {
+  private redactBuffered(personId: string, flag: "minor_redacted" | "shredded"): void {
     for (let i = 0; i < this.hotRing.length; i++) {
       const entry = this.hotRing[i]!;
       if (entry.personId !== personId) continue;
-      const { payload: _p, personId: _pid, ...rest } = entry.span;
-      const flags = [...new Set([...(rest.flags ?? []), "minor_redacted"])].sort();
-      this.hotRing[i] = { span: { ...rest, isMinor: true, flags }, personId: undefined };
+      this.hotRing[i] = { span: withoutPerson(entry.span, flag), personId: undefined };
     }
     for (let i = 0; i < this.pending.length; i++) {
-      const item = this.pending[i]!;
-      if (item.personId !== personId) continue;
-      const { payload: _p, personId: _pid, ...rest } = item;
-      const flags = [...new Set([...(rest.flags ?? []), "minor_redacted"])].sort();
-      this.pending[i] = { ...rest, isMinor: true, flags };
+      if (this.pending[i]!.personId !== personId) continue;
+      this.pending[i] = withoutPerson(this.pending[i]!, flag);
     }
+  }
+
+  private redactForRetry(span: TrajectorySpan): TrajectorySpan {
+    if (!span.personId) return span;
+    if (this.minorPeople.has(span.personId)) return withoutPerson(span, "minor_redacted");
+    if (this.shreddedPeople.has(span.personId)) return withoutPerson(span, "shredded");
+    return span;
   }
 
   async shredPerson(personId: string): Promise<void> {
     this.shreddedPeople.add(personId);
-    for (let i = 0; i < this.hotRing.length; i++) {
-      const entry = this.hotRing[i]!;
-      if (entry.personId !== personId) continue;
-      const { payload: _p, personId: _pid, ...rest } = entry.span;
-      const flags = [...new Set([...(rest.flags ?? []), "shredded"])].sort();
-      this.hotRing[i] = { span: { ...rest, flags }, personId: undefined };
-    }
-    for (let i = 0; i < this.pending.length; i++) {
-      const item = this.pending[i]!;
-      if (item.personId !== personId) continue;
-      const { payload: _p, personId: _pid, ...rest } = item;
-      const flags = [...new Set([...(rest.flags ?? []), "shredded"])].sort();
-      this.pending[i] = { ...rest, flags };
-    }
+    this.redactBuffered(personId, "shredded");
     if (this.keyRing) await this.keyRing.shredPerson(personId);
     if (this.manifestStore?.clearPerson) await this.manifestStore.clearPerson(personId);
   }
@@ -229,23 +240,53 @@ export class BufferedTrajectoryWriter {
     if (this.activeFlush) {
       await this.activeFlush;
     }
-    if (this.pending.length === 0) {
+    if (this.pending.length === 0 && this.unindexedRows.length === 0) {
       return { chunksWritten: 0, spansWritten: 0, objectKeys: [] };
     }
     const batch = this.pending;
     this.pending = [];
     this.pendingBytes = 0;
+    const progress: BatchProgress = { landedApps: new Set(), unindexedRows: this.unindexedRows };
+    this.unindexedRows = [];
 
-    const run = this.writeBatch(batch);
+    const run = this.writeBatch(batch, progress);
     this.activeFlush = run;
     try {
-      return await run;
+      const result = await run;
+      this.flushFailures = 0;
+      this.nextFlushAt = 0;
+      return result;
+    } catch (error) {
+      this.handleFailedFlush(batch, progress, error as Error);
+      throw error;
     } finally {
       this.activeFlush = null;
     }
   }
 
-  private async writeBatch(batch: TrajectorySpan[]): Promise<FlushResult> {
+  private handleFailedFlush(batch: TrajectorySpan[], progress: BatchProgress, error: Error): void {
+    const unwritten = batch.filter(span => !progress.landedApps.has(span.app));
+    this.flushFailures += 1;
+    if (this.flushFailures >= MAX_FLUSH_FAILURES) {
+      this.flushFailures = 0;
+      this.nextFlushAt = 0;
+      this.onError?.(
+        new Error(
+          `trajectory flush dropped ${unwritten.length} spans and ${progress.unindexedRows.length} manifest rows after ${MAX_FLUSH_FAILURES} failures`,
+          { cause: error },
+        ),
+      );
+      return;
+    }
+    this.nextFlushAt = this.clock.now() + Math.min(MAX_FLUSH_BACKOFF_MS, 1000 * 2 ** (this.flushFailures - 1));
+    this.unindexedRows = [...progress.unindexedRows, ...this.unindexedRows];
+    const queued = new Set(this.pending.map(span => span.spanId));
+    const requeued = unwritten.filter(span => !queued.has(span.spanId)).map(span => this.redactForRetry(span));
+    this.pending = [...requeued, ...this.pending];
+    for (const span of requeued) this.pendingBytes += spanBytes(span);
+  }
+
+  private async writeBatch(batch: TrajectorySpan[], progress: BatchProgress): Promise<FlushResult> {
     const byApp = new Map<TrajectoryApp, TrajectorySpan[]>();
     for (const span of batch) {
       const list = byApp.get(span.app) ?? [];
@@ -254,7 +295,6 @@ export class BufferedTrajectoryWriter {
     }
 
     const objectKeys: string[] = [];
-    const manifestRows: TrajectoryManifestRow[] = [];
     const manifestRowByTrace = new Map<string, TrajectoryManifestRow>();
     const writtenSpans: { appId: TrajectoryApp; span: TrajectorySpan; hadDek: boolean }[] = [];
     let spansWritten = 0;
@@ -377,6 +417,7 @@ export class BufferedTrajectoryWriter {
         params: { [zlibConstants.ZSTD_c_compressionLevel]: this.compressionLevel },
       });
       await this.blobStore.put(objectKey, new Uint8Array(compressed), "application/zstd");
+      progress.landedApps.add(appId);
       objectKeys.push(objectKey);
       spansWritten += appSpans.length;
 
@@ -405,7 +446,7 @@ export class BufferedTrajectoryWriter {
           byteLength: acc.byteLength,
           startedAt: acc.minStart,
         };
-        manifestRows.push(row);
+        if (this.manifestStore) progress.unindexedRows.push(row);
         manifestRowByTrace.set(`${appId}\0${traceId}`, row);
       }
     }
@@ -431,8 +472,25 @@ export class BufferedTrajectoryWriter {
       }
     }
 
-    if (this.manifestStore && manifestRows.length > 0) {
-      await this.manifestStore.insertBatch(manifestRows);
+    const carriedMinors = new Set<string>();
+    for (const row of progress.unindexedRows) {
+      if (row.personId && this.minorPeople.has(row.personId)) {
+        carriedMinors.add(row.personId);
+        row.personId = null;
+        row.flags = [...new Set([...row.flags, "minor_redacted"])].sort();
+      } else if (row.personId && this.shreddedPeople.has(row.personId)) {
+        row.personId = null;
+        row.flags = [...new Set([...row.flags, "shredded"])].sort();
+      }
+    }
+    if (this.keyRing) {
+      for (const pid of carriedMinors) {
+        if (!postPutShredded.has(pid)) await this.keyRing.shredPerson(pid);
+      }
+    }
+
+    if (this.manifestStore && progress.unindexedRows.length > 0) {
+      await this.manifestStore.insertBatch(progress.unindexedRows);
     }
 
     return { chunksWritten: objectKeys.length, spansWritten, objectKeys };
