@@ -1120,7 +1120,7 @@ export class OutboundQueue {
   /** Rows of this app the leak guard parked for a person (GET /queue/leak-review), oldest first. */
   async parkedLeaks(limit = 200): Promise<Array<{ id: string; memberId?: string; to: string | null; kind: MessageKind; text: string | null; reasons: string[]; createdAt: number }>> {
     const rows = await this.sql`select id, member_id, to_address, kind, body, note, created_at from platform.outbound
-      where app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review' order by created_at, id limit ${limit}`;
+      where app_id = ${this.app} and line = ${this.line} ${this.o.network ? this.sql`and network_id = ${this.o.network}` : this.sql``} and status = 'parked_leak_review' order by created_at, id limit ${limit}`;
     return (rows as any[]).map(r => ({
       id: r.id, ...(r.member_id ? { memberId: r.member_id } : {}), to: r.to_address ?? null, kind: r.kind, text: r.body ?? null,
       reasons: typeof r.note === "string" && r.note.startsWith("leak: ") ? r.note.slice(6).split(",").filter(Boolean) : [], createdAt: ms(r.created_at)!,
@@ -1133,7 +1133,7 @@ export class OutboundQueue {
    * row is not parked for leak review in this app.
    */
   async decideLeak(id: string, decision: "release" | "drop", actor: string): Promise<StatusChange | undefined> {
-    const [r] = await this.sql`select * from platform.outbound where id = ${id} and app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review'`;
+    const [r] = await this.sql`select * from platform.outbound where id = ${id} and app_id = ${this.app} and line = ${this.line} ${this.o.network ? this.sql`and network_id = ${this.o.network}` : this.sql``} and status = 'parked_leak_review'`;
     if (!r) return undefined;
     const row = this.rowOf(r);
     if (decision === "drop") return this.end(row, "dropped_leak_review", `leak review: dropped by ${actor}`.slice(0, 300));
@@ -1141,7 +1141,7 @@ export class OutboundQueue {
     if (r.body == null || r.to_address == null) return undefined;
     const now = new Date(this.now);
     const moved = await this.sql`update platform.outbound set status = 'pending', next_attempt_at = ${now}, updated_at = ${now}, ended_at = null,
-      note = 'leak review: released', leak_released_by = ${actor.slice(0, 300)} where id = ${id} and status = 'parked_leak_review' returning id`;
+      note = 'leak review: released', leak_released_by = ${actor.slice(0, 300)} where id = ${id} ${this.o.network ? this.sql`and network_id = ${this.o.network}` : this.sql``} and status = 'parked_leak_review' returning id`;
     return moved.length ? { id: row.id, app: row.app, memberId: row.memberId, status: "pending" } : undefined;
   }
 

@@ -190,6 +190,35 @@ function makeMockSql(state: MockState): SQL {
           new_chats: sent.filter(r => r.new_conversation).length,
         }];
       }
+      if (text.startsWith("select id, member_id, to_address, kind, body, note, created_at from platform.outbound")) {
+        const hasNetwork = text.includes("and network_id =");
+        const app = vals[0] as string;
+        const line = vals[1] as string;
+        const net = hasNetwork ? (vals[2] as string) : undefined;
+        const limit = vals[hasNetwork ? 3 : 2] as number;
+        return [...state.rows.values()]
+          .filter(r => r.app_id === app && r.line === line && (!hasNetwork || r.network_id === net) && r.status === "parked_leak_review")
+          .sort((x, y) => x.created_at.getTime() - y.created_at.getTime() || x.id.localeCompare(y.id))
+          .slice(0, limit)
+          .map(r => ({ id: r.id, member_id: r.member_id, to_address: r.to_address, kind: r.kind, body: r.body, note: r.note, created_at: r.created_at }));
+      }
+      if (text.startsWith("select * from platform.outbound where id =") && text.includes("status = 'parked_leak_review'")) {
+        const hasNetwork = text.includes("and network_id =");
+        const [id, app, line] = vals as [string, string, string];
+        const net = hasNetwork ? (vals[3] as string) : undefined;
+        const r = state.rows.get(id);
+        return r && r.app_id === app && r.line === line && (!hasNetwork || r.network_id === net) && r.status === "parked_leak_review" ? [r] : [];
+      }
+      if (text.startsWith("update platform.outbound set status = 'pending'") && text.includes("leak review: released")) {
+        const hasNetwork = text.includes("and network_id =");
+        const id = vals[3] as string;
+        const net = hasNetwork ? (vals[4] as string) : undefined;
+        const r = state.rows.get(id);
+        if (!r || r.status !== "parked_leak_review" || (hasNetwork && r.network_id !== net)) return [];
+        r.status = "pending";
+        r.note = "leak review: released";
+        return [{ id: r.id }];
+      }
       if (text.startsWith("select body from platform.outbound where line =")) return [];
       if (text.startsWith("update platform.outbound set status='sending'")) {
         const [owner, leaseUntil, updatedAt, isNew, reeng, id] = vals as [string, Date, Date, boolean, boolean, string];
@@ -320,6 +349,44 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
 
     await nyc.drain();
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:m-sf", "tn:m-nyc", "tn:m-null"]);
+  });
+
+  test("parkedLeaks and decideLeak only see and decide their own network's rows", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const makeQ = (network?: string) => new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friends", network,
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      checks: { live: () => true },
+    });
+    const nyc = makeQ("friends:nyc");
+    const sf = makeQ("friends:sf");
+
+    await nyc.enqueue(sql, [{ id: "leak-nyc", to: "+12125550101", kind: "proactive", text: "NYC parked text", timeZone: NY }]);
+    await sf.enqueue(sql, [{ id: "leak-sf", to: "+12125550102", kind: "proactive", text: "SF parked text", timeZone: "America/Los_Angeles" }]);
+    for (const id of ["leak-nyc", "leak-sf"]) {
+      const row = state.rows.get(id)!;
+      row.status = "parked_leak_review";
+      row.note = "leak: canary";
+    }
+
+    // Same app and line, different network: SF staff review must not list NYC's parked text.
+    expect((await sf.parkedLeaks()).map(r => r.id)).toEqual(["leak-sf"]);
+    expect((await nyc.parkedLeaks()).map(r => r.id)).toEqual(["leak-nyc"]);
+
+    // Nor decide it: releasing or dropping NYC's row from the SF queue is a no-op.
+    expect(await sf.decideLeak("leak-nyc", "release", "safety@example.org")).toBeUndefined();
+    expect(await sf.decideLeak("leak-nyc", "drop", "safety@example.org")).toBeUndefined();
+    expect(state.rows.get("leak-nyc")?.status).toBe("parked_leak_review");
+
+    // The owning network still decides its own row.
+    expect(await nyc.decideLeak("leak-nyc", "release", "safety@example.org")).toMatchObject({ status: "pending" });
+    expect(state.rows.get("leak-nyc")?.status).toBe("pending");
   });
 
   test("enqueue replay with a different member/opportunity/timezone/app is an idempotency conflict", async () => {
