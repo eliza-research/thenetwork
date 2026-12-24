@@ -98,6 +98,11 @@ export function detectKeyword(text: string): Keyword | undefined {
   if (STOP_WORDS.has(k) || SPANISH_STOP_WORDS.has(k) || /^S+T+O+P+$/.test(k) || optOutPhrase(text)) return "stop";
   if (START_WORDS.has(k)) return "start";
   if (HELP_WORDS.has(k)) return "help";
+  // "START START", "HELP HELP": repeating the same keyword insists on it, as a
+  // repeated STOP already does above. Mixed keywords stay unrecognised.
+  const repeatedWord = /^(\S+)(?: \1)+$/.exec(k)?.[1];
+  if (repeatedWord && START_WORDS.has(repeatedWord)) return "start";
+  if (repeatedWord && HELP_WORDS.has(repeatedWord)) return "help";
   return undefined;
 }
 
