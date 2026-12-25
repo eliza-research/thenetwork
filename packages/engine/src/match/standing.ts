@@ -33,7 +33,7 @@ function previousObservations(rows: readonly MemberStandingRow[]): Map<string, M
 
 /** Observe each eligible membership once after profiles have been put in canonical order. */
 export function standingObservations(w: World, updates?: MemberStandingRow[]) {
-  if (w.input.memberStanding === undefined) return (_: StandingMembership, target: number) => target;
+  if (w.input.memberStanding === undefined) return (_: StandingMembership, target: number) => Number.isFinite(target) ? target : 0;
   const prior = previousObservations(w.input.memberStanding);
   const observedHere = new Map<string, number>();
   const now = Number.isSafeInteger(w.now) ? w.now : -1;
@@ -45,6 +45,16 @@ export function standingObservations(w: World, updates?: MemberStandingRow[]) {
     const { memberId, lane, side } = member;
     const sources = new Set(sourceIds.map(id => standingEvidenceKey(w.pack.id, memberId, lane, side, id)));
     const previous = prior.get(key);
+    if (!Number.isFinite(target)) {
+      // standingClamp(NaN) is NaN: a non-finite target would mint a NaN
+      // standing and push a NaN update row that later reads reject. Keep
+      // the authorized standing (or zero) and record no observation.
+      const kept = previous !== undefined
+        && standingHistoryUsable(true, previous.evidenceIds.every(id => sources.has(id)))
+        ? previous.value : 0;
+      observedHere.set(key, kept);
+      return kept;
+    }
     // spec/memberStanding.md, "Standing history requires current account and lane authority"
     const authorized = standingHistoryUsable(previous !== undefined, previous?.evidenceIds.every(id => sources.has(id)) === true) ? previous : undefined;
     const { standing: value, updatedAt: observedAt } = observeStanding(authorized?.value ?? target, authorized?.observedAt ?? now, target, now, authorized !== undefined);
