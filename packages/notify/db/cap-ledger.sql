@@ -1,0 +1,64 @@
+-- App leave must not restore the weekly notification cap: replace notify.forget_data
+-- (9003) so a cap-counting delivery emptied by one app's erasure survives as a bare
+-- ledger row. Full erasure still deletes every delivery.
+create or replace function notify.forget_data(person text, app text default null) returns void
+language plpgsql security definer set search_path = pg_catalog, platform, network, notify as $$
+declare
+  old_app text := current_setting('app.app_id', true);
+  other record;
+  other_status text;
+  keep_signals boolean := false;
+  deleted timestamptz;
+  member text;
+  membership_state text;
+  member_state text;
+begin
+  select deleted_at into deleted from platform.people where id::text = person for update;
+  if not found then raise exception 'Notify erasure requires a canonical person'; end if;
+  if app is null then
+    if deleted is null then raise exception 'Notify full erasure requires canonical deletion'; end if;
+  else
+    if old_app is distinct from app then raise exception 'Notify app erasure requires canonical app scope'; end if;
+    select member_id, state into member, membership_state from platform.memberships where person_id::text = person and app_id = app;
+    if not found then raise exception 'Notify app erasure requires a canonical membership'; end if;
+    select account_status into member_state from network.members where app_id = app and id = member;
+    if membership_state <> 'removed' and member_state is distinct from 'removed' then
+      raise exception 'Notify app erasure requires canonical removal';
+    end if;
+  end if;
+  delete from notify.inbox_items where person_id = person and (app is null or app_id = app);
+  update notify.deliveries d set item_ids = array(
+    select item.id from unnest(d.item_ids) with ordinality ref(id, ordinality)
+      join notify.inbox_items item on item.id = ref.id and item.person_id = person
+      order by ref.ordinality
+  ) where d.person_id = person;
+  -- A cap-counting delivery whose items were erased by leaving one app stays as a
+  -- bare ledger row (no items, no assistant link): the accepted text still counts
+  -- toward the person's weekly cap. Full erasure deletes it with everything else.
+  update notify.deliveries set assistant_link = null
+    where person_id = person and cardinality(item_ids) = 0 and counts_toward_cap;
+  delete from notify.deliveries where person_id = person and cardinality(item_ids) = 0
+    and (app is null or not counts_toward_cap);
+  update notify.task_tokens token set item_ids = array(
+    select item.id from unnest(token.item_ids) with ordinality ref(id, ordinality)
+      join notify.inbox_items item on item.id = ref.id and item.person_id = person
+      order by ref.ordinality
+  ) where token.person_id = person;
+  delete from notify.task_tokens where person_id = person and cardinality(item_ids) = 0;
+  -- Signals are person/surface data, not app data. Preserve them for another
+  -- live or pending (invited) membership, the same rule as the insert trigger
+  -- (notify_surface_live_member); a sealed removed member cannot retain them.
+  if app is not null then
+    for other in select app_id, member_id from platform.memberships where person_id::text = person
+      and app_id <> app and state <> 'removed' order by app_id loop
+      perform set_config('app.app_id', other.app_id, true);
+      select account_status into other_status from network.members where app_id = other.app_id and id = other.member_id;
+      if other_status is distinct from 'removed' then keep_signals := true; exit; end if;
+    end loop;
+  end if;
+  perform set_config('app.app_id', coalesce(old_app, ''), true);
+  if not keep_signals then delete from notify.surface_signals where person_id = person; end if;
+end $$;
+revoke all on function notify.forget_data(text, text) from public;
+grant usage on schema notify to platform_service;
+grant execute on function notify.forget_data(text, text) to platform_service, network_service;

@@ -176,7 +176,7 @@ export class PgNotifyStore implements NotifyStore {
     const rows = await this.sql`
       with settled as (
         update notify.deliveries set outcome = 'acted', outcome_at = ${new Date(at)}
-        where delivery_id = ${id} and outcome is null returning delivery_id, person_id
+        where delivery_id = ${id} and outcome is null and cardinality(item_ids) > 0 returning delivery_id, person_id
       ), counted as (
         insert into notify.surface_signals (person_id, surface, acted, last_used_at)
         select person_id, ${on}, 1, ${new Date(at)} from settled
@@ -188,7 +188,7 @@ export class PgNotifyStore implements NotifyStore {
   }
 
   async pendingDeliveries(personId: string) {
-    const rows = await this.sql`select * from notify.deliveries where person_id = ${personId} and outcome is null order by sent_at`;
+    const rows = await this.sql`select * from notify.deliveries where person_id = ${personId} and outcome is null and cardinality(item_ids) > 0 order by sent_at`;
     return rows.map(delivery);
   }
 
@@ -196,7 +196,7 @@ export class PgNotifyStore implements NotifyStore {
     const rows = await this.sql`
       with settled as (
         update notify.deliveries set outcome = 'ignored', outcome_at = ${new Date(at)}
-        where outcome is null and sent_at < ${new Date(before)} returning *
+        where outcome is null and cardinality(item_ids) > 0 and sent_at < ${new Date(before)} returning *
       ), counted as (
         insert into notify.surface_signals (person_id, surface, ignored, ignored_streak)
         select person_id, target, count(*)::int, count(*)::int from settled
