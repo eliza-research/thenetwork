@@ -1306,7 +1306,7 @@ export class MeetupCoordinator {
     for (const [id, meetup] of this.meetups) {
       const roster = [...meetup.participants, ...meetup.confirmed, ...meetup.arrivedIds, ...meetup.checkedInIds, ...meetup.updates.map(update => update.memberId)];
       if (!roster.some(memberId => memberIds.has(memberId))) continue;
-      if (!meetup.oppId || !keptOpps.has(meetup.oppId)) { this.meetups.delete(id); continue; }
+      if (!keptOpps.has(meetup.oppId ?? meetup.meetupId)) { this.meetups.delete(id); continue; }
       for (const memberId of memberIds) this.removeMember(memberId, id);
       meetup.participants = meetup.participants.filter(memberId => !memberIds.has(memberId));
       meetup.updates = meetup.updates.filter(update => !memberIds.has(update.memberId));
