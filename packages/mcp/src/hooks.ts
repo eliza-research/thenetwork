@@ -251,6 +251,22 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     const who = await p.accounts.byPhoneHash(key);
     return who && who.person.id === personId ? who.e164 : undefined;
   };
+  const isMemberHeld = async (personId: string, id: McpAppId): Promise<boolean> => {
+    if (!p.memberHeld) return false;
+    const app = p.app(id);
+    if (app) {
+      const m = await p.store.getMembership(personId, app.id);
+      if (m && m.state !== "removed" && m.state !== "invited" && await p.memberHeld(app.id, m.memberId)) {
+        return true;
+      }
+    }
+    const memberships = await p.store.memberships(personId);
+    for (const m of memberships) {
+      if (m.state === "removed" || m.state === "invited" || (app && m.app === app.id)) continue;
+      if (await p.memberHeld(m.app, m.memberId)) return true;
+    }
+    return false;
+  };
   const secure = p.secureCookie !== false;
   const cookieName = (id: McpAppId, host?: McpAppId) => host === "ntwrk" && id !== host && !p.cloudAuthorityRequired?.(id)
     ? `${secure ? "__Host-" : ""}mcp_sid_${id}`
@@ -271,6 +287,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       return r.ok ? { ok: true } : { ok: false, error: "rate_limited" };
     },
     async verifyOtp(id, e164, code, ip) {
+      if (p.cloudAuthorityRequired?.(id)) return false;
       const app = p.app(id);
       return app ? p.otp.verify(app.id, e164, code, ip) : false;
     },
@@ -329,6 +346,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     async memberDomains(personId: string, id: McpAppId, key: string) {
       const e164 = await ownerE164(personId, key);
       if (!e164) return undefined;
+      if (await isMemberHeld(personId, id)) return undefined;
       const base: MemberDomainsView | undefined = p.memberDomains
         ? await p.memberDomains(personId, id, e164)
         : await p.accounts.memberDomains(personId, e164);
@@ -355,13 +373,28 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       if (resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") {
         return { ok: false, enabledDomains: [], availableDomains: [], blocked: [], error: "stopped" };
       }
-      if (p.manageDomains) return p.manageDomains(personId, id, e164, input);
+      const held = await isMemberHeld(personId, id);
+      if (p.manageDomains) {
+        if (held) {
+          const requestedDomains: DomainId[] = [
+            ...new Set([
+              ...(input.enable ?? []),
+              ...(input.disable ?? []),
+              ...(input.workModes && Object.keys(input.workModes).length > 0 ? (["career"] as const) : []),
+            ]),
+          ];
+          const blocked: BlockedDomain[] = requestedDomains.map(domain => ({ domain, reason: "held" }));
+          return { ok: false, enabledDomains: [], availableDomains: [], blocked, error: "on_hold" };
+        }
+        return p.manageDomains(personId, id, e164, input);
+      }
       const res = await p.store.withLock(`join:${e164}`, () => p.accounts.updateDomains({
         personId,
         e164,
         enable: input.enable,
         disable: input.disable,
         ...(input.workModes ? { workModes: input.workModes } : {}),
+        ...(held ? { held: true } : {}),
         originBrand: id,
         source: "mcp",
       }));
