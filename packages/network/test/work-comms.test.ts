@@ -336,6 +336,9 @@ describe("work-comms transports", () => {
         room.properties = { ...room.properties, ...((body.properties as Record<string, unknown>) ?? {}) };
         return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
       }
+      if (method === "POST" && url === "https://api.daily.co/v1/meeting-tokens") {
+        return new Response(JSON.stringify({ token: "tok_restart" }), { status: 200 });
+      }
       if (roomMatch && method === "GET") {
         const room = rooms.get(decodeURIComponent(roomMatch[1]!));
         if (!room) return new Response(JSON.stringify({ error: "not-found" }), { status: 404 });
@@ -363,7 +366,7 @@ describe("work-comms transports", () => {
     expect(first).toEqual({
       ok: true,
       id: "ntwrk-opp-restart-1",
-      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1?t=tok_restart",
     });
 
     const recovered = await transport.create({
@@ -378,7 +381,7 @@ describe("work-comms transports", () => {
     expect(recovered).toEqual({
       ok: true,
       id: "ntwrk-opp-restart-1",
-      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1?t=tok_restart",
     });
     const startSec = Math.floor(startAt / 1000);
     expect(rooms.get("ntwrk-opp-restart-1")!.properties).toEqual({
@@ -399,7 +402,7 @@ describe("work-comms transports", () => {
     expect(recoveredLater).toEqual({
       ok: true,
       id: "ntwrk-opp-restart-1",
-      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1?t=tok_restart",
     });
     const laterStartSec = Math.floor(laterStartAt / 1000);
     expect(rooms.get("ntwrk-opp-restart-1")!.properties).toEqual({
