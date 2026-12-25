@@ -111,14 +111,17 @@ export function extractCofounderDetails(body: string): CofounderDetails {
     else role ??= statedCofounderRole(clause);
   }
   let commitment: CofounderCommitment | undefined;
-  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(affirmed)) commitment = "full_time";
+  // "ft" is the full-time shorthand only when it is not a measurement ("6 ft tall", "900 sq ft").
+  if (/\b(?:full[\s-]?time|all[\s-]?in|(?<!\d\s)(?<!\bsq\.?\s)(?<!\bsquare\s)ft(?!\s*(?:tall|in|inches?)\b)(?!\s*\d)|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(affirmed)) commitment = "full_time";
   else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?|weekends?[\s-]?only)\b/i.test(affirmed)) commitment = "nights_and_weekends";
   else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(affirmed)) commitment = "exploring";
 
   const paying = /(?:^|[.!;])\s*(?:i|we) have paying (?:users?|clients?)[.!]*\s*$/.test(details);
   const shipped = /(?:^|[.!;])\s*(?:(?:i|we) shipped(?: (?:last (?:month|week|year)|yesterday))?|(?:the|our) product is in prod(?:uction)?)[.!]*\s*$/.test(details);
   let stage: CofounderStage | undefined;
-  if (paying || /(?<!pre[-\s]?)\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(affirmed)) stage = "revenue";
+  // "raised" is the fundraising cue only with a round, amount or investor after it, never
+  // upbringing ("raised in Ohio").
+  if (paying || /(?<!pre[-\s]?)\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised\s+(?:(?:a|an|the)\s+)?(?:seed|pre[\s-]?seed|series\s+[a-z]\b|round|funding|capital|\$?\d(?:[\d,.]*\d)?(?:\s*(?:k|m|b|million|billion))?)|raised\s+from\s+(?:investors?|angels?|vcs?|venture))\b/i.test(affirmed)) stage = "revenue";
   else if (shipped || /\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(affirmed)) stage = "launched";
   else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(affirmed)) stage = "prototype";
   else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(affirmed)) stage = "idea";

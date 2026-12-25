@@ -166,3 +166,31 @@ describe("extractCofounderDetails: non-technical is the business role, never tec
     });
   });
 });
+
+describe("extractCofounderDetails: ambiguous ft and raised are not commitment or stage cues", () => {
+  test("a height or area in feet is not full-time commitment", () => {
+    expect(extractCofounderDetails("I'm 6 ft tall, still exploring, looking for a technical cofounder")).toEqual({
+      seekingRole: "technical",
+      commitment: "exploring",
+    });
+    expect(extractCofounderDetails("Our office is 900 sq ft, nights and weekends for now")).toEqual({
+      commitment: "nights_and_weekends",
+    });
+    expect(extractCofounderDetails("FT, we launched")).toEqual({
+      commitment: "full_time",
+      stage: "launched",
+    });
+  });
+
+  test("raised as upbringing is not the revenue stage", () => {
+    expect(extractCofounderDetails("I was raised in Ohio and it's just an idea, looking for a cofounder")).toEqual({
+      stage: "idea",
+    });
+    expect(extractCofounderDetails("Full time, we raised a seed round, remote ok")).toEqual({
+      commitment: "full_time",
+      stage: "revenue",
+      remoteOk: true,
+    });
+    expect(extractCofounderDetails("We raised $500k from angels")).toEqual({ stage: "revenue" });
+  });
+});
