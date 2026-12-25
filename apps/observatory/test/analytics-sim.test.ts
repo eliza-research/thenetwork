@@ -137,6 +137,11 @@ describe("SQL analytics guard", () => {
         expect(validateReadOnlyAnalyticsSql("SELECT 'network.members'::regclass FROM analytics.funnel_daily LIMIT 1").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT CAST('network' AS regnamespace) FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT 'network.members'::regtype FROM analytics.funnel_daily").ok).toBe(false);
+        // format_type turns a probed OID back into a type name, and regconfig/regdictionary
+        // have no to_reg* counterpart in the blocked function list.
+        expect(validateReadOnlyAnalyticsSql("SELECT format_type(oid, NULL) FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT 'english'::regconfig FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT 'english'::regdictionary FROM analytics.funnel_daily").ok).toBe(false);
     // Valid multi-CTE and explicit JOIN queries remain allowed
     expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
     expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
