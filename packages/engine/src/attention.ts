@@ -826,13 +826,14 @@ export interface ProbeFlow {
  * Groups: everyone in parallel; reveal at quorum. Either way nobody is named before everyone needed said yes.
  */
 export function startProbeFlow(p: Pick<EngineProposal, "id" | "participants" | "roles">, o: { parallel?: boolean } = {}): ProbeFlow {
-  const group = p.participants.length > 2;
+  const participants = [...new Set(p.participants)];
+  const group = participants.length > 2;
   const parallel = !group && !!o.parallel;
-  const first = group ? p.participants[0]! : firstToProbe(p);
+  const first = group ? participants[0]! : firstToProbe({ ...p, participants });
   return {
-    proposalId: p.id, first, partners: p.participants.filter(x => x !== first), group,
-    quorum: group ? Math.max(3, Math.ceil(p.participants.length * 0.66)) : 2,
-    answers: Object.fromEntries(p.participants.map(x => [x, "pending" as ProbeAnswer])),
+    proposalId: p.id, first, partners: participants.filter(x => x !== first), group,
+    quorum: group ? Math.max(3, Math.ceil(participants.length * 0.66)) : 2,
+    answers: Object.fromEntries(participants.map(x => [x, "pending" as ProbeAnswer])),
     stage: group || parallel ? "probing_partners" : "probing_first",
     ...(parallel ? { parallel: true } : {}),
   };
@@ -855,7 +856,9 @@ export function toProbe(f: ProbeFlow): MemberId[] {
   return [];
 }
 export function recordProbeAnswer(f: ProbeFlow, member: MemberId, yes: boolean): ProbeFlow {
-  if (!(member in f.answers) || f.stage === "closed" || f.stage === "revealed") return f;
+  // Own-key check, not `in`: answers may be restored from JSON as a plain object, and a
+  // non-participant id like "toString" or "__proto__" must not match an inherited key.
+  if (!Object.hasOwn(f.answers, member) || f.stage === "closed" || f.stage === "revealed") return f;
   if (!f.group && f.stage === "probing_first" && member !== f.first) return f; // partner is never probed before the first says yes
   const answers = { ...f.answers, [member]: (yes ? "yes" : "no") as ProbeAnswer };
   const yesN = Object.values(answers).filter(a => a === "yes").length;
@@ -874,7 +877,7 @@ export function recordProbeAnswer(f: ProbeFlow, member: MemberId, yes: boolean):
 export const canReveal = (f: ProbeFlow) => f.stage === "revealed";
 /** What `recipient` may learn about the others: names only once revealed, and only of people who said yes. Never who declined. */
 export function revealFor(f: ProbeFlow, recipient: MemberId, nameOf: (id: MemberId) => string): { names: string[] } | null {
-  if (!canReveal(f) || f.answers[recipient] !== "yes") return null;
+  if (!canReveal(f) || !Object.hasOwn(f.answers, recipient) || f.answers[recipient] !== "yes") return null;
   return { names: Object.keys(f.answers).filter(x => x !== recipient && f.answers[x] === "yes").map(nameOf) };
 }
 
