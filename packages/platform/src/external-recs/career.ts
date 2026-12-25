@@ -1719,7 +1719,11 @@ export class UpworkGigProvider implements ExternalRecProvider {
       if (!money || typeof money !== "object") return undefined;
       const currency = (money as { currency?: unknown }).currency;
       // priceCents is USD cents; never relabel another currency as dollars.
-      if (typeof currency === "string" && currency.trim() && currency.trim().toUpperCase() !== "USD") return undefined;
+      if (currency !== undefined && currency !== null) {
+        if (typeof currency !== "string") return undefined;
+        const code = currency.trim().toUpperCase();
+        if (code && code !== "USD") return undefined;
+      }
       const raw = Number((money as { rawValue?: unknown }).rawValue);
       if (!Number.isFinite(raw) || raw <= 0) return undefined;
       const cents = Math.round(raw * 100);
