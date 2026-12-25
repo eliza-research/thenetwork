@@ -318,6 +318,7 @@ const BLOCK_WORD = /\bblock\b/i;
 const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot)\b/i;
 const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
 const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
+const PREFERENCE = /\b(?:instead of|rather than)\b/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 
@@ -349,7 +350,7 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
     words.forEach((word, i) => {
       const from = i ? words[i - 1]!.index + words[i - 1]![0].length : 0;
       const between = clause.slice(from, word.index);
-      const refused = REFUSAL.test(between) || (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between));
+      const refused = REFUSAL.test(between) || PREFERENCE.test(between) || /^\s+than\s+$/i.test(between) || (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between));
       previousRefused = refused;
       if (word === r) { if (refused) refusedReport = true; else askedReport = true; }
       else if (refused) refusedBlock = true;
