@@ -60,7 +60,11 @@ export function cookieValue(header: string | null, name: string): string | undef
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
     if (i > 0 && part.slice(0, i).trim() === name) {
-      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+      const raw = part.slice(i + 1).trim();
+      // RFC 6265 lets a cookie value be wrapped in double quotes; the quotes
+      // are framing, not part of the value a session lookup should compare.
+      const value = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+      try { return decodeURIComponent(value); } catch { return undefined; }
     }
   }
   return undefined;
