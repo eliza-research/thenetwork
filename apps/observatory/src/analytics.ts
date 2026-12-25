@@ -283,9 +283,18 @@ export function buildAnalyticsEngineFromState(
   for (const o of state.opportunities) {
     if (o.source === "shadow") continue;
     const lane = resolveDesireLane({ appId, category: o.category, objective: o.objective });
+    const reachedMember =
+      o.state !== "IN_REVIEW" &&
+      o.state !== "REJECTED_IN_REVIEW" &&
+      o.state !== "SKIPPED" &&
+      o.review?.decision !== "reject" &&
+      o.review?.decision !== "expired" &&
+      !o.review?.invalidated;
     for (const memberId of o.participants) {
-      const prevOpp = firstOppByMember.get(memberId);
-      if (prevOpp === undefined || o.createdAt < prevOpp) firstOppByMember.set(memberId, o.createdAt);
+      if (reachedMember) {
+        const prevOpp = firstOppByMember.get(memberId);
+        if (prevOpp === undefined || o.createdAt < prevOpp) firstOppByMember.set(memberId, o.createdAt);
+      }
       if (o.review?.decision === "expired") {
         expiredByMember.set(memberId, (expiredByMember.get(memberId) ?? 0) + 1);
       }
@@ -294,18 +303,20 @@ export function buildAnalyticsEngineFromState(
       }
       const member = memberById.get(memberId);
       const ageBand = member ? (member.ageUnknown ? "unknown" : member.minor ? "13-17" : "18+") : "unknown";
-      events.push({
-        eventId: `obs-prop-${++seq}`,
-        occurredAt: o.createdAt,
-        appId,
-        city: o.city,
-        stage: "first_proposal",
-        actorKey: memberId,
-        channel: member?.invitedBy ? "referral" : "organic",
-        desireLane: lane,
-        ageBand,
-        isAdultVerified: ageBand === "18+",
-      });
+      if (reachedMember) {
+        events.push({
+          eventId: `obs-prop-${++seq}`,
+          occurredAt: o.createdAt,
+          appId,
+          city: o.city,
+          stage: "first_proposal",
+          actorKey: memberId,
+          channel: member?.invitedBy ? "referral" : "organic",
+          desireLane: lane,
+          ageBand,
+          isAdultVerified: ageBand === "18+",
+        });
+      }
       const st = o.status[memberId];
       // A held meeting counts only for participants recorded as attended;
       // no_show/cancelled/declined participants did not meet. Unrecorded
