@@ -4,6 +4,9 @@ import { fold, isDevLoopbackAllowed, isLoopbackHostname, isSensitiveTerm, public
 import { observedTimeAllowed } from "@thenetwork/core/rules/profileSuggestionReview";
 import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 
+const isValidEpochMs = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && Number.isFinite(new Date(v).getTime());
+
 export type ConnectedSourceProvider = "google" | "github" | "spotify" | "strava" | "discord" | "linkedin";
 export type ConnectedSourceSyncMode = "manual_once" | "continuous_proposals" | "scheduling_freebusy";
 export type ConnectedSourceStatus = "pending" | "connected" | "revoked" | "error";
@@ -630,15 +633,13 @@ export class ConnectedSourcesService {
       lastSyncedAt: syncedAt,
     });
 
-    const proposalWindowStart = typeof proposal.windowStart === "number" && Number.isSafeInteger(proposal.windowStart)
+    const proposalWindowStart = isValidEpochMs(proposal.windowStart)
       ? proposal.windowStart
       : windowStart;
-    const proposalWindowEnd = typeof proposal.windowEnd === "number" && Number.isSafeInteger(proposal.windowEnd)
-      && proposal.windowEnd > proposalWindowStart
+    const proposalWindowEnd = isValidEpochMs(proposal.windowEnd) && proposal.windowEnd > proposalWindowStart
       ? proposal.windowEnd
       : Math.max(windowEnd, proposalWindowStart + 60_000);
-    const proposalExpiresAt = typeof proposal.expiresAt === "number" && Number.isSafeInteger(proposal.expiresAt)
-      && proposal.expiresAt > syncedAt
+    const proposalExpiresAt = isValidEpochMs(proposal.expiresAt) && proposal.expiresAt > syncedAt
       ? proposal.expiresAt
       : syncedAt + DEFAULT_BATCH_RETENTION_MS;
     const proposalTimezone = validTimeZone(proposal.timezone) ?? timezone;
@@ -647,7 +648,7 @@ export class ConnectedSourcesService {
       : [];
     const allowedKinds = proposalAllowedKinds.length ? [...new Set(proposalAllowedKinds)] : [...ALLOWED_SCAN_KINDS];
     const retainOnDisconnect = typeof proposal.retainOnDisconnect === "boolean" ? proposal.retainOnDisconnect : false;
-    const sourceAuthorizedAt = typeof data.issuedAt === "number" && Number.isSafeInteger(data.issuedAt)
+    const sourceAuthorizedAt = isValidEpochMs(data.issuedAt)
       ? data.issuedAt
       : syncedAt;
 
@@ -927,22 +928,22 @@ export class ConnectedSourcesService {
     let target: ConnectedSourceRecord | null = null;
     if (this.sql) {
       try {
-        const [row] = await this.sql<Record<string, unknown>[]>`
-          update platform.connected_sources
-          set status = 'revoked', revoked_at = ${nowDate}, updated_at = ${nowDate}
-          where id = ${sourceId}::uuid and person_id = ${personId}::uuid and revoked_at is null
-          returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
-                    created_at, updated_at, last_synced_at, revoked_at`;
-        if (row) target = this.mapRow(row);
-        if (target && purgeDerived) {
-          // Deleting batches per app under FORCE RLS invokes platform.remove_suggestion_facts to purge derived facets.
-          await this.sql.begin(async tx => {
+        await this.sql.begin(async tx => {
+          const [row] = await tx<Record<string, unknown>[]>`
+            update platform.connected_sources
+            set status = 'revoked', revoked_at = ${nowDate}, updated_at = ${nowDate}
+            where id = ${sourceId}::uuid and person_id = ${personId}::uuid and revoked_at is null
+            returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                      created_at, updated_at, last_synced_at, revoked_at`;
+          if (row) target = this.mapRow(row);
+          if (target && purgeDerived) {
+            // Deleting batches per app under FORCE RLS invokes platform.remove_suggestion_facts to purge derived facets.
             for (const a of ["ntwrk", "friendship", "love", "career"] as const) {
               await tx`select set_config('app.app_id', ${a}, true)`;
               await tx`delete from platform.profile_suggestion_batches where person_id = ${personId}::uuid and app_id = ${a}`;
             }
-          });
-        }
+          }
+        });
       } catch (e) {
         if (!isMissingTable(e)) throw e;
       }
@@ -1084,11 +1085,14 @@ export class ConnectedSourcesService {
         where batch_id = ${input.batchId}::uuid and app_id = ${targetApp}
         order by id for update`;
       const byId = new Map(rows.map(r => [String(r.id), r]));
-      const accepted: string[] = [];
-      const rejected: string[] = [];
       for (const d of input.decisions) {
         const s = byId.get(d.suggestionId);
         if (!s || s.status !== "proposed") return { ok: false as const, error: "invalid" as const };
+      }
+      const accepted: string[] = [];
+      const rejected: string[] = [];
+      for (const d of input.decisions) {
+        const s = byId.get(d.suggestionId)!;
         if (d.action === "accept") {
           const finalValue = (d.editedValue ?? String(s.value)).trim();
           const finalScope = d.scope ?? (s.privacy_scope as "agent_private" | "matchable");
@@ -1118,7 +1122,11 @@ export class ConnectedSourcesService {
       return { ok: true as const, app: targetApp, accepted, rejected };
     });
     if (result.ok && result.accepted.length) {
-      await Promise.resolve(this.onFactsAccepted?.(personId, result.app, result.accepted)).catch(() => {});
+      try {
+        await this.onFactsAccepted?.(personId, result.app, result.accepted);
+      } catch {
+        // Best-effort hook; committed decisions already succeeded.
+      }
     }
     return result.ok ? { ok: true, accepted: result.accepted, rejected: result.rejected } : result;
   }
