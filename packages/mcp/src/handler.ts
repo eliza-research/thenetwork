@@ -48,7 +48,7 @@ import type { AssistantKind, BrowserSignup, PlatformHooks, SignedIn } from "./ho
 import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPrefill } from "./pages.ts";
 import { UNNAMED_HUB_APP_PREFIX } from "@thenetwork/ui/auth";
 import { DEFAULT_SCOPES, FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore, samePendingAuthPage, type AssistantGrantCandidate, type AuthCode, type AuthRequest, type ClientAuthMethod, type Grant, type BrowserGrantRemoval, type OAuthClient, type OAuthStore, type Scope, SCOPES, scopesOn, type Token } from "./store.ts";
-import { callTool, canCallTool, checkArgs, checkGrantOwner, connectionOf, TOOL_NAMES, TOOL_SCOPE, tokenCovers, type ToolName, toolDefs, toolInstructions } from "./tools.ts";
+import { callTool, canCallTool, checkArgs, checkGrantOwner, connectionOf, TOOL_NAMES, TOOL_SCOPE, tokenCovers, type ToolName, type ToolOutcome, toolDefs, toolInstructions } from "./tools.ts";
 import { cookieValue, isLoopbackHost, json, pkceS256, randomId, randomToken, readForm, readJson, safeEqual, sha256hex, validChallenge, validVerifier } from "./util.ts";
 import { isDevLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { isCity } from "../../core/src/types.ts";
@@ -1714,6 +1714,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
         if (!(TOOL_NAMES as readonly string[]).includes(name)) return out(200, { jsonrpc: "2.0", id, result: { ...(modern ? { resultType: "complete" } : {}), content: [{ type: "text", text: "Unknown tool." }], isError: true } });
         const tool = name as ToolName;
         const need = TOOL_SCOPE[tool];
+        let profileReservation: { bucket: string; at: number } | undefined;
         if (need) {
           const scopeChallenge = challenge(resource, {
             ...(auth || need === "profile:read" || need === "photos:use" ? { scope: need } : {}),
@@ -1734,18 +1735,41 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
             return result({ content: [{ type: "text", text }], isError: true });
           }
           // A profile is a few messages a day at most (each one reaches the member's own app as a text).
-          // Only a well-formed profile counts (a refused one never reaches the app).
+          // Only a well-formed profile counts (a refused one never reaches the app). Reserve the slot
+          // atomically here, then release it below when the call saves or sends nothing.
           if ((tool === "submit_profile" || tool === "prepare_signup" || tool === "set_availability" || tool === "set_red_lines" || tool === "manage_domains") && args.ok) {
             // spec/connectorTools.md, "within the daily limit": the earlier calls of this grant in the store's day.
-            const sentToday = Math.min((await store.hit(`profile:grant:${auth.grant.id}`, PROFILE_DAY_MS, now())) - 1, profileDailyCap);
-            if (profileLimitReached(sentToday)) return out(429, rpcError(id, -31029, "Too many profiles today"), { "retry-after": "3600" });
+            const bucket = `profile:grant:${auth.grant.id}`;
+            const at = now();
+            const sentToday = Math.min((await store.hit(bucket, PROFILE_DAY_MS, at)) - 1, profileDailyCap);
+            if (profileLimitReached(sentToday)) {
+              await store.releaseHit?.(bucket, PROFILE_DAY_MS, at);
+              return out(429, rpcError(id, -31029, "Too many profiles today"), { "retry-after": "3600" });
+            }
+            profileReservation = { bucket, at };
           }
         }
-        const outcome = await callTool(tool, params.arguments, {
-          apps, surface, host, hooks: o.platform, grant: auth?.grant ?? null, scopes: auth?.token.scopes ?? [], store, now: now(), log,
-          assistant: auth ? assistantOf(auth.client) : undefined,
-          mintFinishSignupUrl: auth ? () => mintFinishSignupUrl(c, auth.grant, auth.client) : undefined,
-        });
+        let outcome: ToolOutcome;
+        try {
+          outcome = await callTool(tool, params.arguments, {
+            apps, surface, host, hooks: o.platform, grant: auth?.grant ?? null, scopes: auth?.token.scopes ?? [], store, now: now(), log,
+            assistant: auth ? assistantOf(auth.client) : undefined,
+            mintFinishSignupUrl: auth ? () => mintFinishSignupUrl(c, auth.grant, auth.client) : undefined,
+          });
+        } catch (e) {
+          if (profileReservation) await store.releaseHit?.(profileReservation.bucket, PROFILE_DAY_MS, profileReservation.at);
+          throw e;
+        }
+        if (profileReservation) {
+          const data = outcome.kind === "ok" && !Array.isArray(outcome.data) ? outcome.data as Record<string, unknown> : undefined;
+          const counted = !!data && (
+            (tool === "submit_profile" && data.submitted === true)
+            || (tool === "prepare_signup" && data.prepared === true)
+            || ((tool === "set_availability" || tool === "set_red_lines") && data.saved === true)
+            || (tool === "manage_domains" && data.updated === true)
+          );
+          if (!counted) await store.releaseHit?.(profileReservation.bucket, PROFILE_DAY_MS, profileReservation.at);
+        }
         if (outcome.kind === "profile_refusal" || ((need === "profile:read" || need === "photos:use" || (tool === "get_context" && auth?.token.scopes.includes("profile:read"))) && outcome.kind === "ok" && auth)) {
           const live = await bearer(c, resource);
           if (live === "unavailable") return out(503, rpcError(id, -32603, "Your connection cannot be checked right now. Please try again shortly."), { "retry-after": "5" });
