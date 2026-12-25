@@ -21,7 +21,7 @@ function ignoreListingCounts(field: string): string {
 const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\$)\b(\d{1,3})-up\b(?![^\S\r\n]*(?:%|(?:tickets?|items?|dollars?|percent)\b))/gi,
   /(?<!\$[ \t]*)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|(?:and|or|&)[\s-]*(?:older|up|over|above\b))/gi,
-  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)/gi,
+  /(?<!\$)\b(\d{1,3})(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|guests?|attendees|participants?|people|tickets?|items?|dollars?|percent|stalls|prizes|pages|members?|players?)\b)(?![^\S\r\n]*%)/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
   /\b(?:minimum|min\.?)\s+age\s*(?::|is|of)?\s*(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)/gi,
   /\bage[\s-]+(?:limits?|requirements?|restrictions?)\s*(?::|is|of)?\s*(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
