@@ -104,8 +104,17 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Buy a gun").reasons).toContain("weapons_firearms");
     expect(checkExchangeContraband("Water gun for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Glue gun for sale $15").ok).toBe(true);
+    expect(checkExchangeContraband("Squirt gun for sale $3").ok).toBe(true);
     expect(checkExchangeContraband("Selling my gun safe").ok).toBe(true);
     expect(checkExchangeContraband("Gun safe for sale $100").ok).toBe(true);
+    expect(checkExchangeContraband("Selling 3 water pistols $3 each").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a toy pistol $5").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a Nerf rifle $15").ok).toBe(true);
+    expect(checkExchangeContraband("Giving away the kids’ water-pistols").ok).toBe(true);
+    expect(checkExchangeContraband("Selling my pistol $400").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling a rifle $500").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling a toy gun and a pistol").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Hot pistol for sale").reasons).toContain("weapons_firearms");
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Weed for sale $50").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Cannabis for sale $50").reasons).toContain("controlled_substances");
