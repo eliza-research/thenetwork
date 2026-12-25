@@ -598,6 +598,23 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect((await call(c, "love", "GET", "/api/me", undefined, a.setCookie.split(";")[0])).status).toBe(200);
   });
 
+  test("a rotated session replacement cookie survives a route failure after rotation", async () => {
+    let fail = false;
+    const c = make(store, { participation: async () => { if (fail) throw new Error("account read failed"); return null; } });
+    const phone = newPhone();
+    const cookie = await login(c, "love", phone);
+    await join(c, "love", cookie, 33);
+    c.clock.t += 25 * 3_600_000;
+    fail = true;
+    const a = await call(c, "love", "GET", "/api/me", undefined, cookie);
+    expect(a.status).toBe(500);
+    expect(a.setCookie).toContain("sid_love=");
+    fail = false;
+    c.clock.t += 61_000;
+    expect((await call(c, "love", "GET", "/api/me", undefined, cookie)).status).toBe(401);
+    expect((await call(c, "love", "GET", "/api/me", undefined, a.setCookie.split(";")[0])).status).toBe(200);
+  });
+
   test("PLAT-12 STOP on the web stops every app (PRD 40.3); leave is one app", async () => {
     const stopper = make(store, { env: { PLATFORM_ENV: "dev" } }), stopped = newPhone();
     const b = await login(stopper, "friendship", stopped);

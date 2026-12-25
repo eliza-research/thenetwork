@@ -468,7 +468,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     return appForHost(originHost, hostMap) === appId;
   };
 
-  async function handle(req: Request, url: URL, peer?: string): Promise<Response> {
+  async function handle(req: Request, url: URL, peer: string | undefined, rotated: { appId?: AppId; token?: string; expiresAt?: number }): Promise<Response> {
     // A request signed by a site router: its host and client IP. Otherwise our own Host and the socket.
     const signed = await verifyProxyHeaders(req, proxySecret, Math.floor(now() / 1000));
     const host = signed?.host ?? (o.trustForwardedHost ? req.headers.get("x-forwarded-host") : null) ?? req.headers.get("host") ?? url.host;
@@ -484,7 +484,9 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       const status = await cloudSessionStatus(appId, cookies, token);
       if (status === "unavailable") throw new CloudAuthUnavailableError();
       if (status === "invalid") { await sessions.revoke(token); return undefined; }
-      return sessions.authenticate(appId, token);
+      const a = await sessions.authenticate(appId, token);
+      if (a?.rotated) Object.assign(rotated, { appId, token: a.token, expiresAt: a.session.expiresAt });
+      return a;
     };
     const rotatedCookies = (response: Response, a: NonNullable<Awaited<ReturnType<typeof auth>>>) => {
       if (!a.rotated) return;
@@ -1514,14 +1516,22 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     async fetch(req: Request, server?: PeerInfo) {
       const url = new URL(req.url);
       if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return undefined;
+      const rotated: { appId?: AppId; token?: string; expiresAt?: number } = {};
       try {
         let peer: string | undefined;
         try { peer = server?.requestIP(req)?.address; } catch { /* not a served request (tests) */ }
-        return await handle(req, url, peer);
+        return await handle(req, url, peer, rotated);
       } catch (e) {
-        if (e instanceof CloudAuthUnavailableError) return json(503, {ok: false, error: "cloud_auth_unavailable"});
-        log(`[platform] ${req.method} ${url.pathname} failed: ${(e as Error).message}`);
-        return json(500, { ok: false, error: "server" });
+        const res = e instanceof CloudAuthUnavailableError
+          ? json(503, {ok: false, error: "cloud_auth_unavailable"})
+          : json(500, { ok: false, error: "server" });
+        if (!(e instanceof CloudAuthUnavailableError))
+          log(`[platform] ${req.method} ${url.pathname} failed: ${(e as Error).message}`);
+        if (rotated.appId && rotated.token && rotated.expiresAt !== undefined) {
+          const age = Math.max(0, Math.floor((rotated.expiresAt - now()) / 1000));
+          res.headers.append("set-cookie", cookie(rotated.appId, rotated.token, age));
+        }
+        return res;
       }
     },
   };
