@@ -1086,10 +1086,28 @@ export class OutboundQueue {
     const now = new Date(this.now);
     for (const i of items) {
       const to = normalizeAddress(i.to);
-      await tx`insert into platform.outbound ${tx({
+      const wrote = await tx`insert into platform.outbound ${tx({
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId, line: this.line, to_address: to, kind: i.kind, body: i.text, media_urls: tx.array([], "TEXT"),
         fingerprint: fingerprint(to, i.text, [], i.kind, this.app, i.memberId, null, "UTC"), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
-      })} on conflict (id) do nothing`;
+      })} on conflict (id) do nothing returning id`;
+      if (wrote.length) continue;
+      // The row id is the idempotency key (README): a replay of the same collected reply is a
+      // no-op, the same id with other content is an error. The fingerprint does not cover the
+      // line or the network, so scope is checked beside it, as in enqueue. A row this queue
+      // still has to send is not a collected replay either: accepting it would let the gateway
+      // and drain both deliver the text, so only collected-lifecycle statuses replay.
+      const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone, line, network_id, admission_context_hash, status from platform.outbound where id = ${i.id}`;
+      const sameNetwork = old?.network_id == null
+        ? !this.o.network || this.o.network === `${this.app}:nyc`
+        : old.network_id === this.o.network;
+      const sameScope = old?.app_id === this.app && (old.member_id ?? null) === i.memberId
+        && (old.opportunity_id ?? null) === null && old.time_zone === "UTC"
+        && old.line === this.line && sameNetwork
+        && (old.admission_context_hash ?? null) === null
+        && ["collected", "send_unknown", "failed_unknown", "sent", "delivered", "read", "refused_gateway"].includes(old.status);
+      if (!sameScope || !matchingFingerprints({ to, text: i.text, mediaUrls: [], kind: i.kind, app: this.app, memberId: i.memberId, oppId: null, timeZone: "UTC" }).includes(old.fingerprint)) {
+        throw new IdempotencyConflictError(i.id);
+      }
     }
   }
 

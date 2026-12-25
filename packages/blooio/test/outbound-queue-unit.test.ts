@@ -17,6 +17,7 @@ interface MockRow {
   media_urls: string[];
   fingerprint: string;
   opportunity_id: string | null;
+  admission_context_hash?: string | null;
   time_zone: string;
   status: string;
   attempts: number;
@@ -108,6 +109,7 @@ function makeMockSql(state: MockState): SQL {
           media_urls: (obj.media_urls as string[]) ?? [],
           fingerprint: String(obj.fingerprint),
           opportunity_id: (obj.opportunity_id as string | null) ?? null,
+          admission_context_hash: (obj.admission_context_hash as string | null) ?? null,
           time_zone: String(obj.time_zone),
           status: String(obj.status),
           attempts: 0,
@@ -136,9 +138,9 @@ function makeMockSql(state: MockState): SQL {
         });
         return [{ id: obj.id }];
       }
-      if (text.startsWith("select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id =")) {
+      if (text.startsWith("select fingerprint, app_id, member_id, opportunity_id, time_zone")) {
         const r = state.rows.get(String(vals[0]));
-        return r ? [{ fingerprint: r.fingerprint, app_id: r.app_id, member_id: r.member_id, opportunity_id: r.opportunity_id, time_zone: r.time_zone }] : [];
+        return r ? [{ fingerprint: r.fingerprint, app_id: r.app_id, member_id: r.member_id, opportunity_id: r.opportunity_id, time_zone: r.time_zone, line: r.line, network_id: r.network_id ?? null, admission_context_hash: r.admission_context_hash ?? null, status: r.status }] : [];
       }
       if (text.startsWith("update platform.outbound set status =") && text.includes("lease_until <")) return [];
       if (text.startsWith("select * from platform.outbound where app_id =") && text.includes("status = 'held_awaiting_reply'")) return [];
@@ -344,6 +346,38 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await expect(q.enqueue(sql, [{ ...item, timeZone: "America/Los_Angeles" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
     await expect(makeQ("other").enqueue(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
     expect(state.rows.get("fp-1")?.member_id).toBe("m1");
+  });
+
+  test("recordCollected replay with other content or a queued row is an idempotency conflict", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const makeQ = (app: string, network?: string) => new OutboundQueue({
+      sql, clock, provider, line: LINE, app, network,
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+    });
+    const q = makeQ("friendship", "friendship:nyc");
+    const item = { id: "col-1", memberId: "m1", to: "+12125550101", kind: "reply" as const, text: "Collected reply" };
+
+    await q.recordCollected(sql, [item]);
+    await q.recordCollected(sql, [item]); // identical replay is a no-op
+    await expect(q.recordCollected(sql, [{ ...item, text: "Other reply" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(q.recordCollected(sql, [{ ...item, memberId: "m2" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(q.recordCollected(sql, [{ ...item, to: "+12125550102" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(makeQ("friendship", "friendship:sf").recordCollected(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(makeQ("other", "friendship:nyc").recordCollected(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    expect(state.rows.get("col-1")?.body).toBe("Collected reply");
+
+    // The same id already queued for this queue to send is not a collected replay:
+    // accepting it would let the gateway and drain both deliver the text.
+    await q.enqueue(sql, [{ id: "col-2", memberId: "m1", to: "+12125550101", kind: "reply", text: "Queued reply", timeZone: "UTC" }]);
+    await expect(q.recordCollected(sql, [{ id: "col-2", memberId: "m1", to: "+12125550101", kind: "reply", text: "Queued reply" }]))
+      .rejects.toBeInstanceOf(IdempotencyConflictError);
+    expect(state.rows.get("col-2")?.status).toBe("pending");
   });
 
   test("SD-475: safety kind bypasses quiet hours, invalid timezone, streak, line caps, and safety_held fence while keeping consent, hourly recipient cap, line safety, and leak guard", async () => {
