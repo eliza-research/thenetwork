@@ -348,6 +348,10 @@ function parseClockHourMinute(text: string, preferEvening = true): { hour: numbe
   const clock = parseClockTime(accepted, preferEvening);
   if (clock) return clock;
   if (daypart !== undefined) return { hour: daypart, minute: 0 };
+  // A bare hour stated before the day ("move it to 8 on Saturday", "how about 8 tomorrow")
+  // is the proposed clock time, not a number to drop in favour of the original hour.
+  const beforeDay = /\b(?:to|at|about|do)\s+(\d{1,2}(?::[0-5]\d)?)\s+(?:on\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\b/i.exec(accepted);
+  if (beforeDay) return parse12hClock(beforeDay[1]!, preferEvening);
   const bare = /(?:\b(?:at|to)\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(accepted);
   if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
