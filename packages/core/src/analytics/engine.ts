@@ -402,6 +402,17 @@ export class AnalyticsEngine {
     const filtered = this.events.filter(e => matchesFilter(e, filter));
     const actorStages = new Map<string, Map<FunnelStage, number>>();
     const dropOffCounts = new Map<ChurnReasonCode, number>();
+    // Drop-off reasons count people, not records: the same actor can carry the
+    // reason on several events and again on their member record (both sources
+    // key on the member id), and counting every record reported one person
+    // several times. Each (identity, reason) pair counts once.
+    const countedDrops = new Set<string>();
+    const addDrop = (key: string, reason: ChurnReasonCode): void => {
+      const id = JSON.stringify([key, reason]);
+      if (countedDrops.has(id)) return;
+      countedDrops.add(id);
+      dropOffCounts.set(reason, (dropOffCounts.get(reason) ?? 0) + 1);
+    };
 
     for (const e of filtered) {
       let stageMap = actorStages.get(e.actorKey);
@@ -414,7 +425,7 @@ export class AnalyticsEngine {
         stageMap.set(e.stage, e.occurredAt);
       }
       if (e.churnReason && e.churnReason !== "retained_core_value") {
-        dropOffCounts.set(e.churnReason, (dropOffCounts.get(e.churnReason) ?? 0) + 1);
+        addDrop(e.actorKey, e.churnReason);
       }
     }
 
@@ -428,7 +439,7 @@ export class AnalyticsEngine {
       // member inside the 7-day cold-start gate has not churned yet.
       if (reason === "retained_core_value") continue;
       if (reason === "churn_cold_start_no_match" && nowMs - member.joinedAt < 7 * DAY) continue;
-      dropOffCounts.set(reason, (dropOffCounts.get(reason) ?? 0) + 1);
+      addDrop(member.memberKey, reason);
     }
 
     const counts = new Map<FunnelStage, number>();
