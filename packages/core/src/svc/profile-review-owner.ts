@@ -48,7 +48,7 @@ export function parseProfileReviewOwnerProof(value: unknown, request: ProfileRev
   if (Object.keys(v).length !== keys.length || Object.keys(v).some(k => !keys.includes(k)) || !requestFields(v)
     || requestKeys.some(k => JSON.stringify(v[k]) !== JSON.stringify(request[k]))
     || v.purpose !== "network-profile-review-owner-v1" || !digest(selectorSha256) || v.selectorSha256 !== selectorSha256
-    || !uuid(v.userId) || !uuid(v.organizationId) || typeof v.chatId !== "string" || !/^personal:[0-9a-f-]{36}$/i.test(v.chatId)
+    || !uuid(v.userId) || !uuid(v.organizationId) || typeof v.chatId !== "string" || !v.chatId.startsWith("personal:") || !uuid(v.chatId.slice(9))
     || !Number.isSafeInteger(now) || !Number.isSafeInteger(v.issuedAt) || !Number.isSafeInteger(v.expiresAt)
     || (v.issuedAt as number) > now || (v.expiresAt as number) <= now || (v.expiresAt as number) <= (v.issuedAt as number)
     || (v.expiresAt as number) - (v.issuedAt as number) > 30_000) return undefined;
