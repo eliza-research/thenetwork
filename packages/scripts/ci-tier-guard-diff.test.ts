@@ -54,6 +54,7 @@ describe("ci-tier-guard git diff reading", () => {
     try {
       const result = runGuard(dir);
       expect(result.output).toContain("tier=Tier2Protected");
+      expect(result.output).toContain("fell back to head~1..head");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
