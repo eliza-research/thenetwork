@@ -258,11 +258,14 @@ export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
     && !(venue.source === "listing" && venue.id.startsWith("yelp-"));
 }
 
+const venueIdKey = (id: string): string => id.trim().toLowerCase();
+
 function dedupeVenuesById(venues: readonly VenueRecord[]): VenueRecord[] {
   const seen = new Set<string>();
   return venues.filter(venue => {
-    if (seen.has(venue.id)) return false;
-    seen.add(venue.id);
+    const key = venueIdKey(venue.id);
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
@@ -276,8 +279,8 @@ export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: reado
 
 export function remainingVenueSeeds(stored: readonly VenueRecord[], seeds: readonly VenueRecord[]): readonly VenueRecord[] {
   if (!seeds.length) return seeds;
-  const storedIds = new Set(stored.map(venue => venue.id));
-  return dedupeVenuesById(seeds.filter(venue => !storedIds.has(venue.id)));
+  const storedIds = new Set(stored.map(venue => venueIdKey(venue.id)));
+  return dedupeVenuesById(seeds.filter(venue => !storedIds.has(venueIdKey(venue.id))));
 }
 
 function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): Record<string, unknown> {
