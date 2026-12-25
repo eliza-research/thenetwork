@@ -47,7 +47,7 @@ export function parseSuggestionReview(text: string, batch: SuggestionReviewBatch
   | null {
   const review = batchReview(batch, owner, now);
   if (!review) return null;
-  const match = /^([Aa]ccept|[Rr]eject|[Ee]dit) ([A-Za-z0-9_-]+)\.([1-9][0-9]*) (10|[1-9])(?:(?: (private|matching))|(?:: ([^\r\n]+)))?[.!]?$/.exec(text.trim());
+  const match = /^(accept|reject|edit) ([A-Za-z0-9_-]+)\.([1-9][0-9]*) (10|[1-9])(?:(?: (private|matching))|(?:: ([^\r\n]+)))?[.!]?$/i.exec(text.trim());
   if (!match) return null;
   const verb = REVIEW_VERBS[match[1].toLowerCase() as keyof typeof REVIEW_VERBS];
   const suggestion = batch.suggestions[Number(match[4]) - 1];
@@ -64,7 +64,7 @@ export function parseSuggestionReview(text: string, batch: SuggestionReviewBatch
   if (!suggestion) return null;
   const decision = (value: SuggestionDecision) => ({ batchId: batch.id, revision: batch.revision, decisions: [value] });
   switch (outcome.phase) {
-    case "AcceptItem": return decision({ action: "accept", suggestionId: suggestion.id, scope: match[5] === "private" ? "agent_private" : "matchable" });
+    case "AcceptItem": return decision({ action: "accept", suggestionId: suggestion.id, scope: match[5]?.toLowerCase() === "private" ? "agent_private" : "matchable" });
     case "RejectItem": return decision({ action: "reject", suggestionId: suggestion.id });
     case "PreviewEdit": return decision({ action: "accept", suggestionId: suggestion.id, editedValue: value });
     default: return null;
