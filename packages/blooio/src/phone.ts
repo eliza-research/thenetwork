@@ -28,7 +28,16 @@ export function toE164(raw: string): string | null {
   else if (digits.length === 10) out = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) out = `+${digits}`;
   else out = `+${digits}`;
-  return E164.test(out) ? out : null;
+  if (!E164.test(out)) return null;
+  // A +1 number is NANP: area code and exchange start 2-9 and are not N11
+  // service codes, so "(012) 555-0101" / "212-911-0101" are not real
+  // recipients and must not key as one (platform normalizePhone agrees).
+  if (out.startsWith("+1") && out.length === 12) {
+    const area = out.slice(2, 5), exchange = out.slice(5, 8);
+    if (!/^[2-9]\d{2}$/.test(area) || /^[2-9]11$/.test(area)) return null;
+    if (!/^[2-9]\d{2}$/.test(exchange) || /^[2-9]11$/.test(exchange)) return null;
+  }
+  return out;
 }
 
 export function isE164(s: string): boolean {
