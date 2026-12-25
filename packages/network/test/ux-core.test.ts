@@ -473,6 +473,18 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(groups[0]!.memberIds).toEqual(["m1", "m2"]);
   });
 
+  test("groupWarmSharedExternalEventPeers does not merge the same recId from different providers", () => {
+    const row = (memberId: string, provider: "luma" | "eventbrite") => ({
+      appId: "friends" as const, memberId: memberId as MemberId, memberAge: 30, recId: "12345",
+      provider, domain: "friendship" as const, city: "nyc" as const, tags: [], action: "saved" as const,
+      createdAt: START_MS - HOUR,
+    });
+    expect(groupWarmSharedExternalEventPeers([row("m1", "luma"), row("m2", "eventbrite")],
+      { appId: "friends", city: "nyc", now: START_MS })).toEqual([]);
+    expect(groupWarmSharedExternalEventPeers([row("m1", "luma"), row("m2", "luma")],
+      { appId: "friends", city: "nyc", now: START_MS })[0]!.memberIds).toEqual(["m1", "m2"]);
+  });
+
   test("parseGigPosting extracts multi-slot title, rate, mode, area, and skills in a single pass", () => {
     const parsed = parseGigPosting("looking for a React developer remote $75/hr using TypeScript and Figma");
     expect(parsed.title).toContain("react developer");
