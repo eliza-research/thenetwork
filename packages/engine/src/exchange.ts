@@ -247,6 +247,9 @@ export function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boo
   for (const d of [a.eventDate, b.eventDate, a.availableFrom, a.availableTo, b.availableFrom, b.availableTo]) {
     if (d !== undefined && !Number.isFinite(d)) return false;
   }
+  for (const item of [a, b]) {
+    if (item.availableFrom !== undefined && item.availableTo !== undefined && item.availableTo <= item.availableFrom) return false;
+  }
   if (a.eventDate !== undefined && b.eventDate !== undefined) {
     if (Math.abs(a.eventDate - b.eventDate) > DAY) return false;
   }
