@@ -17,11 +17,12 @@ import { ALL_SEED_VENUES } from "../../core/src/cities.ts";
 import { upsertVenue } from "../service/meetup-store.ts";
 
 test.runIf(pgAvailable).each([
-  { case: "backup capacity equal to the group", size: 3, backupCapacity: 3, closedHours: 0 },
-  { case: "four people at a backup for six", size: 4, backupCapacity: 6, closedHours: 0 },
-  { case: "backup closed at the first check", size: 3, backupCapacity: 6, closedHours: 8 },
-])("a full booked venue moves to a backup that fits the group ($case)", async ({ size, backupCapacity, closedHours }) => {
-  const url = await migratedDb(`backup_pivot_hold_${size}_${backupCapacity}_${closedHours}`);
+  { case: "backup capacity equal to the group", size: 3, backupCapacity: 3, closedHours: 0, grow: false },
+  { case: "four people at a backup for six", size: 4, backupCapacity: 6, closedHours: 0, grow: false },
+  { case: "backup closed at the first check", size: 3, backupCapacity: 6, closedHours: 8, grow: false },
+  { case: "group grows past the booked venue", size: 4, backupCapacity: 6, closedHours: 0, grow: true },
+])("a full booked venue moves to a backup that fits the group ($case)", async ({ size, backupCapacity, closedHours, grow }) => {
+  const url = await migratedDb(`backup_pivot_hold_${size}_${backupCapacity}_${closedHours}_${grow ? "grow" : "base"}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friendship;
@@ -109,7 +110,12 @@ test.runIf(pgAvailable).each([
     expect((await request(`/apps/friendship/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
-    for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
+    // The grow case books at quorum first, so the booked venue holds a concurrent
+    // hold for the smaller group before the last member joins and outgrows it.
+    for (const [index, person] of people.entries()) {
+      if (grow && index === people.length - 1) break;
+      await answer(`yes-${index}`, person.e164, "yes");
+    }
     const oppId = review.oppId;
     const booked = (await runtime().pg.load())?.opps.find(o => o.id === oppId);
     expect(booked).toMatchObject({ stage: "scheduled", venueId: "inwood-hill", backupVenueId: expect.any(String) });
@@ -123,6 +129,7 @@ test.runIf(pgAvailable).each([
       if (++pivots > 10) net["opps"].get(id)!.backupVenueId = undefined;
       return pivot(id, failedVenueId, backupVenueId);
     });
+    if (grow) await answer(`yes-${people.length - 1}`, people[people.length - 1]!.e164, "yes");
     if (closedHours) {
       expect(backup.hours.length).toBeGreaterThan(0);
       clock.advance(closedHours * HOUR);

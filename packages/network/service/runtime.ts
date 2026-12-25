@@ -2295,6 +2295,10 @@ export class NetworkRuntime {
                 if (!backupRes.ok) {
                   this.host.log(`[meetup] backup booking hold rejected (${this.id} ${opp.id} ${opp.backupVenueId}): ${backupRes.reason ?? "unavailable"}`);
                 } else {
+                  // The backup hold supersedes any hold this booking still has at the
+                  // venue that just refused it; leaving that hold active would keep
+                  // counting the group against the old venue's concurrent capacity.
+                  await releaseVenueConcurrentHold(tx, opp.id, opp.venueId);
                   u.pendingVenueHoldPivots.push({
                     oppId: opp.id,
                     failedVenueId: opp.venueId,
