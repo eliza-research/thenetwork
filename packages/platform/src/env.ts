@@ -45,7 +45,8 @@ export function bootConfigProblems(env: Env = process.env): string[] {
     modelProvider: models.modelProvider, devSwitch: devSwitches.length > 0,
   });
   const otpProblems = policy.checkDeployed ? otpConfigProblems(env) : [];
-  if (!networkBootRefused(policy) && !otpProblems.length && !models.unknown) return [];
+  const sessionIsProxySecret = policy.checkDeployed && sessionSecret !== "" && sessionSecret === env.PLATFORM_PROXY_SECRET;
+  if (!networkBootRefused(policy) && !otpProblems.length && !models.unknown && !sessionIsProxySecret) return [];
   if (policy.environmentMissing) return [`PLATFORM_ENV must be one of ${PLATFORM_ENVS.join(", ")}`];
   if (policy.devConflict) return ["a NODE_ENV other than production when PLATFORM_ENV=dev"];
   const out = [...otpProblems, ...(models.unknown ? [MODEL_PROVIDER_UNKNOWN] : [])];
@@ -57,6 +58,7 @@ export function bootConfigProblems(env: Env = process.env): string[] {
     if (short) out.push(env[key] ? `${key} (at least ${MIN_SECRET_LENGTH} characters)` : key);
   }
   if (policy.sessionReused) out.push("a PLATFORM_SESSION_SECRET that differs from PLATFORM_HASH_KEY");
+  if (sessionIsProxySecret) out.push("a PLATFORM_SESSION_SECRET that differs from PLATFORM_PROXY_SECRET");
   if (policy.databaseMissing) out.push("NETWORK_DATABASE_URL or DATABASE_URL");
   if (policy.modelProviderMissing) out.push(MODEL_PROVIDER_MISSING);
   if (policy.devSwitchSet) out.push(...devSwitches.map(k => `unset ${k} (dev only)`));
