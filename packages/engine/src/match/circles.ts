@@ -152,14 +152,14 @@ export function mfhgCoalitionNsw(
   return Math.round(1000 * Math.exp(logSum / m));
 }
 
-const byStanding = (a: MatchProfile, b: MatchProfile): number => a.standing - b.standing || a.ordinal - b.ordinal;
+const byStanding = (a: MatchProfile, b: MatchProfile): number => finiteOr0(a.standing) - finiteOr0(b.standing) || a.ordinal - b.ordinal;
 const lowestStanding = (group: readonly MatchProfile[]): MatchProfile => group.reduce((low, p) => (byStanding(p, low) < 0 ? p : low));
 const highestStanding = (group: readonly MatchProfile[]): MatchProfile => group.reduce((high, p) => (byStanding(p, high) > 0 ? p : high));
 
 const spreadAllowed = (group: readonly MatchProfile[], band: number): boolean => {
   const low = lowestStanding(group);
   const high = highestStanding(group);
-  return parityAllowed(high.standing - low.standing, band, low.uncertainty, high.uncertainty);
+  return parityAllowed(finiteOr0(high.standing) - finiteOr0(low.standing), band, finiteOr0(low.uncertainty), finiteOr0(high.uncertainty));
 };
 
 interface DenseCircleGraph {
@@ -177,7 +177,7 @@ function buildDenseGraph(
   const touched = new Set<EntityId>();
   for (let i = 0; i < edges.length; i++) {
     const e = edges[i]!;
-    if (e.value < floor || e.a === e.b || !profilesById.has(e.a) || !profilesById.has(e.b)) continue;
+    if (!Number.isFinite(e.value) || e.value < floor || e.a === e.b || !profilesById.has(e.a) || !profilesById.has(e.b)) continue;
     touched.add(e.a);
     touched.add(e.b);
   }
@@ -194,7 +194,7 @@ function buildDenseGraph(
 
   for (let i = 0; i < edges.length; i++) {
     const e = edges[i]!;
-    if (e.value < floor || e.a === e.b) continue;
+    if (!Number.isFinite(e.value) || e.value < floor || e.a === e.b) continue;
     const u = idToIdx.get(e.a);
     const v = idToIdx.get(e.b);
     if (u === undefined || v === undefined) continue;
@@ -224,7 +224,7 @@ function standingSpreadOkIdx(
     if (byStanding(p, low) < 0) low = p;
     if (byStanding(p, high) > 0) high = p;
   }
-  return parityAllowed(high.standing - low.standing, band, low.uncertainty, high.uncertainty);
+  return parityAllowed(finiteOr0(high.standing) - finiteOr0(low.standing), band, finiteOr0(low.uncertainty), finiteOr0(high.uncertainty));
 }
 
 function mfhgLogSumIdx(
@@ -284,9 +284,9 @@ function circleEvidenceIdx(
     lowestPairValue: pairCount > 0 ? lowestPairValue : 0,
     pairValueTotal,
     pairCount,
-    standingLow: low.standing,
-    standingHigh: high.standing,
-    uncertaintyTotal: low.uncertainty + high.uncertainty,
+    standingLow: finiteOr0(low.standing),
+    standingHigh: finiteOr0(high.standing),
+    uncertaintyTotal: finiteOr0(low.uncertainty) + finiteOr0(high.uncertainty),
   };
 }
 
