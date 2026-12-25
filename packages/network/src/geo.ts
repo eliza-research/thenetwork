@@ -283,19 +283,26 @@ export function nearbyVenues(
 ): Venue[] {
   const want = new Set(tags.flatMap(t => TAG_HINTS[t] ?? [t]));
   const limit = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 3;
+  // Each venue once, best score first: a seed table can carry the same venue id
+  // twice, and a suggestion list naming it twice wastes a slot. Ties break by
+  // id so the order is stable whichever pool the venues came from.
+  const once = (scored: { v: Venue; s: number }[]): Venue[] => {
+    const seen = new Set<string>();
+    return scored
+      .sort((a, b) => a.s - b.s || a.v.id.localeCompare(b.v.id))
+      .filter(x => !seen.has(x.v.id) && (seen.add(x.v.id), true))
+      .slice(0, limit)
+      .map(x => x.v);
+  };
   if (city !== "nyc") {
     const pool = venuesForCity(city).filter(v => !exclude.has(v.id) && (!rosterHasMinor || v.allAges));
     const resolved = (area && findNeighborhood(city, area)?.name) || getCity(city)?.neighborhoods[0]?.name || "";
-    return pool
-      .map(v => ({ v, s: estimateTravelMinutes(city, resolved, v.neighborhood) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
-      .sort((a, b) => a.s - b.s || a.v.id.localeCompare(b.v.id))
-      .slice(0, limit)
-      .map(x => x.v);
+    return once(pool
+      .map(v => ({ v, s: estimateTravelMinutes(city, resolved, v.neighborhood) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) })));
   }
   const home = neighborhood(area);
-  return VENUES.filter(v => (rosterHasMinor ? v.allAges : v.adultPlans) && !exclude.has(v.id))
-    .map(v => ({ v, s: travelMinutes(home, v) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
-    .sort((a, b) => a.s - b.s).slice(0, limit).map(x => x.v);
+  return once(VENUES.filter(v => (rosterHasMinor ? v.allAges : v.adultPlans) && !exclude.has(v.id))
+    .map(v => ({ v, s: travelMinutes(home, v) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) })));
 }
 
 function sfNeighborhood(area: string): CityNeighborhood | undefined {
