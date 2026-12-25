@@ -423,8 +423,12 @@ export function normalizeContactValue(
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
   }
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
-  if (!cleanHandle) return null;
+  // The platform separator is ":", so a colon inside either part would let
+  // (platform "a", handle "b") collide with a bare handle "a:b" and share
+  // one suppression hash. Reject the ambiguous spelling instead.
+  if (!cleanHandle || cleanHandle.includes(":")) return null;
   const cleanPlatform = platform?.trim().toLowerCase();
+  if (cleanPlatform?.includes(":")) return null;
   return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
 }
 
