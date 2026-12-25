@@ -55,7 +55,7 @@ interface RsvpRow { revision: number; choice: Choice; response_id: string; respo
 interface MemberRow extends AgeRow {
   person_id: string; home_city: string; age: number | null;
   participation_state: ParticipationState; participation_window: unknown;
-  minor_signal_at: Date | null; stored_flags: StoredAgeFlags | null;
+  minor_signal_at: Date | null; safety_restricted: boolean; stored_flags: StoredAgeFlags | null;
 }
 
 function gathering(tx: SQL, app: AppInfo, key: GatheringRsvpKey, lock: boolean) {
@@ -72,7 +72,12 @@ async function currentRsvpListing(tx: SQL, event: GatheringRow, withdrawing: boo
 
 async function ownerMembership(tx: SQL, accounts: RsvpAccounts, owner: MemberCommandOwner, lock: boolean) {
   const [member] = await tx<MemberRow[]>`select m.person_id,m.home_city,m.age,m.participation_state,m.participation_window,
-      a.age as matching_age,a.minor_signal_at,${birthColumns(tx)},
+      a.age as matching_age,a.minor_signal_at,
+      coalesce(a.banned or a.staff_held or a.report_held or a.age_check_failed or a.teen_pool_barred or a.teen_pool_held, false)
+        or exists (select 1 from platform.person_safety_quarantine q where q.person_id=m.person_id::text and q.active=true and q.cleared_at is null)
+        or exists (select 1 from platform.age_check_carryovers c where c.person_id=m.person_id and c.app_id=m.app_id)
+        or exists (select 1 from network.facets f where f.app_id=m.app_id and f.member_id=m.id and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags)) as safety_restricted,
+      ${birthColumns(tx)},
       jsonb_strip_nulls(to_jsonb(stored) - 'id') as stored_flags
     from network.members m
     left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
@@ -91,6 +96,7 @@ async function ownerMembership(tx: SQL, accounts: RsvpAccounts, owner: MemberCom
 async function eligible(accounts: RsvpAccounts, owner: MemberCommandOwner, city: string,
   membership: NonNullable<Awaited<ReturnType<typeof ownerMembership>>>, now: number): Promise<boolean> {
   const { binding, member } = membership;
+  if (member.safety_restricted) return false;
   const age = lowestAge(member.age, await accounts.lowestAge(owner.e164, binding.person), effectiveAgeOf(member, now));
   const { adult } = storedAgeReading(age, member.stored_flags ?? {}, birthFieldsOf(member, now).ageConflict === true, member.minor_signal_at?.getTime());
   return gatheringRsvpAttendanceAllowed(true, adult, member.home_city === city, effectiveParticipation(member, now).state !== "paused");
