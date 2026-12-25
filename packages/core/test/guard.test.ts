@@ -215,3 +215,46 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     expect(stem("play")).toBe("play");
   });
 });
+
+describe("LeakGuard emoji-grouped phones", () => {
+  test.each([
+    "call me at 212💔555💔0102 anytime",
+    "call me at 212 💔 555 💔 0102 anytime",
+    "call me at +1💔212💔555💔0102 anytime",
+    "call me at 555💔0102 anytime",
+    "call me at 2💔1💔2💔5💔5💔5💔0💔1💔0💔2 anytime",
+    "call me at +44💔7911💔123456 anytime",
+    "call me at 212🔥555🔥0102 anytime",
+    "call me at 212❤️555❤️0102 anytime",
+    "call me at 212👍🏽555👍🏽0102 anytime",
+    "call me at 212👨‍👩‍👧555👨‍👩‍👧0102 anytime",
+    "call me at 212★555★0102 anytime",
+    "call me at 212→555→0102 anytime",
+    "call me at 212-💔555💔0102 anytime",
+    "call me at (212)💔555💔0102 anytime",
+    "call me at 212🇺🇸555🇺🇸0102 anytime",
+    "card 4111💔1111💔1111💔1111 here",
+  ])("blocks a phone grouped with emoji or non-ASCII symbols: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+
+  test.each([
+    "great job 🎉🎉 see you at 5",
+    "rated 5⭐ by 212 reviewers",
+    "score 3💔2 at halftime",
+    "2020💔2021💔2022💔2023 were busy",
+    "2026💔12💔01 we met at the park",
+    "time 12💔55💔01 in the log",
+    "Your order #555💔0102 is confirmed.",
+    "chapter 212💔555 is not a real section",
+    "we scored 100💔200 points in the game",
+    "countdown 5⭐4⭐3⭐2⭐1 go",
+    "version 1💔2💔3 shipped today",
+    "the ratio is 212💔555 in the sample",
+    "seats 12💔34 and 56💔78 are taken",
+    "win 3❤️2 in sets, 6❤️4 in games",
+    "her phone is new 📱 and the screen is bright",
+  ])("keeps ordinary emoji-grouped numbers clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});

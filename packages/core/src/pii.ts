@@ -33,9 +33,19 @@ function maskGroupedDigits(match: string): string {
   return YEAR_OR_DATE_LIST.test(match) ? match : "[number]";
 }
 
+/**
+ * A separator run holding an emoji or another non-ASCII symbol between digits:
+ * "212💔555💔0102", "123💔45💔6789", "4111💔1111💔1111💔1111". Read as a dash before the
+ * masks below, the same reading the leak guard takes in contactVariants, so the whole
+ * number is masked instead of only its long digit groups ("+44💔7911💔123456" would
+ * otherwise keep "+44💔7911💔" once "123456" is masked as a long digit run).
+ */
+const EMOJI_SEPARATOR = /(?<=\d)(?:[\s.,;\/\-()\[\]{}*#|~:]{0,3}[^\x00-\x7F\p{L}\p{N}\s\p{M}][^\x00-\x7F\p{L}\p{N}\s]{0,15}){1,4}[\s.,;\/\-()\[\]{}*#|~:]{0,3}(?=\d)/gu;
+
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
 function maskContactPatterns(text: string): string {
   let t = text
+    .replace(EMOJI_SEPARATOR, "-")
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
