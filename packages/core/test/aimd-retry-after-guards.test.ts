@@ -101,3 +101,21 @@ describe("AimdController and parseRetryAfterHeader guards", () => {
     expect(near.canDispatch().waitMs).toBe(60_000);
   });
 });
+
+describe("AimdController healthy streak", () => {
+  test("a client error breaks the streak without shrinking concurrency", () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 15, 0, 0, 0));
+    const aimd = new AimdController({
+      clock,
+      config: { minConcurrency: 1, maxConcurrency: 8, initialConcurrency: 2 },
+    });
+    for (let i = 0; i < 9; i++) aimd.record({ ok: true, status: 200 });
+    aimd.record({ ok: false, status: 400 });
+    for (let i = 0; i < 9; i++) aimd.record({ ok: true, status: 200 });
+    // 18 healthy responses with a 400 in the middle: no increase yet.
+    expect(aimd.snapshot().concurrency).toBe(2);
+    expect(aimd.snapshot().healthyStreak).toBe(9);
+    aimd.record({ ok: true, status: 200 });
+    expect(aimd.snapshot().concurrency).toBe(3);
+  });
+});
