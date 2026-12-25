@@ -772,8 +772,11 @@ function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number
   return birthDateIn(text.replace(TWO_DIGIT_DATE_RX, expanded), dayKey);
 }
 
+/** Title-case a name typed all-lower or all-upper ("sam"/"SAM" -> "Sam", "o'brien" -> "O'Brien"); a mixed-case name is kept as typed ("McDonald", "JoAnn"), as the web join keeps it. */
 const formatJoinName = (word: string) =>
-  word.split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join("-");
+  word.split("-").map(part => part !== part.toLowerCase() && part !== part.toUpperCase()
+    ? part
+    : part.split("'").map(seg => seg ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase() : seg).join("'")).join("-");
 
 const isJoinNameToken = (word: string, appWords: readonly string[]): boolean => {
   if (!/^\p{L}[\p{L}'-]{0,29}$/u.test(word) || word.includes("--")) return false;
