@@ -387,6 +387,42 @@ export function parseLumaPublicCityHtml(
   return candidates;
 }
 
+function lumaVenueLabel(
+  geo: Record<string, unknown> | undefined,
+  location: unknown,
+): string {
+  const full = cleanExternalSnippet(geo?.full_address, 200);
+  if (full) {
+    const label = full
+      .split(",")
+      .map(segment => segment.trim())
+      .find(
+        segment =>
+          segment.length > 0 &&
+          !(
+            /^\d+(?:[-/]\d+)?[A-Za-z]?\s+\S/.test(segment) &&
+            !(
+              /\b(?:gallery|theater|theatre|cafe|café|studio|museum|hall|club|bar|center|centre|space|house|garden|market|bookstore|bakery|restaurant|brewery|winery|hotel|loft|warehouse|church|library|school|gym)$/i.test(segment) &&
+              !/\b(?:ave|avenue|st|street|blvd|boulevard|rd|road|dr|drive|ln|lane|pl|place|ct|court|hwy|highway|pkwy|parkway|sq|square|ter|terrace|trl|trail|way|broadway)\b/i.test(segment)
+            )
+          ) &&
+          !/\b(?:ave|avenue|st|street|blvd|boulevard|rd|road|dr|drive|ln|lane|pl|place|ct|court|hwy|highway|pkwy|parkway|sq|square|ter|terrace|trl|trail|way)\.?\s+\d+(?:[-/]\d+)?[A-Za-z]?$/i.test(segment) &&
+          !/^p\.?\s*o\.?\s+box\b/i.test(segment) &&
+          !/^(?:suite|ste\.?|unit|apt\.?|apartment|rm\.?|room|fl\.?|floor|level|dept\.?|bldg\.?)\s*#?\s*[A-Za-z0-9][A-Za-z0-9-]*$/i.test(segment) &&
+          !/^\d+(?:st|nd|rd|th)\s+(?:floor|fl\.?)$/i.test(segment) &&
+          !/^(?:#\s*)?\d+(?:[-/]\d+)?[A-Za-z]?$/.test(segment) &&
+          !/^[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/.test(segment) &&
+          !/^\d{5}(?:-\d{4})?$/.test(segment),
+      );
+    if (label) return stripInlineContacts(cleanExternalSnippet(label, 100));
+  }
+  return stripInlineContacts(
+    cleanExternalSnippet(geo?.neighborhood, 100) ||
+      cleanExternalSnippet(geo?.city_state, 100) ||
+      cleanExternalSnippet(location, 100),
+  );
+}
+
 /**
  * Luma events provider with two cleanly separated modes:
  * 1. Official Luma Public API (`GET /v1/calendars/events/list` — strictly scoped to owned/partner
@@ -493,7 +529,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
             : undefined;
           const cityField = [geo?.city, geo?.city_state, geo?.full_address].filter((v): v is string => typeof v === "string").join(" ");
           if (cityField && !cityMatchesAddress(cityField, query.city)) continue;
-          const venue = stripInlineContacts(cleanExternalSnippet(geo?.full_address ?? geo?.city_state ?? ev.location, 100));
+          const venue = lumaVenueLabel(geo, ev.location);
           const neighborhood = typeof geo?.neighborhood === "string" ? geo.neighborhood : undefined;
           const category = typeof ev.category === "string" ? ev.category : undefined;
           const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Luma calendar event in ${spec?.name ?? query.city}`;
