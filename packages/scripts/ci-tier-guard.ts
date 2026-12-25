@@ -327,21 +327,57 @@ function parseCliArgs(argv: readonly string[]) {
   return { baseRef, headRef, pathsArg, json };
 }
 
+function readGitDiffRange(range: string): { changedPaths: string[]; diffText: string } {
+  const nameOutput = execFileSync("git", ["diff", "--name-only", range], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const changedPaths = nameOutput
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const diffText = execFileSync("git", ["diff", "-U0", range], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { changedPaths, diffText };
+}
+
 function readGitDiff(baseRef: string, headRef: string): { changedPaths: string[]; diffText: string } {
   const range = baseRef ? `${baseRef}...${headRef}` : `${headRef}~1..${headRef}`;
   try {
-    const nameOutput = execFileSync("git", ["diff", "--name-only", range], { encoding: "utf8" });
-    const changedPaths = nameOutput
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const diffText = execFileSync("git", ["diff", "-U0", range], {
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    return { changedPaths, diffText };
+    return readGitDiffRange(range);
   } catch {
-    return { changedPaths: [], diffText: "" };
+    // A shallow PR checkout may not carry origin/<base>; the merge commit's
+    // first parent is the base tip, so its diff still names the PR changes.
+    // If that also fails, the guard must block: an unreadable diff is not an
+    // empty diff, and classifying it as routine would pass unexamined changes.
+    if (baseRef) {
+      try {
+        // The fallback only diffs the head commit, so it covers the whole
+        // PR only on a merge-commit checkout (first parent = base tip).
+        // On a multi-commit branch tip earlier commits would pass
+        // unexamined, so refuse the fallback unless HEAD is a merge.
+        const parents = execFileSync("git", ["rev-list", "--parents", "-n", "1", headRef], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        })
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        if (parents.length >= 3) {
+          const fallback = readGitDiffRange(`${headRef}~1..${headRef}`);
+          console.error(
+            "[ci-tier-guard] WARN base diff unreadable; fell back to head~1..head (merge-commit checkout)",
+          );
+          return fallback;
+        }
+      } catch {
+        // Fall through to the fail-closed error below.
+      }
+    }
+    throw new Error(`could not read the change diff for range ${range}`);
   }
 }
 
@@ -357,9 +393,15 @@ function main(): void {
       .filter(Boolean);
   } else {
     const base = args.baseRef || (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : "");
-    const gitDiff = readGitDiff(base, args.headRef);
-    changedPaths = gitDiff.changedPaths;
-    diffText = gitDiff.diffText;
+    try {
+      const gitDiff = readGitDiff(base, args.headRef);
+      changedPaths = gitDiff.changedPaths;
+      diffText = gitDiff.diffText;
+    } catch (error) {
+      console.error(`[ci-tier-guard] BLOCK ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   const result = classifyAffectedPaths(changedPaths, extractRuntimeConfigDiffsFromPatch(diffText, changedPaths));
