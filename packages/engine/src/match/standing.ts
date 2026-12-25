@@ -17,12 +17,29 @@ export function standingEvidenceKey(app: AppId, memberId: MemberId, lane: MatchL
   return sha256(JSON.stringify(["member-standing-evidence", app, memberId, lane, side, sourceId]));
 }
 
+function isValidEvidenceList(ids: unknown): ids is readonly string[] {
+  if (!Array.isArray(ids)) return false;
+  for (let i = 0; i < ids.length; i++) {
+    if (!Object.hasOwn(ids, i)) return false;
+    const item = ids[i];
+    if (typeof item !== "string" || item.length === 0) return false;
+  }
+  return true;
+}
+
 function previousObservations(rows: readonly MemberStandingRow[]): Map<string, MemberStandingRow> {
   const prior = new Map<string, MemberStandingRow>();
+  if (!Array.isArray(rows)) return prior;
   const duplicates = new Set<string>();
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    if (!Object.hasOwn(rows, i)) continue;
+    const row = rows[i];
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    if (typeof row.memberId !== "string" || row.memberId.length === 0
+      || typeof row.lane !== "string" || row.lane.length === 0
+      || typeof row.side !== "string" || row.side.length === 0) continue;
     if (!Number.isSafeInteger(row.value) || row.value < 0 || row.value > standingCeiling
-      || !Number.isSafeInteger(row.observedAt) || row.observedAt < 0 || !Array.isArray(row.evidenceIds)) continue;
+      || !Number.isSafeInteger(row.observedAt) || row.observedAt < 0 || !isValidEvidenceList(row.evidenceIds)) continue;
     const key = standingKey(row);
     if (prior.has(key)) duplicates.add(key);
     prior.set(key, row);
@@ -43,10 +60,22 @@ export function standingObservations(w: World, updates?: MemberStandingRow[]) {
     const done = observedHere.get(key);
     if (done !== undefined) return done;
     const { memberId, lane, side } = member;
-    const sources = new Set(sourceIds.map(id => standingEvidenceKey(w.pack.id, memberId, lane, side, id)));
+    const sources = new Set<string>();
+    if (Array.isArray(sourceIds)) {
+      for (let i = 0; i < sourceIds.length; i++) {
+        if (!Object.hasOwn(sourceIds, i)) continue;
+        const id = sourceIds[i];
+        if (typeof id === "string" && id.length > 0) {
+          sources.add(standingEvidenceKey(w.pack.id, memberId, lane, side, id));
+        }
+      }
+    }
     const previous = prior.get(key);
     // spec/memberStanding.md, "Standing history requires current account and lane authority"
-    const authorized = standingHistoryUsable(previous !== undefined, previous?.evidenceIds.every(id => sources.has(id)) === true) ? previous : undefined;
+    const hasBackedEvidence = previous !== undefined
+      && previous.evidenceIds.length > 0
+      && previous.evidenceIds.every(id => sources.has(id));
+    const authorized = standingHistoryUsable(previous !== undefined, hasBackedEvidence) ? previous : undefined;
     const { standing: value, updatedAt: observedAt } = observeStanding(authorized?.value ?? target, authorized?.observedAt ?? now, target, now, authorized !== undefined);
     observedHere.set(key, value);
     if (observedAt >= 0 && (!authorized || value !== authorized.value || observedAt !== authorized.observedAt)) {
