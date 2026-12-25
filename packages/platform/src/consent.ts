@@ -28,11 +28,12 @@ export interface ConsentLast { app?: ConsentEvent; global?: ConsentEvent }
 /** The consent state for one app from the two last events. No event = not opted in. */
 export function resolveConsent(last: ConsentLast): ConsentState | undefined {
   const { app, global } = last;
-  if (!app) return global?.state === "opted_out" ? "opted_out" : undefined;
-  if (!global || global.state === "opted_in") return app.state;
+  const appState = app?.state.trim().toLowerCase(), globalState = global?.state.trim().toLowerCase();
+  if (!app) return globalState === "opted_out" ? "opted_out" : undefined;
+  if (!global || globalState === "opted_in") return appState === "opted_in" || appState === "opted_out" ? appState : undefined;
   // A global opt-out. Only a newer opt-in for this app (START on its line, a new join) beats it.
   // spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in"
-  return appMayText(app.state === "opted_in", true, app.at, global.at) ? "opted_in" : "opted_out";
+  return appMayText(appState === "opted_in", true, app.at, global.at) ? "opted_in" : "opted_out";
 }
 
 /**
