@@ -20,7 +20,12 @@ export const LANE_ACTIVITY: Record<string, string> = { professional: "a role tha
 
 const human = (s: string) => s.replace(/_/g, " ");
 const pay = (j: JobProfile) => (j.payMin !== undefined && j.payMax !== undefined ? `$${j.payMin}k-$${j.payMax}k` : "pay range on request");
-const where = (j: JobProfile) => (j.mode === "remote" ? "remote" : `${j.mode ?? "onsite"} in ${(j.area ?? j.market ?? "").replace(/_/g, " ")}`.trim());
+const placeOf = (mode: string | undefined, area: string | undefined, market: string | undefined): string => {
+  if (mode === "remote") return "remote";
+  const place = (area ?? market ?? "").replace(/_/g, " ").trim();
+  return place ? `${mode ?? "onsite"} in ${place}` : mode ?? "onsite";
+};
+export const careerWhere = (j: JobProfile): string => placeOf(j.mode, j.area, j.market);
 
 /** The anonymous probe (AttentionPack.probeText). Candidate-first: the employer is never told who until the candidate opts in. */
 export function careerProbeText(activity: string): string {
@@ -38,8 +43,7 @@ const formatGigRate = (g: GigProfile): string => {
   return gigRateAmount(g.rateMinCents, g.rateMaxCents) + unit;
 };
 
-const gigWhere = (g: GigProfile): string =>
-  g.mode === "remote" ? "remote" : `${g.mode ?? "onsite"} in ${(g.area ?? g.market ?? "").replace(/_/g, " ")}`.trim();
+export const gigWhere = (g: GigProfile): string => placeOf(g.mode, g.area, g.market);
 
 function gigWorkerSummary(worker: GigWorkerProfile, gig: GigProfile): string[] {
   const matched = gig.skills.filter(s => worker.skills.has(s)).map(human);
@@ -74,7 +78,7 @@ export function careerLeadBits(w: World, c: Candidate, me: MemberId): string[] |
   // core leak gate on its own, and a sentence that does not is dropped (as buildProbe does).
   const vocab = privateVocabulary(w, c.participants);
   const keep = (xs: string[], fallback: string) => { const ok = xs.filter(x => checkMemberFacing(x, vocab).ok); return ok.length ? ok : [fallback]; };
-  if (me === s.cand.id) return keep([`${s.job.title}: ${pay(s.job)}, ${where(s.job)}.`, "It matches the kind of work and pay you asked for.", NEVER_ASKS], CAREER_SAFE_FALLBACK);
+  if (me === s.cand.id) return keep([`${s.job.title}: ${pay(s.job)}, ${careerWhere(s.job)}.`, "It matches the kind of work and pay you asked for.", NEVER_ASKS], CAREER_SAFE_FALLBACK);
   return keep(summarySentences(s.cand, s.job), EMPLOYER_FALLBACK);
 }
 
