@@ -1552,15 +1552,26 @@ export class Accounts {
     throw error;
   }
 
-  async stop(app: AppInfo, who: Who, source = "web_form"): Promise<void> {
-    // The person is read first: a number change that commits before the write below does not lose the STOP.
+  /** False when a person-bound session no longer matches the number's owner: nothing is written. */
+  async stop(app: AppInfo, who: Who, source = "web_form"): Promise<boolean> {
+    // A null personId is a legacy unbound session, grandfathered as phone-scoped: it stops whoever
+    // owns the number when this call starts. A bound session stops only its own person.
+    const ownerId = (await this.store.findPhone(who.e164))?.personId ?? null;
     const person = await this.personFor(who.e164);
-    await this.store.addConsent({ e164: who.e164, app: null, state: "opted_out", source, at: this.now() }, person?.id);
+    // Bind to the person acted on, not an earlier read: a number change committing between a
+    // caller's check and this read must not stop the new owner under the old owner's session.
+    if (who.personId !== null && who.personId !== ownerId) return false;
+    // The write itself is conditional on the owner snapshot: a number change committing between
+    // the reads above and the append still cannot land the opt-out on the new owner.
+    const written = await this.store.addGlobalStopIfOwner(
+      { e164: who.e164, app: null, state: "opted_out", source, at: this.now() }, ownerId);
+    if (!written) return false;
     // The ledger above is what the send path reads. The hooks pause the person's members: every app's,
     // even when the person has no membership on the app they stopped from.
     const m = person && (await this.store.getMembership(person.id, app.id));
     const live = m && m.state !== "removed" ? m : undefined;
     if (person) await this.hooks.onStop?.({ app, personId: person.id, memberId: live?.memberId, e164: who.e164 });
+    return true;
   }
 
   /**
