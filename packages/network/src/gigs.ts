@@ -245,7 +245,16 @@ const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
+const GIG_RATE_EXPR = String.raw`(?:\$\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?|\b\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?\s+(?:dollars?|bucks?))(?:\s*(?:-|–|—|to)\s*\$?\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s+(?:dollars?|bucks?))?)?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?`;
+const GIG_REFUSED_RATE = new RegExp(
+  String.raw`\b(?:not|no|never|without)\s+${GIG_RATE_EXPR}|${GIG_RATE_EXPR}\s+(?:won'?t\s+(?:work|do)|(?:is\s+not|isn'?t|not)\s+an\s+option|(?:is\s+not|isn'?t)\s+possible)\b`,
+  "gi",
+);
+
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+  // A rate the poster ruled out ("not $50/hr", "$50/hr won't work") is not the
+  // posting's rate; drop it so the rate they actually state wins.
+  text = text.replace(GIG_REFUSED_RATE, " ");
   const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
   if (usd) {
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
