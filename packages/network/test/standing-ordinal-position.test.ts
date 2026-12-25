@@ -26,6 +26,10 @@ describe("standingIntentCommand ordinal positions", () => {
     expect(standingIntentCommand("close the first standing intent")).toEqual({ kind: "CloseIntent", target: { kind: "position", position: 1 } });
   });
 
+  test("reads a three-digit possessive ordinal standing intent", () => {
+    expect(standingIntentCommand("unpause my 112th standing intent")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 112 } });
+  });
+
   test("a wrong ordinal suffix or a non-position tail stays unread", () => {
     expect(standingIntentCommand("pause 2th")).toBeUndefined();
     expect(standingIntentCommand("pause my 2th intent")).toBeUndefined();
