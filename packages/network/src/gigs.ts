@@ -113,6 +113,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = GIG_ROLE_HINTS.map(([ca
 
 const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\breact\b/i, "react"],
+  [/\bgolang\b/i, "golang"],
   [/\btypescript\b/i, "typescript"],
   [/\bpython\b/i, "python"],
   [/\bfigma\b/i, "figma"],
