@@ -43,6 +43,13 @@ export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
 export function assertSendableUrl(url: string, extraHosts: string[] = []): string {
   if (/[\s\u0000-\u001f\u007f]/u.test(url)) throw new Error(`whitespace or control characters not allowed: ${JSON.stringify(url)}`);
+  // The length cap below is one GSM-7 SMS segment (160 chars). A raw
+  // character outside the GSM-7 alphabet forces the whole message to
+  // UCS-2, whose segment is 70 chars, so a 152-char URL of accented letters passes the cap yet
+  // sends as three segments; as a URI it would also percent-encode to
+  // several times its raw length. Sendable URLs are ASCII (percent-encoded
+  // path/query, punycode host), like every link built above.
+  if (/[^\x00-\x7f]/u.test(url)) throw new Error(`non-ASCII characters not allowed: ${JSON.stringify(url)}`);
   const u = new URL(url);
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
