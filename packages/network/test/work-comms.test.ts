@@ -536,4 +536,43 @@ describe("work-comms transports", () => {
       expect(guestRes.phone).toBe("+12125550142");
     }
   });
+
+  test("a work email reply that only mentions a minor in the third person is a reply, not underage", () => {
+    const reply = (text: string) =>
+      parseWorkEmailWebhookEvent({
+        type: "email.replied",
+        data: { from: "candidate@example.com", text },
+      })?.kind;
+    for (const text of [
+      "I tutor a high school student twice a week, so evenings work best.",
+      "I work in high school admissions and can meet after 5pm.",
+      "I am in high school admissions and can meet after 5pm.",
+      "I am in high school staff and can meet after 5pm.",
+      "My daughter is 17 years old and I need a tutor for her.",
+      "The 17 year old I mentor needs a math tutor.",
+      "Note: no one under 18 may operate the forklift.",
+      "I'm 17 minutes away and can start Monday.",
+      "I am 5 minutes away from the office.",
+      "I'm a 10 minute walk away.",
+    ]) {
+      expect(reply(text), text).toBe("reply");
+    }
+    for (const text of [
+      "Hi, I'm 16 years old, is this job OK for me?",
+      "I am a high school senior looking for part-time work.",
+      "I am 17 years old and want this job.",
+      "I'm in high school and looking for work.",
+      "I'm 16yo and in high school.",
+      "I'm a 16-year-old looking for work.",
+      "I am a 17-year-old senior looking for work.",
+      "I'm 16-year-old and looking for work.",
+      "I’m 16 years old and want this job.",
+      "Im 16 years old and want this job.",
+      "I'm a senior in high school looking for work.",
+      "I'm still in high school and looking for work.",
+      "I'm a student in high school looking for work.",
+    ]) {
+      expect(reply(text), text).toBe("underage");
+    }
+  });
 });

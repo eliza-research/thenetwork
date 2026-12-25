@@ -589,10 +589,12 @@ export interface WorkEmailWebhookEvent extends WorkEmailBounceEvent {
 
 const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
-const WORK_MINOR_RE =
-  /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
+const WORK_MINOR_SELF_RE =
+  /\b(?:i(?:['’]m|\s+am|m(?=\s))\s+(?:(?:still|currently|now|only|just)\s+)?(?:(?:1[0-7]|[5-9])(?:\s*-?\s*(?:yo|y\/o|years?\s+old|years?-old))?(?!\s*-?\s*(?:minutes?|mins?|miles?|hours?|hrs?|days?|weeks?|months?|feet|ft|inches|cm|kg|lbs?|dollars?)\b)|a\s+(?:1[0-7])\s*-?\s*(?:yo|y\/o|years?\s+old|years?-old)|(?:a\s+)?(?:student|freshman|sophomore|junior|senior)\s+in\s+high\s+school|in\s+high\s+school(?!\s+(?:admissions|staff|office|faculty|department|administration|counsell?ors?|principal)\b)|a\s+high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18))\b/i;
 const workEmailSentences = (text: string) =>
   text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
+const workEmailIsMinor = (text: string) =>
+  workEmailSentences(text).some(sentence => WORK_MINOR_SELF_RE.test(sentence));
 const workEmailOptsOut = (text: string) =>
   parseOptOut(text).match !== "none" || workEmailSentences(text).some(sentence => optOutPhrase(sentence));
 const WORK_SOFT_BOUNCE_RE =
@@ -719,7 +721,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     ...(text ? { text } : {}),
   };
 
-  if (combined && WORK_MINOR_RE.test(combined)) {
+  if (combined && workEmailIsMinor(combined)) {
     return { kind: "underage", ...meta };
   }
   const isSoftBounce =
