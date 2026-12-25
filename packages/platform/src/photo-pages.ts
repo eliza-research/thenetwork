@@ -38,24 +38,41 @@ const numberList = (v: unknown, min: number, max: number, cap: number): number[]
   return new Set(v).size === v.length ? [...(v as number[])].sort((a, b) => a - b) : undefined;
 };
 
-function cookieOf(req: Request): string | null {
+function cookiesOf(req: Request): string[] {
+  const out: string[] = [];
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === PHOTO_PAGE_COOKIE) { const value = v.join("="); return OPAQUE_REFERENCE.test(value) ? value : null; }
+    if (k === PHOTO_PAGE_COOKIE && v.length > 0) {
+      const value = v.join("=").trim();
+      if (OPAQUE_REFERENCE.test(value)) out.push(value);
+    }
   }
-  return null;
+  return out;
+}
+
+function validTimeZone(raw: string | undefined): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return PHOTO_RELAY_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return PHOTO_RELAY_TIME_ZONE;
+  }
 }
 
 export class PhotoPages {
   constructor(private readonly o: PhotoPagesOptions) {}
 
   private async timeZone(link: PhotoPageLink): Promise<string> {
-    return (await this.o.timeZoneOf?.(link.personId, link.app)) ?? PHOTO_RELAY_TIME_ZONE;
+    return validTimeZone(await this.o.timeZoneOf?.(link.personId, link.app));
   }
 
   async route(req: Request, path: string, app: AppId): Promise<Response> {
     if (req.method !== "POST") return fail(405, "method");
-    const action = path.slice(PHOTO_PAGE_API.length);
+    const normalizedPath = path.replace(/\/+$/, "");
+    if (!normalizedPath.startsWith(PHOTO_PAGE_API)) return fail(404, "not_found");
+    const action = normalizedPath.slice(PHOTO_PAGE_API.length);
     if (action !== "open" && action !== "image" && action !== "answer") return fail(404, "not_found");
     const raw = await readCapped(req, BODY_CAP);
     if (raw === "too_large") return fail(413, "too_large");
@@ -66,7 +83,10 @@ export class PhotoPages {
     if (purpose === null) return fail(404, "link_unavailable");
     const link = await this.o.relay.pageLink(b.token);
     if (!link || link.app !== app || !photoPagePurposeMatches(purpose, link.purpose)) return fail(404, "link_unavailable");
-    const cookie = cookieOf(req);
+    const cookies = cookiesOf(req);
+    const cookie = link.deviceHash !== null
+      ? (cookies.find(c => this.o.relay.deviceId(c) === link.deviceHash) ?? cookies[0] ?? null)
+      : (cookies[0] ?? null);
     const deviceHash = cookie ? this.o.relay.deviceId(cookie) : null;
     if (link.deviceHash !== null && link.deviceHash !== deviceHash) return fail(403, "other_device");
     if (action === "open") return exactKeys(b, ["token"]) ? this.open(link, cookie) : fail(400, "invalid");
