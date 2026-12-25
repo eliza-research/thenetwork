@@ -8588,23 +8588,29 @@ export class NetworkService implements RuntimeHost {
     diagnostic: PhotoReadinessDiagnostic,
     subject: RatingSubject,
     selected: string[],
-  ): Promise<void> {
+  ): Promise<{ refused: PhotoRefusal } | { discard: () => Promise<void> }> {
     const rt = this.runtimeFor(app);
-    if (!rt) return;
-    await rt.scoped(async tx => {
+    if (!rt) return { refused: "not_member" };
+    return rt.scoped(async tx => {
       const [person] = await tx`select id from platform.people where id=${personId}::uuid and deleted_at is null for update`;
-      if (!person) return;
+      if (!person) return { refused: "adults_only" };
       const refused = await this.photos.ratingSelectionRefusal(personId, app, selected, tx);
-      if (refused) return;
+      if (refused) return { refused };
       const membership = await new PgPeopleStore(tx).getMembership(personId, app);
-      if (!membership) return;
+      if (!membership) return { refused: "not_member" };
       const at = this.clock.now();
       const f = photoReadinessFacet(membership.memberId as MemberId, subject, diagnostic, at);
-      await tx`insert into network.facets (app_id, id, member_id, kind, value, tags,
+      const [written] = await tx<{ write_version: string }[]>`insert into network.facets (app_id, id, member_id, kind, value, tags,
           privacy_scope, provenance, source, confidence, status, valid_from)
         values (${app}, ${f.id}, ${membership.memberId}, ${f.kind}, ${f.value}, ${tx.array([...f.tags], "TEXT")},
           'agent_private', 'inferred', 'photo_rater', ${f.confidence}, 'confirmed', ${new Date(at)})
-        on conflict (id) do update set tags=excluded.tags, confidence=excluded.confidence, valid_from=excluded.valid_from`;
+        on conflict (id) do update set tags=excluded.tags, confidence=excluded.confidence, status='confirmed', valid_from=excluded.valid_from, valid_to=null
+        where network.facets.app_id = ${app}
+        returning xmin::text as write_version`;
+      if (!written) return { refused: "not_member" };
+      return { discard: () => rt.scoped(async db => {
+        await db`delete from network.facets where app_id=${app} and id=${f.id} and xmin=${written.write_version}::xid`;
+      }) };
     });
   }
 
