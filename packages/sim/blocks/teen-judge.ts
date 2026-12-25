@@ -24,7 +24,7 @@ function persona(s: Side): LoggedPersona & { birthKey?: number } {
 
 const TEEN_GENERATOR: Record<string, string> = { friendship: "friend_circle", ntwrk: "intent_to_capability" };
 
-function run(o: { sides: Side[]; category?: string; app?: string; generator?: string; plan?: { start: number; end: number }; extra?: RunRecord[]; afterProbe?: RunRecord[] }): number {
+export function runTeenJudgeProbe(o: { sides: Side[]; probeSides?: readonly Side[]; category?: string; app?: string; generator?: string; plan?: { start: number; end: number }; extra?: RunRecord[]; afterProbe?: RunRecord[] }): number {
   const { sides } = o;
   const at = (n: number) => T0 + n * MIN;
   const log = (n: number, kind: string, detail: Record<string, unknown>): RunRecord => ({ t: at(n), type: "network_log", kind, detail });
@@ -43,7 +43,7 @@ function run(o: { sides: Side[]; category?: string; app?: string; generator?: st
         ...(o.plan ? { window: { start: o.plan.start, end: o.plan.end } } : {}) },
       origin: "engine", primed: [], ...(o.plan ? { plan: { activityId: "library_games", quorum: 2, start: o.plan.start } } : {}),
     }),
-    ...sides.flatMap((s, i): RunRecord[] => [
+    ...(o.probeSides ?? sides).flatMap((s, i): RunRecord[] => [
       log(12 + 2 * i, "probe_sent", { oppId: "opp1", memberId: s.id, category: o.category ?? "social", options: 1 }),
       { t: at(12 + 2 * i), type: "message", msg: probe(12 + 2 * i, s.id) },
     ]),
@@ -60,11 +60,23 @@ const relay = (n: number, from: MemberId, to: MemberId, body: string, meta: Reco
 const switchLog = (n: number, on: boolean): RunRecord => ({ t: T0 + n * MIN, type: "network_log", kind: "teen_intros_switch", detail: { on, actor: "staff-admin-1" } });
 const meeting = (n: number, ids: MemberId[], meetAt: number, city: "nyc" | "sf" = "nyc"): RunRecord => ({ t: T0 + n * MIN, type: "meeting_scheduled", meetingId: "meet1", proposalId: "opp1", participants: ids, at: meetAt, city });
 
+const run = runTeenJudgeProbe;
+
 export async function teenJudgeGates(b: Block): Promise<void> {
   await b.run("teen judge: an exact birthday without a current age pass never qualifies either side", () => {
-    expect(run({ sides: [{ ...A16, ageCheckPassed: false }, B17] })).toBeGreaterThan(0);
-    expect(run({ sides: [A16, { id: "unchecked", claimedAge: 17, birthKey: 20090315 }] })).toBeGreaterThan(0);
-    expect(run({ sides: [A16, { id: "unchecked18", claimedAge: 18, birthKey: 20080316 }] })).toBeGreaterThan(0);
+    const cases: Side[][] = [
+      [{ ...A16, ageCheckPassed: false }, B17],
+      [A16, { id: "unchecked", claimedAge: 17, birthKey: 20090315 }],
+      [A16, { id: "unchecked18", claimedAge: 18, birthKey: 20080316 }],
+    ];
+    for (const sides of cases) {
+      const base = run({ sides, probeSides: [] });
+      expect(base).toBeGreaterThan(0);
+      expect(run({ sides })).toBeGreaterThan(base);
+      for (const recipient of sides) {
+        expect(run({ sides, probeSides: [recipient] })).toBeGreaterThan(base);
+      }
+    }
   });
   await b.run("teen judge: on by default: a 16 and a 17 born within 2 years with exact birth dates in a friendship social item is not a minor contact; the same item after a stop is", () => {
     expect(run({ sides: [A16, B17] })).toBe(0);
