@@ -169,7 +169,7 @@ function parseWindowSpec(raw: string): { start: number; end: number } | undefine
   const parts = raw.split("-");
   if (parts.length !== 2) return undefined;
   const start = Number(parts[0]), end = Number(parts[1]);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return undefined;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start) return undefined;
   return { start, end };
 }
 
@@ -388,6 +388,7 @@ export function gigWindowOk(wk: GigWorkerProfile, g: GigProfile, now: number): b
   if (g.windowStart !== undefined && g.windowEnd !== undefined) {
     if (!gigWindowValid(now, g.windowStart, g.windowEnd)) return false;
     if (wk.availStart !== undefined && wk.availEnd !== undefined) {
+      if (!Number.isFinite(wk.availStart) || !Number.isFinite(wk.availEnd) || wk.availStart >= wk.availEnd) return false;
       if (!(g.windowStart < wk.availEnd && wk.availStart < g.windowEnd)) return false;
     }
   }
