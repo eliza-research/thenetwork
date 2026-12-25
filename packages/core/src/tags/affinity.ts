@@ -340,7 +340,14 @@ export function directedTagAffinityPm(
   opts: TagFilterOptions = {},
 ): DirectedTagAffinity {
   const culturalOptIn = opts.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
-  const a = projectTagsForLane(aTags, lane, opts.isMinorA === true, culturalOptIn).filter(t => t.polarity !== "avoids");
+  const projected = projectTagsForLane(aTags, lane, opts.isMinorA === true, culturalOptIn).filter(t => t.polarity !== "avoids");
+  const seenTags = new Set<string>();
+  const a = projected.filter(t => {
+    const key = `${t.tagId}\u0000${t.polarity}`;
+    if (seenTags.has(key)) return false;
+    seenTags.add(key);
+    return true;
+  });
   const b = projectTagsForLane(bTags, lane, opts.isMinorB === true, culturalOptIn).filter(t => t.polarity !== "avoids");
   if (a.length === 0 || b.length === 0) {
     return { scorePm: 0, hasStructured: false, matchedTags: [] };
