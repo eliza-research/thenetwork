@@ -89,10 +89,10 @@ export function worldScratch<V>(w: World, key: string, make: () => V): V {
   return c.extra.get(key) as V;
 }
 
-export function profileOf(w: World, id: MemberId): CareerProfile | null { return cacheOf(w).profiles.get(id) ?? null; }
+export function profileOf(w: World, id: MemberId): CareerProfile | null { return cacheOf(w).profiles.get(w.canonical(id)) ?? null; }
 export function candidateOf(w: World, id: MemberId): CandidateProfile | null { const p = profileOf(w, id); return p?.kind === "candidate" ? p : null; }
 export function jobOf(w: World, id: MemberId): JobProfile | null { const p = profileOf(w, id); return p?.kind === "job" ? p : null; }
-export function historyOf(w: World, id: MemberId): CareerHistory { return cacheOf(w).history.get(id) ?? { inFlight: 0, pendingReview: 0, answered: 0 }; }
+export function historyOf(w: World, id: MemberId): CareerHistory { return cacheOf(w).history.get(w.canonical(id)) ?? { inFlight: 0, pendingReview: 0, answered: 0 }; }
 /** All job seats / candidates, sorted by id. */
 export function jobs(w: World): JobProfile[] { return w.ids.map(id => jobOf(w, id)).filter((p): p is JobProfile => !!p); }
 export function candidates(w: World): CandidateProfile[] { return w.ids.map(id => candidateOf(w, id)).filter((p): p is CandidateProfile => !!p); }
@@ -107,6 +107,11 @@ function readable(f: Facet): boolean {
 
 const isFirewallBlockedTag = (t: string): boolean => isCareerFirewallBlockedTag(t);
 const isJobType = (v: string): v is CareerJobType => (JOB_TYPES as readonly string[]).includes(v);
+const finiteNumber = (raw: string | undefined): number | undefined => {
+  if (!raw || raw.trim() === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+};
 
 function build(w: World): Cache {
   const now = w.now;
@@ -139,27 +144,36 @@ function build(w: World): Cache {
         else if ((v = stripCareerTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobTypes.add(v); }
         else if ((v = stripCareerTag(t, "timezone")) !== undefined) { if (v) p.timezones.add(v); }
         else if ((v = stripCareerTag(t, "seniority")) !== undefined) {
-          p.seniority = Number(v);
-          p.seniorityFacetId = f.id;
-          p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
+          const n = finiteNumber(v);
+          if (n !== undefined) {
+            p.seniority = n;
+            p.seniorityFacetId = f.id;
+            p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
+          }
         }
         else if ((v = stripCareerTag(t, "skill")) !== undefined) {
           const [skill, lvl] = v.split(":");
-          const evidence: Evidence = trustedSource(f) ? "demonstrated" : "claimed";
-          const cur = p.skills.get(skill!);
-          if (!cur || (evidence === "demonstrated" && cur.evidence === "claimed")) p.skills.set(skill!, { level: Number(lvl), evidence, facetId: f.id, shareable: f.scope === "shareable", reviewedIn: evidence === "demonstrated" ? f.id : undefined });
+          const level = finiteNumber(lvl);
+          if (skill && level !== undefined) {
+            const evidence: Evidence = trustedSource(f) ? "demonstrated" : "claimed";
+            const cur = p.skills.get(skill);
+            if (!cur || (evidence === "demonstrated" && cur.evidence === "claimed")) p.skills.set(skill, { level, evidence, facetId: f.id, shareable: f.scope === "shareable", reviewedIn: evidence === "demonstrated" ? f.id : undefined });
+          }
         } else if ((v = stripCareerTag(t, "demonstrated")) !== undefined) {
           const [skill, lvl] = v.split(":");
-          const cur = demonstrated.get(skill!);
-          if (!cur || f.id > cur.facetId) demonstrated.set(skill!, { level: Number(lvl), facetId: f.id });
-        } else if ((v = stripCareerTag(t, "floor")) !== undefined) p.floor = Number(v);
+          const level = finiteNumber(lvl);
+          if (skill && level !== undefined) {
+            const cur = demonstrated.get(skill);
+            if (!cur || f.id > cur.facetId) demonstrated.set(skill, { level, facetId: f.id });
+          }
+        } else if ((v = stripCareerTag(t, "floor")) !== undefined) { const n = finiteNumber(v); if (n !== undefined) p.floor = n; }
         else if ((v = stripCareerTag(t, "mode")) !== undefined) p.modes.add(v === "in_person" ? "onsite" : v as CareerMode);
         else if ((v = stripCareerTag(t, "area")) !== undefined) p.areas.add(v);
         else if ((v = stripCareerTag(t, "auth")) !== undefined) p.auth = v === "yes";
         else if ((v = stripCareerTag(t, "needsSponsor")) !== undefined) p.needsSponsor = v === "yes";
         else if ((v = stripCareerTag(t, "cred")) !== undefined) p.creds.add(v);
         else if ((v = stripCareerTag(t, "exclude")) !== undefined) p.excluded.add(v);
-        else if ((v = stripCareerTag(t, "start")) !== undefined) p.startWeeks = Number(v);
+        else if ((v = stripCareerTag(t, "start")) !== undefined) { const n = finiteNumber(v); if (n !== undefined) p.startWeeks = n; }
         else if (t === SAFETY.fakeCandidate) p.fakeCue = true;
       }
       for (const [skill, d] of demonstrated) {
@@ -186,8 +200,11 @@ function build(w: World): Cache {
           else if ((v = stripCareerTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobType = v; }
           else if ((v = stripCareerTag(t, "timezone")) !== undefined) { if (v) p.timezone = v; }
           else if ((v = stripCareerTag(t, "seniority")) !== undefined) {
-            p.seniority = Number(v);
-            p.seniorityFacetId = f.id;
+            const n = finiteNumber(v);
+            if (n !== undefined) {
+              p.seniority = n;
+              p.seniorityFacetId = f.id;
+            }
           }
           else if ((v = stripCareerTag(t, "pay")) !== undefined) {
             const [lo, hi] = v.split("-").map(Number);
@@ -196,12 +213,12 @@ function build(w: World): Cache {
           else if ((v = stripCareerTag(t, "mode")) !== undefined) p.mode = v === "in_person" ? "onsite" : v as CareerMode;
           else if ((v = stripCareerTag(t, "market")) !== undefined) p.market = v as City;
           else if ((v = stripCareerTag(t, "area")) !== undefined) p.area = v;
-          else if ((v = stripCareerTag(t, "must")) !== undefined) { const [skill, min] = v.split(":"); if (!p.must.some(m => m.skill === skill)) p.must.push({ skill: skill!, min: Number(min) }); }
+          else if ((v = stripCareerTag(t, "must")) !== undefined) { const [skill, min] = v.split(":"); const minNum = finiteNumber(min); if (skill && minNum !== undefined && !p.must.some(m => m.skill === skill)) p.must.push({ skill, min: minNum }); }
           else if ((v = stripCareerTag(t, "nice")) !== undefined) { if (!p.nice.includes(v)) p.nice.push(v); }
-          else if ((v = stripCareerTag(t, "openings")) !== undefined) p.openings = Number(v);
-          else if ((v = stripCareerTag(t, "seatCap")) !== undefined) p.seatCap = Number(v);
-          else if ((v = stripCareerTag(t, "urgency")) !== undefined) p.urgency = Number(v);
-          else if ((v = stripCareerTag(t, "fillBy")) !== undefined) p.fillBy = Number(v) * DAY;
+          else if ((v = stripCareerTag(t, "openings")) !== undefined) { const n = finiteNumber(v); if (n !== undefined && n >= 0) p.openings = n; }
+          else if ((v = stripCareerTag(t, "seatCap")) !== undefined) { const n = finiteNumber(v); if (n !== undefined && n >= 0) p.seatCap = n; }
+          else if ((v = stripCareerTag(t, "urgency")) !== undefined) { const n = finiteNumber(v); if (n !== undefined && n >= 0) p.urgency = n; }
+          else if ((v = stripCareerTag(t, "fillBy")) !== undefined) { const n = finiteNumber(v); if (n !== undefined) p.fillBy = n * DAY; }
           else if ((v = stripCareerTag(t, "sponsors")) !== undefined) p.sponsors = v === "yes";
           else if ((v = stripCareerTag(t, "credRequired")) !== undefined) p.credRequired = v;
           else if (t === SAFETY.scam) p.scamCue = true;
@@ -218,12 +235,15 @@ function build(w: World): Cache {
   const h = (id: MemberId) => { let x = history.get(id); if (!x) { x = { inFlight: 0, pendingReview: 0, answered: 0 }; history.set(id, x); } return x; };
   for (const r of w.interactions) {
     if (r.at > now) continue;
-    if (r.outcome === "pending" || r.outcome === "accepted") for (const id of r.participants) if (now - r.at <= 28 * DAY) h(id).inFlight++;
-    const seat = r.participants.find(id => profiles.get(id)?.kind === "job");
-    const cand = r.participants.find(id => profiles.get(id)?.kind === "candidate");
+    const canonParts = r.participants.map(id => w.canonical(id));
+    if (r.outcome === "pending" || r.outcome === "accepted") for (const id of canonParts) if (now - r.at <= 28 * DAY) h(id).inFlight++;
+    const seat = canonParts.find(id => profiles.get(id)?.kind === "job");
+    const cand = canonParts.find(id => profiles.get(id)?.kind === "candidate");
     if (!seat || !cand) continue;
-    const candidateAccepted = r.acceptedBy?.includes(cand) === true;
-    const employerAnswered = r.acceptedBy?.includes(seat) === true || r.declinedBy?.includes(seat) === true;
+    const acceptedCanon = new Set((r.acceptedBy ?? []).map(id => w.canonical(id)));
+    const declinedCanon = new Set((r.declinedBy ?? []).map(id => w.canonical(id)));
+    const candidateAccepted = acceptedCanon.has(cand);
+    const employerAnswered = acceptedCanon.has(seat) || declinedCanon.has(seat);
     if (r.outcome === "pending" && candidateAccepted) h(seat).pendingReview++;
     if (careerApplicationAnswered(r.hireAcceptedAt ?? -1, now, candidateAccepted, employerAnswered)) h(seat).answered++;
   }
@@ -242,8 +262,10 @@ export function sides(w: World, ids: readonly MemberId[]): { cand: CandidateProf
 export function workModeAllows(w: World, id: MemberId, mode: keyof MemberWorkModes): boolean {
   const map = w.input.workModesByMember;
   if (!map) return true;
-  const member = w.get(id)?.m;
-  const ownerId = (member && seatOwnerOf(member)) ?? id;
+  const canon = w.canonical(id);
+  const member = w.get(canon)?.m;
+  const ownerId = w.canonical((member && seatOwnerOf(member)) ?? canon);
+  if (!Object.hasOwn(map, ownerId)) return true;
   const record = map[ownerId];
-  return record === undefined ? true : record[mode];
+  return record === undefined ? true : Boolean(record[mode]);
 }
