@@ -5369,7 +5369,8 @@ export class NetworkService implements RuntimeHost {
 
   private async clearMcpAllergyRedLine(rt: NetworkRuntime, m: Membership, storedRedLines?: readonly string[]): Promise<void> {
     await rt.scoped(async tx => {
-      await tx`delete from network.facets where app_id=${rt.app.id} and member_id=${m.memberId} and id=${`${m.memberId}:mcp:redline:severe_allergen`}`;
+      await tx`delete from network.facets where app_id=${rt.app.id} and member_id=${m.memberId}
+        and id = any(${tx.array([`${m.memberId}:mcp:redline:severe_allergen`, `${m.memberId}:shared:redline:severe_allergen`], "TEXT")})`;
     });
     const prior = storedRedLines ? [...storedRedLines] : Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string") : [];
     const next = prior.filter(tag => tag !== "severe_allergen");
@@ -5451,7 +5452,8 @@ export class NetworkService implements RuntimeHost {
     const finalRedLines = res.redLines ?? [];
     await member.rt.scoped(async tx => {
       if (mode === "replace") {
-        await tx`delete from network.facets where app_id=${appId} and member_id=${member.memberId} and kind='boundary' and id like ${`${member.memberId}:mcp:redline:%`}`;
+        await tx`delete from network.facets where app_id=${appId} and member_id=${member.memberId} and kind='boundary'
+          and (id like ${`${member.memberId}:mcp:redline:%`} or id like ${`${member.memberId}:shared:redline:%`})`;
       }
       for (const tag of finalRedLines) {
         const facetId = `${member.memberId}:mcp:redline:${tag}`;
