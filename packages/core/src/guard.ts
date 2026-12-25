@@ -470,7 +470,8 @@ const SENSITIVE_STEMS = new Map<string, string>();
 /** True if a folded word is a sensitive term (exact or light-stemmed: "divorced" → "divorce"). */
 export function isSensitiveTerm(word: string): boolean {
   const w = word.toLowerCase();
-  return SENSITIVE_TERMS.has(w) || SENSITIVE_STEMS.has(stem(w));
+  return SENSITIVE_TERMS.has(w) || SENSITIVE_STEMS.has(stem(w))
+    || (w.endsWith("s") && SENSITIVE_TERMS.has(w.slice(0, -1)));
 }
 
 // ---------------------------------------------------------------------------- fuzzy fact matching
