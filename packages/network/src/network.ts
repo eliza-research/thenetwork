@@ -13726,6 +13726,21 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
   }
 
+  /**
+   * spec/meetingReschedule.md, "The original booking notice belongs to the original confirmed seat":
+   * a booking notice still held when the venue changes cannot send at the new revision. The member was
+   * never told about the booking, so they get a new booking notice at the current revision, not a swap text.
+   */
+  private reissueHeldBookingNotice(o: Opp, id: MemberId): boolean {
+    if (o.bookedTold?.includes(id)) return false;
+    const held = this.deferred.findIndex(d => d.memberId === id && d.o.hook?.t === "reveal" && d.o.hook.oppId === o.id);
+    if (held < 0) return false;
+    this.deferred.splice(held, 1);
+    if (o.plan) this.planReveal(o, id);
+    else this.bookingReveal(o, id);
+    return true;
+  }
+
   pivotBookedOppToBackup(oppId: string, failedVenueId: string, backupVenueId: string): boolean {
     const opp = this.opps.get(oppId);
     if (!opp || opp.stage !== "scheduled" || opp.meetingAt === undefined || opp.workIntro) return false;
@@ -13760,6 +13775,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const rec = this.members.get(id);
       if (!rec || rec.optedOut) continue;
       if (rec.minor && !allowTeenPivot) continue;
+      if (this.reissueHeldBookingNotice(opp, id)) continue;
       this.send(
         rec,
         this.copy.silentPartnerVenueSwap(when, backup.name, { area: backup.neighborhood }),
@@ -14332,6 +14348,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (peerId === m.id) continue;
         const peer = this.members.get(peerId);
         if (!peer) continue;
+        if (this.reissueHeldBookingNotice(o, peerId)) continue;
         this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, key: venueSwapUpdateKey(o.id, o.scheduleRevision, peerId), hook: { t: "venue_swap", oppId: o.id, venueId: next.id, meetingAt: o.meetingAt } });
         peer.awaiting = { kind: "booked", oppId: o.id, at: now };
       }
