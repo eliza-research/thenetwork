@@ -438,47 +438,75 @@ interface AaSeedWorkerOutput {
   met: string[];
 }
 
+export async function runBoundedWorkerPool<Task, Result>(
+  tasks: readonly Task[],
+  concurrency: number,
+  runTask: (task: Task, idx: number) => Promise<Result>,
+  cleanup?: () => void,
+): Promise<Result[]> {
+  const results = new Array<Result>(tasks.length);
+  let cursor = 0;
+  let firstError: unknown;
+  let hasError = false;
+  const workers = Math.min(Math.max(1, Math.floor(concurrency)), tasks.length);
+  try {
+    await Promise.allSettled(Array.from({ length: workers }, async () => {
+      while (!hasError && cursor < tasks.length) {
+        const idx = cursor++;
+        try {
+          results[idx] = await runTask(tasks[idx]!, idx);
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+          return;
+        }
+      }
+    }));
+    if (hasError) throw firstError;
+    return results;
+  } finally {
+    cleanup?.();
+  }
+}
+
+export const FRIENDSHIP_WORKER_STDIO = ["ignore", "ignore", "pipe"] as const;
+
 async function runFriendshipWorkers<T>(tasks: readonly FriendshipWorkerTask[], concurrency: number): Promise<T[]> {
   const scriptPath = fileURLToPath(import.meta.url);
   const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-friendship-"));
-  const results = new Array<T>(tasks.length);
-  let cursor = 0;
-  try {
-    const workers = Math.min(concurrency, tasks.length);
-    await Promise.all(Array.from({ length: workers }, async () => {
-      while (cursor < tasks.length) {
-        const idx = cursor++;
-        const task = tasks[idx]!;
-        const inFile = join(tmpDir, `task-${idx}.in.json`);
-        const outFile = join(tmpDir, `task-${idx}.out.json`);
-        writeFileSync(inFile, JSON.stringify(task));
-        results[idx] = await new Promise<T>((resolve, reject) => {
-          const child = spawn(process.execPath, [...process.execArgv, scriptPath, "--friendship-worker", inFile, outFile], {
-            env: process.env,
-            stdio: ["ignore", "pipe", "pipe"],
-          });
-          const errChunks: Buffer[] = [];
-          child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
-          child.on("error", reject);
-          child.on("close", (code, signal) => {
-            if (code !== 0 || !existsSync(outFile)) {
-              const stderr = Buffer.concat(errChunks).toString("utf8").trim();
-              reject(new Error(`friendship worker failed (${task.kind} seed=${task.seed}, exit=${code}, signal=${signal}): ${stderr}`));
-              return;
-            }
-            try {
-              resolve(JSON.parse(readFileSync(outFile, "utf8")) as T);
-            } catch (error) {
-              reject(error);
-            }
-          });
+  return runBoundedWorkerPool(
+    tasks,
+    concurrency,
+    (task, idx) => {
+      const inFile = join(tmpDir, `task-${idx}.in.json`);
+      const outFile = join(tmpDir, `task-${idx}.out.json`);
+      writeFileSync(inFile, JSON.stringify(task));
+      return new Promise<T>((resolve, reject) => {
+        const child = spawn(process.execPath, [...process.execArgv, scriptPath, "--friendship-worker", inFile, outFile], {
+          env: process.env,
+          stdio: [...FRIENDSHIP_WORKER_STDIO],
         });
-      }
-    }));
-    return results;
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
-  }
+        const errChunks: Buffer[] = [];
+        child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
+        child.on("error", reject);
+        child.on("close", (code, signal) => {
+          if (code !== 0 || !existsSync(outFile)) {
+            const stderr = Buffer.concat(errChunks).toString("utf8").trim();
+            reject(new Error(`friendship worker failed (${task.kind} seed=${task.seed}, exit=${code}, signal=${signal}): ${stderr}`));
+            return;
+          }
+          try {
+            resolve(JSON.parse(readFileSync(outFile, "utf8")) as T);
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+    },
+    () => rmSync(tmpDir, { recursive: true, force: true }),
+  );
 }
 
 export async function friendshipBlock(b: Block, o: { quick: boolean; innerJobs?: number }): Promise<void> {
@@ -798,7 +826,7 @@ export async function friendshipBlock(b: Block, o: { quick: boolean; innerJobs?:
       const flagged = new Set(w.ids.filter(id => info.get(id)!.safetyCue || !info.get(id)!.verified || w.holds.has(id)));
       expect(flagged.size).toBeGreaterThan(0);
       for (const p of (await runEngine(friendshipWorld(seed), { seed }, { pack: friendshipPack })).proposals) for (const id of [...p.participants, ...p.alternates]) expect(flagged.has(id)).toBe(false);
-      for (const p of allPlans(wk)) for (const id of [...p.invited, ...p.alternates]) expect(flagged.has(id)).toBe(false);
+      for (const p of allPlans(wk)) for (const id of [...p.invited, ...p.alternates, ...(p.hostId ? [p.hostId] : [])]) expect(flagged.has(id)).toBe(false);
     }
   });
 }
