@@ -720,6 +720,25 @@ export class VouchingStore {
       if (!voucher.isAdult) return { ok: false, error: "under_age", maxAllowance };
       if (voucher.vouchingRevoked) return { ok: false, error: "vouching_revoked", maxAllowance };
 
+      const allowance = computeVouchAllowance(
+        voucher,
+        ctx.allVouches,
+        ctx.membersById,
+        mode,
+        this.configOverrides?.[mode],
+      );
+      if (!allowance.eligibleToVouch) {
+        return {
+          ok: false,
+          error: "voucher_not_eligible",
+          ineligibleReason: allowance.ineligibleReason,
+          maxAllowance,
+        };
+      }
+      if (allowance.remaining < 1) {
+        return { ok: false, error: "no_allowance_remaining", maxAllowance };
+      }
+
       let voucheePersonId: string | null = null;
       let voucheePhoneHash: string | null = null;
 
@@ -802,25 +821,6 @@ export class VouchingStore {
         limit 1`;
       if (dup) return { ok: false, error: "duplicate_vouch", maxAllowance };
 
-      const allowance = computeVouchAllowance(
-        voucher,
-        ctx.allVouches,
-        ctx.membersById,
-        mode,
-        this.configOverrides?.[mode],
-      );
-      if (!allowance.eligibleToVouch) {
-        return {
-          ok: false,
-          error: "voucher_not_eligible",
-          ineligibleReason: allowance.ineligibleReason,
-          maxAllowance,
-        };
-      }
-      if (allowance.remaining < 1) {
-        return { ok: false, error: "no_allowance_remaining", maxAllowance };
-      }
-
       await this.ensureStandingRow(t, input.voucherPersonId, nowDate);
       const vouchId = randomUUID();
       await t`
@@ -850,7 +850,7 @@ export class VouchingStore {
   /**
    * Revoke vouches for confirmed abuse:
    *  - Suspends the abusive vouchee's vouching privileges
-   *  - Revokes all active incoming vouches to the vouchee (`status='revoked_abuse'`)
+   *  - Revokes incoming vouches that are active or expired on account erasure
    *  - Slashes each responsible voucher's allowance (idempotently via ledger ref_id) and suspends
    *    vouching privileges once `abuseSuspensionThreshold` is reached
    *  - Optionally cascades revocation to any active outgoing vouches issued by the abusive member
@@ -874,16 +874,18 @@ export class VouchingStore {
       const [vouchee] = await t<{ id: string; phone_hash: string | null }[]>`
         select id::text as id, phone_hash from platform.people where id = ${input.voucheePersonId}::uuid`;
 
-      const incoming = await t<{ id: string; voucher_person_id: string }[]>`
+      const incomingVouches = (forUpdate: boolean) => t<{ id: string; voucher_person_id: string }[]>`
         select id::text as id, voucher_person_id::text as voucher_person_id
         from platform.member_vouches
-        where status = 'active'
+        where (status = 'active' or (status = 'expired' and revoked_reason = 'account_erased'))
           and (
             vouchee_person_id = ${input.voucheePersonId}::uuid
             ${vouchee?.phone_hash ? t`or (vouchee_person_id is null and vouchee_phone_hash = ${vouchee.phone_hash})` : t``}
           )
-        order by created_at asc, id asc`;
+        order by created_at asc, id asc
+        ${forUpdate ? t`for update` : t``}`;
 
+      const incoming = await incomingVouches(false);
       const lockIds = [...new Set([input.voucheePersonId, ...incoming.map(r => r.voucher_person_id)])].sort();
       for (const pid of lockIds) {
         await t`select pg_advisory_xact_lock(hashtextextended(${`member-vouch:${pid}`}, 0))`;
@@ -906,16 +908,7 @@ export class VouchingStore {
       const suspendedVouchers = new Set<string>();
 
       // Re-select under lock to ensure exact state.
-      const lockedIncoming = await t<{ id: string; voucher_person_id: string }[]>`
-        select id::text as id, voucher_person_id::text as voucher_person_id
-        from platform.member_vouches
-        where status = 'active'
-          and (
-            vouchee_person_id = ${input.voucheePersonId}::uuid
-            ${vouchee?.phone_hash ? t`or (vouchee_person_id is null and vouchee_phone_hash = ${vouchee.phone_hash})` : t``}
-          )
-        order by created_at asc, id asc
-        for update`;
+      const lockedIncoming = await incomingVouches(true);
 
       for (const v of lockedIncoming) {
         await t`
@@ -1003,7 +996,13 @@ export class VouchingStore {
           update platform.member_vouches
           set status = 'expired', revoked_at = ${nowDate}, revoked_reason = 'account_erased', updated_at = ${nowDate}
           where status = 'active'
-            and (voucher_person_id = ${personId}::uuid or vouchee_person_id = ${personId}::uuid)`;
+            and (
+              voucher_person_id = ${personId}::uuid
+              or vouchee_person_id = ${personId}::uuid
+              or (vouchee_person_id is null and vouchee_phone_hash = (
+                select phone_hash from platform.people where id = ${personId}::uuid
+              ))
+            )`;
       });
     } catch (err) {
       if (!isOptionalTableError(err)) throw err;
