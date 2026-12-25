@@ -1685,11 +1685,13 @@ export class Accounts {
   async share(app: AppInfo, who: Who, fromApp: AppId, fields: string[]): Promise<boolean> {
     if (fromApp === app.id || !fields.length || fields.some(f => !(SHAREABLE_FIELDS as readonly string[]).includes(f))) return false;
     const person = await this.personFor(who.e164);
-    if (!person) return false;
+    if (!person || (who.personId !== null && who.personId !== person.id)) return false;
     return this.store.withLock(`profile-share:${person.id}`, async () => {
-      if (await this.banned(who.e164, person)) return false;
+      const phone = await this.store.findPhone(who.e164);
+      if (!phone || phone.hold !== null || phone.personId !== person.id) return false;
+      if (await this.banned(who.e164, person) || await this.hasActiveSafetyHoldOrQuarantine(person.id)) return false;
       const [to, from] = await Promise.all([this.store.getMembership(person.id, app.id), this.store.getMembership(person.id, fromApp)]);
-      const live = (m?: Membership) => !!m && m.state !== "removed" && m.state !== "invited" && m.state !== "restricted";
+      const live = (m?: Membership) => !!m && m.state !== "removed" && m.state !== "invited" && m.state !== "restricted" && m.review === null;
       if (!live(to) || !live(from)) return false;
       await this.store.putShareGrant({ personId: person.id, fromApp, toApp: app.id, fields: [...new Set(fields)], grantedAt: this.now(), revokedAt: null });
       return true;
