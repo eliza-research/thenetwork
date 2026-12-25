@@ -1136,7 +1136,7 @@ export class OutboundQueue {
     const [r] = await this.sql`select * from platform.outbound where id = ${id} and app_id = ${this.app} and line = ${this.line} and status = 'parked_leak_review'`;
     if (!r) return undefined;
     const row = this.rowOf(r);
-    if (decision === "drop") return this.end(row, "dropped_leak_review", `leak review: dropped by ${actor}`.slice(0, 300));
+    if (decision === "drop") return this.end(row, "dropped_leak_review", `leak review: dropped by ${actor}`.slice(0, 300), undefined, ["parked_leak_review"]);
     // A parked text to a non-member keeps no text or address (end()): there is nothing left to release.
     if (r.body == null || r.to_address == null) return undefined;
     const now = new Date(this.now);
