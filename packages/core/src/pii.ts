@@ -65,23 +65,35 @@ function scrubTraceText(text: string): { value: string; leakDetected: boolean } 
   return { value: guardMasked(masked, text === masked ? leaks : findLeaks(masked)), leakDetected: leaks.length > 0 };
 }
 
-const SENSITIVE_KEYS = new Set([
+// A key is sensitive when any of its words is: exact-match only let the same fields through
+// under their other common spellings (phoneNumber, emailAddress, authToken, client_secret,
+// set-cookie, memberBirthDate), and a numeric value under such a key never reaches the
+// string scrubber at all, so it was copied into the trajectory verbatim.
+const SENSITIVE_KEY_WORDS = new Set([
   "authorization",
   "cookie",
   "password",
+  "passwd",
   "secret",
   "token",
-  "apikey",
-  "api_key",
-  "access_token",
-  "refresh_token",
   "phone",
   "e164",
   "email",
-  "birth_date",
-  "birthdate",
   "ssn",
+  "credential",
+  "credentials",
 ]);
+const SENSITIVE_KEY_JOINED = ["apikey", "birthdate", "dateofbirth", "privatekey"];
+function isSensitiveKey(key: string): boolean {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const joined = words.join("");
+  return words.some((w) => SENSITIVE_KEY_WORDS.has(w)) || SENSITIVE_KEY_JOINED.some((s) => joined.includes(s));
+}
 
 export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
   if (depth > 8) return { value: "[truncated]", leakDetected: false };
@@ -99,7 +111,7 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
     let leakDetected = false;
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      if (isSensitiveKey(key)) {
         out[key] = "[redacted]";
         leakDetected = true;
         continue;
