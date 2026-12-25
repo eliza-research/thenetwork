@@ -1,7 +1,7 @@
 // Phone numbers: E.164, +1 (US and Canada) only (platform plan 3.2: fights SMS pumping).
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/** E.164 for a +1 number, or undefined. Accepts "(212) 555-0101", "212-555-0101", "+1 212 555 0101", "12125550101". */
+/** E.164 for a +1 number, or undefined. Accepts "(212) 555-0101", "212-555-0101", "+1 212 555 0101", "12125550101", "0012125550101". */
 export function normalizePhone(input: unknown): string | undefined {
   if (typeof input !== "string" || input.length > 40) return undefined;
   if (/[^0-9+().\-\s]/.test(input)) return undefined;
@@ -9,7 +9,11 @@ export function normalizePhone(input: unknown): string | undefined {
   if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
   const plus = trimmed.startsWith("+");
   let d = input.replace(/\D/g, "");
-  if (plus && !d.startsWith("1")) return undefined; // another country code
+  // "00" is the international call prefix, the same spelling blooio's toE164 and the
+  // suppression list read as "+": "0012125550101" is +1 212 555 0101, not another number.
+  const intlPrefix = !plus && trimmed.startsWith("00");
+  if (intlPrefix) d = d.slice(2);
+  if ((plus || intlPrefix) && !d.startsWith("1")) return undefined; // another country code
   if (d.length === 11 && d.startsWith("1")) d = d.slice(1);
   if (d.length !== 10) return undefined;
   // NANP: area code and exchange start with 2-9.
