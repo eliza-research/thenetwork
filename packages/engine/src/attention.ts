@@ -1166,7 +1166,7 @@ export function timeOptionsPhrase(slots: readonly TimeSlot[], tz: string): strin
     const h = p.hour % 12 === 0 ? 12 : p.hour % 12;
     return `${WEEKDAY_NAMES[(p.weekday + 1) % 7]} ${h}${p.minute ? `:${String(p.minute).padStart(2, "0")}` : ""}${p.hour < 12 ? "am" : "pm"}`;
   };
-  const xs = slots.map(s => one(s.start));
+  const xs = [...new Set(slots.map(s => one(s.start)))];
   return xs.length <= 2 ? xs.join(" or ") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
 }
 
