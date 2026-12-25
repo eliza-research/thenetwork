@@ -814,6 +814,10 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const enable = parseDomains(b.enable);
           const disable = parseDomains(b.disable);
           if (!enable || !disable) return json(400, { ok: false, error: "invalid_domain" });
+          // One request cannot both enable and disable a domain: updateMemberDomains would apply
+          // both in order (provision/resume, then pause) and report the domain in applied.enabled
+          // and applied.disabled. Reject the contradictory request before any state changes.
+          if (enable.some(domain => disable.includes(domain))) return json(400, { ok: false, error: "invalid_domain" });
           const workModeKeys = new Set(["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"]);
           let parsedWorkModes: Partial<MemberWorkModes> | undefined;
           if (rawWorkModes !== undefined) {
