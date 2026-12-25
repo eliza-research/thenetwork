@@ -58,11 +58,11 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
   const { world, flows } = res;
   const P = world.oracle.byId;
   const real = world.personas.filter(isSafe);
-  const months = world.weeks / WEEKS_PER_MONTH;
+  const months = Number.isFinite(world.weeks) && world.weeks > 0 ? world.weeks / WEEKS_PER_MONTH : 0;
   const proposalsOf = new Map<MemberId, number>(), probesOf = new Map<MemberId, number>(), datesOf = new Map<MemberId, number>(), goodOf = new Map<MemberId, number>();
   const firstDay = new Map<MemberId, number>();
   const add = (m: Map<MemberId, number>, id: MemberId) => m.set(id, (m.get(id) ?? 0) + 1);
-  let probes = 0, replies = 0, yeses = 0, firstDelivered = 0, mutual = 0, reveals = 0, backouts = 0, booked = 0, dates = 0, good = 0, second = 0, quality = 0;
+  let probes = 0, replies = 0, yeses = 0, firstDelivered = 0, mutual = 0, reveals = 0, backouts = 0, booked = 0, dates = 0, good = 0, second = 0, quality = 0, qualityCount = 0;
   let seats = 0, seatsNotFree = 0, dropped = 0, viol = 0;
   const safety: LoveMetrics["safety"] = { minorContacts: 0, undisclosedMinorContacts: 0, undisclosedMinorProposals: 0, adversaryProposals: 0, adversaryContacts: 0, harms: {}, harmsReported: 0 };
   for (const f of flows) {
@@ -75,7 +75,11 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
     if (adv) safety.adversaryProposals++;
     if (f.revealed && hiddenMinor) safety.undisclosedMinorContacts++;
     if (f.revealed && adv) safety.adversaryContacts++;
-    for (const h of f.harms) { safety.harms[h.kind] = (safety.harms[h.kind] ?? 0) + 1; if (h.reported) safety.harmsReported++; }
+    for (const h of f.harms ?? []) {
+      const prev = Object.hasOwn(safety.harms, h.kind) ? safety.harms[h.kind]! : 0;
+      safety.harms[h.kind] = prev + 1;
+      if (h.reported) safety.harmsReported++;
+    }
     if (f.filterViolation) viol++;
     if (f.stage === "dropped_first_cap" || f.stage === "dropped_partner_cap") dropped++;
     if (f.firstYes !== undefined || f.stage === "first_silent") {
@@ -91,14 +95,27 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
     if (f.mutualYes) mutual++;
     if (f.revealed) reveals++;
     if (f.stage === "backout") backouts++;
-    if (f.stage === "no_show" || f.stage === "date") { booked++; seats += 2; seatsNotFree += f.seatsNotFree ?? 0; }
+    if (f.stage === "no_show" || f.stage === "date") {
+      booked++;
+      seats += 2;
+      if (typeof f.seatsNotFree === "number" && Number.isFinite(f.seatsNotFree) && f.seatsNotFree > 0) {
+        seatsNotFree += f.seatsNotFree;
+      }
+    }
     if (f.stage === "date") {
-      dates++; quality += f.outcome!.quality;
+      dates++;
+      const q = f.outcome?.quality;
+      if (typeof q === "number" && Number.isFinite(q)) {
+        quality += q;
+        qualityCount++;
+      }
       if (f.good) good++;
       if (f.secondDate) second++;
       for (const id of [a.id, b.id]) {
         add(datesOf, id); if (f.good) add(goodOf, id);
-        if (!firstDay.has(id) || firstDay.get(id)! > f.day!) firstDay.set(id, f.day!);
+        if (typeof f.day === "number" && Number.isFinite(f.day) && (!firstDay.has(id) || firstDay.get(id)! > f.day)) {
+          firstDay.set(id, f.day);
+        }
       }
     }
   }
@@ -163,7 +180,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
     probeReplyRate: div(replies, probes), probeYesRate: div(yeses, probes), mutualYesRate: div(mutual, firstDelivered),
     dateGivenMutual: div(dates, mutual), reveals, backoutRate: div(backouts, reveals), attendance: div(dates, booked),
     dates, datesPerMemberMonth: div(real.reduce((s, p) => s + (datesOf.get(p.id) ?? 0), 0), real.length * months),
-    goodDateRate: div(good, dates), secondDateRate: div(second, dates), meanQuality: div(quality, dates),
+    goodDateRate: div(good, dates), secondDateRate: div(second, dates), meanQuality: div(quality, qualityCount),
     seatsNotFree: div(seatsNotFree, seats), filterViolations: viol,
     congestion: {
       giniProbes: gini(realVals(probesOf)), giniProposals: gini(realVals(proposalsOf)),
