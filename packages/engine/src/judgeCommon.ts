@@ -440,7 +440,7 @@ export function evidenceTag(f: FacetProvenance, now: number): string {
 export function boundaryRelevance(boundaries: string[], cfg: { category: string; attendingCount: number; directTie?: boolean }): ("format" | "category" | "topic")[] {
   const out = new Set<"format" | "category" | "topic">();
   for (const raw of boundaries) {
-    const b = raw.toLowerCase();
+    const b = raw.toLowerCase().replace(/_/g, " ");
     if (/\bgroups?\b.*\b(one[- ]on[- ]one|1:1|one[- ]to[- ]one)\b|\b(one[- ]on[- ]one|1:1|one[- ]to[- ]one)\b/.test(b) && cfg.attendingCount === 2 && !cfg.directTie) out.add("format");
     if (/network/.test(b) && (cfg.category === "professional" || cfg.category === "growth")) out.add("category");
     if (/\b(romantic|romance|dating|set ?ups?)\b/.test(b) && cfg.category === "romance") out.add("category");
