@@ -129,7 +129,11 @@ const CHALLENGE_MARKERS =
 
 export function looksLikeCaptchaOrBlock(status: number, bodySnippet: string): boolean {
   if (status === 403 || status === 429 || status === 451) return true;
-  if (status === 503 && CHALLENGE_MARKERS.test(bodySnippet.slice(0, 4096))) return true;
+  // A JSON payload is provider content, not a challenge page: an event or job
+  // whose title mentions "captcha" or "access denied" must not trip the
+  // circuit breaker as if the provider had blocked us. Challenge pages are HTML.
+  const first = bodySnippet.trimStart().charAt(0);
+  if (first === "{" || first === "[") return false;
   return CHALLENGE_MARKERS.test(bodySnippet.slice(0, 4096));
 }
 
