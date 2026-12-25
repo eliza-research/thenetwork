@@ -78,7 +78,8 @@ const WORK_CHANNEL_TO_DB: Record<WorkIntroChannelValue, PersistedWorkIntroChanne
 };
 
 export function venueStatusToDb(status: VenueStatus): string {
-  return STATUS_TO_DB[status] ?? "active";
+  const key = String(status).trim().toLowerCase().replace(/[- ]+/g, "_") as VenueStatus;
+  return STATUS_TO_DB[key] ?? "active";
 }
 
 export function venueStatusFromDb(raw: unknown): VenueStatus {
