@@ -87,7 +87,11 @@ function readGigEvidence(records: Records, seat: HireSeat, candidate: MemberId, 
 /** Project review evidence from either the job seat snapshot or the manager's persisted rows. */
 export function readHireEvidence(records: Records, seat: HireSeat, candidate: MemberId, now: number, projected: boolean): HireEvidence {
   const absent = { verified: false, companyAllowed: false };
-  if (seat.manager === candidate) return absent;
+  if (!Number.isFinite(now)) return absent;
+  if (typeof seat.id !== "string" || !seat.id.trim()
+    || typeof seat.manager !== "string" || !seat.manager.trim()
+    || typeof candidate !== "string" || !candidate.trim()) return absent;
+  if (seat.manager === candidate || seat.id === candidate) return absent;
   if (isGigSeatId(seat.id)) return readGigEvidence(records, seat, candidate, now, projected);
   if (!isSeatId(seat.id)) return absent;
   const postingId = postingIdOf(seat.id), postingOwner = projected ? seat.id : seat.manager;
@@ -117,6 +121,9 @@ export function readHireEvidence(records: Records, seat: HireSeat, candidate: Me
   // A private boundary can block contact but is never itself part of the posting or reveal.
   const excluded = !!company && candidateFacts.some(fact => (matchable(fact) || (fact.kind === "boundary" && fact.scope === "agent_private"))
     && fact.tags.some(tag => stripCareerTag(tag, "exclude") === company));
+  const readable = (fact: Facet) => matchable(fact) || fact.scope === "agent_private";
+  const candidateClear = !candidateFacts.some(fact => readable(fact)
+    && (fact.tags.includes(SAFETY.scam) || fact.tags.includes(SAFETY.fakeCandidate)));
   const canonicalCandidateTags = candidateTags
     .map(tag => canonicalCareerTag(tag, searchFieldKeys))
     .filter((v): v is string => v !== undefined);
@@ -126,12 +133,19 @@ export function readHireEvidence(records: Records, seat: HireSeat, candidate: Me
       posting: digest([posting.id, posting.objective, posting.createdAt, company, ordered(approvedTerms), ordered(openings)]),
     } : {}),
     verified: !!company && employerTags.some(tag => isCareerTagExact(tag, "verified"))
-      && !employerFacts.some(fact => (matchable(fact) || fact.scope === "agent_private") && fact.tags.includes(SAFETY.scam)),
+      && !employerFacts.some(fact => readable(fact) && fact.tags.includes(SAFETY.scam))
+      && candidateClear,
     companyAllowed: !excluded,
   };
 }
 
+function nonBlankString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 export function hireSeatCurrent(seat: HireSeat, current: HireEvidence): boolean {
-  return hireEvidenceCurrent(!!current.search, !!seat.evidence?.search && seat.evidence.search === current.search,
-    !!seat.evidence?.posting && seat.evidence.posting === current.posting, current.verified, current.companyAllowed);
+  const hasCurrentSearch = nonBlankString(current.search);
+  const searchMatches = hasCurrentSearch && nonBlankString(seat.evidence?.search) && seat.evidence.search === current.search;
+  const postingMatches = nonBlankString(current.posting) && nonBlankString(seat.evidence?.posting) && seat.evidence.posting === current.posting;
+  return hireEvidenceCurrent(hasCurrentSearch, searchMatches, postingMatches, current.verified === true, current.companyAllowed === true);
 }
