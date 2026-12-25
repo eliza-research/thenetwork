@@ -43,7 +43,7 @@ function parseIpv4Octets(host: string): [number, number, number, number] | null 
   if (parts.length !== 4) return null;
   const nums: number[] = [];
   for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) return null;
     const n = Number(part);
     if (!Number.isInteger(n) || n < 0 || n > 255) return null;
     nums.push(n);
@@ -130,6 +130,7 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
   const v4 = parseIpv4Octets(stripped);
   if (v4) return isPrivateIpv4Octets(v4);
   if (/^(?:0x[0-9a-f]+|\d+)$/i.test(stripped)) return true;
+  if (/^[\d.]+$/.test(stripped)) return true;
 
   if (unbracketed.includes(":")) {
     const h = parseIpv6Hextets(unbracketed);
