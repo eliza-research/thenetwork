@@ -125,6 +125,19 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
+// A refused skill list refuses every skill in it, in both spellings: "no bartending or
+// tutoring" and "bartending or tutoring not needed" save neither skill, while a stated
+// skill after a refused one ("no bartending, tutoring wanted") is still saved.
+const GIG_SKILL_WORD = String.raw`(?:react|typescript|python|figma|shopify|photo(?:graph(?:er|y))?s?|video(?:graph(?:er|y))?s?|bartend(?:er|ing)?s?|tutor(?:ing)?s?|copywrit(?:er|ing)s?|design(?:er)?s?)`;
+const GIG_REFUSED_SKILL_BEFORE = new RegExp(
+  String.raw`\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))?(?: ${GIG_SKILL_WORD}(?:,? (?:or|nor|and) ${GIG_SKILL_WORD})*,? (?:or|nor|and) (?:(?:a|an|any) )?| )$`,
+  "i",
+);
+const GIG_REFUSED_SKILL_AFTER = new RegExp(
+  String.raw`^(?: (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b|(?:, (?:(?:or|nor|and) )?| (?:or|nor|and) )(?:(?:a|an|any) )?${GIG_SKILL_WORD}(?:(?:, (?:(?:or|nor|and) )?| (?:or|nor|and) )(?:(?:a|an|any) )?${GIG_SKILL_WORD})* (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b)`,
+  "i",
+);
+
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
 const COUNTED_GIG_ROLE = String.raw`(?:freelance\s+)?(?:${GIG_ROLE_HINTS.map(([, roles]) => roles.source).join("|")})`;
 const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:(?:i|we)\\s+(?:am\\s+|are\\s+)?|(?:i'm|we're)\\s+)?(?:need|looking\\s+for|seeking)\\s+(?:an?\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|waiter|waitress|tutor|designer|developer|handyman|dj|event\\s+staff|assistant|writer|copywriter)|\\d+\\s+${COUNTED_GIG_ROLE})\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
@@ -411,8 +424,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     for (const hit of roleText.matchAll(new RegExp(rx.source, "gi"))) {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      if (/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))? $/i.test(before)) continue;
-      if (/^ (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b/i.test(after)) continue;
+      if (GIG_REFUSED_SKILL_BEFORE.test(before)) continue;
+      if (GIG_REFUSED_SKILL_AFTER.test(after)) continue;
       skills.push(sk);
       break;
     }
@@ -434,7 +447,7 @@ function gigWorkTiming(text: string, timing: RegExp): boolean {
         (/\bexperience with $/i.test(before) || /^ (?:\w+ ){0,2}experience\b/i.test(after) ||
           (/\bworked $/i.test(before) && /^ (?:events?|gigs?|jobs?|shifts?) before\b/i.test(after)))) continue;
     if (/(?:\b(?:not|never|no|without|isn['’]?t|aren['’]?t|pay(?:s|ing|ment| ?day|check|roll)?|paid|payout|deposit|reply|respond|confirm|call|email|text|rsvp|apply|message(?:\s+(?:me|us))?|let\s+(?:me|us)\s+know|get\s+back\s+to\s+(?:me|us))(?:\s+(?:due|needed|required|is|will be|you|me|us|need for|to be|to|back)){0,3}|\b(?:don['’]?t|do not|doesn['’]?t|does not)\s+need(?:\s+(?:it|this|that))?)\s*$/i.test(before)) continue;
-    if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment| ?day|check|roll)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn't) (?:necessary|needed|required))\b/i.test(after)) continue;
+    if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment| ?day|check|roll)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn'?t) (?:necessary|needed|required))\b/i.test(after)) continue;
     return true;
   }
   return false;
