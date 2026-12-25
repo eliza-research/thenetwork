@@ -10,4 +10,15 @@ describe("bare yes/no idioms", () => {
     expect(bareYesNoAnswer("no thanks")).toBe("no");
     expect(bareYesNoAnswer("maybe tomorrow")).toBeUndefined();
   });
+
+  it("reads a yes or no carrying its emoji, and a lone emoji, as the answer", () => {
+    expect(bareYesNoAnswer("yes 👍")).toBe("yes");
+    expect(bareYesNoAnswer("yes please 🙌")).toBe("yes");
+    expect(bareYesNoAnswer("👍")).toBe("yes");
+    expect(bareYesNoAnswer("no 👎")).toBe("no");
+    expect(bareYesNoAnswer("👎")).toBe("no");
+    expect(bareYesNoAnswer("yes 👎")).toBeUndefined();
+    expect(bareYesNoAnswer("no 👍")).toBeUndefined();
+    expect(bareYesNoAnswer("maybe 👍")).toBeUndefined();
+  });
 });

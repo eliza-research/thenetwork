@@ -1670,13 +1670,27 @@ const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "pleas
 
 /** A whole reply that is only a yes or a no ("Yes", "Not really", "Yes please"): an answer to a yes-or-no question, not an acknowledgement. */
 export function bareYesNoAnswer(body: string): "yes" | "no" | undefined {
-  const t = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
-  if (t === "of course" || t === "count me in" || t === "i would" || t === "sure thing") return "yes";
-  if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
-  const words = t.replace(/,/g, " ").split(/\s+/).filter(Boolean);
-  if (!words.length || words.length > 3) return undefined;
-  if (words.some(w => BARE_NO_CORE.has(w)) && words.every(w => BARE_NO_WORDS.has(w))) return "no";
-  if (words.some(w => BARE_YES_CORE.has(w)) && words.every(w => BARE_YES_WORDS.has(w))) return "yes";
+  const raw = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'");
+  // The emoji the consent reader already counts as a yes or a no (AFFIRM_RX / REFUSAL_RX):
+  // "yes 👍" is the same answer as "yes", and a lone "👍" answers the question too.
+  // An emoji that contradicts the word ("yes 👎") is neither answer.
+  const yesEmoji = /💯|👍|🙌|✅|👌|🤝/u.test(raw);
+  const noEmoji = /👎|🙅|❌/u.test(raw);
+  if (yesEmoji && noEmoji) return undefined;
+  const t = raw.replace(/💯|👍|🙌|✅|👌|🤝|👎|🙅|❌|[\u{1F3FB}-\u{1F3FF}\uFE0F\u200D♀♂]/gu, " ")
+    .replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "").trim();
+  const word = ((): "yes" | "no" | undefined => {
+    if (t === "of course" || t === "count me in" || t === "i would" || t === "sure thing") return "yes";
+    if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
+    const words = t.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+    if (!words.length || words.length > 3) return undefined;
+    if (words.some(w => BARE_NO_CORE.has(w)) && words.every(w => BARE_NO_WORDS.has(w))) return "no";
+    if (words.some(w => BARE_YES_CORE.has(w)) && words.every(w => BARE_YES_WORDS.has(w))) return "yes";
+    return undefined;
+  })();
+  if (word) return (word === "yes" && noEmoji) || (word === "no" && yesEmoji) ? undefined : word;
+  if (!t && yesEmoji) return "yes";
+  if (!t && noEmoji) return "no";
   return undefined;
 }
 
