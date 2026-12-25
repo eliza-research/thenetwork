@@ -421,6 +421,32 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(res.candidates.map(c => c.priceCents)).toEqual([undefined, undefined, 150_000]);
   });
 
+  test("Upwork mixed/non-string currency bounds and text fallback", async () => {
+    const provider = new UpworkGigProvider();
+    const node = (id: string, extra: Record<string, unknown>) => ({
+      node: { id, ciphertext: `~${id}`, title: `Gig ${id}`, description: "Build things.", skills: [{ name: "TypeScript" }], ...extra },
+    });
+    const res = await provider.fetchCandidates(makeQuery({ publicTags: ["typescript"], limit: 10 }), {
+      clock: fixedClock,
+      env: { PLATFORM_ENV: "production", UPWORK_API_TOKEN: "upw_oauth_tok" },
+      userAgent: "TheNetworkTest/1.0",
+      timeoutMs: 5_000,
+      maxResponseBytes: 256 * 1024,
+      allowLiveNetwork: true,
+      fetchImpl: async () => new Response(JSON.stringify({
+        data: { marketplaceJobPostings: { edges: [
+          node("m1", { hourlyBudgetMin: { rawValue: "60", currency: "EUR" }, hourlyBudgetMax: { rawValue: "80", currency: "USD" } }),
+          node("m2", { hourlyBudgetMin: { rawValue: "60", currency: "USD" }, hourlyBudgetMax: { rawValue: "80", currency: "EUR" } }),
+          node("m3", { amount: { rawValue: "1500", currency: 123 } }),
+          node("m4", { amount: { rawValue: "1500", currency: "EUR" }, description: "Fixed budget $2,000 for the project." }),
+          node("m5", { amount: { rawValue: "1500", currency: "USD" } }),
+        ] } },
+      }), { status: 200 }),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.priceCents)).toEqual([8_000, 6_000, undefined, 200_000, 150_000]);
+  });
+
   test("RentAHuman uses RENTAHUMAN_API_KEY + X-API-Key + /api/bounties; Upwork supports POST /graphql; YC converts annual salaryMaxCents; HN does 2-step story_ lookup", async () => {
     // 1. RentAHuman REST /api/bounties + X-API-Key from RENTAHUMAN_API_KEY
     const rah = new RentAHumanBountiesProvider();
