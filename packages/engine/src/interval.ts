@@ -23,7 +23,17 @@ export function intersect(a: Interval[], b: Interval[]): Interval[] {
     const s = Math.max(s1, s2), e = Math.min(e1, e2);
     if (e > s) out.push([s, e]);
   }
-  return union(out);
+  // Merge here instead of via union(): union drops non-finite intervals, so an
+  // unbounded intersection ([0, Infinity] x [5, Infinity] = [5, Infinity])
+  // vanished even though a one-sided unbounded intersection already worked.
+  // Every entry above has e > s and no NaN endpoint, so only merging remains.
+  out.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0));
+  const merged: Interval[] = [];
+  for (const iv of out) {
+    const last = merged[merged.length - 1];
+    if (last && iv[0] <= last[1]) last[1] = Math.max(last[1], iv[1]); else merged.push([iv[0], iv[1]]);
+  }
+  return merged;
 }
 export function subtract(a: Interval[], [s, e]: Interval): Interval[] {
   const base = a.filter(validInterval);
