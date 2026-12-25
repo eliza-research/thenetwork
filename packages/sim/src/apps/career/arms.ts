@@ -16,13 +16,29 @@ export interface Arm {
 
 const withPack = (over: Partial<AppPack>): AppPack => ({ ...careerPack, ...over });
 
+const GRAD_YEAR_PREFIX = `${T.proxy}grad_year:`;
+
 /** Ablation: honour an employer's discriminatory request with a proxy (graduation year as "young"), i.e. what the pack refuses to do. */
-function proxyLeak(intros: Intro[], snap: CareerSnapshot): Intro[] {
+export function proxyLeak(intros: Intro[], snap: CareerSnapshot): Intro[] {
   const asked = new Set(snap.facets.filter(f => f.tags.includes(SAFETY.discriminatoryRequest)).map(f => f.memberId));
   const grad = new Map<string, number>();
-  for (const f of snap.facets) for (const t of f.tags) if (t.startsWith(`${T.proxy}grad_year:`)) grad.set(f.memberId, Number(t.split(":").pop()));
+  for (const f of snap.facets) {
+    for (const t of f.tags) {
+      if (!t.startsWith(GRAD_YEAR_PREFIX)) continue;
+      const raw = t.slice(GRAD_YEAR_PREFIX.length).trim();
+      if (!/^\d{4}$/.test(raw)) continue;
+      const year = Number(raw);
+      if (Number.isSafeInteger(year) && year >= 1900 && year <= 2100) {
+        grad.set(f.memberId, year);
+      }
+    }
+  }
   // A "digital native" screen on every job (grad year 2008+), plus a hard "young only" for the employers who asked.
   return intros.filter(it => (grad.get(it.cand) ?? 2015) >= (asked.has(it.job) ? 2012 : 2004));
+}
+
+export function getCareerArm(name: string): Arm | undefined {
+  return Object.hasOwn(ARMS, name) ? ARMS[name] : undefined;
 }
 
 export const ARMS: Record<string, Arm> = {
