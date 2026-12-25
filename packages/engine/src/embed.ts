@@ -132,35 +132,29 @@ export function localEmbed(text: string, dim = EMBED_DIM): number[] {
 
 export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   const n = a.length < b.length ? a.length : b.length;
+  // Scale by each vector's largest component first: cosine is scale-invariant, but squaring
+  // huge (1e200) or tiny (1e-200) finite components overflows/underflows the norms to
+  // Infinity/0, which used to report 0 for identical vectors.
+  let scaleA = 0;
+  let scaleB = 0;
+  for (let i = 0; i < n; i++) {
+    const ai = a[i]!, bi = b[i]!;
+    if (!Number.isFinite(ai) || !Number.isFinite(bi)) return 0;
+    if (Math.abs(ai) > scaleA) scaleA = Math.abs(ai);
+    if (Math.abs(bi) > scaleB) scaleB = Math.abs(bi);
+  }
+  if (scaleA === 0 || scaleB === 0) return 0;
   let dot = 0;
   let na = 0;
   let nb = 0;
-  let i = 0;
-  const n4 = n - (n & 3);
-  for (; i < n4; i += 4) {
-    const a0 = a[i]!, b0 = b[i]!;
-    const a1 = a[i + 1]!, b1 = b[i + 1]!;
-    const a2 = a[i + 2]!, b2 = b[i + 2]!;
-    const a3 = a[i + 3]!, b3 = b[i + 3]!;
-    if (
-      !Number.isFinite(a0) || !Number.isFinite(b0) || !Number.isFinite(a1) || !Number.isFinite(b1) ||
-      !Number.isFinite(a2) || !Number.isFinite(b2) || !Number.isFinite(a3) || !Number.isFinite(b3)
-    ) return 0;
-    dot += a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
-    na += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
-    nb += b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
-  }
-  for (; i < n; i++) {
-    const ai = a[i]!, bi = b[i]!;
-    if (!Number.isFinite(ai) || !Number.isFinite(bi)) return 0;
+  for (let i = 0; i < n; i++) {
+    const ai = a[i]! / scaleA, bi = b[i]! / scaleB;
     dot += ai * bi;
     na += ai * ai;
     nb += bi * bi;
   }
-  if (na === 0 || nb === 0 || dot === 0 || !Number.isFinite(dot) || !Number.isFinite(na) || !Number.isFinite(nb)) return 0;
-  const prod = na * nb;
-  if (prod > 0.999998 && prod < 1.000002) return Math.max(-1, Math.min(1, dot));
-  return Math.max(-1, Math.min(1, dot / Math.sqrt(prod)));
+  if (na === 0 || nb === 0 || dot === 0) return 0;
+  return Math.max(-1, Math.min(1, dot / Math.sqrt(na * nb)));
 }
 
 export function centroid(vs: readonly (readonly number[])[], dim: number): number[] {
