@@ -286,28 +286,66 @@ export function validatePack(p: AppPack): AppPack {
   const errs: string[] = [];
   // Infinity satisfied `>= 18` and a fractional floor is not an age; both are config errors
   // a validator exists to catch, not silently unmatchable/oddly-gated packs.
-  if (!Number.isSafeInteger(p.eligibility.minMatchAge) || p.eligibility.minMatchAge < 18) {
+  const minMatchAgeValid = Number.isSafeInteger(p.eligibility.minMatchAge) && p.eligibility.minMatchAge >= 18;
+  if (!minMatchAgeValid) {
     errs.push(`minMatchAge ${p.eligibility.minMatchAge} < 18 (core invariant)`);
   }
+  const seenTierLabels = new Set<string>();
+  const validTiers: { minAge: number; maxAge: number; label: string }[] = [];
   for (const t of p.eligibility.accountTiers) {
+    if (typeof t.label !== "string" || t.label.trim().length === 0) {
+      errs.push("blank account tier label");
+    } else if (seenTierLabels.has(t.label)) {
+      errs.push(`duplicate account tier ${t.label}`);
+    } else {
+      seenTierLabels.add(t.label);
+    }
     if ((t as { matchable: boolean }).matchable !== false) errs.push(`account tier ${t.label} must not be matchable`);
     // NaN bounds made the straddle check false, and an inverted tier (17..13) passed too.
     if (!Number.isSafeInteger(t.minAge) || !Number.isSafeInteger(t.maxAge) || t.minAge < 0 || t.minAge > t.maxAge) {
       errs.push(`account tier ${t.label} has invalid age bounds ${t.minAge}..${t.maxAge}`);
-    } else if (t.maxAge >= 18 && t.minAge < 18) errs.push(`account tier ${t.label} straddles 18`);
+    } else {
+      if (t.maxAge >= 18 && t.minAge < 18) errs.push(`account tier ${t.label} straddles 18`);
+      else if (minMatchAgeValid && t.maxAge >= p.eligibility.minMatchAge) {
+        errs.push(`account tier ${t.label} maxAge ${t.maxAge} must be below minMatchAge ${p.eligibility.minMatchAge}`);
+      }
+      for (const prev of validTiers) {
+        if (t.minAge <= prev.maxAge && prev.minAge <= t.maxAge) {
+          errs.push(`account tier ${t.label} overlaps ${prev.label}`);
+        }
+      }
+      validTiers.push({ minAge: t.minAge, maxAge: t.maxAge, label: t.label });
+    }
   }
   const packApp = isLoveDomain(p.id) ? "love" : isCareerDomain(p.id) ? "career" : isFriendshipDomain(p.id) ? "friendship" : p.id;
+  const laneById = new Map<string, LaneDef>();
   for (const l of p.ontology.lanes) {
     const minors: unknown = l.minors;
     if (minors !== "never" && !(minors === "teenFriendship" && teenFriendCategory(packApp, l.id))) errs.push(`lane ${l.id} cannot admit minors`);
+    if (typeof l.id === "string" && l.id.trim().length > 0 && !laneById.has(l.id)) laneById.set(l.id, l);
   }
-  const dup = (xs: string[], what: string) => { const s = new Set<string>(); for (const x of xs) { if (s.has(x)) errs.push(`duplicate ${what} ${x}`); s.add(x); } };
-  dup(p.generators.map(g => g.name), "generator");
-  dup(p.eligibility.memberRules.map(r => r.id), "member rule");
-  dup(p.eligibility.pairRules.map(r => r.id), "pair rule");
-  dup([...p.eligibility.candidatePreRules, ...p.eligibility.candidatePostRules].map(r => r.id), "candidate rule");
-  dup(p.ontology.lanes.map(l => l.id), "lane");
-  dup(p.ontology.objectives.map(o => o.id), "objective");
+  const checkIds = (xs: string[], what: string) => {
+    const s = new Set<string>();
+    for (const x of xs) {
+      if (typeof x !== "string" || x.trim().length === 0) {
+        errs.push(`blank ${what} id`);
+        continue;
+      }
+      if (s.has(x)) errs.push(`duplicate ${what} ${x}`);
+      s.add(x);
+    }
+  };
+  checkIds(p.generators.map(g => g.name), "generator");
+  checkIds(p.eligibility.memberRules.map(r => r.id), "member rule");
+  checkIds(p.eligibility.pairRules.map(r => r.id), "pair rule");
+  checkIds([...p.eligibility.candidatePreRules, ...p.eligibility.candidatePostRules].map(r => r.id), "candidate rule");
+  checkIds(p.ontology.lanes.map(l => l.id), "lane");
+  checkIds(p.ontology.objectives.map(o => o.id), "objective");
+  if (p.plans !== undefined) {
+    const planLane = laneById.get(p.plans.lane);
+    if (!planLane) errs.push(`plans.lane ${p.plans.lane} is not declared in ontology.lanes`);
+    else if (planLane.neverInPlans) errs.push(`plans.lane ${p.plans.lane} is marked neverInPlans`);
+  }
   if (errs.length) throw new Error(`invalid pack ${p.id}: ${errs.join("; ")}`);
   return p;
 }
