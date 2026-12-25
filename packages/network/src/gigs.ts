@@ -413,6 +413,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
       const after = roleText.slice(hit.index + hit[0].length);
       if (/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))? $/i.test(before)) continue;
       if (/^ (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b/i.test(after)) continue;
+      // "react-free" / "no-react" names the skill to exclude it, not to require it.
+      if (/^-free\b/i.test(after) || /\b(?:no|non)-$/i.test(before)) continue;
       skills.push(sk);
       break;
     }
