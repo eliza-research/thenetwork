@@ -57,6 +57,7 @@ function isPrivateIpv4Octets([a, b, c]: readonly [number, number, number, number
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 88 && c === 99) return true;
   if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
   if (a === 198 && (b === 18 || b === 19)) return true;
   if (a === 198 && b === 51 && c === 100) return true;
@@ -149,6 +150,11 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     if ((h0 === 0x2001 && (h1 === 0 || h1 === 0x0db8)) || h0 === 0x2002) return true;
     // 2001:2::/48 (benchmarking, RFC 5180), 3fff::/20 (documentation, RFC 9637)
     if (h0 === 0x2001 && h1 === 0x0002 && h2 === 0) return true;
+    // Identifier-only blocks, never an HTTPS endpoint: 2001:5::/32 (LISP EID space, RFC 7954),
+    // 2001:10::/28 (deprecated ORCHID), 2001:20::/28 (ORCHIDv2) and 2001:30::/28 (Drone Remote
+    // ID entity tags). The anycast blocks beside them (2001:3::/32 AMT, 2001:4:112::/48 AS112)
+    // stay allowed: IANA marks them globally reachable.
+    if (h0 === 0x2001 && (h1 === 0x0005 || (h1 >= 0x0010 && h1 <= 0x003f))) return true;
     if (h0 === 0x3fff && (h1 & 0xf000) === 0) return true;
     // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
     if ((h0 & 0xfe00) === 0xfc00 || (h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0 || (h0 & 0xff00) === 0xff00) return true;
