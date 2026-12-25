@@ -500,7 +500,7 @@ export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {
 }
 
 export function isSpanishText(text: string): boolean {
-  const t = text.trim();
+  const t = text.normalize("NFC").trim();
   if (!t) return false;
   return /[¡¿]|\b(?:hola|me\s+llamo|tengo\s+\d+\s+a(?:ñ|n)os|a(?:ñ|n)os|quiero|hacer\s+amigos|soy\s+de|mi\s+nombre|mi\s+edad|menor\s+de\s+edad|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|por\s+favor|cumplea(?:ñ|n)os|nac[ií])\b/i.test(t);
 }
