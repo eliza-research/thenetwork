@@ -7,7 +7,7 @@ import {
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { Accounts } from "@thenetwork/platform/accounts";
 import type { AppInfo } from "@thenetwork/platform/apps";
-import { keyedHash, safeEqual } from "@thenetwork/platform/phone";
+import { keyedHash, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
 import { storedInviteNoticePartyCurrent, type GatheringRepeatSource, type NetworkState } from "../src/network.ts";
 import type { MemberCommandOwner } from "./member-command.ts";
 import { currentGatheringMember, gatheringRsvpKey, gatheringRsvpReference, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
@@ -16,10 +16,11 @@ export type GatheringFollowupCommand = GatheringRsvpKey & (
   { kind: "attendance"; yes: boolean } | { kind: "reference" } | { kind: "preference"; reference: string; yes: boolean }
 );
 export function gatheringFollowupRequested(text: string): boolean {
-  return /^\s*gathering\s+(?:attended|reference|follow-up)\b/i.test(text);
+  return typeof text === "string" && !/[\r\n\0]/.test(text) && /^\s*gathering\s+(?:attended|reference|follow-up)\b/i.test(text);
 }
 
 export function gatheringFollowupCommand(text: string): GatheringFollowupCommand | undefined {
+  if (typeof text !== "string" || /[\r\n\0]/.test(text)) return;
   const [name, action, reference, revision, decision, peerDecision, extra] = text.trim().toLowerCase().replace(/[.!]$/, "").split(/\s+/, 7);
   if (name !== "gathering" || !reference || !revision || extra !== undefined) return;
   const key = gatheringRsvpKey(reference, revision);
@@ -43,7 +44,10 @@ const ATTENDANCE_RECEIPTS = { yes: "I recorded that you attended the gathering."
 
 async function followupContext(tx: SQL, app: AppInfo, key: GatheringRsvpKey, reference: boolean, receivedAt: number, now: number,
   write: boolean, state?: NetworkState): Promise<FollowupContext | undefined> {
-  if (!isAppId(app.id) || gatheringRsvpKey(key.id, String(key.revision))?.id !== key.id) return;
+  if (!app || !isAppId(app.id) || !key || typeof key.id !== "string" || !Number.isSafeInteger(key.revision)
+    || !Number.isSafeInteger(receivedAt) || !Number.isSafeInteger(now)) return;
+  const parsedKey = gatheringRsvpKey(key.id, String(key.revision));
+  if (!parsedKey || parsedKey.id !== key.id || parsedKey.revision !== key.revision) return;
   const [event] = await tx<{ city: string; revision: number; status: string; starts_at: Date; ends_at: Date }[]>`select city,revision,status,starts_at,ends_at
     from network.monthly_gatherings where app_id=${app.id} and id=${key.id} ${write ? tx`for update` : tx``}`;
   if (!event || !gatheringFollowupOpen(event.status === "approved", event.revision === key.revision, reference,
@@ -123,8 +127,10 @@ async function attendanceReply(tx: SQL, ctx: FollowupContext, memberId: string, 
 }
 
 async function unblockedPair(tx: SQL, ctx: FollowupContext, first: string, second: string): Promise<boolean> {
-  const pair = first < second ? `${first}|${second}` : `${second}|${first}`;
-  if (ctx.state.blocks.includes(pair) || ctx.state.avoid.includes(pair)) return false;
+  const forward = `${first}|${second}`, reverse = `${second}|${first}`;
+  const blocks = Array.isArray(ctx.state.blocks) ? ctx.state.blocks : [];
+  const avoid = Array.isArray(ctx.state.avoid) ? ctx.state.avoid : [];
+  if (blocks.includes(forward) || blocks.includes(reverse) || avoid.includes(forward) || avoid.includes(reverse)) return false;
   const [blocked] = await tx`select 1 from network.edges e where e.app_id=${ctx.app.id} and e.type in ('blocked','avoid')
       and ((e.from_id=${first} and e.to_id=${second}) or (e.from_id=${second} and e.to_id=${first}))
     union all select 1 from platform.person_blocks b join network.members f on f.app_id=${ctx.app.id} and f.id=${first}
@@ -180,8 +186,17 @@ async function savePreference(tx: SQL, accounts: FollowupAccounts, ctx: Followup
 
 async function followupReply(tx: SQL, accounts: FollowupAccounts, owner: MemberCommandOwner, command: GatheringFollowupCommand,
   turn: SignedResponse, now: number, hashKey: string, write: boolean): Promise<string | undefined> {
+  if (!owner || typeof owner.memberId !== "string" || !owner.memberId.trim()
+    || !turn || typeof turn.id !== "string" || !turn.id.trim()
+    || !Number.isSafeInteger(turn.at) || !Number.isSafeInteger(now)
+    || typeof hashKey !== "string" || !hashKey.trim() || !command) return;
+  const exactPhone = normalizePhone(owner.e164);
+  if (!exactPhone) return;
+  if (command.kind === "attendance" && typeof command.yes !== "boolean") return;
+  if (command.kind === "preference" && (typeof command.yes !== "boolean" || typeof command.reference !== "string" || !/^[a-p]{32}$/.test(command.reference))) return;
+  if (command.kind !== "attendance" && command.kind !== "reference" && command.kind !== "preference") return;
   const ctx = await followupContext(tx, owner.app, command, command.kind === "reference", turn.at, now, write);
-  if (!ctx || !await admittedMember(tx, accounts, ctx, owner.memberId, owner.e164)) return;
+  if (!ctx || !await admittedMember(tx, accounts, ctx, owner.memberId, exactPhone)) return;
   if (command.kind === "attendance") return attendanceReply(tx, ctx, owner.memberId, command.yes, turn, write);
   if (command.kind === "reference") {
     const group = await approvedGroup(tx, ctx, owner.memberId);
@@ -223,6 +238,21 @@ export async function gatheringRepeatSourcesForEvent(tx: SQL, accounts: Followup
   const ctx = await followupContext(tx, app, key, false, now, now, false, o.state);
   if (!ctx) return [];
   const expected = o.expected;
+  if (expected) {
+    if (expected.gatheringId !== key.id || expected.revision !== key.revision
+      || typeof expected.groupReviewId !== "string" || !expected.groupReviewId.trim()
+      || !Array.isArray(expected.members) || expected.members.length !== 2
+      || typeof expected.members[0] !== "string" || typeof expected.members[1] !== "string"
+      || !(expected.members[0] < expected.members[1])
+      || typeof expected.consentVersion !== "string" || !/^[0-9a-f]{64}$/.test(expected.consentVersion)) return [];
+  }
+  let recipient: GatheringFollowupRecipient | undefined;
+  if (o.recipient !== undefined) {
+    if (!o.recipient || typeof o.recipient.memberId !== "string" || !o.recipient.memberId.trim()) return [];
+    const recipientPhone = normalizePhone(o.recipient.e164);
+    if (!recipientPhone) return [];
+    recipient = { memberId: o.recipient.memberId, e164: recipientPhone };
+  }
   const choices = await tx<MutualChoice[]>`select one.member_id,one.peer_id,one.group_review_id,
       one.own_attendance_response as one_own,one.peer_attendance_response as one_peer,
       two.own_attendance_response as two_own,two.peer_attendance_response as two_peer,
@@ -233,12 +263,13 @@ export async function gatheringRepeatSourcesForEvent(tx: SQL, accounts: Followup
     where one.app_id=${app.id} and one.gathering_id=${key.id} and one.revision=${key.revision}
       and one.member_id collate "C" < one.peer_id collate "C" and one.wanted
       ${expected ? tx`and one.member_id=${expected.members[0]} and one.peer_id=${expected.members[1]} and one.group_review_id=${expected.groupReviewId}` : tx``}
+      ${recipient ? tx`and (one.member_id=${recipient.memberId} or one.peer_id=${recipient.memberId})` : tx``}
     order by one.member_id collate "C",one.peer_id collate "C"`;
   const result: GatheringRepeatSource[] = [];
   for (const choice of choices) {
     const group = await approvedGroup(tx, ctx, choice.member_id);
     if (!group || group.review_id !== choice.group_review_id) continue;
-    const pair = await currentPair(tx, accounts, ctx, group, choice.member_id, choice.peer_id, false, o.recipient);
+    const pair = await currentPair(tx, accounts, ctx, group, choice.member_id, choice.peer_id, false, recipient);
     if (!pair) continue;
     const exactAttendance = choice.one_own === pair.own.response_id && choice.two_peer === pair.own.response_id &&
       choice.one_peer === pair.peer.response_id && choice.two_own === pair.peer.response_id;
@@ -250,6 +281,7 @@ export async function gatheringRepeatSourcesForEvent(tx: SQL, accounts: Followup
     const members: [string, string] = [choice.member_id, choice.peer_id];
     const consentVersion = createHash("sha256").update(JSON.stringify(["gathering-repeat", publicAppId(app.id), key.id, key.revision, group.review_id, members,
       [pair.own.response_id, ownAt], [pair.peer.response_id, peerAt], [choice.one_id, firstChoiceAt], [choice.two_id, secondChoiceAt]])).digest("hex");
+    if (expected && !safeEqual(consentVersion, expected.consentVersion)) continue;
     result.push({ gatheringId: key.id, revision: key.revision, groupReviewId: group.review_id, members, consentVersion });
   }
   return result;
