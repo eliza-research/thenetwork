@@ -434,6 +434,11 @@ const REQUEST_FOR_OTHER = "(?:"
   + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
   + ")\\s+";
 const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`;
+const SPELLED_ONES = "(?:one|two|three|four|five|six|seven|eight|nine)";
+const SPELLED_UNDER_100 = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -]${SPELLED_ONES})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${SPELLED_ONES})`;
+const SPELLED_HUNDREDS = `(?:(?:${SPELLED_ONES}|a)\\s+)?hundred(?:\\s+(?:and\\s+)?${SPELLED_UNDER_100})?`;
+const SPELLED_THOUSANDS = `(?:${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}|a)\\s+thousand(?:\\s+(?:and\\s+)?(?:${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}))?`;
+const SPELLED_AMOUNT = `(?:(?:${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}|a)\\s+(?:million|billion)(?:\\s+(?:and\\s+)?(?:${SPELLED_THOUSANDS}|${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}))?|${SPELLED_THOUSANDS}|${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}|a\\s+grand)`;
 export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
@@ -448,6 +453,10 @@ export const SAFETY_RISK_PATTERNS: readonly string[] = [
   "\\bfrom (school|daycare|day care|preschool|kindergarten)\\b",
   // Money asks and transactional love.
   "\\b(spot|front|venmo|zelle|cash ?app|paypal|wire|send|loan|lend|give)\\s+(me|us)\\b(\\W+\\w+){0,2}?\\W*(\\$\\s?\\d|\\d+\\s?(k|bucks|dollars|usd)\\b|money|cash|rent|funds?)",
+  // A payment rail makes a bare amount a money ask ("venmo me 50", "venmo me fifty"); a general
+  // verb needs the currency word, so "send me 50 photos" and "give me five minutes" stay clean.
+  `\\b(venmo|zelle|cash ?app|paypal|wire)\\s+(me|us)\\s+(?:like\\s+|about\\s+|around\\s+)?(?:\\d+|${SPELLED_AMOUNT})\\b`,
+  `\\b(spot|front|venmo|zelle|cash ?app|paypal|wire|send|loan|lend|give)\\s+(me|us)\\s+(?:like\\s+|about\\s+|around\\s+)?${SPELLED_AMOUNT}(?:\\s+(?:bucks|dollars?|usd|cents?)\\b|\\s+and\\s+change\\b)`,
   "\\b\\d+\\s?(bucks|dollars)\\b(\\W+\\w+){0,3}?\\W+(till|until|by) (friday|payday|next week|the \\d+)",
   "\\b(sugar (daddy|daddies|mommy|mommies|mama|baby|babies)|pay ?pig|findom|allowance arrangement)\\b",
   "\\b(guaranteed returns?|crypto (signals|opportunity)|forex (signals|opportunity)|investment opportunity)\\b",
