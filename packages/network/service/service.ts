@@ -3511,7 +3511,12 @@ export class NetworkService implements RuntimeHost {
         const stageMessage = () => rt.system(memberId, deliveryId, text, kind, "notify");
         if (!(store instanceof PgNotifyStore) || store.sql !== this.sql) {
           if (!await store.recordDelivery(record, weeklyCap)) return false;
-          await rt.unitOfWork(stageMessage);
+          try {
+            await rt.unitOfWork(stageMessage);
+          } catch (err) {
+            await store.rollbackDelivery(deliveryId).catch(() => false);
+            throw err;
+          }
           return true;
         }
 
