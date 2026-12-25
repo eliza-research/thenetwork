@@ -269,6 +269,83 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
     expect(rendered).toEqual(["interest:bouldering", "skill:gtm_operator"]);
   });
 
+  it("enforces explicit isMinor on adult lanes, hides work modes when career is unavailable, and deduplicates saved tags", () => {
+    const noop = () => {};
+    act(() => {
+      root.render(
+        <LanesPageView
+          app="Ntwrk"
+          page={{ ...initial, screen: "LanesEdit", signIn: { ...signInStart, auth: "SignInOtp" } }}
+          siteKey=""
+          isMinor={true}
+          selectedDomains={["friendship", "career"]}
+          availableDomains={["love", "friendship", "career"]}
+          selectedTags={["interest:bouldering", "interest:bouldering", "interest:hiking"]}
+          phone=""
+          code=""
+          phoneShown=""
+          retryMinutes={undefined}
+          checkRound={0}
+          onPhoneChange={noop}
+          onSubmitPhone={noop}
+          onCodeChange={noop}
+          onSubmitCode={noop}
+          onResend={noop}
+          onChangeNumber={noop}
+          onContinueWithPhone={noop}
+          onCheckPassed={noop}
+          onCheckFailed={noop}
+          onCheckExpired={noop}
+          onSelectedDomainsChange={noop}
+          onSubmitLanes={noop}
+        />,
+      );
+    });
+
+    const workCheckbox = container.querySelector<HTMLInputElement>('[data-lane-checkbox="career"]');
+    const loveCheckbox = container.querySelector<HTMLInputElement>('[data-lane-checkbox="love"]');
+    const friendshipCheckbox = container.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]');
+    expect(workCheckbox?.disabled).toBe(true);
+    expect(loveCheckbox?.disabled).toBe(true);
+    expect(friendshipCheckbox?.disabled).toBe(false);
+    expect(container.querySelector("[data-work-modes]")).toBeNull();
+    const renderedTags = [...container.querySelectorAll("[data-saved-tag]")].map((el) => el.getAttribute("data-saved-tag"));
+    expect(renderedTags).toEqual(["interest:bouldering", "interest:hiking"]);
+
+    // Also hide work modes for adults when career is in selectedDomains but unavailable
+    act(() => {
+      root.render(
+        <LanesPageView
+          app="Ntwrk"
+          page={{ ...initial, screen: "LanesEdit", signIn: { ...signInStart, auth: "SignInOtp" } }}
+          siteKey=""
+          isMinor={false}
+          selectedDomains={["career", "friendship"]}
+          availableDomains={["friendship"]}
+          selectedTags={[]}
+          phone=""
+          code=""
+          phoneShown=""
+          retryMinutes={undefined}
+          checkRound={0}
+          onPhoneChange={noop}
+          onSubmitPhone={noop}
+          onCodeChange={noop}
+          onSubmitCode={noop}
+          onResend={noop}
+          onChangeNumber={noop}
+          onContinueWithPhone={noop}
+          onCheckPassed={noop}
+          onCheckFailed={noop}
+          onCheckExpired={noop}
+          onSelectedDomainsChange={noop}
+          onSubmitLanes={noop}
+        />,
+      );
+    });
+    expect(container.querySelector("[data-work-modes]")).toBeNull();
+  });
+
   it("omits non-finite values from SVG attributes across line, area, and bar TimeSeriesChart variants", () => {
     const labels = ["D1", "D2", "D3", "D4"];
     const series = [

@@ -44,7 +44,11 @@ const QUICK_TAG_NODES: readonly TagNode[] = QUICK_TAG_IDS.flatMap((id) => {
 
 const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
   const node = TAG_BY_ID.get(tagId);
-  if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+  if (!node || node.sensitive || node.adultSubstance) {
+    return false;
+  }
+  const facetSpec = Object.hasOwn(TAG_FACET_TO_SPEC, node.facet) ? TAG_FACET_TO_SPEC[node.facet] : undefined;
+  if (!facetSpec || isProtectedCulturalFacet(facetSpec)) {
     return false;
   }
   return !isMinor || (node.teenAllowed && node.allAgesSafe);
@@ -122,12 +126,16 @@ export function LanesPageView({
 }: LanesPageViewProps) {
   const errorId = useId();
   const loading = lanesBusy(page);
-  const error = errors[page.error];
-  const disabledDomains = DOMAIN_IDS.filter((domain) => !availableDomains.includes(domain));
+  const error = Object.hasOwn(errors, page.error) ? errors[page.error] : undefined;
   const isMinor = explicitIsMinor ?? (!availableDomains.includes("career") && !availableDomains.includes("love"));
-  const showWorkModes = !isMinor && selectedDomains.includes("career");
+  const disabledDomains = DOMAIN_IDS.filter(
+    (domain) => !availableDomains.includes(domain) || (isMinor && (domain === "career" || domain === "love")),
+  );
+  const showWorkModes = !isMinor && availableDomains.includes("career") && selectedDomains.includes("career");
   const modes = workModes ?? DEFAULT_MEMBER_WORK_MODES;
-  const activeTags = (selectedTags ?? []).filter((tagId) => isTagVisibleForAge(tagId, isMinor));
+  const activeTags = Array.from(
+    new Set((selectedTags ?? []).filter((tagId) => typeof tagId === "string" && isTagVisibleForAge(tagId, isMinor))),
+  );
   const activeTagSet = new Set(activeTags);
   const quickChips = QUICK_TAG_NODES.filter(
     (node) => isTagVisibleForAge(node.id, isMinor) && !activeTagSet.has(node.id),
