@@ -199,7 +199,7 @@ function Connect({ site }: StepPartProps) {
       {...useConnectPage({ siteKey: site.turnstileSiteKey })}
       agentPrompt={site.links.prompt}
       skillUrl={site.links.skillUrl}
-      messagesHref={site.links.messagesHref || undefined}
+      messagesHref={site.links.messagesHref}
     />
   );
 }
