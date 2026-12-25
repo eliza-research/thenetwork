@@ -769,4 +769,36 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(loadedThird.status).toBe(200);
     expect(loaded.numberOf({ bytes: loadedThird.bytes!, contentType: "image/jpeg" })).toBe(3);
   }, T);
+
+  test("after the mine page opens, deleting a photo does not renumber remaining photos onto the wrong image slot", async () => {
+    const w = await world();
+    const link = await w.relay.mineLink(w.sender, "love");
+    expect(link).toBeTruthy();
+    const token = w.token(link!);
+    const opened = await w.call("open", { token });
+    expect(opened).toMatchObject({ status: 200, body: { purpose: "mine" } });
+    expect(opened.body!.photos).toHaveLength(3);
+    const phone = opened.cookie!;
+
+    expect(await w.photos.remove(w.sender, "love", w.ids[0]!)).toBe(true);
+
+    expect(await w.call("image", { token, n: 1 }, phone)).toMatchObject({ status: 404, body: { error: "not_found" } });
+    const second = await w.call("image", { token, n: 2 }, phone);
+    expect(second.status).toBe(200);
+    expect(w.numberOf({ bytes: second.bytes!, contentType: "image/jpeg" })).toBe(2);
+    const third = await w.call("image", { token, n: 3 }, phone);
+    expect(third.status).toBe(200);
+    expect(w.numberOf({ bytes: third.bytes!, contentType: "image/jpeg" })).toBe(3);
+
+    const reopened = await w.call("open", { token }, phone);
+    expect(reopened).toMatchObject({ status: 200, body: { purpose: "mine" } });
+    expect(reopened.body!.photos).toHaveLength(2);
+    const nowFirst = await w.call("image", { token, n: 1 }, phone);
+    expect(nowFirst.status).toBe(200);
+    expect(w.numberOf({ bytes: nowFirst.bytes!, contentType: "image/jpeg" })).toBe(2);
+    const nowSecond = await w.call("image", { token, n: 2 }, phone);
+    expect(nowSecond.status).toBe(200);
+    expect(w.numberOf({ bytes: nowSecond.bytes!, contentType: "image/jpeg" })).toBe(3);
+    expect(await w.call("image", { token, n: 3 }, phone)).toMatchObject({ status: 404, body: { error: "not_found" } });
+  }, T);
 });
