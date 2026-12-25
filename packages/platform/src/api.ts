@@ -1160,7 +1160,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
               const status = r.error === "rate_limited" ? 429 : r.error === "review" || r.error === "reauth" ? 403 : 400;
               const message = r.error === "review" ? REVIEW_MESSAGE : r.error === "reauth" ? REAUTH_CHANGE_MESSAGE : undefined;
               const retry = r.error === "rate_limited"
-                ? { "retry-after": String(phoneChangeRetryAfterSeconds(otpRefusal.waitMs === undefined, now(), otpRefusal.waitMs ?? 0)) } : undefined;
+                ? { "retry-after": String(r.retryAfterSeconds ?? phoneChangeRetryAfterSeconds(false, now(), otpRefusal.waitMs ?? 0)) } : undefined;
               return json(status, { ok: false, error: r.error, ...(message ? { message } : {}) }, retry);
             }
             return json(200, { ok: true });
