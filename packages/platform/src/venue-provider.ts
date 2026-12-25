@@ -1968,10 +1968,11 @@ export function buildVenueReservationDeepLink(
     let resyCity: string | undefined;
     let venueSlug: string;
     if (parts.length === 2) {
-      resyCity = RESY_CITY_SLUG_MAP[parts[0]!.toLowerCase()];
+      const cityKey = parts[0]!.toLowerCase();
+      resyCity = Object.hasOwn(RESY_CITY_SLUG_MAP, cityKey) ? RESY_CITY_SLUG_MAP[cityKey] : undefined;
       venueSlug = parts[1]!.toLowerCase();
     } else if (parts.length === 1 && city) {
-      resyCity = RESY_CITY_SLUG_MAP[city];
+      resyCity = Object.hasOwn(RESY_CITY_SLUG_MAP, city) ? RESY_CITY_SLUG_MAP[city] : undefined;
       venueSlug = parts[0]!.toLowerCase();
     } else {
       return undefined;
