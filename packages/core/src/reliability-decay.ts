@@ -22,7 +22,7 @@ const nonNeg = (v: number | undefined): number => (Number.isFinite(v) ? Math.max
 const roundedNonNeg = (v: number | undefined): number => Math.round(nonNeg(v));
 
 export function reliabilityRawStrikes(evidence: ReliabilityEvidence): number {
-  const noShows = nonNeg(evidence.noShows);
+  const noShows = roundedNonNeg(evidence.noShows); // a count, like every other evidence field: 1.4 no-shows is not 1 + 0.4 repeat strikes
   const absent = noShows <= 0 ? 0 : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const counted = absent
     + roundedNonNeg(evidence.lateCancels4h) * lateCancel4hStrikes
