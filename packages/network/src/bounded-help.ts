@@ -60,11 +60,16 @@ export function parseHomeHelpDraft(value: unknown): HomeHelpDraft | undefined {
   return { task, area, alternative, effortMinutes, startsAt, endsAt, expiresAt };
 }
 
+const validActorId = (id: unknown): id is string =>
+  typeof id === "string" && id.trim().length > 0 && id.length <= 200;
+const validRevision = (rev: unknown): rev is number =>
+  typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 1 && rev <= 2_147_483_647;
+
 function exactRoster(input: unknown, owner: string): string[] | undefined {
   if (!Array.isArray(input) || !input.length || input.length > 3) return;
   const ids: string[] = [];
   for (const id of input) {
-    if (typeof id !== "string" || !id || id.length > 200 || id === owner || ids.includes(id)) return;
+    if (!validActorId(id) || id === owner || ids.includes(id)) return;
     ids.push(id);
   }
   return ids.sort();
@@ -72,7 +77,7 @@ function exactRoster(input: unknown, owner: string): string[] | undefined {
 
 const rosterKey = (ids: readonly string[]): string => ids.length ? JSON.stringify(ids) : "";
 const date = (time: number) => new Date(time);
-const requestIdValid = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+const requestIdValid = (id: unknown) => typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
 const planIdentityValid = (key: PlanId) => requestIdValid(key.id);
 
 interface StoredHomeHelp {
@@ -96,13 +101,18 @@ interface StoredHomeHelp {
 type StoredPlan = { record: HomeHelpReviewPlan; state: HomeHelpPlan };
 
 function decodePlan(row: StoredHomeHelp): StoredPlan | undefined {
+  if (!validActorId(row.requester_id)) return;
   const draft = parseHomeHelpDraft({ task: row.task, area: row.area, alternative: row.alternative, effortMinutes: row.effort_minutes,
     startsAt: row.starts_at.getTime(), endsAt: row.ends_at.getTime(), expiresAt: row.expires_at.getTime() });
   const helpers = row.helper_ids.length ? exactRoster(row.helper_ids, row.requester_id) : [];
   if (!draft || !helpers) return;
   const state = parseState({ phase: row.phase, revision: row.revision, expiresAt: draft.expiresAt, rosterKey: rosterKey(helpers) });
   if (!state || state.phase === "NotSubmitted") return;
-  const approval = row.approved_by && row.approved_at ? { staffId: row.approved_by, at: row.approved_at.getTime() } : undefined;
+  const approvedAtMs = row.approved_at ? row.approved_at.getTime() : undefined;
+  const approval = validActorId(row.approved_by) && approvedAtMs !== undefined && validTime(approvedAtMs)
+    ? { staffId: row.approved_by, at: approvedAtMs }
+    : undefined;
+  if (state.phase === "Approved" && !approval) return;
   return { state, record: { id: row.id, app: row.app_id, requesterId: row.requester_id, phase: state.phase, revision: state.revision,
     draft, helperIds: helpers, ...(approval ? { approval } : {}) } };
 }
@@ -153,7 +163,7 @@ export class BoundedHomeHelp {
 
   async submit(tx: SQL, input: HomeHelpOwner & PlanId & { draft: unknown; detailsConfirmed: boolean; alternativeChecked: boolean }): Promise<HomeHelpReceipt | undefined> {
     const draft = parseHomeHelpDraft(input.draft);
-    if (!draft || !planIdentityValid(input) || !await this.lockActiveMembers(tx, input.app, [input.requesterId])) return;
+    if (!draft || !planIdentityValid(input) || !validActorId(input.requesterId) || !await this.lockActiveMembers(tx, input.app, [input.requesterId])) return;
     const next = step(initial, { type: "submitHomeHelp", draftAllowed: await this.draftAllowed(tx, input, draft), expiresAt: draft.expiresAt });
     if (next === initial) return;
     const rows = await tx`insert into network.bounded_home_help (app_id,id,requester_id,phase,revision,task,area,alternative,effort_minutes,starts_at,ends_at,expires_at)
@@ -169,7 +179,7 @@ export class BoundedHomeHelp {
 
   /** Read the owner's current safe draft before preparing a revision in the same unit. */
   async readOwnerDraft(tx: SQL, input: HomeHelpOwner & PlanVersion): Promise<HomeHelpDraft | undefined> {
-    if (!planIdentityValid(input) || !await this.lockActiveMembers(tx, input.app, [input.requesterId])) return;
+    if (!planIdentityValid(input) || !validRevision(input.revision) || !validActorId(input.requesterId) || !await this.lockActiveMembers(tx, input.app, [input.requesterId])) return;
     const prior = await this.load(tx, input);
     if (prior?.record.requesterId !== input.requesterId || prior.state.revision !== input.revision) return;
     if (await this.authority.ownerEligible(tx, input) && homeHelpOpen(prior.state, this.now())) return prior.record.draft;
@@ -177,7 +187,7 @@ export class BoundedHomeHelp {
 
   async revise(tx: SQL, input: HomeHelpOwner & PlanVersion & { draft: unknown; detailsConfirmed: boolean; alternativeChecked: boolean }): Promise<HomeHelpReceipt | undefined> {
     const draft = parseHomeHelpDraft(input.draft);
-    if (!draft || !planIdentityValid(input) || !await this.lockActiveMembers(tx, input.app, [input.requesterId])) return;
+    if (!draft || !planIdentityValid(input) || !validRevision(input.revision) || !validActorId(input.requesterId) || !await this.lockActiveMembers(tx, input.app, [input.requesterId])) return;
     const prior = await this.load(tx, input);
     if (prior?.record.requesterId !== input.requesterId) return;
     const draftAllowed = await this.draftAllowed(tx, input, draft);
@@ -191,6 +201,7 @@ export class BoundedHomeHelp {
 
   /** The internal planner nominates current helpers. It cannot approve the resulting revision. */
   async proposeRoster(tx: SQL, input: PlanVersion & { helperIds: unknown }): Promise<HomeHelpReceipt | undefined> {
+    if (!validRevision(input.revision)) return;
     const locked = await this.lockRoster(tx, input, input.helperIds);
     if (!locked) return;
     const { prior, helperIds } = locked;
@@ -203,14 +214,14 @@ export class BoundedHomeHelp {
   }
 
   async listForReview(tx: SQL, reviewer: HomeHelpReviewer): Promise<HomeHelpReviewPlan[]> {
-    if (!await this.authority.reviewerAuthorized(tx, reviewer)) return [];
+    if (!validActorId(reviewer.staffId) || !await this.authority.reviewerAuthorized(tx, reviewer)) return [];
     const rows = await tx<StoredHomeHelp[]>`select * from network.bounded_home_help where app_id=${reviewer.app}
       and expires_at>${date(this.now())} and phase in ('AwaitingHelpers','AwaitingReview') order by expires_at,id limit 50`;
     return rows.flatMap(row => decodePlan(row)?.record ?? []);
   }
 
   async approve(tx: SQL, input: HomeHelpReviewer & PlanVersion & { helperIds: unknown }): Promise<HomeHelpReceipt | undefined> {
-    if (!input.staffId || !await this.authority.reviewerAuthorized(tx, input)) return;
+    if (!validActorId(input.staffId) || !validRevision(input.revision) || !await this.authority.reviewerAuthorized(tx, input)) return;
     const locked = await this.lockRoster(tx, input, input.helperIds);
     if (!locked) return;
     const { prior, helperIds } = locked;
@@ -228,6 +239,7 @@ export class BoundedHomeHelp {
 
   /** Read authority for this revision and roster under the caller's transaction. This does not send. */
   async currentApproval(tx: SQL, input: PlanVersion & { helperIds: unknown; ongoingConsent?: boolean }): Promise<HomeHelpReviewPlan | undefined> {
+    if (!validRevision(input.revision)) return;
     const locked = await this.lockRoster(tx, input, input.helperIds);
     if (!locked) return;
     const { prior, helperIds } = locked;
@@ -237,6 +249,8 @@ export class BoundedHomeHelp {
   }
 
   async close(tx: SQL, input: PlanVersion & { actor: { kind: "owner"; requesterId: string } | { kind: "reviewer"; staffId: string } }): Promise<boolean> {
+    if (!validRevision(input.revision)) return false;
+    if (input.actor.kind === "owner" ? !validActorId(input.actor.requesterId) : !validActorId(input.actor.staffId)) return false;
     const prior = await this.load(tx, input);
     if (!prior) return false;
     const authorized = input.actor.kind === "owner"
