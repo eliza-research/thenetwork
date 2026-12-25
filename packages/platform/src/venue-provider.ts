@@ -96,12 +96,9 @@ function reportedVenueLocation(city: CityId, lat: unknown, lng: unknown) {
 }
 
 function mapYelpPrice(price?: string): VenuePriceTier {
-  if (!price) return 2;
-  const len = price.trim().length;
-  if (len <= 1) return 1;
-  if (len === 2) return 2;
-  if (len === 3) return 3;
-  return 4;
+  const trimmed = price?.trim() ?? "";
+  if (!/^\${1,4}$/.test(trimmed)) return 2;
+  return trimmed.length as VenuePriceTier;
 }
 
 const YELP_ALCOHOL_BAR_ALIASES = new Set([
