@@ -3,12 +3,35 @@ import { canBeMatched, isMinor } from "../../core/src/policy.ts";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { Accounts } from "@thenetwork/platform/accounts";
 import { effectiveAgeAt, lowestAge } from "@thenetwork/platform/age";
-import type { AppId } from "@thenetwork/platform/apps";
+import { isAppId, type AppId } from "@thenetwork/platform/apps";
 import { resolveConsent } from "@thenetwork/platform/consent";
 import { normalizePhone } from "@thenetwork/platform/phone";
 import { Schema } from "effect";
 import type { readLumaGuest } from "./luma-guest.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
+
+const GUEST_ID_RE = /^gst-[a-zA-Z0-9_-]{1,195}$/;
+const MAX_TIMESTAMP_MS = 253_402_300_799_999;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
+const LONE_SURROGATE = /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function validTimestamp(at: unknown): at is number {
+  return typeof at === "number" && Number.isSafeInteger(at) && at >= 0 && at <= MAX_TIMESTAMP_MS;
+}
+
+function cleanToken(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max && !CONTROL_CHAR.test(value) && !LONE_SURROGATE.test(value);
+}
+
+function isCanonicalPhone(value: unknown): value is string {
+  return typeof value === "string" && normalizePhone(value) === value;
+}
 
 const commandSchema = Schema.Union([
   Schema.Struct({ action: Schema.Literal("prepare"), guestId: Schema.String, verifiedPhone: Schema.String }),
@@ -18,14 +41,18 @@ const commandSchema = Schema.Union([
 export type LumaRsvpCommand = typeof commandSchema.Type;
 
 export function parseLumaRsvpCommand(input: unknown): LumaRsvpCommand | undefined {
+  if (!isPlainObject(input)) return undefined;
   let command: LumaRsvpCommand;
   try {
     command = Schema.decodeUnknownSync(commandSchema)(input);
   } catch {
     return undefined;
   }
-  if (!/^gst-[a-zA-Z0-9_-]{1,195}$/.test(command.guestId)) return undefined;
-  if (command.action === "prepare" && normalizePhone(command.verifiedPhone) !== command.verifiedPhone) return undefined;
+  const expectedKeys = command.action === "prepare" ? ["action", "guestId", "verifiedPhone"] : ["action", "guestId"];
+  const actualKeys = Object.keys(input);
+  if (actualKeys.length !== expectedKeys.length || actualKeys.some((k) => !expectedKeys.includes(k))) return undefined;
+  if (!GUEST_ID_RE.test(command.guestId)) return undefined;
+  if (command.action === "prepare" && !isCanonicalPhone(command.verifiedPhone)) return undefined;
   return command;
 }
 
@@ -81,9 +108,21 @@ export async function reviewLumaRsvp(input: {
     | { kind: "webhook"; providerEventId: string; notification?: WebhookNotification };
 }): Promise<ReviewResult> {
   const { tx, accounts, scope, guestId, action } = input;
+  if (!scope || !isAppId(scope.app) || !cleanToken(scope.city, 120) || !cleanToken(scope.eventId, 200) || !GUEST_ID_RE.test(guestId)) {
+    return { ok: false, reason: "not_found" };
+  }
+  if (action.kind === "prepare") {
+    if (!cleanToken(action.reviewer, 200)) return { ok: false, reason: "guest_ineligible" };
+    if (!isCanonicalPhone(action.verifiedPhone)) return { ok: false, reason: "approval_binding_conflict" };
+  }
+  if (action.kind === "webhook" && !cleanToken(action.providerEventId, 200)) {
+    return { ok: false, reason: "not_found" };
+  }
+  const initialNowMs = input.now();
+  if (!validTimestamp(initialNowMs)) return { ok: false, reason: "provider_unavailable" };
   const expectedProviderId = action.kind === "webhook" ? action.providerEventId : null;
   const notification = action.kind === "webhook" ? action.notification : undefined;
-  const before = await findReviewCandidate(tx, scope, guestId, expectedProviderId, new Date(input.now()), false);
+  const before = await findReviewCandidate(tx, scope, guestId, expectedProviderId, new Date(initialNowMs), false);
   if (!before) return { ok: false, reason: "not_found" };
   if (action.kind !== "prepare" && !before.luma_reviewed_at && !canReadUnreviewed(before.status, notification)) {
     return { ok: false, reason: "not_reviewed" };
@@ -96,6 +135,7 @@ export async function reviewLumaRsvp(input: {
   const guest = await input.readGuest(before.external_event_id, guestId);
   if (guest.kind !== "guest") return { ok: false, reason: "provider_unavailable" };
   const nowMs = input.now();
+  if (!validTimestamp(nowMs)) return { ok: false, reason: "provider_unavailable" };
   const now = new Date(nowMs);
   const row = await findReviewCandidate(tx, scope, guestId, before.external_event_id, now, true);
   if (!row || row.stated_age === null || !row.status || !["approved", "pending_approval", "waitlist", "declined"].includes(row.status)) {
@@ -125,7 +165,7 @@ export async function reviewLumaRsvp(input: {
     return { ok: false, reason: guest.status === "approved" ? "provider_already_approved" : "guest_ineligible" };
   }
 
-  const phone = guest.phone;
+  const phone = isCanonicalPhone(guest.phone) ? guest.phone : undefined;
   const phoneHash = phone ? accounts.phoneHash(phone) : null;
   const matches = action.kind === "prepare" ? phone === action.verifiedPhone : phoneHash === row.luma_review_phone_hash;
   const bindingsAgree = matches && (row.luma_reviewed_at === null || row.luma_review_phone_hash === phoneHash);
@@ -208,7 +248,11 @@ async function canReserve(input: LumaContact & {
 }
 
 export async function lumaContactEligible({ tx, accounts, app, phone, phoneHash, statedAge, nowMs }: LumaContact): Promise<boolean> {
+  if (!isAppId(app) || !validTimestamp(nowMs) || !cleanToken(phoneHash, 256)) return false;
+  if (!Number.isSafeInteger(statedAge) || statedAge < 0 || statedAge > 150) return false;
+  if (phone !== undefined && (!isCanonicalPhone(phone) || accounts.phoneHash(phone) !== phoneHash)) return false;
   const binding = await accounts.store.findPhoneByHash(phoneHash);
+  if (binding && (!isCanonicalPhone(binding.e164) || accounts.phoneHash(binding.e164) !== phoneHash)) return false;
   if (binding?.hold != null || (phone && await accounts.held(phone))) return false;
   const e164 = phone ?? binding?.e164;
   const person = e164 ? await accounts.personFor(e164) : undefined;
