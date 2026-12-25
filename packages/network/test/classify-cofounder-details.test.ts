@@ -180,6 +180,17 @@ describe("extractCofounderDetails: ambiguous ft and raised are not commitment or
       commitment: "full_time",
       stage: "launched",
     });
+    expect(extractCofounderDetails("Our office is 900 sq.ft, nights and weekends for now")).toEqual({
+      commitment: "nights_and_weekends",
+    });
+    expect(extractCofounderDetails("I'm 6 ft. tall, still exploring")).toEqual({
+      commitment: "exploring",
+    });
+    expect(extractCofounderDetails("FT in NYC, we launched")).toEqual({
+      commitment: "full_time",
+      stage: "launched",
+    });
+    expect(extractCofounderDetails("FT 40h a week")).toEqual({ commitment: "full_time" });
   });
 
   test("raised as upbringing is not the revenue stage", () => {
@@ -192,5 +203,12 @@ describe("extractCofounderDetails: ambiguous ft and raised are not commitment or
       remoteOk: true,
     });
     expect(extractCofounderDetails("We raised $500k from angels")).toEqual({ stage: "revenue" });
+    expect(extractCofounderDetails("We raised money, full time")).toEqual({
+      commitment: "full_time",
+      stage: "revenue",
+    });
+    expect(extractCofounderDetails("We raised funds")).toEqual({ stage: "revenue" });
+    expect(extractCofounderDetails("We raised millions")).toEqual({ stage: "revenue" });
+    expect(extractCofounderDetails("We raised over $1m")).toEqual({ stage: "revenue" });
   });
 });
