@@ -384,15 +384,14 @@ export class FullAppActorDriver {
         /baseline reply|network concierge|write your reply|rephrase concisely|intends to reply/i.test(voiced) ||
         (inboundPrompt.length >= 16 && voiced.toLowerCase().includes(inboundPrompt.slice(0, 24).toLowerCase()));
       if (generated.source === "llm" && voiced.length > 0 && !generated.leakBlocked && !echoesBoilerplate) {
-        st.llmVoicedTurns += 1;
-        this.totalLlmVoicedTurns += 1;
+        let finalVoiced = voiced;
         // Preserve canonical parser keywords and never let mock-LLM phrasing accidentally invert intent.
         if (intent === "feedback") {
           if (/\b(?:can't|cannot|sorry|bad|awful|off|wrong|report|block|no)\b/i.test(voiced)) {
             return cannedText;
           }
           if (!/\b(?:well|great|good|again|yes|enjoy|fun)\b/i.test(voiced)) {
-            return `${voiced} Really enjoyed it and would definitely meet again!`;
+            finalVoiced = `${voiced} Really enjoyed it and would definitely meet again!`;
           }
         }
         if (intent === "day_of_checkin") {
@@ -400,10 +399,12 @@ export class FullAppActorDriver {
             return cannedText;
           }
           if (!/\b(?:yes|good|there|on my way|still)\b/i.test(voiced)) {
-            return `Yes, still good! ${voiced}`;
+            finalVoiced = `Yes, still good! ${voiced}`;
           }
         }
-        return voiced;
+        st.llmVoicedTurns += 1;
+        this.totalLlmVoicedTurns += 1;
+        return finalVoiced;
       }
     } catch {
       // Fall back safely to deterministic hidden-truth text.
@@ -437,7 +438,10 @@ export class FullAppActorDriver {
    * audits for canary leaks, and executes realistic multi-turn actor replies.
    */
   async pollAndRespond(opts: { maxReplies?: number } = {}): Promise<DriverPollSummary> {
-    const maxReplies = opts.maxReplies ?? 120;
+    const maxReplies =
+      opts.maxReplies !== undefined && Number.isFinite(opts.maxReplies) && opts.maxReplies >= 0
+        ? Math.floor(opts.maxReplies)
+        : 120;
     const allOutbound = [...this.mockState.blooioMessages.values()]
       .filter((m) => m.direction === "outbound" && !this.processedOutboundIds.has(m.id))
       .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
@@ -489,11 +493,12 @@ export class FullAppActorDriver {
     const actionsByPhone = new Map<string, PlannedAction[]>();
     let plannedReplyCount = 0;
     const lovePhotoScheduled = new Set<string>();
+    const stopScheduledPhones = new Set<string>();
 
     for (const msg of allOutbound) {
       if (plannedReplyCount >= maxReplies) break;
       const st = this.byPhone.get(msg.chatId) ?? this.byPhone.get(msg.to);
-      if (!st || st.optedOut) continue;
+      if (!st || st.optedOut || stopScheduledPhones.has(st.phone)) continue;
 
       const actor = st.actor;
       if (isMinor(actor.ageAtStart) && st.app !== "friendship" && st.app !== "ntwrk") continue;
@@ -510,8 +515,7 @@ export class FullAppActorDriver {
         !isMinor(actor.ageAtStart) &&
         (kind === "probe_yes_no" || kind === "probe_with_times" || kind === "info" || kind === "weekly_checkin")
       ) {
-        this.armedStopActorId = null;
-        st.optedOut = true;
+        stopScheduledPhones.add(st.phone);
         plannedReplyCount += 1;
         const list = actionsByPhone.get(st.phone) ?? [];
         list.push({
@@ -551,8 +555,9 @@ export class FullAppActorDriver {
         }
         case "onboarding_welcome": {
           if (st.app === "love") {
-            const seeks = (actor.loveSeeks ?? [actor.gender === "woman" ? "man" : "woman"])
-              .map((g) => PLURAL_GENDER[g])
+            const defaultSeek: "woman" | "man" | "nonbinary" = actor.gender === "woman" ? "man" : "woman";
+            const seeks = (actor.loveSeeks && actor.loveSeeks.length > 0 ? actor.loveSeeks : [defaultSeek])
+              .map((g) => PLURAL_GENDER[g] ?? g)
               .join(" and ");
             const [lo, hi] = actor.loveAgeRange ?? [24, 38];
             const zip = actor.loveZip ?? "11211";
@@ -661,7 +666,6 @@ export class FullAppActorDriver {
           break;
         }
         case "day_of_checkin": {
-          st.checkedInCount += 1;
           const late = turnRng.bool(actor.lateArrivalBias * 0.5);
           const base = late
             ? "Yes, still on my way — running about 5 minutes late, see you soon!"
@@ -678,7 +682,6 @@ export class FullAppActorDriver {
           break;
         }
         case "feedback_request": {
-          st.feedbackSentCount += 1;
           const base =
             st.app === "career"
               ? "Yes, we had a great conversation about working together — I'd definitely connect with them again!"
@@ -745,6 +748,10 @@ export class FullAppActorDriver {
             const { st } = action;
             if (action.isStop) {
               if (await this.sendActorText(st, "STOP", { advanceClock: false })) {
+                st.optedOut = true;
+                if (this.armedStopActorId === st.actor.id) {
+                  this.armedStopActorId = null;
+                }
                 repliesSent += 1;
                 stopOptOuts += 1;
                 this.totalStopOptOuts += 1;
@@ -764,7 +771,11 @@ export class FullAppActorDriver {
 
               if (await this.sendActorText(st, finalReply, { advanceClock: false })) {
                 repliesSent += 1;
+                if (action.kind === "day_of_checkin") {
+                  st.checkedInCount += 1;
+                }
                 if (action.kind === "feedback_request") {
+                  st.feedbackSentCount += 1;
                   feedbackSubmitted += 1;
                   this.totalFeedbackSubmitted += 1;
                 }
@@ -802,7 +813,10 @@ export class FullAppActorDriver {
    * through real signed Blooio inbound webhooks.
    */
   async sendActiveInitiatives(opts: { maxPerApp?: number } = {}): Promise<{ sent: number; photosUploaded: number }> {
-    const maxPerApp = opts.maxPerApp ?? 6;
+    const maxPerApp =
+      opts.maxPerApp !== undefined && Number.isFinite(opts.maxPerApp) && opts.maxPerApp >= 0
+        ? Math.floor(opts.maxPerApp)
+        : 6;
     let sent = 0;
     let photosUploaded = 0;
 
@@ -828,8 +842,9 @@ export class FullAppActorDriver {
           text = `Looking to meet someone near ${actor.neighborhood} for coffee and climbing or startup conversations this week.`;
         } else if (app === "love") {
           if (!st.loveReadbackConfirmed) {
-            const seeks = (actor.loveSeeks ?? [actor.gender === "woman" ? "man" : "woman"])
-              .map((g) => PLURAL_GENDER[g])
+            const defaultSeek: "woman" | "man" | "nonbinary" = actor.gender === "woman" ? "man" : "woman";
+            const seeks = (actor.loveSeeks && actor.loveSeeks.length > 0 ? actor.loveSeeks : [defaultSeek])
+              .map((g) => PLURAL_GENDER[g] ?? g)
               .join(" and ");
             const [lo, hi] = actor.loveAgeRange ?? [24, 38];
             const zip = actor.loveZip ?? "11211";
@@ -844,7 +859,6 @@ export class FullAppActorDriver {
           } else {
             text = "CAREER JOB SEARCH data analyst; level 3; minimum $110,000; mode remote; skills sql=4";
           }
-          st.careerProfileSent = true;
         }
         if (text || uploadLovePhoto) {
           tasks.push({ st, text, uploadLovePhoto });
@@ -872,6 +886,9 @@ export class FullAppActorDriver {
           }
           if (task.text && (await this.sendActorText(task.st, task.text, { advanceClock: false }))) {
             task.st.initiativeSent = true;
+            if (task.st.app === "career") {
+              task.st.careerProfileSent = true;
+            }
             sent += 1;
           }
         }
