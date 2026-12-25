@@ -37,7 +37,9 @@ export function isValidGtmDigestHex(value: unknown): value is string {
 }
 
 export function hasValidGtmSecret(secret: string | undefined): secret is string {
-  return typeof secret === "string" && Buffer.byteLength(secret, "utf8") >= GTM_BRIDGE_MIN_SECRET;
+  if (typeof secret !== "string") return false;
+  const trimmed = secret.trim();
+  return trimmed.length > 0 && !/[\r\n]/.test(secret) && Buffer.byteLength(trimmed, "utf8") >= GTM_BRIDGE_MIN_SECRET;
 }
 
 /**
@@ -60,9 +62,11 @@ export function activeGtmDigestScheme(
  * - email: lowercase NFKC, @googlemail.com -> @gmail.com, strip +tag and dots in gmail local part
  */
 export function bridgeCanonicalContact(channel: GtmSuppressionChannel, raw: string): string | undefined {
+  if (typeof raw !== "string") return undefined;
   let value = raw.trim().normalize("NFKC").toLowerCase();
   if (!value) return undefined;
   if (channel === "phone") {
+    if (!/^[+\d\s().-]+$/.test(value)) return undefined;
     const digits = value.replace(/\D/g, "");
     if (digits.length < 7 || digits.length > 15 || digits.startsWith("0")) return undefined;
     return `phone:${digits}`;
@@ -74,7 +78,12 @@ export function bridgeCanonicalContact(channel: GtmSuppressionChannel, raw: stri
   const atIdx = value.lastIndexOf("@");
   const local = value.slice(0, atIdx);
   const domain = value.slice(atIdx + 1);
-  if (!local || !domain || local.length > 64 || local.includes("..") || local.startsWith(".") || local.endsWith(".")) {
+  if (
+    !local || !domain || local.length > 64 || domain.length > 253
+    || local.includes("..") || local.startsWith(".") || local.endsWith(".")
+    || domain.includes("..") || domain.startsWith(".") || domain.endsWith(".")
+    || domain.split(".").some(label => !label || label.startsWith("-") || label.endsWith("-"))
+  ) {
     return undefined;
   }
   if (domain === "gmail.com") {
@@ -97,8 +106,8 @@ export function bridgeContactDigest(
 ): { digest: string; digestScheme: GtmDigestScheme; canonical: string } | undefined {
   const canonical = bridgeCanonicalContact(channel, raw);
   if (!canonical) return undefined;
-  const trimmedKey = hmacKey?.trim();
-  if (trimmedKey) {
+  if (hmacKey !== undefined && hmacKey !== "") {
+    const trimmedKey = hmacKey.trim();
     if (!hasValidGtmSecret(trimmedKey)) return undefined;
     const digest = createHmac("sha256", trimmedKey).update(canonical, "utf8").digest("hex");
     return { digest, digestScheme: "hmac-sha256", canonical };
@@ -148,10 +157,16 @@ export function signGtmBridgeHeaders(
   if (!hasValidGtmSecret(secret)) {
     throw new Error(`GTM_BRIDGE_SECRET missing or shorter than ${GTM_BRIDGE_MIN_SECRET} bytes`);
   }
-  if (!req.id || /[\r\n]/.test(req.id)) {
+  if (!req.id.trim() || /[\r\n]/.test(req.id)) {
     throw new Error(`${GTM_BRIDGE_ID_HEADER} must be non-empty and single-line`);
   }
+  if (!req.method.trim() || /[\r\n\s]/.test(req.method) || !req.path || /[\r\n]/.test(req.path)) {
+    throw new Error("GTM bridge request method and path must be single-line");
+  }
   const ts = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
+  if (!Number.isSafeInteger(ts) || ts < 0) {
+    throw new RangeError("GTM bridge timestamp must be a non-negative integer");
+  }
   const sig = hmacHex(secret, gtmBridgeCanonical(req.method, req.path, ts, req.id, req.body));
   return {
     [GTM_BRIDGE_TS_HEADER]: String(ts),
@@ -188,7 +203,10 @@ export function verifyGtmBridgeAuth(
   const id = req.headers.get(GTM_BRIDGE_ID_HEADER);
   const sig = req.headers.get(GTM_BRIDGE_SIG_HEADER);
   if (rawTs !== null || id !== null || sig !== null) {
-    if (!rawTs || !TS_RE.test(rawTs) || !id || /[\r\n]/.test(id) || !sig || !DIGEST_HEX_RE.test(sig)) {
+    if (
+      !rawTs || !TS_RE.test(rawTs) || !id || !id.trim() || /[\r\n]/.test(id)
+      || !sig || !DIGEST_HEX_RE.test(sig) || /[\r\n\s]/.test(req.method) || /[\r\n]/.test(req.path)
+    ) {
       return { ok: false, reason: "missing" };
     }
     const ts = Number(rawTs);
