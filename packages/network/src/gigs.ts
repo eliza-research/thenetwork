@@ -244,6 +244,17 @@ const GIG_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}\s+(${GIG_DOLL
 const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "gi");
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
+const GIG_RATE_UNIT_TAIL = String.raw`(?:(?:\/\s*|(?:per|an?)\s+)(?:hr|hour|day)|hourly|daily|fixed|flat|total)`;
+const GIG_RATE_NUMBER = String.raw`\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\$?\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?\s*(?:${GIG_RATE_UNIT_TAIL})?`;
+const GIG_RATE_WORD_FORM = String.raw`\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?\s+(?:dollars?|bucks?)(?:\s+(?:(?:per|an?)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total))?`;
+const GIG_REFUSED_RATE_AFTER = new RegExp(
+  String.raw`(?:\$\s*${GIG_RATE_NUMBER}|\bUSD\s*\$?\s*${GIG_RATE_NUMBER}|${GIG_RATE_NUMBER}\s+USD\b(?:\s+${GIG_RATE_UNIT_TAIL})?|${GIG_RATE_WORD_FORM})(?:\s*,)?\s*(?:(?:is\s+)?(?:not|isn'?t)\s+(?:currently\s+)?an?\s+option\b|won'?t\s+work\b|doesn'?t\s+work\b|does\s+not\s+work\b)`,
+  "gi",
+);
+const GIG_REFUSED_RATE_BEFORE = new RegExp(
+  String.raw`\b(?:not|never)\s+(?!only\b)(?:\$\s*${GIG_RATE_NUMBER}|${GIG_RATE_WORD_FORM})`,
+  "gi",
+);
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
   const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
@@ -331,7 +342,7 @@ function gigPrivateHome(text: string): boolean | undefined {
 export function parseGigPosting(body: string): GigPostingDraft {
   const t = normalizeWorkMode(normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()));
   const d: GigPostingDraft = {};
-  const rate = parseRateCents(t);
+  const rate = parseRateCents(t.replace(GIG_REFUSED_RATE_AFTER, " ").replace(GIG_REFUSED_RATE_BEFORE, " "));
   if (rate && "conflict" in rate) {
     d.rateConflict = true;
   } else if (rate) {
