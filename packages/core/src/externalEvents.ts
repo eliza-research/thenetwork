@@ -660,7 +660,7 @@ export async function verifyLumaWebhookSignature(
     const tsMs = parseWebhookTimestampMs(opts.timestampHeader);
     if (tsMs === undefined) return false;
     const maxSkew = opts.maxSkewMs ?? 5 * 60_000;
-    if (Math.abs(opts.nowMs - tsMs) > maxSkew) return false;
+    if (!Number.isFinite(maxSkew) || maxSkew < 0 || Math.abs(opts.nowMs - tsMs) > maxSkew) return false;
   }
   const cleaned = signatureHeader.trim().replace(/^sha256=/i, "").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(cleaned)) return false;
