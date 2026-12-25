@@ -340,8 +340,11 @@ function relayMinorAgeReading(normalized: string, includeUpcoming: boolean): num
       // The dot in 18.5 cannot start a new age at the digit 5.
       if (normalized[at - 1] === "." && /\d/.test(normalized[at - 2] ?? "")) continue;
       if (!unquotedOwnAgeEvidence(normalized, at, at + digits.length)) continue;
-      if (rule === AGE_FORM_EXPLICIT_PART &&
-          agePartEvidenceOf(Number(digits), reading[2]!, normalized.slice(reading.index + reading[0].length), false) !== "FractionalAgeExplicit") continue;
+      if (rule === AGE_FORM_EXPLICIT_PART) {
+        const evidence = agePartEvidenceOf(Number(digits), reading[2]!, normalized.slice(reading.index + reading[0].length), false);
+        // Loose evidence supplies a joinable minor age. It does not confirm an under-13 refusal.
+        if (evidence !== "FractionalAgeExplicit" && !(evidence === "FractionalAgeLoose" && canJoin(Number(digits)))) continue;
+      }
       const approximate = rule === AGE_FORM_NEAR_BIRTHDAY;
       if (!approximate) {
         const after = normalized.slice(at + digits.length);
