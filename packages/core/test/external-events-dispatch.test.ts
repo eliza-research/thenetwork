@@ -513,5 +513,23 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       }),
     });
     expect(payloadErr).toEqual({ ok: false, status: 200, error: "meetup_cancel_event_error" });
+
+    // A 200 with no errors is not proof of cancellation: the mutation must
+    // return the event in a cancelled status, or the external event stays live.
+    const nullEvent = await dispatchMeetupCancelEvent({
+      accessToken: "meetup_tok_1",
+      eventId: "m_cancel_4",
+      fetchFn: async () => Response.json({ data: { cancelEvent: { event: null, errors: [] } } }),
+    });
+    expect(nullEvent).toEqual({ ok: false, status: 200, error: "meetup_cancel_event_not_confirmed" });
+
+    const stillPublished = await dispatchMeetupCancelEvent({
+      accessToken: "meetup_tok_1",
+      eventId: "m_cancel_5",
+      fetchFn: async () => Response.json({
+        data: { cancelEvent: { event: { id: "m_cancel_5", status: "PUBLISHED" }, errors: [] } },
+      }),
+    });
+    expect(stillPublished).toEqual({ ok: false, status: 200, error: "meetup_cancel_event_not_confirmed" });
   });
 });
