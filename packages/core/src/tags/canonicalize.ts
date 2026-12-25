@@ -299,9 +299,12 @@ export function canonicalizeTagInput(
   if (TAG_BY_ID.has(trimmed) && (!hintFacet || TAG_BY_ID.get(trimmed)?.facet === hintFacet)) return { tagId: trimmed };
   if (hintFacet) {
     const direct = `${hintFacet}:${trimmed.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
-    if (TAG_BY_ID.has(direct)) return { tagId: direct };
     const norm = normalizeTagPhrase(raw);
     const facetHit = FACET_ALIAS_MAP.get(`${hintFacet}|${norm}`);
+    // A phrase that slugs straight to a tag ("remote only", "no smoking") still
+    // carries its curated alias defaults (hard filter / polarity); returning the
+    // bare slug here dropped them whenever a facet hint was given.
+    if (TAG_BY_ID.has(direct)) return facetHit?.tagId === direct ? facetHit : { tagId: direct };
     if (facetHit) return facetHit;
   }
   const norm = normalizeTagPhrase(raw);
