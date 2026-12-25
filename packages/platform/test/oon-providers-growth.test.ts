@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
+import { screenExternalRecommendation, validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -280,7 +280,7 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
       if (url.endsWith("/users/janedev")) {
         return new Response(JSON.stringify({
           login: "janedev",
-          name: "Jane Dev",
+          name: "Jane@janedev jane@private.io",
           bio: "Staff React & TS engineer. jane@private.io",
           company: "OpenLab",
           location: "New York",
@@ -305,6 +305,12 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(validateExternalUrl(res.candidates[0]!.url)).toBe("https://github.com/janedev");
     expect(res.candidates[0]!.summary).toContain("Staff React & TS engineer");
     expect(res.candidates[0]!.summary).not.toContain("jane@private.io");
+    // Handle/email carried in the display name itself must not re-enter the title.
+    expect(res.candidates[0]!.title).toBe("Jane — Open to Work on GitHub");
+    expect(res.candidates[0]!.title).not.toContain("@janedev");
+    expect(res.candidates[0]!.title).not.toContain("jane@private.io");
+    // The login in the URL is intentional: it is the public opt-in profile link.
+    expect(screenExternalRecommendation(res.candidates[0]!, "nyc", fixedClock)).toMatchObject({ ok: true });
     expect(seenUrls.some(u => u.endsWith("/users/notopen"))).toBe(true);
     // Auth/settings GitHub paths remain blocked by allowlist.
     expect(validateExternalUrl("https://github.com/settings/profile")).toBeNull();
