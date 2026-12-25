@@ -41,7 +41,7 @@ export function quietHoursSpreadOffsetMs(
   if (!Number.isFinite(spreadWindowMs) || spreadWindowMs <= 0) return 0;
   const windowSec = Math.floor(spreadWindowMs / 1000);
   if (windowSec <= 0) return fnv1a(key) % Math.max(1, Math.floor(spreadWindowMs));
-  return (fnv1a(key) % (windowSec + 1)) * 1000;
+  return (fnv1a(key) % windowSec) * 1000;
 }
 
 export function applyQuietHoursSpread(
