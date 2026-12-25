@@ -32,7 +32,11 @@ const cityOfRoster = (w: World, ids: readonly MemberId[]) => {
   return FRIENDSHIP_CITY;
 };
 
-const byStanding = (a: MatchProfile, b: MatchProfile): number => a.standing - b.standing || a.ordinal - b.ordinal;
+const byStanding = (a: MatchProfile, b: MatchProfile): number => {
+  const sa = Number.isFinite(a.standing) ? a.standing : Number.POSITIVE_INFINITY;
+  const sb = Number.isFinite(b.standing) ? b.standing : Number.POSITIVE_INFINITY;
+  return sa - sb || a.ordinal - b.ordinal;
+};
 
 /**
  * A familiar group (the same table again) as a Friend circle, in the given order: every member has a
@@ -41,7 +45,11 @@ const byStanding = (a: MatchProfile, b: MatchProfile): number => a.standing - b.
  */
 export function familiarCircle(w: World, ids: readonly MemberId[]): Circle | undefined {
   const profiles: MatchProfile[] = [];
-  for (const id of ids) {
+  const seenMembers = new Set<MemberId>();
+  for (const rawId of ids) {
+    const id = w.canonical(rawId);
+    if (seenMembers.has(id)) return undefined;
+    seenMembers.add(id);
     const profile = w.match.profileIn(id, "Friend");
     if (!profile) return undefined;
     profiles.push(profile);
@@ -49,7 +57,7 @@ export function familiarCircle(w: World, ids: readonly MemberId[]): Circle | und
   let lowestPairValue = Number.MAX_SAFE_INTEGER, pairValueTotal = 0, pairCount = 0;
   for (let i = 0; i < profiles.length; i++) for (let j = i + 1; j < profiles.length; j++) {
     const value = w.match.value(profiles[i]!, profiles[j]!);
-    if (value < 0) return undefined;
+    if (!Number.isFinite(value) || value < 0) return undefined;
     lowestPairValue = Math.min(lowestPairValue, value);
     pairValueTotal += value;
     pairCount++;
@@ -117,7 +125,7 @@ export function friendCircle(ctx: GenCtx): Candidate[] {
       objective: tag ? `A small group for ${tag.replace(/_/g, " ")}` : "A small group nearby",
       ...(tag ? { anchor: { type: "interest" as const, id: tag, label: tag } } : {}),
       preferredCity: cityOfRoster(w, ids), channels: new Set(["match", "group"]),
-      evidence: Object.fromEntries(ids.map(id => [id, tag ? w.get(id)!.share.filter(f => f.tags.includes(tag)).map(f => f.id) : []])),
+      evidence: Object.fromEntries(ids.map(id => [id, tag ? [...new Set((w.get(id)?.share ?? []).filter(f => f.tags.includes(tag)).map(f => f.id))] : []])),
       riskText: tag ?? "small group",
     });
   });
@@ -134,6 +142,7 @@ export function activityPartner(ctx: GenCtx): Candidate[] {
   for (const profile of w.match.profiles) {
     if (profile.lane !== "Friend" || !oneToOne(profile.memberId)) continue;
     const best = searchFor(ctx, profile).kept.find(({ profile: other }) => {
+      if (other.memberId === profile.memberId) return false;
       const pair = [profile.memberId, other.memberId];
       return oneToOne(other.memberId) && friendshipRosterVerified(w, pair) && friendshipCandidateCanMeet(
         pairReason(w, profile.memberId, other.memberId, ONE_TO_ONE.category) === null, w.canMeet(pair));
@@ -154,8 +163,8 @@ export function activityPartner(ctx: GenCtx): Candidate[] {
   return out;
 }
 
-export const FRIENDSHIP_GENERATORS: readonly GeneratorSpec[] = [
-  { name: "same_table_again", run: ctx => sameTableAgain(ctx) },
-  { name: "friend_circle", run: ctx => friendCircle(ctx) },
-  { name: "activity_partner", run: ctx => activityPartner(ctx) },
-];
+export const FRIENDSHIP_GENERATORS: readonly GeneratorSpec[] = Object.freeze([
+  Object.freeze({ name: "same_table_again", run: (ctx: GenCtx) => sameTableAgain(ctx) }),
+  Object.freeze({ name: "friend_circle", run: (ctx: GenCtx) => friendCircle(ctx) }),
+  Object.freeze({ name: "activity_partner", run: (ctx: GenCtx) => activityPartner(ctx) }),
+]);
