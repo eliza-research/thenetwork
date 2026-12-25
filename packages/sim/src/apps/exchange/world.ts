@@ -161,23 +161,37 @@ export interface ExchangeWorldRun {
   readonly packCompatibleRate: number;
 }
 
-function isItemsCompatible(a: ExchangeItem | undefined, b: ExchangeItem | undefined): boolean {
+export function isItemsCompatible(a: ExchangeItem | undefined, b: ExchangeItem | undefined): boolean {
   if (!a || !b) return false;
+  if (a.status !== "active" || b.status !== "active") return false;
   if (a.memberId === b.memberId) return false;
   if (a.city !== b.city) return false;
   if (a.category !== b.category || a.subCategory !== b.subCategory) return false;
   if (a.mode === "swap" && b.mode === "swap") return true;
+  if (a.mode === "swap" || b.mode === "swap") return false;
   if (a.side === b.side) return false;
   const offer = a.side === "offering" ? a : b;
   const seek = a.side === "offering" ? b : a;
-  if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
-  if (offer.priceCents !== null && seek.priceCents !== null) {
-    return offer.priceCents <= Math.round(seek.priceCents * 1.25);
+  const offerPrice = offer.priceCents;
+  const seekPrice = seek.priceCents;
+  if (offerPrice !== null && (!Number.isFinite(offerPrice) || offerPrice < 0)) return false;
+  if (seekPrice !== null && (!Number.isFinite(seekPrice) || seekPrice < 0)) return false;
+  if (seek.mode === "free") {
+    return offer.mode === "free" && (offerPrice ?? 0) === 0;
+  }
+  if (offer.mode === "free") {
+    return (offerPrice ?? 0) === 0;
+  }
+  if (offerPrice !== null && seekPrice !== null) {
+    return offerPrice <= Math.round(seekPrice * 1.25);
   }
   return true;
 }
 
 export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> {
+  if (!Number.isSafeInteger(seed)) {
+    throw new RangeError("seed must be a finite integer");
+  }
   const rng = new Rng(seed * 7331 + 19);
   const now = EXCHANGE_WORLD_START;
   const personas: ExchangeSimPersona[] = [];
@@ -437,8 +451,10 @@ export async function runExchangeWorld(seed: number): Promise<ExchangeWorldRun> 
   const res = await runEngine(input, cfg, { pack: networkPack });
   const exProps = res.proposals.filter(p => p.lane === "Exchange");
 
-  const matchedPairs = exProps.map(p => {
-    const [aId, bId] = p.participants as [MemberId, MemberId];
+  const matchedPairs = exProps
+    .filter(p => p.participants.length === 2)
+    .map(p => {
+      const [aId, bId] = p.participants as [MemberId, MemberId];
     const entA = p.entities?.[aId];
     const entB = p.entities?.[bId];
     const itemA = entA ? exchangeItemForEntity(world, entA) : undefined;
