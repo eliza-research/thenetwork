@@ -504,13 +504,9 @@ function renderTokens(
   template: string,
   values: { city: string; lane: string; venue: string; brand: string; refHandle: string; link: string },
 ): string {
-  return template
-    .replaceAll("{city}", values.city)
-    .replaceAll("{lane}", values.lane)
-    .replaceAll("{venue}", values.venue)
-    .replaceAll("{brand}", values.brand)
-    .replaceAll("{refHandle}", values.refHandle)
-    .replaceAll("{link}", values.link);
+  // Single pass with a function replacer: substituted values are literal text, so a value
+  // containing "{link}" is not re-rendered and "$'"/"$$"/"$&" are not replacement patterns.
+  return template.replace(/\{(city|lane|venue|brand|refHandle|link)\}/g, (_match, key: keyof typeof values) => values[key]);
 }
 
 function applyStyle(text: string, style: WritingStyle | undefined): string {

@@ -107,6 +107,29 @@ describe("marketingTemplates", () => {
     expect(stop.stopKeyword).toBe(true);
   });
 
+  it("renders template values literally, without re-substituting tokens or dollar patterns", () => {
+    const bd = renderMarketingTemplate({
+      platform: "email",
+      role: "bd_venue",
+      venueName: "Bar $' $$ $& {link}",
+      sentiment: "warm",
+      city: "nyc",
+      seedKey: "literal-values",
+    });
+    expect(bd.text).toContain("Bar $' $$ $& {link}");
+    expect(bd.text).not.toContain("https://ntwrk.party");
+
+    const brand = renderBrandOutreachTemplate({
+      persona: "chadwick",
+      city: "{link}",
+      desireLane: "friends_belonging",
+      linkUrl: "https://example.com/join",
+      seedKey: "literal-city",
+    });
+    expect(brand).toContain("in {link}");
+    expect(brand.split("https://example.com/join")).toHaveLength(2);
+  });
+
   it("renders clean leak-free brand outreach copy", () => {
     const guard = new LeakGuard({ canaryShapes: true, contacts: true, allow: ["https://go.ntwrk.party/nyc-1"] });
     const text = renderBrandOutreachTemplate({
