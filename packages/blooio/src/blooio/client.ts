@@ -91,8 +91,13 @@ export const NUMBER_BLOCK_CODES = new Set([
 ]);
 
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
-  if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
-  if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
+  // Provider codes are machine-readable snake_case; a cased or padded spelling
+  // names the same protection and must not fall through to the status rules
+  // (a 429 conversation limit without Retry-After would read as "blocked",
+  // and a number block on a 400 as terminally "invalid").
+  const normalized = code?.trim().toLowerCase();
+  if (normalized && CONVERSATION_WAIT_CODES.has(normalized)) return "await_recipient";
+  if (normalized && NUMBER_BLOCK_CODES.has(normalized)) return "blocked";
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
   if (status === 429) return retryAfterMs !== undefined ? "retryable" : "blocked"; // configured outbound limit needs a settings/usage change
   if (status === 401) return "auth";
