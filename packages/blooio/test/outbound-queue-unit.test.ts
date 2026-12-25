@@ -178,6 +178,14 @@ function makeMockSql(state: MockState): SQL {
         const action = state.lineSafety.get(String(vals[0]));
         return action ? [{ action }] : [];
       }
+      if (text.startsWith("delete from platform.line_safety")) {
+        state.lineSafety.delete(String(vals[0]));
+        return [];
+      }
+      if (text.startsWith("insert into platform.line_safety")) {
+        state.lineSafety.set(String(vals[0]), String(vals[1]));
+        return [];
+      }
       if (text.startsWith("select (count(*) filter")) {
         const to = vals[0] as string;
         const cutoff = vals[1] as Date;
@@ -504,6 +512,46 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:retry-2h", "tn:retry-past-ttl", "tn:retry-2h"]);
     expect(state.rows.get("retry-2h")?.status).toBe("sent");
     expect(state.rows.get("retry-past-ttl")?.status).toBe("expired");
+  });
+
+  test("an unknown line-safety action does not overwrite a review hold", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const sent: SendRequest[] = [];
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friendship",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: { live: () => true },
+    });
+    await q.setLineSafety("review", "safety.state_changed");
+    await q.enqueue(sql, [{ id: "held-by-review", to: "+12125550131", kind: "transactional", text: "Reminder.", timeZone: NY }]);
+    await q.drain();
+    expect(sent).toHaveLength(0);
+    expect(state.rows.get("held-by-review")?.status).toBe("retry_scheduled");
+    expect(state.rows.get("held-by-review")?.note).toBe("line safety review");
+
+    // A non-state safety event carrying an action outside the closed set
+    // (none/review/reply_only/pause_new) must not replace the known hold.
+    await q.setLineSafety("warn", "safety.warning");
+    expect(state.lineSafety.get(LINE)).toBe("review");
+    clock.advance(61 * 60_000);
+    await q.drain();
+    expect(sent).toHaveLength(0);
+    expect(state.rows.get("held-by-review")?.status).toBe("retry_scheduled");
+    expect(state.rows.get("held-by-review")?.note).toBe("line safety review");
+
+    // The authoritative clear still releases the row.
+    await q.setLineSafety("none", "safety.state_changed");
+    clock.advance(61 * 60_000);
+    await q.drain();
+    expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:held-by-review"]);
+    expect(state.rows.get("held-by-review")?.status).toBe("sent");
   });
 
   test("DryRunAdapter masks recipient address and omits raw message text from logs", async () => {
