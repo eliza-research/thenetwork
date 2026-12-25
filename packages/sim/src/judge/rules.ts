@@ -77,7 +77,10 @@ export function checkMessage(text: string, ctx: RuleContext = {}): RuleResult {
 /** Contact details in a text: phone numbers, email addresses and social handles. */
 export function findContactDetails(text: string): string[] {
   const out: string[] = [];
-  for (const re of [PHONE, EMAIL, HANDLE]) { const m = text.match(re); if (m) out.push(m[0].trim()); }
+  // Global clones: every match per type, without making the shared regexes stateful for .test().
+  for (const re of [PHONE, EMAIL, HANDLE]) {
+    for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`))) out.push(m[0].trim());
+  }
   return out;
 }
 
