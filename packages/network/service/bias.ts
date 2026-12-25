@@ -59,8 +59,10 @@ export function biasReport(network: string, app: string, members: readonly BiasM
 }
 
 export function biasAlerts(r: StoredBiasReport): string[] {
-  const lines = r.report.alerts.map(a => `[alert] bias ${r.network}: group ${a.group} ${a.metric} at ${a.ratio.toFixed(2)}x the overall rate (under ${BIAS_THRESHOLD}x)`);
+  // One alert is one log line: a stored name carrying a newline must not forge a second alert.
+  const oneLine = (v: string) => v.replace(/\s+/g, " ").trim() || "unknown";
+  const lines = r.report.alerts.map(a => `[alert] bias ${oneLine(r.network)}: group ${oneLine(a.group)} ${oneLine(a.metric)} at ${a.ratio.toFixed(2)}x the overall rate (under ${BIAS_THRESHOLD}x)`);
   const d = r.report.loveStanding;
-  if (d && !d.predicts) lines.push(`[alert] bias ${r.network}: the Lovelane does not use photo standing (the standing gap does not predict mutual yes; ${d.positives} positive, ${d.negatives} negative outcomes)`);
+  if (d && !d.predicts) lines.push(`[alert] bias ${oneLine(r.network)}: the Lovelane does not use photo standing (the standing gap does not predict mutual yes; ${d.positives} positive, ${d.negatives} negative outcomes)`);
   return lines;
 }
