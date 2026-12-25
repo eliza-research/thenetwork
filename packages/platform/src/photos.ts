@@ -323,16 +323,18 @@ const objectMissing = (e: unknown) =>
   e instanceof Error && (e.name === "NoSuchKey" || (e as Error & { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404);
 
 export function photoStorageFromEnv(env: Record<string, string | undefined> = process.env): PhotoStorage | undefined {
-  if (env.PHOTO_STORAGE === "r2") {
+  const kind = env.PHOTO_STORAGE?.trim().toLowerCase();
+  if (kind === "r2") {
     const endpoint = env.R2_ENDPOINT ?? (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined);
     const { R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey } = env;
     if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) throw new Error("PHOTO_STORAGE=r2 needs R2_ENDPOINT (or R2_ACCOUNT_ID), R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY");
     return new R2PhotoStorage({ endpoint, bucket, accessKeyId, secretAccessKey });
   }
-  if (env.PHOTO_STORAGE === "local") {
+  if (kind === "local") {
     if (env.PLATFORM_ENV !== "dev") throw new Error("PHOTO_STORAGE=local is for PLATFORM_ENV=dev only");
     return new LocalDiskPhotoStorage(env.PHOTO_DIR ?? "runs/photos");
   }
+  if (kind) throw new Error(`PHOTO_STORAGE must be r2 or local (got ${JSON.stringify(env.PHOTO_STORAGE)})`);
   return undefined;
 }
 
