@@ -631,15 +631,37 @@ export class MemoryPeopleStore implements PeopleStore {
     return true;
   }
 
+  private livePhonePersonId(e164: string): string | undefined {
+    const phone = this.phones.get(e164);
+    if (!phone || phone.hold !== null) return undefined;
+    const person = this.people.get(phone.personId);
+    return person && person.deletedAt === null ? phone.personId : undefined;
+  }
+
   async putSession(s: Session) {
-    const phone = s.personId === null ? this.phones.get(s.e164) : undefined;
-    this.sessions.set(s.tokenHash, unboundSessionTakesNewPerson(phone !== undefined, true) && phone ? { ...s, personId: phone.personId } : { ...s });
+    const livePersonId = this.livePhonePersonId(s.e164);
+    if (s.personId === null) {
+      this.sessions.set(
+        s.tokenHash,
+        unboundSessionTakesNewPerson(livePersonId !== undefined, true) && livePersonId !== undefined
+          ? { ...s, personId: livePersonId }
+          : { ...s },
+      );
+      return;
+    }
+    if (livePersonId !== s.personId) {
+      const revokedAt = s.revokedAt === null ? s.createdAt : Math.min(s.revokedAt, s.createdAt);
+      this.sessions.set(s.tokenHash, { ...s, revokedAt });
+      return;
+    }
+    this.sessions.set(s.tokenHash, { ...s });
   }
   async getSession(tokenHash: string) { const s = this.sessions.get(tokenHash); return s && { ...s }; }
   async revokeSession(tokenHash: string, at: number) { const s = this.sessions.get(tokenHash); if (s) s.revokedAt = s.revokedAt === null ? at : Math.min(s.revokedAt, at); }
   async rotateSession(tokenHash: string, e164: string, revokeAt: number, decide: (current: Session | undefined) => Session | undefined) {
     const current = this.sessions.get(tokenHash);
-    const next = decide(current && current.e164 === e164 ? { ...current } : undefined);
+    const bindingOk = !current || current.personId === null || this.livePhonePersonId(e164) === current.personId;
+    const next = decide(current && current.e164 === e164 && bindingOk ? { ...current } : undefined);
     if (!next) return;
     await this.revokeSession(tokenHash, revokeAt);
     this.sessions.set(next.tokenHash, { ...next });
