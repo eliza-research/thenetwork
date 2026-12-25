@@ -91,12 +91,16 @@ export function eventOf(rec: RunRecord): EventRow | undefined {
 export function membersOf(row: Pick<EventRow, "actor_type" | "actor_id" | "object_type" | "object_id" | "payload">): MemberId[] {
   const p = row.payload ?? {};
   const ids = new Set<string>();
-  if (row.actor_type === "member" && row.actor_id) ids.add(row.actor_id);
-  if (row.object_type === "member" && row.object_id) ids.add(row.object_id);
-  for (const k of ["memberId", "from", "newMemberId", "out", "in", "target", "by"]) if (typeof p[k] === "string") ids.add(p[k] as string);
-  if (Array.isArray(p.participants)) for (const x of p.participants) ids.add(String(x));
+  // Only a real (non-blank string) id names a member: a stored payload can carry
+  // nulls, numbers or blanks in its lists, and String(x) would invent phantom
+  // members ("null", "42", "") that downstream member lookups then chase.
+  const add = (x: unknown) => { if (typeof x === "string" && x.trim()) ids.add(x.trim()); };
+  if (row.actor_type === "member") add(row.actor_id);
+  if (row.object_type === "member") add(row.object_id);
+  for (const k of ["memberId", "from", "newMemberId", "out", "in", "target", "by"]) add(p[k]);
+  if (Array.isArray(p.participants)) for (const x of p.participants) add(x);
   // gate_reason: the members of an engine proposal the gates stopped.
-  if (Array.isArray(p.members)) for (const x of p.members) ids.add(String(x));
-  if (p.attendance && typeof p.attendance === "object") for (const x of Object.keys(p.attendance)) ids.add(x);
+  if (Array.isArray(p.members)) for (const x of p.members) add(x);
+  if (p.attendance && typeof p.attendance === "object") for (const x of Object.keys(p.attendance)) add(x);
   return [...ids];
 }
