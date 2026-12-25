@@ -34,7 +34,7 @@ import { canEnableDomain } from "@thenetwork/core/rules/memberDomains";
 import { canJoin, MIN_MEMBER_AGE, validAge } from "../../core/src/policy.ts";
 import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { type AgeReading, type AgeRecord, ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, joinBirthDateUsable, lowestAge, readingAge, signupEligibilityAt, type TeenBarReason } from "./age.ts";
-import { APP_TO_DOMAIN, availableDomainsForAge, defaultDomainsForBrand, DOMAIN_IDS, DOMAIN_TO_APP, isDomainId, resolveJoinDomains, toMemberDomain, type AppId, type AppInfo, type DomainId } from "./apps.ts";
+import { APP_TO_DOMAIN, availableDomainsForAge, defaultDomainsForBrand, DOMAIN_IDS, DOMAIN_TO_APP, isCareerDomain, isDomainId, isLoveDomain, resolveJoinDomains, toMemberDomain, type AppId, type AppInfo, type DomainId } from "./apps.ts";
 import { type ConsentEvent, resolveConsent } from "./consent.ts";
 import { InvitationUnavailable, type ReferralJoin } from "./invite-links.ts";
 import type { SeedInvitationReferral } from "./seed-invitations.ts";
@@ -386,6 +386,8 @@ export interface AccountHooks {
   profileAges?(text: string): number[];
   /** True when the person currently has an active safety hold or quarantine in any app. */
   hasActiveSafetyHold?(personId: string): Promise<boolean> | boolean;
+  /** True when the person currently has a failed age check (confirmed verify:age:fail facet, age-check carryover, or teen age failure) in any app. */
+  hasFailedAgeCheck?(personId: string): Promise<boolean> | boolean;
 }
 
 /** `session`: the token hash of the web session that acts (a web join binds only that session to the person). */
@@ -773,6 +775,10 @@ export class Accounts {
     return mem?.active ? mem : undefined;
   }
 
+  async hasFailedAgeCheck(personId: string): Promise<boolean> {
+    return Boolean(await this.hooks.hasFailedAgeCheck?.(personId));
+  }
+
   async hasActiveSafetyHoldOrQuarantine(personId: string): Promise<boolean> {
     if (await this.hooks.hasActiveSafetyHold?.(personId)) return true;
     if (await this.activeSafetyQuarantine(personId)) return true;
@@ -1043,7 +1049,11 @@ export class Accounts {
   async knownAges(e164: string, person?: Person) {
     const standing = await this.store.ageStanding(person?.id ?? null, this.phoneHash(e164));
     const now = this.now();
-    return { effective: effectiveAgeAt(standing, now), independent: lowestAge(standing.person?.lowestAge, standing.floor?.age) };
+    return {
+      effective: effectiveAgeAt(standing, now),
+      independent: lowestAge(standing.person?.lowestAge, standing.floor?.age),
+      conflict: ageRecordOf(standing, now, false).ageConflict,
+    };
   }
 
   /** Record a stated age: the phone's age floor and the person (if any) keep the lowest. Every app's member follows a lower age. */
@@ -1349,9 +1359,15 @@ export class Accounts {
       return { ok: false, error };
     }
     const age = joinAgeCheck(statedAge, known.effective, app);
-    const memberMissing = membershipCheck.rejoin && age.ok && !!person && existing?.state === "active" && !!this.hooks.memberExists
+    let minorSignal = person ? await this.store.minorSignalOpen(person.id) : false;
+    let ageCheckFailed = person ? await this.hasFailedAgeCheck(person.id) : false;
+    const ageConflict = Boolean(known.conflict);
+    const adultOnlyApp = isLoveDomain(app.id) || isCareerDomain(app.id);
+    const adultAppBlocked = adultOnlyApp && (minorSignal || ageCheckFailed || (ageConflict && app.minJoinAge >= adultAge));
+    const ageEligible = age.ok && !adultAppBlocked;
+    const memberMissing = membershipCheck.rejoin && ageEligible && !!person && existing?.state === "active" && !!this.hooks.memberExists
       && !await this.hooks.memberExists({ app, personId: person.id, memberId: existing.memberId, e164: who.e164 });
-    const ageCheck = stepEnrollment(membershipCheck, { type: "checkJoinAge", ageEligible: age.ok, memberMissing });
+    const ageCheck = stepEnrollment(membershipCheck, { type: "checkJoinAge", ageEligible, memberMissing });
     if (ageCheck.phase === "BelowJoinAge") {
       // Nothing is stored for this app: only the age, on the phone's age floor (and the person, if any).
       if (age.effective !== undefined && declineEndsUnboundAccess(age.effective)) {
@@ -1385,6 +1401,9 @@ export class Accounts {
     if (!person) {
       person = await this.createPerson(who.e164, "otp_sms", signupBirth ? recordedAge ?? null : lowestAge(recordedAge, known.independent) ?? null, who.session ?? null);
       if (recordedAge !== undefined) await this.recordAge(who.e164, person, recordedAge);
+      minorSignal = await this.store.minorSignalOpen(person.id);
+      ageCheckFailed = await this.hasFailedAgeCheck(person.id);
+      if (adultOnlyApp && (minorSignal || ageCheckFailed)) return { ok: false, error: "under_age" };
     }
     const membership: Membership = {
       // An invited membership keeps its member id (the invite may already name it).
@@ -1404,7 +1423,7 @@ export class Accounts {
       if (!await this.store.admitMembership(membership, optIn, phoneHash, who.session ?? null)) return { ok: false, error: "review" };
     }
     const effectiveAge = age.effective ?? statedAge;
-    const isAdultVerified = effectiveAge >= adultAge;
+    const isAdultVerified = effectiveAge >= adultAge && !minorSignal && !ageCheckFailed && !ageConflict;
     const ctx = { app, person, membership, e164: who.e164, age: effectiveAge,
       recordedAge: lowestAge(recordedAge, known.independent) ?? null, input, signupBirth, isAdultVerified, ...(who.session ? { session: who.session } : {}) };
     const hook = await this.runJoinHook(async () => {
@@ -1425,14 +1444,19 @@ export class Accounts {
     }
     if (result.phase !== "Created") return { ok: false, error: "invalid" };
     const joinAge = age.effective ?? statedAge;
-    if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
+    const effectiveMinorSignal = minorSignal || await this.store.minorSignalOpen(person.id);
+    const effectiveAgeCheckFailed = ageCheckFailed || await this.hasFailedAgeCheck(person.id);
+    const effectiveAgeConflict = ageConflict || (await this.knownAges(who.e164, person)).conflict;
+    const effectiveDomainAge = (effectiveMinorSignal || effectiveAgeCheckFailed || effectiveAgeConflict) ? Math.min(joinAge, adultAge - 1) : joinAge;
+    if (effectiveDomainAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, effectiveDomainAge, at);
     const hasChoice = input.domains !== undefined;
-    const selected = resolveJoinDomains(app.id, input.domains, joinAge);
+    const selected = resolveJoinDomains(app.id, input.domains, effectiveDomainAge);
+    const safetyHeld = await this.hasActiveSafetyHoldOrQuarantine(person.id);
     // Materialize fallback-derived enabled domains before writing join rows, as
     // updateMemberDomains does: the first explicit row ends fallback derivation,
     // so a legacy member would otherwise lose their existing enabled domain.
     {
-      const available = availableDomainsForAge(joinAge);
+      const available = availableDomainsForAge(effectiveDomainAge);
       for (const row of await this.store.listMemberDomains(person.id)) {
         if (row.source !== "membership_fallback" || !row.enabled) continue;
         const eligible = available.includes(row.domain);
@@ -1446,7 +1470,10 @@ export class Accounts {
         });
       }
     }
-    for (const domain of selected) {
+    const domainsToEnable = safetyHeld
+      ? selected.filter(domain => DOMAIN_TO_APP[domain] === app.id)
+      : selected;
+    for (const domain of domainsToEnable) {
       await this.store.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at });
     }
     if (hasChoice) {
@@ -1461,54 +1488,56 @@ export class Accounts {
         await this.store.setMemberDomain({ personId: person.id, domain: primaryDomain, enabled: false, originBrand: app.id, source: "onboarding", at });
         await this.hooks.onPausePrimaryMembership?.({ membership, at });
       }
-      for (const domain of selected) {
-        const backingApp = DOMAIN_TO_APP[domain];
-        if (backingApp === app.id) continue;
-        const existingBacking = await this.store.getMembership(person.id, backingApp);
-        if (!existingBacking || existingBacking.state === "removed" || existingBacking.state === "invited") {
-          const extra: Membership = {
-            app: backingApp,
-            personId: person.id,
-            memberId: existingBacking?.state === "invited" ? existingBacking.memberId : `${backingApp}_${randomUUID()}`,
-            state: "active",
-            review: null,
-            firstName: input.firstName,
-            profile: Object.fromEntries(Object.entries({
+      if (!safetyHeld) {
+        for (const domain of selected) {
+          const backingApp = DOMAIN_TO_APP[domain];
+          if (backingApp === app.id) continue;
+          const existingBacking = await this.store.getMembership(person.id, backingApp);
+          if (!existingBacking || existingBacking.state === "removed" || existingBacking.state === "invited") {
+            const extra: Membership = {
+              app: backingApp,
+              personId: person.id,
+              memberId: existingBacking?.state === "invited" ? existingBacking.memberId : `${backingApp}_${randomUUID()}`,
+              state: "active",
+              review: null,
+              firstName: input.firstName,
+              profile: Object.fromEntries(Object.entries({
+                homeCity: input.homeCity,
+                neighborhood: input.neighborhood,
+                ...(app.id !== "love" && input.about ? { about: input.about } : {}),
+              }).filter(([, v]) => v !== undefined)),
+              joinedAt: at,
+              leftAt: null,
+            };
+            await this.store.putMembership(extra);
+            await this.hooks.onProvisionExtraMembership?.({
+              app: this.opts.apps(backingApp),
+              membership: extra,
+              originApp: app,
+              person,
+              e164: who.e164,
+              age: joinAge,
+              recordedAge: lowestAge(recordedAge, known.independent) ?? null,
+              firstName: input.firstName,
               homeCity: input.homeCity,
-              neighborhood: input.neighborhood,
-              ...(app.id !== "love" && input.about ? { about: input.about } : {}),
-            }).filter(([, v]) => v !== undefined)),
-            joinedAt: at,
-            leftAt: null,
-          };
-          await this.store.putMembership(extra);
-          await this.hooks.onProvisionExtraMembership?.({
-            app: this.opts.apps(backingApp),
-            membership: extra,
-            originApp: app,
-            person,
-            e164: who.e164,
-            age: joinAge,
-            recordedAge: lowestAge(recordedAge, known.independent) ?? null,
-            firstName: input.firstName,
-            homeCity: input.homeCity,
-            at,
-          });
-        } else if (existingBacking.state === "paused") {
-          const resumed: Membership = { ...existingBacking, state: "active" };
-          await this.store.putMembership(resumed);
-          await this.hooks.onProvisionExtraMembership?.({
-            app: this.opts.apps(backingApp),
-            membership: resumed,
-            originApp: app,
-            person,
-            e164: who.e164,
-            age: joinAge,
-            recordedAge: lowestAge(recordedAge, known.independent) ?? null,
-            firstName: input.firstName,
-            homeCity: input.homeCity,
-            at,
-          });
+              at,
+            });
+          } else if (existingBacking.state === "paused") {
+            const resumed: Membership = { ...existingBacking, state: "active" };
+            await this.store.putMembership(resumed);
+            await this.hooks.onProvisionExtraMembership?.({
+              app: this.opts.apps(backingApp),
+              membership: resumed,
+              originApp: app,
+              person,
+              e164: who.e164,
+              age: joinAge,
+              recordedAge: lowestAge(recordedAge, known.independent) ?? null,
+              firstName: input.firstName,
+              homeCity: input.homeCity,
+              at,
+            });
+          }
         }
       }
     }
@@ -1518,7 +1547,7 @@ export class Accounts {
           app,
           personId: person.id,
           memberId: membership.memberId,
-          isAdultVerified,
+          isAdultVerified: effectiveDomainAge >= adultAge,
           attribution: input.attribution!,
           at,
         }),
