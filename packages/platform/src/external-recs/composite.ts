@@ -130,6 +130,31 @@ function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
   ].join("|");
 }
 
+const TRACKING_QUERY_PARAMS: ReadonlySet<string> = new Set([
+  "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid",
+  "twclid", "li_fat_id", "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi",
+  "hsctatracking", "vero_id", "s_cid", "ref", "ref_src",
+]);
+
+function canonicalUrlKey(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const path = parsed.pathname.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
+  const params = [...parsed.searchParams.entries()]
+    .filter(([key]) => {
+      const lower = key.toLowerCase();
+      return !lower.startsWith("utm_") && !TRACKING_QUERY_PARAMS.has(lower);
+    })
+    .sort(([aKey, aValue], [bKey, bValue]) => aKey.localeCompare(bKey) || aValue.localeCompare(bValue));
+  const query = new URLSearchParams(params).toString();
+  return `${parsed.protocol}//${host}${path}${query ? `?${query}` : ""}`;
+}
+
 function resolveRuntimeEnv(
   explicit: RuntimeEnvironment | undefined,
   env: Record<string, string | undefined>,
@@ -429,6 +454,8 @@ export class CompositeExternalRecProvider {
 
     const accepted: ExternalRecommendation[] = [];
     const seenSimHashes: bigint[] = [];
+    const seenIds = new Set<string>();
+    const seenUrls = new Set<string>();
     const providersCalled: ExternalRecProviderId[] = [];
     let rejectedCount = 0;
     let blockedReason: string | undefined;
@@ -571,6 +598,20 @@ export class CompositeExternalRecProvider {
           rejectedCount += 1;
           continue;
         }
+        // Exact duplicates can slip the SimHash near-duplicate filter when the
+        // same listing arrives from two sources with different summaries
+        // (e.g. Luma owned calendar + public city page, both descriptionless).
+        // The canonical URL is the listing identity: trailing-slash, tracking
+        // query, fragment, and www variants of an accepted URL are dropped
+        // even under a different title, while meaningful query values that
+        // select a different listing stay distinct.
+        const urlKey = canonicalUrlKey(screened.rec.url);
+        if (seenIds.has(screened.rec.id) || seenUrls.has(urlKey)) {
+          rejectedCount += 1;
+          continue;
+        }
+        seenIds.add(screened.rec.id);
+        seenUrls.add(urlKey);
         seenSimHashes.push(screened.simHash);
         accepted.push(screened.rec);
       }
