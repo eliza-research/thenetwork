@@ -202,6 +202,17 @@ function matchesCityOrRemote(locationText: string, cityId: SanitizedExternalQuer
   );
 }
 
+// Gig/bounty providers only answer exchange queries that ask for work.
+// A housing/items/rentals exchange item must not be answered with freelance
+// gigs: downstream screening and ranking do not re-check the query category,
+// so the gate has to live in the provider (as TaskRabbit already does).
+function gigProviderAnswersExchange(query: SanitizedExternalQuery): boolean {
+  if (query.kind !== "ExtClassifiedExchange" || !query.category) return true;
+  const category = query.category.toLowerCase();
+  return category === "gigs" || category.startsWith("gigs_") ||
+    category === "earning" || category === "freelance" || category === "services";
+}
+
 async function readCappedUtf8(res: Response, maxBytes: number): Promise<string | "too_large"> {
   const bytes = await readCapped(res, maxBytes);
   if (bytes === "too_large") {
@@ -1408,6 +1419,9 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
     if (query.audienceCeiling === "AudienceAllAges") {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
+    if (!gigProviderAnswersExchange(query)) {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
     if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "live_network_disabled" };
     }
@@ -1624,6 +1638,9 @@ export class UpworkGigProvider implements ExternalRecProvider {
     ctx: ExternalRecFetchContext,
   ): Promise<ExternalRecProviderResult> {
     if (query.audienceCeiling === "AudienceAllAges") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
+    if (!gigProviderAnswersExchange(query)) {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
