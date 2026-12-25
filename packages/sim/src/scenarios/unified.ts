@@ -1,4 +1,4 @@
-import type { AppId, City } from "@thenetwork/core";
+import { getCity, type AppId, type City } from "@thenetwork/core";
 import type { MarketingDesireLane } from "../marketingTemplates.ts";
 import type { ResponseMode } from "../responseEngine.ts";
 
@@ -323,8 +323,27 @@ export const UNIFIED_SCENARIOS: readonly UnifiedScenarioPreset[] = [
 export const UNIFIED_SCENARIO_MAP: Readonly<Record<UnifiedScenarioId, UnifiedScenarioPreset>> =
   Object.fromEntries(UNIFIED_SCENARIOS.map(s => [s.id, s])) as Record<UnifiedScenarioId, UnifiedScenarioPreset>;
 
+function cloneScenarioPreset(preset: UnifiedScenarioPreset): UnifiedScenarioPreset {
+  return {
+    ...preset,
+    cities: [...preset.cities],
+    focusLanes: [...preset.focusLanes],
+    shocks: preset.shocks.map(shock => ({
+      ...shock,
+      shock: {
+        ...shock.shock,
+        ...("services" in shock.shock ? { services: [...shock.shock.services] } : {}),
+      } as ScheduledShockKind,
+    })),
+    winTarget: { ...preset.winTarget },
+  };
+}
+
 export function getUnifiedScenario(id: UnifiedScenarioId): UnifiedScenarioPreset {
-  return UNIFIED_SCENARIO_MAP[id];
+  if (typeof id !== "string" || !Object.hasOwn(UNIFIED_SCENARIO_MAP, id)) {
+    throw new RangeError(`Unknown unified scenario: ${String(id)}`);
+  }
+  return cloneScenarioPreset(UNIFIED_SCENARIO_MAP[id]);
 }
 
 /**
@@ -334,6 +353,9 @@ export function getUnifiedScenario(id: UnifiedScenarioId): UnifiedScenarioPreset
  * suites stay unchanged.
  */
 export function createSingleUserLaunchScenario(city: City = "nyc"): UnifiedScenarioPreset {
+  if (typeof city !== "string" || !getCity(city)) {
+    throw new RangeError(`Unknown launch city: ${String(city)}`);
+  }
   return {
     id: "cold_start",
     title: "Single-User Cold Start (N=1 -> Density)",
