@@ -709,26 +709,29 @@ function hasCommaInFromClause(strippedSql: string): boolean {
   return false;
 }
 
-function extractCteNames(sanitizedSql: string): { ctes: Set<string>; reserved?: string } {
-  const ctes = new Set<string>();
-  const re = /(?:with(?:\s+recursive)?|,)\s*([a-z_][a-z0-9_]*)\s*(?:\([^)]*\))?\s+as\s*\(/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(sanitizedSql)) !== null) {
-    if (m[1]) {
-      const name = m[1].toLowerCase();
-      if (RESERVED_CTE_NAMES.has(name)) return { ctes, reserved: name };
-      ctes.add(name);
-    }
-  }
-  return { ctes };
-}
-
 const TABLE_POSITION_STOP_WORDS: ReadonlySet<string> = new Set([
   "where", "group", "order", "limit", "having", "union", "intersect", "except",
   "window", "offset", "fetch", "for", "on", "using",
 ]);
 
-function extractTableRefs(strippedSql: string): string[] {
+type CteListState = "none" | "expectName" | "afterName" | "expectBody" | "afterBody";
+
+interface TableRefFrame {
+  inFrom: boolean;
+  expectTable: boolean;
+  wasTablePosition: boolean;
+  ctes: Set<string>;
+  cteState: CteListState;
+}
+
+// Collect table references with CTE visibility resolved per query scope.
+// A CTE name exempts a reference only where Postgres would resolve it to
+// the CTE: in the query level that defines it (after its definition, so
+// later CTEs and recursive self-references work) and in levels nested
+// inside that level. A CTE defined inside a parenthesized subquery must
+// not exempt a same-named table or function referenced outside it, where
+// the name resolves to the real object instead.
+function extractTableRefs(strippedSql: string): { refs: string[]; reserved?: string } {
   const tokenRe = /\(|\)|,|\.|\b[a-z_][a-z0-9_]*\b/gi;
   const tokens: string[] = [];
   let m: RegExpExecArray | null;
@@ -743,39 +746,72 @@ function extractTableRefs(strippedSql: string): string[] {
   // table-list comma — including one inside a parenthesized table
   // expression such as `(analytics.funnel_daily, members)`, whose comma
   // sits one depth below the FROM keyword — always does.
-  const stack: { inFrom: boolean; expectTable: boolean; wasTablePosition: boolean }[] = [
-    { inFrom: false, expectTable: false, wasTablePosition: false },
+  const stack: TableRefFrame[] = [
+    { inFrom: false, expectTable: false, wasTablePosition: false, ctes: new Set(), cteState: "none" },
   ];
   const ctx = () => stack[stack.length - 1]!;
+  const cteVisible = (name: string): boolean => stack.some(frame => frame.ctes.has(name));
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i]!;
     if (tok === "(") {
       const parent = ctx();
-      stack.push({ inFrom: parent.expectTable, expectTable: parent.expectTable, wasTablePosition: parent.expectTable });
+      stack.push({
+        inFrom: parent.expectTable,
+        expectTable: parent.expectTable,
+        wasTablePosition: parent.expectTable,
+        ctes: new Set(),
+        cteState: "none",
+      });
+      if (parent.cteState === "expectBody") parent.cteState = "afterBody";
       continue;
     }
     if (tok === ")") {
       const closed = stack.pop()!;
       if (stack.length === 0) {
-        stack.push({ inFrom: false, expectTable: false, wasTablePosition: false });
+        stack.push({ inFrom: false, expectTable: false, wasTablePosition: false, ctes: new Set(), cteState: "none" });
       } else if (closed.wasTablePosition) {
         ctx().expectTable = false;
       }
       continue;
     }
     const c = ctx();
+    if (tok === "with") {
+      c.cteState = "expectName";
+      c.expectTable = false;
+      c.inFrom = false;
+      continue;
+    }
+    if (tok === "select") {
+      c.cteState = "none";
+      c.expectTable = false;
+      c.inFrom = false;
+      continue;
+    }
+    if (c.cteState === "expectName") {
+      if (tok === "recursive") continue;
+      if (tok === ",") continue;
+      if (tok === ".") continue;
+      if (RESERVED_CTE_NAMES.has(tok)) return { refs, reserved: tok };
+      c.ctes.add(tok);
+      c.cteState = "afterName";
+      continue;
+    }
+    if (c.cteState === "afterName" && tok === "as") {
+      c.cteState = "expectBody";
+      continue;
+    }
+    if (c.cteState === "expectBody" && (tok === "materialized" || tok === "not")) continue;
     if (tok === "from" || tok === "join") {
       c.inFrom = true;
       c.expectTable = true;
       continue;
     }
     if (tok === ",") {
+      if (c.cteState === "afterBody") {
+        c.cteState = "expectName";
+        continue;
+      }
       if (c.inFrom) c.expectTable = true;
-      continue;
-    }
-    if (tok === "select" || tok === "with") {
-      c.expectTable = false;
-      c.inFrom = false;
       continue;
     }
     if (TABLE_POSITION_STOP_WORDS.has(tok)) {
@@ -788,11 +824,14 @@ function extractTableRefs(strippedSql: string): string[] {
     if (tokens[i + 1] === "." && tokens[i + 2] !== undefined && /^[a-z_]/.test(tokens[i + 2]!)) {
       ref = `${tok}.${tokens[i + 2]}`;
       i += 2;
+    } else if (cteVisible(ref)) {
+      c.expectTable = false;
+      continue;
     }
     refs.push(ref);
     c.expectTable = false;
   }
-  return refs;
+  return { refs };
 }
 
 export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: string } | { ok: false; error: string; code: string } {
@@ -842,13 +881,12 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (hasCommaInFromClause(stripped)) {
     return { ok: false, error: "Comma-separated FROM joins are not permitted; use explicit JOIN with allowlisted tables", code: "comma_join_forbidden" };
   }
-  const { ctes, reserved } = extractCteNames(stripped);
+  const { refs, reserved } = extractTableRefs(stripped);
   if (reserved) {
     return { ok: false, error: `Reserved SQL keyword "${reserved}" cannot be used as a CTE name`, code: "table_not_allowlisted" };
   }
   let tableCount = 0;
-  for (const ref of extractTableRefs(stripped)) {
-    if (ctes.has(ref)) continue;
+  for (const ref of refs) {
     tableCount++;
     if (!ALLOWED_ANALYTICS_SQL_TABLES.has(ref)) {
       return {
