@@ -76,6 +76,33 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum age of 21." })).toBe(21);
   });
 
+  it("reads a bare 'over N' event as the stated minimum", () => {
+    expect(listedEventMinimumAge({ title: "Over 21 party" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Over 21 event" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Over 21 mixer" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Over 21 social" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "An over 21 gathering." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Over 21 celebration" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Over 21 party tonight" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Over 18 festival" })).toBe(18);
+  });
+
+  it("does not read a count after bare 'over N' as an age", () => {
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 vendors at the market." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 minutes from downtown." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 songs on the playlist." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 tickets left." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 people attended." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 tables available." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Over 21 years ago we opened." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 100 festival stalls at the fair." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 21 night markets in the city." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 50 dance classes this spring." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 30 event partners joined." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 20 party games on the shelf." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Over 100 social posts this week." })).toBe(0);
+  });
+
   it("does not read a count after an age limit as an age", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit 21 people attended." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit: 21 tickets available." })).toBe(0);
