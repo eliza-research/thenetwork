@@ -166,12 +166,37 @@ function extractLocationName(location: unknown): string {
 }
 
 function cityMatchesAddress(addressText: string, city: City): boolean {
-  const lower = addressText.trim().toLowerCase();
-  if (!lower) return true;
+  const trimmed = addressText.trim().toLowerCase();
+  if (!trimmed) return true;
   const spec = getCity(city);
   if (!spec) return true;
   const terms = [...new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(), ...spec.aliases.map(a => a.toLowerCase())])];
-  return terms.some(term => term.length >= 2 && new RegExp(`\\b${term}\\b`).test(lower));
+  const trailing = trimmed.match(/^(.*?)(,)?\s+([a-z]{2}|louisiana)(?:\s+(\d{5})(?:-\d{4})?)?$/)
+    ?? trimmed.match(/^(.*)(,)\s*([a-z]{2}|louisiana)(?:\s+(\d{5})(?:-\d{4})?)?$/);
+  let lower = trimmed;
+  if (trailing) {
+    const head = trailing[1].trim();
+    const state = trailing[3];
+    const zipPrefix = trailing[4] ? Number(trailing[4].slice(0, 3)) : undefined;
+    const louisianaZip = state === "la" && zipPrefix !== undefined && zipPrefix >= 700 && zipPrefix <= 714;
+    const segments = head.split(",").map(s => s.trim()).filter(Boolean);
+    const locality = segments[segments.length - 1] ?? "";
+    const streetLike = /\d/.test(locality)
+      || /\b(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|ct|court|pl|place|hwy|highway|pkwy|parkway|ter|terrace|cir|circle|sq|square|hall|center|centre|theater|theatre|museum|park|plaza|building|tower|hotel|cafe|restaurant|bar|club|studio|gallery|library|school|church|market|mall|arena|stadium|pavilion|house)\b/.test(locality);
+    const lastWord = locality.split(/\s+/).pop() ?? "";
+    const laCityEvidence = terms.some(term => head === term || head.endsWith(` ${term}`) || head.endsWith(`, ${term}`))
+      || /^(?:downtown|central|west|east|north|south|greater|metro)$/.test(lastWord)
+      || /^(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|ct|court|pl|place|hwy|highway|pkwy|parkway|ter|terrace|cir|circle|sq|square|hall|center|centre|theater|theatre|museum|park|plaza|building|tower|hotel|cafe|restaurant|bar|club|studio|gallery|library|school|church|market|mall|arena|stadium|pavilion|house)$/.test(lastWord);
+    const afterOtherLocality = louisianaZip
+      || (state === "la" && terms.includes(state) && !laCityEvidence)
+      || segments.length > 1
+      || (!streetLike && locality.split(/\s+/).length > 1)
+      || (!streetLike && trailing[2] === ",");
+    if (!terms.includes(state) || afterOtherLocality) lower = head;
+  }
+  const searchable = lower.replace(/\bla (?:mesa|jolla)\b/g, "san diego");
+  return terms.some(term => term.length >= 2
+    && new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(searchable));
 }
 
 // A structured venue city is a whole locality name, not address text: match it
@@ -747,10 +772,16 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
       const venueAddr = venueObj?.address && typeof venueObj.address === "object"
         ? (venueObj.address as Record<string, unknown>)
         : undefined;
-      const venueCityText = [venueAddr?.city, venueAddr?.localized_address_display, venueObj?.name]
+      const venueAddressText = [venueAddr?.city, venueAddr?.localized_address_display]
         .filter((v): v is string => typeof v === "string")
         .join(" ");
-      if (venueCityText && !cityMatchesAddress(venueCityText, query.city)) continue;
+      const venueNameText = typeof venueObj?.name === "string" ? venueObj.name : "";
+      const addressClearlyElsewhere = venueAddressText !== ""
+        && !cityMatchesAddress(venueAddressText, query.city)
+        && /(?:,|\b[a-z]{2}\s+\d{5}(?:-\d{4})?\b|\blouisiana\b)/i.test(venueAddressText);
+      const venueCityMatches = (venueAddressText !== "" && cityMatchesAddress(venueAddressText, query.city))
+        || (!addressClearlyElsewhere && venueNameText !== "" && cityMatchesAddress(venueNameText, query.city));
+      if ((venueAddressText || venueNameText) && !venueCityMatches) continue;
       const venue = stripInlineContacts(cleanExternalSnippet(venueObj?.name, 100));
       const neighborhood = typeof venueAddr?.localized_area_display === "string" ? venueAddr.localized_area_display : undefined;
       const descObj = ev.description && typeof ev.description === "object" ? (ev.description as Record<string, unknown>) : undefined;
