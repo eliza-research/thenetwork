@@ -561,17 +561,25 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
           : board.system === "lever"
             ? `${leverBase}/v0/postings/${encodeURIComponent(board.slug)}?mode=json`
             : `${ashbyBase}/posting-api/job-board/${encodeURIComponent(board.slug)}?includeCompensation=true`;
-      const res = await fetchFn(endpoint, {
-        method: "GET",
-        redirect: "error",
-        headers: { accept: "application/json", "user-agent": ctx.userAgent },
-        signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
-      });
-      lastStatus = res.status;
-      const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+      // Isolate per-board failures: one dead/slow board must not discard
+      // candidates already collected from healthy boards.
+      let res: Response;
+      let body: string;
+      try {
+        res = await fetchFn(endpoint, {
+          method: "GET",
+          redirect: "error",
+          headers: { accept: "application/json", "user-agent": ctx.userAgent },
+          signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
+        });
+        lastStatus = res.status;
+        body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+      } catch {
+        continue;
+      }
       if (body === "too_large") continue;
       if (!res.ok || looksLikeCaptchaOrBlock(res.status, body)) {
-        if (looksLikeCaptchaOrBlock(res.status, body)) {
+        if (looksLikeCaptchaOrBlock(res.status, body) && scored.length === 0) {
           return {
             ok: false,
             provider: this.id,
