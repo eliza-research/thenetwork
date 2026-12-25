@@ -76,6 +76,11 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       expect(invoke(choice, ["dev", "--tunnel", "--no-tunnel"]).exitCode).toBe(0);
       expect(invoke(choice, ["dev", "--tunnel=false"]).exitCode).toBe(0);
       expect(invoke(choice, ["dev", "--tunnel", "false"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--no-tunnel=false"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--no-remote=false"]).exitCode).toBe(3);
+      expect(invoke(choice, ["pages", "dev", "--no-tunnel=false"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel", "--no-tunnel=true"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--remote", "--no-remote=true"]).exitCode).toBe(0);
       expect(invoke(choice, ["--help", "deploy"]).exitCode).toBe(0);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
