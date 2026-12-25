@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { contactOrCode } from "../src/tools.ts";
+import { checkArgs, contactOrCode } from "../src/tools.ts";
 
 describe("contactOrCode 5-digit verification code guard", () => {
   test("blocks prefix-labelled, separator-delimited, and suffix-labelled 5-digit verification codes", () => {
@@ -113,5 +113,16 @@ describe("contactOrCode 5-digit verification code guard", () => {
     for (const sample of allowed) {
       expect(contactOrCode(sample), sample).toBe(false);
     }
+  });
+});
+
+describe("manage_domains work_modes validation", () => {
+  const host = { id: "ntwrk", name: "The Network" } as Parameters<typeof checkArgs>[3];
+  test("rejects turning a work mode on while disabling business", () => {
+    expect(checkArgs("manage_domains", { disable: ["business"], work_modes: { gigsSeeking: true } }, [], host).ok).toBe(false);
+  });
+  test("allows turning work modes off while disabling business, and enabling both", () => {
+    expect(checkArgs("manage_domains", { disable: ["business"], work_modes: { gigsSeeking: false } }, [], host).ok).toBe(true);
+    expect(checkArgs("manage_domains", { enable: ["business"], work_modes: { gigsSeeking: true } }, [], host).ok).toBe(true);
   });
 });

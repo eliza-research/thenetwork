@@ -727,6 +727,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       workModes = next;
     }
+    if (disable?.includes("business") && workModes && Object.values(workModes).some(Boolean)) {
+      return { ok: false, message: "work_modes cannot be turned on while disabling the business domain." };
+    }
     if ((!enable || !enable.length) && (!disable || !disable.length) && !workModes) {
       return { ok: false, message: "Provide at least one domain to enable or disable, or work_modes." };
     }
