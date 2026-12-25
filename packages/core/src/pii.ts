@@ -3,7 +3,7 @@
 // run of 6 or more digits replaced by a label. A 5-digit zip stays: slop.date reads distance from it.
 // The masks are the leak guard's contact patterns (guard.ts CONTACT_PATTERNS), the same ones the
 // observatory's console scrubber starts from (apps/observatory/src/scrub.ts, which adds its own).
-import { CONTACT_PATTERNS, contactVariants, findLeaks } from "./guard.ts";
+import { CONTACT_PATTERNS, contactVariants, findLeaks, percentDecode } from "./guard.ts";
 
 const LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${LABEL[name] ?? name}]` }));
@@ -33,9 +33,25 @@ function maskGroupedDigits(match: string): string {
   return YEAR_OR_DATE_LIST.test(match) ? match : "[number]";
 }
 
+// A percent-encoded contact ("sam%40gmail%2Ecom", "212%2D555%2D0102", "%40samlee")
+// reads as the contact it encodes, so the masks below take it whole instead of
+// cutting it at the first plain label ("sam%[link]"). A run decodes only when the
+// decoded run itself holds a contact, an app label, an "@" or a digit group, so
+// ordinary percent text ("discount%20code", "room%20412", "save 25%25") keeps its
+// spelling.
+function percentDecodedContacts(text: string): string {
+  return text.replace(/\S*%[0-9a-fA-F]{2}\S*/g, run => {
+    const decoded = percentDecode(run);
+    if (decoded === run) return run;
+    const digitGroup = /^\+?[\d\s().\-]+$/.test(decoded);
+    const appLabel = /^(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|kik|signal)[:=]$/i.test(decoded);
+    return decoded.includes("@") || digitGroup || appLabel || findLeaks(decoded).some(r => r.startsWith("contact:")) ? decoded : run;
+  });
+}
+
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
 function maskContactPatterns(text: string): string {
-  let t = text
+  let t = percentDecodedContacts(text)
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);

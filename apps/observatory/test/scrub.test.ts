@@ -42,3 +42,18 @@ describe("scrubText defanged contact details", () => {
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
 });
+
+describe("scrubText percent-encoded contact details", () => {
+  test("masks a percent-encoded contact whole", () => {
+    expect(scrubText("email sam%40gmail.com please", false)).toBe("email [email] please");
+    expect(scrubText("email sam%40gmail%2Ecom please", false)).toBe("email [email] please");
+    expect(scrubText("call 212%2D555%2D0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("find me %40samlee_nyc please", false)).toBe("find me [handle] please");
+  });
+
+  test("leaves ordinary percent prose alone", () => {
+    expect(scrubText("we grew 40% this year", false)).toBe("we grew 40% this year");
+    expect(scrubText("discount%20code inside", false)).toBe("discount%20code inside");
+    expect(scrubText("room%20412 is booked", false)).toBe("room%20412 is booked");
+  });
+});

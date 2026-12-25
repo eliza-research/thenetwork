@@ -56,3 +56,22 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ref 1234567890123456789012")).toBe("ref [number]");
   });
 });
+
+describe("maskPii percent-encoded contact details", () => {
+  it("masks a percent-encoded contact whole", () => {
+    expect(maskPii("email sam%40gmail.com please")).toBe("email [email] please");
+    expect(maskPii("email sam%40gmail%2Ecom please")).toBe("email [email] please");
+    expect(maskPii("call 212%2D555%2D0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 212%20555%200102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("find me %40samlee_nyc please")).toBe("find me [handle] please");
+    expect(maskPii("see example%2Ecom please")).toBe("see [link] please");
+  });
+
+  it("preserves ordinary percent prose", () => {
+    expect(maskPii("we grew 40% this year")).toBe("we grew 40% this year");
+    expect(maskPii("save 25%25 today only")).toBe("save 25%25 today only");
+    expect(maskPii("room%20412 is booked")).toBe("room%20412 is booked");
+    expect(maskPii("discount%20code inside")).toBe("discount%20code inside");
+    expect(maskPii("the ratio is 3%3A2 today")).toBe("the ratio is 3%3A2 today");
+  });
+});
