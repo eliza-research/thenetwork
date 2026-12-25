@@ -74,7 +74,7 @@ type Env = Record<string, string | undefined>;
 const num = (env: Env, k: string): number | undefined => {
   const v = env[k];
   if (v === undefined || v.trim() === "") return undefined;
-  const n = Number(v);
+  const n = /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v) : NaN;
   if (!costOverrideValid(Number.isFinite(n), n)) throw new Error(`${k} must be a number of US dollars, 0 or more (got ${JSON.stringify(v)})`);
   return n;
 };
