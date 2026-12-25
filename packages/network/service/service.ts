@@ -925,9 +925,11 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   const birthKept = found.birthAge !== undefined && dateFits(found.birthAge);
   const choice = found.unclear;
   const askChoice = choice && [choice.monthFirstKey, choice.dayFirstKey].every(key => dateFits(ageOnDay(key, dayKey)));
-  const typedKept = age !== undefined && !yearConflict && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
+  const typedKept = age !== undefined && (yearConflict || found.unclear
+    ? !canJoin(age)
+    : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
-  age = yearConflict ? undefined : lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : yearAge);
+  age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : yearAge);
   const clarification = age !== undefined ? {}
     : askChoice ? { unclearDate: choice }
     : needsExactBirthday ? { needsExactBirthday: true as const }
@@ -1091,7 +1093,7 @@ export class NetworkService implements RuntimeHost {
   private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
   private readonly pendingJoinDrafts = new Map<string, { app: AppId; draft: string; at: number }>();
-  private readonly pendingJoinGeo = new Map<string, { zip?: string; neighborhood?: string; at: number }>();
+  private readonly pendingJoinGeo = new Map<string, { app: AppId; homeCity?: City; zip?: string; neighborhood?: string; at: number }>();
   private readonly pendingLaneConsents = new Map<string, { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }>();
 
   /** Clear in-memory pending signup/lane maps for a phone (either one app on `leave` or all apps on global STOP / underage decline). */
@@ -7539,21 +7541,27 @@ export class NetworkService implements RuntimeHost {
       : correctedMetro
         ? { homeCity: correctedMetro.city, ...(correctedMetro.neighborhood ? { neighborhood: correctedMetro.neighborhood } : {}) }
         : pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const homeCity = homeCityOf(said.homeCity) ?? (said.invalidHome ? undefined : p?.homeCity);
     const prevGeoRaw = this.pendingJoinGeo.get(key);
-    const prevGeo = prevGeoRaw && t - prevGeoRaw.at < PENDING_MS ? prevGeoRaw : undefined;
+    const prevGeo = prevGeoRaw && pendingMatchesApp(prevGeoRaw.app, app.id) && t - prevGeoRaw.at < PENDING_MS
+      && !said.invalidHome && (!said.homeCity || !prevGeoRaw.homeCity || said.homeCity === prevGeoRaw.homeCity)
+      ? prevGeoRaw : undefined;
     if (prevGeoRaw && !prevGeo) this.pendingJoinGeo.delete(key);
     const joinZip = said.zip ?? prevGeo?.zip;
     const joinNeighborhood = said.neighborhood ?? prevGeo?.neighborhood;
     if (joinZip || joinNeighborhood) {
-      this.pendingJoinGeo.set(key, { ...(joinZip ? { zip: joinZip } : {}), ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}), at: t });
+      this.pendingJoinGeo.set(key, {
+        app: app.id, ...(homeCity ? { homeCity } : {}),
+        ...(joinZip ? { zip: joinZip } : {}), ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}), at: t,
+      });
     }
-    const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
+    const needsExactBirthday = said.needsExactBirthday && (p?.age == null || canBeMatched(p.age));
+    const age = said.unclearDate || said.ageConflict || needsExactBirthday ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
-    const waitlistCity = app.id === "ntwrk" && said.invalidHome && said.requestedLocation && age !== undefined && canBeMatched(age) && !said.ageConflict
+    const waitlistCity = app.id === "ntwrk" && said.invalidHome && said.requestedLocation && age !== undefined && canBeMatched(age) && !said.ageConflict && !needsExactBirthday
       ? said.requestedLocation
       : undefined;
-    const homeCity = waitlistCity ? undefined : (said.homeCity ?? p?.homeCity);
     const effectiveJoinZip = waitlistCity ? undefined : joinZip;
     const effectiveJoinNeighborhood = waitlistCity ? undefined : joinNeighborhood;
     const floor = await this.accounts.lowestAge(e164, person);
@@ -7599,7 +7607,7 @@ export class NetworkService implements RuntimeHost {
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
       const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
@@ -7620,7 +7628,7 @@ export class NetworkService implements RuntimeHost {
     if (ageCheck.phase === "RefuseAge") return declineAge(true);
     if (ageCheck.phase === "AskForHome") return requestHome();
     if (ageCheck.phase === "AskForName") {
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: null, age, birthDate: birthDate ?? null, ...(homeCity ? { homeCity: homeCity as City } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: null, age, birthDate: birthDate ?? null, ...(homeCity ? { homeCity } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       await this.direct(rt, ev.from, c.joinNeedName, `sys:${rowId}`, "reply");
       return "join_asked";
     }
