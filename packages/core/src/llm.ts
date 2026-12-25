@@ -987,7 +987,7 @@ export function endpointsFor(providerName: Provider | string, env: Record<string
 }
 
 function providerOf(name: string | undefined | null): Provider | undefined {
-  const p = String(name ?? "").trim().toLowerCase();
+  const p = String(name ?? "").normalize("NFKC").trim().toLowerCase().replace(/[\s-]+/g, "_");
   return PROVIDERS.find(provider => provider === p);
 }
 
