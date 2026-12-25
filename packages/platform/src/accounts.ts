@@ -1662,7 +1662,7 @@ export class Accounts {
     const checked = stepPrivacy(request, {
       type: "checkAppExport", membershipBound: hasScopedMembership(!!who.personId, !!m, m?.state === "removed"),
     });
-    const consent = (await this.store.consentEvents(who.e164, app.id)).map(e => ({ state: e.state, source: e.source, wording: e.wording ?? null, at: new Date(e.at).toISOString() }));
+    const consent = (await this.store.consentEvents(who.e164, app.id)).map(e => ({ scope: e.app === null ? "global" : "app", state: e.state, source: e.source, wording: e.wording ?? null, at: new Date(e.at).toISOString() }));
     const exported = stepPrivacy(checked, { type: "recordConsentExport" });
     const live = exported.phase === "CompletePrivacyRequest" && exported.includeMembership ? m : undefined;
     const network = who.personId && live

@@ -739,7 +739,7 @@ export class PgPeopleStore implements PeopleStore {
     return out;
   }
   async consentEvents(e164: string, app: AppId) {
-    return (await this.sql`select * from platform.consent_events where e164 = ${e164} and app_id = ${app} order by at, id`).map(consent);
+    return (await this.sql`select * from platform.consent_events where e164 = ${e164} and (app_id = ${app} or app_id is null) order by at, id`).map(consent);
   }
 
   async putShareGrant(g: ShareGrant) {

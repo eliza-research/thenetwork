@@ -188,7 +188,7 @@ export interface PeopleStore {
   beginAppLeave(input: AppLeaveInput): Promise<AppLeaveAdmission>;
   /** The last event for (e164, app) and the last for (e164, every app). */
   lastConsent(e164: string, app: AppId): Promise<ConsentLast>;
-  /** The events for this app only (export). */
+  /** The events that govern this app: its own and the global (app = null) ones, oldest first (export). A global STOP decides this app's consent, so an export that omitted it would report the member opted in after they stopped. */
   consentEvents(e164: string, app: AppId): Promise<ConsentEvent[]>;
 
   putShareGrant(g: ShareGrant): Promise<void>;
@@ -567,7 +567,7 @@ export class MemoryPeopleStore implements PeopleStore {
     return { ok: true, membership };
   }
   async lastConsent(e164: string, app: AppId) { return lastEvents(this.consent, e164, app); }
-  async consentEvents(e164: string, app: AppId) { return this.consent.filter(e => e.e164 === e164 && e.app === app).map(e => ({ ...e })); }
+  async consentEvents(e164: string, app: AppId) { return this.consent.filter(e => e.e164 === e164 && (e.app === app || e.app === null)).map(e => ({ ...e })).sort((a, b) => a.at - b.at); }
 
   async putShareGrant(g: ShareGrant) { this.grants.set(`${g.personId}:${g.fromApp}:${g.toApp}`, { ...g }); }
   async shareGrants(personId: string) { return [...this.grants.values()].filter(g => g.personId === personId).map(g => ({ ...g })); }
