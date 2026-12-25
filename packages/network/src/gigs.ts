@@ -447,7 +447,7 @@ function gigWorkTiming(text: string, timing: RegExp): boolean {
         (/\bexperience with $/i.test(before) || /^ (?:\w+ ){0,2}experience\b/i.test(after) ||
           (/\bworked $/i.test(before) && /^ (?:events?|gigs?|jobs?|shifts?) before\b/i.test(after)))) continue;
     if (/(?:\b(?:not|never|no|without|isn['’]?t|aren['’]?t|pay(?:s|ing|ment| ?day|check|roll)?|paid|payout|deposit|reply|respond|confirm|call|email|text|rsvp|apply|message(?:\s+(?:me|us))?|let\s+(?:me|us)\s+know|get\s+back\s+to\s+(?:me|us))(?:\s+(?:due|needed|required|is|will be|you|me|us|need for|to be|to|back)){0,3}|\b(?:don['’]?t|do not|doesn['’]?t|does not)\s+need(?:\s+(?:it|this|that))?)\s*$/i.test(before)) continue;
-    if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment| ?day|check|roll)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn'?t) (?:necessary|needed|required))\b/i.test(after)) continue;
+    if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment| ?day|check|roll)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn['’]?t) (?:necessary|needed|required))\b/i.test(after)) continue;
     return true;
   }
   return false;
