@@ -3454,6 +3454,10 @@ export class NetworkService implements RuntimeHost {
   private async notifyRecipient(personId: string): Promise<Recipient | undefined> {
     const validChannels = new Set<Channel>(["imessage", "sms", "telegram"]);
     const validSurfaces = new Set<Surface>(["imessage", "sms", "telegram", "chatgpt", "claude", "grok", "local_agent", "web"]);
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) {
+      this.notifyTargets.delete(personId);
+      return undefined;
+    }
     const now = this.clock.now();
     const signals = this.notify ? await this.notify.store.signals(personId).catch(() => []) : [];
     const localAgentActive = hasActiveLocalAgent(signals, now);
@@ -3462,12 +3466,31 @@ export class NetworkService implements RuntimeHost {
       const rows = await rt.scoped(tx => tx<{
         id: MemberId; time_zone: string | null; prefs: Record<string, unknown> | null;
         participation_state: string | null; participation_window: unknown;
-      }[]>`select member.id,city.tz as time_zone,member.prefs,member.participation_state,member.participation_window
-        from network.members member left join platform.cities city on city.id=member.home_city
-        where member.app_id=${rt.app.id} and member.person_id=${personId} and not member.opted_out`);
+        account_status: string; enrollment_state: string; phone_hash: string;
+      }[]>`select member.id,city.tz as time_zone,member.prefs,member.participation_state,member.participation_window,
+          member.account_status,enrollment.state as enrollment_state,person.phone_hash
+        from network.members member
+        join platform.people person on person.id=member.person_id and person.deleted_at is null
+        join platform.memberships enrollment on enrollment.app_id=member.app_id
+          and enrollment.member_id=member.id and enrollment.person_id=member.person_id
+          and enrollment.state not in ('removed','invited','restricted')
+          and enrollment.review is null and enrollment.left_at is null
+        left join platform.cities city on city.id=member.home_city
+        where member.app_id=${rt.app.id} and member.person_id=${personId}::uuid
+          and not member.opted_out
+          and member.account_status not in ('removed','invited','restricted')`);
       for (const r of rows) {
         const to = rt.addressOf(r.id);
         if (!to) continue;
+        const phoneKey = this.phoneKey(to);
+        if (phoneKey !== r.phone_hash) continue;
+        const phone = await this.people.findPhone(to);
+        if (!phone || phone.personId !== personId || phone.hold != null) continue;
+        if (await this.people.isSuppressed(phoneKey) || await this.people.isBanned(phoneKey, personId)) {
+          this.notifyTargets.delete(personId);
+          return undefined;
+        }
+        if (this.runtimeSafetyHeld(rt, r.id)) continue;
         this.notifyTargets.set(personId, { rt, memberId: r.id });
         const rawPrefs = r.prefs && typeof r.prefs === "object" ? r.prefs : {};
         const nested = rawPrefs.surfacePrefs && typeof rawPrefs.surfacePrefs === "object" ? rawPrefs.surfacePrefs as Record<string, unknown> : undefined;
@@ -3481,7 +3504,7 @@ export class NetworkService implements RuntimeHost {
           participation_state: (r.participation_state ?? "normal") as "normal" | "paused" | "quiet" | "receiving",
           participation_window: r.participation_window,
         }, now);
-        const paused = participation.state === "paused";
+        const paused = participation.state === "paused" || r.account_status === "paused" || r.enrollment_state === "paused";
         const suppressProactiveForLocalAgent = explicit === "local_agent" || (localAgentActive && storedExplicit === undefined);
         return {
           personId,
@@ -3493,7 +3516,43 @@ export class NetworkService implements RuntimeHost {
         };
       }
     }
+    this.notifyTargets.delete(personId);
     return undefined;
+  }
+
+  private async notifyMemberEligibleIn(
+    tx: SQL,
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    personId: string,
+    to: string,
+    phoneKey: string,
+    kind: "proactive" | "transactional",
+  ): Promise<boolean> {
+    if (rt.addressOf(memberId) !== to) return false;
+    const [person] = await tx`select id from platform.people
+      where id = ${personId}::uuid and deleted_at is null and phone_hash = ${phoneKey} for update`;
+    if (!person) return false;
+    const [member] = await tx<{ id: MemberId; account_status: string; enrollment_state: string }[]>`
+      select member.id, member.account_status, enrollment.state as enrollment_state
+      from network.members member
+      join platform.memberships enrollment on enrollment.app_id = member.app_id
+        and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+      join platform.phone_identities phone on phone.person_id = member.person_id
+        and phone.e164 = ${to} and phone.hold is null
+      where member.app_id = ${rt.app.id} and member.id = ${memberId} and member.person_id = ${personId}::uuid
+        and not member.opted_out
+        and member.account_status not in ('removed', 'invited', 'restricted')
+        and enrollment.state not in ('removed', 'invited', 'restricted')
+        and enrollment.review is null and enrollment.left_at is null
+      for update of member for share of enrollment, phone`;
+    if (!member) return false;
+    if (kind === "proactive" && (member.account_status === "paused" || member.enrollment_state === "paused")) return false;
+    const txPeople = new PgPeopleStore(tx);
+    if (await txPeople.isSuppressed(phoneKey) || await txPeople.isBanned(phoneKey, personId)
+      || await this.accountsFor(tx).hasActiveSafetyHoldOrQuarantine(personId)
+      || this.runtimeSafetyHeld(rt, memberId)) return false;
+    return true;
   }
 
   /**
@@ -3508,30 +3567,25 @@ export class NetworkService implements RuntimeHost {
         const { rt, memberId } = target;
         const { deliveryId, to, text, personId } = plan;
         const kind = plan.countsTowardCap ? "proactive" : "transactional";
+        const phoneKey = this.phoneKey(to);
         const stageMessage = () => rt.system(memberId, deliveryId, text, kind, "notify");
         if (!(store instanceof PgNotifyStore) || store.sql !== this.sql) {
-          if (!await store.recordDelivery(record, weeklyCap)) return false;
-          await rt.unitOfWork(stageMessage);
-          return true;
+          let staged = false;
+          await rt.unitOfWork(() => {
+            rt.unit.memberCommand = async tx => {
+              if (!await this.notifyMemberEligibleIn(tx, rt, memberId, personId, to, phoneKey, kind)) return;
+              if (!await store.recordDelivery(record, weeklyCap)) return;
+              stageMessage();
+              staged = true;
+            };
+          });
+          return staged;
         }
 
         let recorded = false;
         await rt.unitOfWork(() => {
           rt.unit.memberCommand = async tx => {
-            if (rt.addressOf(memberId) !== to) return;
-            const [person] = await tx`select id from platform.people
-              where id = ${personId}::uuid and deleted_at is null and phone_hash = ${this.phoneKey(to)} for update`;
-            if (!person) return;
-            const [member] = await tx`select member.id from network.members member
-              join platform.memberships enrollment on enrollment.app_id = member.app_id
-                and enrollment.member_id = member.id and enrollment.person_id = member.person_id
-              join platform.phone_identities phone on phone.person_id = member.person_id
-                and phone.e164 = ${to} and phone.hold is null
-              where member.app_id = ${rt.app.id} and member.id = ${memberId} and member.person_id = ${personId}::uuid
-                and not member.opted_out and member.account_status not in ('removed', 'invited')
-                and enrollment.state not in ('removed', 'invited')
-              for update of member for share of enrollment, phone`;
-            if (!member) return;
+            if (!await this.notifyMemberEligibleIn(tx, rt, memberId, personId, to, phoneKey, kind)) return;
             recorded = await store.recordDeliveryIn(tx, record, weeklyCap);
             if (recorded) stageMessage();
           };
@@ -3569,11 +3623,29 @@ export class NetworkService implements RuntimeHost {
     if (!this.notify || !row.memberId) return false;
     const phoneKey = this.phoneKey(row.to);
     // The queue already holds the person and network member locks. Bind the destination to their verified phone.
-    const [owner] = await tx<{ id: string }[]>`select person.id::text as id from network.members member
+    const [owner] = await tx<{ id: string; account_status: string; enrollment_state: string }[]>`
+      select person.id::text as id, member.account_status, enrollment.state as enrollment_state
+      from network.members member
       join platform.people person on person.id=member.person_id and person.deleted_at is null and person.phone_hash=${phoneKey}
+      join platform.memberships enrollment on enrollment.app_id=member.app_id
+        and enrollment.member_id=member.id and enrollment.person_id=person.id
       join platform.phone_identities phone on phone.person_id=person.id and phone.e164=${row.to} and phone.hold is null
-      where member.app_id=${row.app} and member.id=${row.memberId} for share of phone`;
+      where member.app_id=${row.app} and member.id=${row.memberId}
+        and not member.opted_out
+        and member.account_status not in ('removed','invited','restricted')
+        and enrollment.state not in ('removed','invited','restricted')
+        and enrollment.review is null and enrollment.left_at is null
+      for share of enrollment, phone`;
     if (!owner) return false;
+    if (row.kind === "proactive" && (owner.account_status === "paused" || owner.enrollment_state === "paused")) return false;
+    const txPeople = new PgPeopleStore(tx);
+    if (await txPeople.isSuppressed(phoneKey) || await txPeople.isBanned(phoneKey, owner.id)
+      || await this.accountsFor(tx).hasActiveSafetyHoldOrQuarantine(owner.id)) return false;
+    for (const rt of this.runtimes.values()) {
+      if (rt.app.id === row.app && this.runtimeSafetyHeld(rt, row.memberId as MemberId)) {
+        return false;
+      }
+    }
     const store = new PgNotifyStore(tx);
     return this.notify.queuedDigestClaimCurrent({ id: row.id, personId: owner.id, text: row.text }, () => this.clock.now(), {
       getDelivery: id => store.getDelivery(id, true),
@@ -3582,10 +3654,16 @@ export class NetworkService implements RuntimeHost {
       if (!this.notificationClaimSurfaces) return [];
       const [membership] = await tx`select 1 from platform.memberships where person_id=${personId}::uuid and app_id=${app}
         and state in ('active','onboarding') and review is null and left_at is null for share`;
-      if (!membership || await new PgPeopleStore(tx).isBanned(phoneKey, personId)) return [];
+      if (!membership || await txPeople.isBanned(phoneKey, personId)) return [];
       // A shared line may send from another app. The grant must cover the digest's app.
       return this.notificationClaimSurfaces(tx, personId, phoneKey, app);
     });
+  }
+
+  private runtimeSafetyHeld(rt: NetworkRuntime, memberId: MemberId): boolean {
+    if (rt.net.trust.level(memberId) === "hold") return true;
+    const check = rt.net.recipientPolicy(memberId, "info", { proactive: false });
+    return !check.ok && check.reason === "held";
   }
 
   /** Once per tick: close stale delivery outcomes, then send what the inbox has due. */
