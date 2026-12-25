@@ -704,6 +704,16 @@ const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?|since(?:\s+(?:about|ar
 const BIRTH_WORD_RX = /\b(?:born|birth(?:[\s-]?(?:year|date))?|dob|(?:birth|b)-?day(?:['\u2019]?s)?(?=\s*(?:$|[^\p{L}\s]|(?:is|was|in|on)\b)))(?!\p{L})/iu;
 const RELATIVE_BORN_RX = /\bmy\s+(?:(?!i\b)[\p{L}'\u2019-]+\s+){1,3}(?:was|were)\s+born(?:\s+in)?\s*$/iu;
 
+// A birthplace can hold a comma: "born in Brooklyn, NY in 2012", "born in Queens, in 2012".
+const BIRTHPLACE_RX = /\b([Bb]orn|BORN)(?:\s+(?:and\s+raised|AND\s+RAISED))?\s+(?:in|at|near|on|IN|AT|NEAR|ON)(?:\s+(?!(?:and|AND)\b)[^\s.,;:!?]+)+(?:,\s*(?:[a-z]{2}|new york|new jersey|california|illinois|florida|texas|(?!\p{L}+(?:ed|ED)\b)\p{Lu}[\p{L}'\u2019-]*(?:\s+\p{Lu}[\p{L}'\u2019-]*){0,2}))*,?\s+(?:in|IN)\s*$/u;
+
+/** Whether "in" before the year at `index` ends the member's own birthplace, and the year ends the phrase. */
+function yearAfterBirthplace(text: string, index: number): boolean {
+  if (!/^\d{4}\s*(?:$|[.,;:!?\n]|and\b)/i.test(text.slice(index))) return false;
+  const place = BIRTHPLACE_RX.exec(text.slice(0, index));
+  return !!place && !RELATIVE_BORN_RX.test(text.slice(0, place.index + place[1]!.length));
+}
+
 /** The words around `index`, up to the nearest punctuation or "and": "moved here in 2019" in "born in 1996 and moved here in 2019". */
 function clauseAt(text: string, index: number): string {
   const start = Math.max(0, ...[...text.slice(0, index).matchAll(/[.,;:!?\n]|\band\b/gi)].map(m => m.index + m[0].length));
@@ -721,7 +731,8 @@ function birthYearIn(text: string, dayKey: number): { year?: number; worstAge?: 
     const before = text.slice(Math.max(0, (m.index ?? 0) - 32), m.index ?? 0);
     // "moved to NYC in 2012" dates an event. Reading it as a birth year records an adult as a child.
     if (m[1] && RELATIVE_BORN_RX.test(before + m[1])) continue;
-    if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before) && !BIRTH_WORD_RX.test(clauseAt(text, m.index ?? 0))) continue;
+    if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before) && !BIRTH_WORD_RX.test(clauseAt(text, m.index ?? 0))
+      && !yearAfterBirthplace(text, m.index ?? 0)) continue;
     hits.push({ year, raw: m[0], index: m.index ?? 0 });
   }
   const uniqueYears = new Set(hits.map(h => h.year));

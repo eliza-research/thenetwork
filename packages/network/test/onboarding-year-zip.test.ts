@@ -119,12 +119,19 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     "Maya, 29, MY BIRTHDAY PARTY WAS IN 2020",
     "Maya, 29, my daughter was born in 2012",
     "Maya, 29, my twin boys were born in 2012",
+    "Maya, 29, my daughter was born in Brooklyn, NY in 2012",
+    "Maya, born in Ohio, graduated from NYU in 2019",
+    "Maya, born in Ohio, Moved to NYC in 2012",
+    "Maya, born in Brooklyn, NY, moved to LA in 2012",
+    "Maya, born in Ohio and moved here in 2012",
+    "Maya, born in Ohio, in 2012 I ran a marathon",
   ])("a year that dates an event is not a birth year: %s", text => {
     expect(parseJoinText(text, [], true, DAY_KEY)).toEqual({ name: "Maya" });
   });
 
   test("a birth year still counts beside an event year", () => {
     expect(parseJoinText("Maya, born 1996, graduated college in 2018", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+    expect(parseJoinText("Maya, born in Brooklyn, NY in 1996", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
     expect(parseJoinText("Maya, 1996, been here since about 2015", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
   });
 
@@ -140,6 +147,14 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     "Kid, in 2012 is my birthday",
     "Kid, my mom says I was born in 2012",
     "Kid, from 2012",
+    "Kid, born in NYC in 2012",
+    "Kid, born in Brooklyn, NY in 2012",
+    "Kid, born in brooklyn, ny in 2012",
+    "KID, BORN IN BROOKLYN, NY IN 2012",
+    "Kid, born in Queens, New York, in 2012",
+    "Kid, born in Brooklyn, in 2012",
+    "Kid, born and raised in Brooklyn, NY in 2012",
+    "Kid, born in Brooklyn, NY in 2012 and moved here in 2019",
   ])("a minor's birth year still counts: %s", text => {
     expect(parseJoinText(text, [], true, DAY_KEY).age).toBe(13);
   });
