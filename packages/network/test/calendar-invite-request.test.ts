@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { calendarInviteRequest } from "../service/calendar-invite.ts";
+import { calendarInviteEndAt, calendarInviteRequest } from "../service/calendar-invite.ts";
 
 // spec/calendarInvite.md, "The member asks for one current booking"
 describe("calendar invite request", () => {
@@ -54,5 +54,25 @@ describe("calendar invite request", () => {
     ]) {
       expect(calendarInviteRequest(text), text).toBeUndefined();
     }
+  });
+});
+
+describe("calendar invite end", () => {
+  const start = Date.UTC(2026, 11, 20, 18);
+
+  test("a stored end after the start is kept", () => {
+    expect(calendarInviteEndAt(start + 3_600_000, start, false)).toBe(start + 3_600_000);
+  });
+
+  test("a non-finite or out-of-range stored end falls back instead of breaking the file", () => {
+    for (const endAt of [Number.POSITIVE_INFINITY, 1e20, 8_640_000_000_000_001]) {
+      expect(calendarInviteEndAt(endAt, start, false), String(endAt)).toBeUndefined();
+      expect(calendarInviteEndAt(endAt, start, true), String(endAt)).toBe(start + 30 * 60_000);
+    }
+  });
+
+  test("a missing or earlier stored end keeps the existing fallback", () => {
+    expect(calendarInviteEndAt(null, start, false)).toBeUndefined();
+    expect(calendarInviteEndAt(start, start, true)).toBe(start + 30 * 60_000);
   });
 });

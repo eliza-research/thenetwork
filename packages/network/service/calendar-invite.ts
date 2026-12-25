@@ -198,6 +198,14 @@ export async function calendarReplyCurrent(tx: SQL, accounts: Accounts, owner: M
 
 const utc = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, "");
 
+/** The stored window end is usable only as a real instant after the start; anything else falls back. */
+export function calendarInviteEndAt(endAt: number | null, start: number, isVideo: boolean): number | undefined {
+  const candidate = endAt !== null && Number.isFinite(endAt) && endAt > start
+    ? endAt
+    : isVideo ? start + 30 * 60_000 : undefined;
+  return candidate !== undefined && Number.isFinite(candidate) && candidate <= 8_640_000_000_000_000 ? candidate : undefined;
+}
+
 export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: AppInfo, token: string, clock: () => number): Promise<Response> {
   const value = await currentCalendarInvite(tx, accounts, app, token, clock);
   const headers = { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
@@ -210,11 +218,7 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, ...(videoUrl ? { leakOptions: { contactAllow: [videoUrl] } } : {}) }).length) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
   }
-  const endAt = current.end_at && current.end_at > start
-    ? current.end_at
-    : isVideo
-      ? start + 30 * 60_000
-      : undefined;
+  const endAt = calendarInviteEndAt(current.end_at, start, isVideo);
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Network//Meeting//EN", "BEGIN:VEVENT",
     `UID:${digest(`${app.id}:${current.id}:${memberId}`)}@${app.domain}`, `DTSTAMP:${utc(issued)}`, `DTSTART:${utc(start)}`,
     ...(endAt ? [`DTEND:${utc(endAt)}`] : []),
