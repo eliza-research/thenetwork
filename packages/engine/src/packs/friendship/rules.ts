@@ -43,8 +43,18 @@ export function friendshipSeatVerified(w: World, id: MemberId, withMinor: boolea
 }
 
 export function friendshipRosterVerified(w: World, roster: readonly MemberId[]): boolean {
-  const withMinor = roster.some(id => isMinor(w, id));
-  return roster.every(id => friendshipSeatVerified(w, id, withMinor));
+  if (!Array.isArray(roster) || roster.length === 0) return false;
+  let withMinor = false;
+  for (let i = 0; i < roster.length; i++) {
+    if (!Object.hasOwn(roster, i)) return false;
+    const id = roster[i];
+    if (typeof id !== "string" || id.length === 0) return false;
+    if (isMinor(w, id)) withMinor = true;
+  }
+  for (let i = 0; i < roster.length; i++) {
+    if (!friendshipSeatVerified(w, roster[i]!, withMinor)) return false;
+  }
+  return true;
 }
 
 export const SPARSE_ZONE_THRESHOLD = 6;
@@ -127,7 +137,7 @@ export function friendshipZoneDensity(w: World, id: MemberId): number {
   const fi = friendshipInfo(w).get(id);
   const mi = w.get(id);
   if (!fi?.home || !mi) return 0;
-  const key = `${fi.city ?? mi.m.homeCity}|${fi.home.id}`;
+  const key = `${fi.city ?? mi.m.homeCity ?? "nyc"}|${fi.home.id}`;
   const cache = zoneDensityOf(w);
   return isMinor(w, id) ? (cache.teenByHood.get(key) ?? 0) : (cache.adultByHood.get(key) ?? 0);
 }
@@ -148,8 +158,13 @@ function isSparseFriendshipCity(w: World, id: MemberId): boolean {
   return count < SPARSE_CITY_THRESHOLD;
 }
 
+function freezeList<T extends object>(items: readonly T[]): readonly T[] {
+  for (const item of items) Object.freeze(item);
+  return Object.freeze(items);
+}
+
 let memberRules: readonly MemberRule[] | undefined;
-export const friendshipMemberRules = (): readonly MemberRule[] => (memberRules ??= [
+export const friendshipMemberRules = (): readonly MemberRule[] => (memberRules ??= freezeList<MemberRule>([
   { id: "romance_excluded", check: (_w, _id, _mi, c) => (c.category === "romance" ? "romance_excluded" : null) },
   net("category_opt_out"),
   { id: "unverified", check: (w, id) => ((!isMinor(w, id) && friendshipSeatVerified(w, id, false)) || friendshipSeatVerified(w, id, true) ? null : "unverified") },
@@ -159,10 +174,10 @@ export const friendshipMemberRules = (): readonly MemberRule[] => (memberRules ?
   net("quality_quarantine"),
   net("vampire_quarantine"),
   { id: "group_first", check: (w, id, _mi, c) => (c.format === "one_to_one" && !attendedGroup(w, id) && !(isSparseFriendshipZone(w, id) && isSparseFriendshipCity(w, id)) ? "group_first" : null) },
-]);
+]));
 
 let pairRules: readonly PairRule[] | undefined;
-export const friendshipPairRules = (): readonly PairRule[] => (pairRules ??= [
+export const friendshipPairRules = (): readonly PairRule[] => (pairRules ??= freezeList<PairRule>([
   { id: "romance_excluded", check: (_w, _a, _b, lane) => (lane === "romance" ? "romance_excluded" : null) },
   netPair("negative_feedback_cooldown"),
   netPair("unknown_member"),
@@ -171,9 +186,9 @@ export const friendshipPairRules = (): readonly PairRule[] => (pairRules ??= [
     const info = friendshipInfo(w), fa = info.get(a)?.friend, fb = info.get(b)?.friend;
     return fa && fb && friendshipMutuallyOpen(fa, fb) ? null : "friend_openness";
   } },
-]);
+]));
 
-export const FRIENDSHIP_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
+export const FRIENDSHIP_CANDIDATE_PRE_RULES: readonly CandidateRule[] = freezeList<CandidateRule>([
   { id: "romance_excluded", check: (_w, c) => (c.category === "romance" ? "romance_excluded" : null) },
   {
     id: "group_size", check: (_w, c) => {
@@ -182,7 +197,7 @@ export const FRIENDSHIP_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
       return null;
     },
   },
-];
-export const FRIENDSHIP_CANDIDATE_POST_RULES: readonly CandidateRule[] = [
+]);
+export const FRIENDSHIP_CANDIDATE_POST_RULES: readonly CandidateRule[] = freezeList<CandidateRule>([
   { id: "unverified", check: (w, c) => friendshipRosterVerified(w, c.participants) ? null : "unverified" },
-];
+]);
