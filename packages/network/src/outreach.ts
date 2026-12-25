@@ -102,24 +102,23 @@ export function nyParts(t: number) {
   return localDateParts(t, NY);
 }
 
-const STEP_15M = 15 * MINUTE;
-
 /** Next time (>= t) at local hour h in timezone `tz` (default NY) on a day accepted by `dayOk`. */
 export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = () => true, tz: string = NY): number {
-  const start = Math.ceil(t / STEP_15M) * STEP_15M;
-  const end = start + 24 * 4 * 9 * STEP_15M;
-  let x = start;
+  if (!Number.isFinite(t) || !Number.isFinite(h)) return t + DAY;
+  // The target is a wall-clock minute: fractional hours (12.1 = 12:06) and hours
+  // outside [0, 24) wrap to the minute they name instead of never matching.
+  const targetMinute = ((Math.round(h * 60) % 1440) + 1440) % 1440;
+  let x = Math.ceil(t / MINUTE) * MINUTE;
+  const end = x + 9 * DAY;
   while (x < end) {
     const p = localDateParts(x, tz);
-    if (Math.abs(p.hour - h) < 0.01 && dayOk(p.weekday)) return x;
-    const deltaHours = ((h - p.hour) % 24 + 24) % 24;
-    if (deltaHours < 0.01) {
-      x += 23 * HOUR;
-    } else if (deltaHours > 2) {
-      x += Math.floor((deltaHours - 1) * 4) * STEP_15M;
-    } else {
-      x += STEP_15M;
-    }
+    const currentMinute = Math.round(p.hour * 60) % 1440;
+    const deltaMinutes = (targetMinute - currentMinute + 1440) % 1440;
+    if (deltaMinutes === 0 && dayOk(p.weekday)) return x;
+    // Step toward the target without overshooting it (the 120-minute buffer absorbs
+    // a DST offset change); near the target, step a minute at a time.
+    const stepMinutes = deltaMinutes === 0 ? 60 : deltaMinutes > 180 ? deltaMinutes - 120 : deltaMinutes > 15 ? 15 : 1;
+    x += stepMinutes * MINUTE;
   }
   return t + DAY;
 }
