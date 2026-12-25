@@ -144,7 +144,9 @@ export async function ensureTestTemplate(): Promise<string> {
 }
 
 export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {}): Promise<string> {
-  if (!/^[a-z0-9_]+$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
+  // Postgres truncates identifiers at 63 bytes: a longer name would create one database
+  // and return a URL naming another, and two names differing only past byte 63 would collide.
+  if (!/^[a-z0-9_]{1,63}$/.test(dbName)) throw new Error(`Invalid test database name: ${dbName}`);
   if (!opts.skipUp) await devPgUp();
   const url = `${DEV_PG_SERVER}/${dbName}`;
   const create = (admin: SQL, from: string) => admin.unsafe(`drop database if exists ${dbName} with (force)`)
