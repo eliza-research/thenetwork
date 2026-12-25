@@ -88,7 +88,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     const named = change[2]!;
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
-  const ordinalChange = new RegExp(`^(pause|close|resume|keep) (?:the )?(${ORDINAL_TOKEN})(?: one| intent)?[.!]?$`, "i").exec(body);
+  const ordinalChange = new RegExp(`^(pause|close|resume|unpause|keep) (?:(?:the|my) )?(${ORDINAL_TOKEN})(?: one|(?: standing)? intent)?[.!]?$`, "i").exec(body);
   if (ordinalChange) {
     const position = ordinalPosition(ordinalChange[2]!);
     if (position !== undefined) {
