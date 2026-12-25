@@ -6506,39 +6506,75 @@ export class NetworkService implements RuntimeHost {
       }
       const googleCmd = commandText && !ev.mediaUrls?.length ? googleConnectionCommand(ev.text) : undefined;
       if (googleCmd) {
-        const e164 = normalizePhone(ev.from);
-        const person = e164 && (await this.accounts.personFor(e164));
-        const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
-        if (e164 && own && own.membership.memberId === memberId && !n.memberList().find(m => m.id === memberId)?.optedOut) {
-          const sources = await this.connectedSources.listSources(own.person.id).catch(() => []);
-          const google = sources.find(s => s.provider === "google");
-          const connected = google?.status === "connected";
-          const connectUrl = `${this.siteOrigin(rt.app)}/connect`;
-          let syncedBit = "";
-          if (connected && google?.lastSyncedAt) {
-            const mins = Math.max(0, Math.round((t - google.lastSyncedAt) / 60_000));
-            syncedBit = mins < 2 ? " (synced just now)"
-              : mins < 60 ? ` (last synced ${mins}m ago)`
-                : mins < 24 * 60 ? ` (last synced ${Math.round(mins / 60)}h ago)`
-                  : ` (last synced ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: tzForCity(rt.city) }).format(new Date(google.lastSyncedAt))})`;
+        let passThrough = false;
+        try {
+          const e164 = normalizePhone(ev.from);
+          const person = e164 && (await this.accounts.personFor(e164));
+          const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
+          const member = n.memberList().find(m => m.id === memberId);
+          if (e164 && own && own.membership.memberId === memberId && member && !member.optedOut) {
+            const age = await this.accounts.lowestAge(e164, own.person);
+            const minorSignal = await this.people.minorSignalOpen(own.person.id);
+            const ageInDoubt = n.ageInDoubt(memberId);
+            const ageFailed = await rt.scoped(async tx => {
+              const [row] = await tx<{ hit: number }[]>`
+                select 1 as hit from network.facets
+                where app_id = ${rt.app.id} and member_id = ${memberId}
+                  and status = 'confirmed' and 'verify:age:fail' = any(tags)
+                union all
+                select 1 as hit from platform.teen_age_failures_for_app
+                where app_id = ${rt.app.id} and member_id = ${memberId}
+                union all
+                select 1 as hit from platform.age_check_carryovers
+                where person_id = ${own.person.id}::uuid
+                limit 1`;
+              return !!row;
+            }).catch(() => true);
+            const safetyHeld = await this.hasSafetyHoldInTurn(own.person.id, rt, n.trust.level(memberId) === "hold");
+            const restricted = !!member.account || own.membership.review !== null;
+            const connectUrl = `${this.siteOrigin(rt.app)}/connect`;
+            let body: string;
+            let includeLink = false;
+            if (member.minor || member.minorSignal || minorSignal || ageInDoubt || ageFailed || age === undefined || !canBeMatched(age)) {
+              body = "Connected Google sources are only available for eligible 18+ members.";
+            } else if (safetyHeld || restricted) {
+              body = "Connected Google sources aren't available on your account right now.";
+            } else {
+              includeLink = true;
+              const sources = await this.connectedSources.listSources(own.person.id).catch(() => []);
+              const google = sources.find(s => s.provider === "google" && s.status === "connected")
+                ?? sources.find(s => s.provider === "google");
+              const connected = google?.status === "connected";
+              let syncedBit = "";
+              if (connected && google?.lastSyncedAt) {
+                const mins = Math.max(0, Math.round((t - google.lastSyncedAt) / 60_000));
+                syncedBit = mins < 2 ? " (synced just now)"
+                  : mins < 60 ? ` (last synced ${mins}m ago)`
+                    : mins < 24 * 60 ? ` (last synced ${Math.round(mins / 60)}h ago)`
+                      : ` (last synced ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: tzForCity(rt.city) }).format(new Date(google.lastSyncedAt))})`;
+              }
+              body = googleCmd === "disconnect"
+                ? connected
+                  ? `You can disconnect Google in one tap here: ${connectUrl}`
+                  : `Your Google account isn't connected right now. If you ever want to link it later: ${connectUrl}`
+                : googleCmd === "connect"
+                  ? connected
+                    ? `Your Google account (Gmail & Calendar) is already connected${syncedBit}. Manage or re-sync it anytime: ${connectUrl}`
+                    : `Connect Gmail & Calendar in one tap here so I learn what you're into automatically: ${connectUrl}`
+                  : connected
+                    ? `Yes — your Google account (Gmail & Calendar) is connected to The Network${syncedBit}. Manage or disconnect anytime: ${connectUrl}`
+                    : `Your Google account isn't connected yet. Connect Gmail & Calendar in one tap here: ${connectUrl}`;
+            }
+            rt.unit.inbound = inbound;
+            if (includeLink) (rt.unit.collectedPublicLinks ??= new Map()).set(`sys:${rowId}`, [connectUrl]);
+            rt.system(memberId, `sys:${rowId}`, body, "reply", "info");
+          } else {
+            passThrough = true;
           }
-          const body = googleCmd === "disconnect"
-            ? connected
-              ? `You can disconnect Google in one tap here: ${connectUrl}`
-              : `Your Google account isn't connected right now. If you ever want to link it later: ${connectUrl}`
-            : googleCmd === "connect"
-              ? connected
-                ? `Your Google account (Gmail & Calendar) is already connected${syncedBit}. Manage or re-sync it anytime: ${connectUrl}`
-                : `Connect Gmail & Calendar in one tap here so I learn what you're into automatically: ${connectUrl}`
-              : connected
-                ? `Yes — your Google account (Gmail & Calendar) is connected to The Network${syncedBit}. Manage or disconnect anytime: ${connectUrl}`
-                : `Your Google account isn't connected yet. Connect Gmail & Calendar in one tap here: ${connectUrl}`;
-          rt.unit.inbound = inbound;
-          (rt.unit.collectedPublicLinks ??= new Map()).set(`sys:${rowId}`, [connectUrl]);
-          rt.system(memberId, `sys:${rowId}`, body, "reply", "info");
-          rt.replyingTo = undefined;
-          return "handled" as const;
+        } finally {
+          if (!passThrough) rt.replyingTo = undefined;
         }
+        if (!passThrough) return "handled" as const;
       }
       if (qaCmd) {
         const e164 = normalizePhone(ev.from);
@@ -7845,12 +7881,39 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
-  private async personHasRuntimeHold(personId: string): Promise<boolean> {
+  private async personHasRuntimeHold(personId: string, skipRuntime?: NetworkRuntime): Promise<boolean> {
     const memberships = await this.people.memberships(personId);
     for (const m of memberships) {
       if (m.state === "removed") continue;
       const rt = await this.runtimeOfMember(m.app, m.memberId);
-      if (rt && await rt.readState(n => n.trust.level(m.memberId as MemberId) === "hold")) return true;
+      if (rt && rt !== skipRuntime && await rt.readState(n => n.trust.level(m.memberId as MemberId) === "hold")) return true;
+    }
+    return false;
+  }
+
+  /** Re-entrancy-safe safety hold/quarantine check for callers already inside `rt`'s serial unit. */
+  private async hasSafetyHoldInTurn(personId: string, rt: NetworkRuntime, currentRuntimeHeld: boolean): Promise<boolean> {
+    if (currentRuntimeHeld) return true;
+    if (await this.accounts.activeSafetyQuarantine(personId)) return true;
+    if (await this.personHasRuntimeHold(personId, rt)) return true;
+    try {
+      const [staffHold] = await this.sql<{ hit: number }[]>`
+        select 1 as hit from platform.staff_safety_holds h
+        where h.person_id = ${personId}::uuid
+          and (h.app_id is not null or exists (select 1 from platform.apps a where not (a.id = any(h.released_apps))))
+        limit 1`;
+      if (staffHold) return true;
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "42P01") throw e;
+    }
+    try {
+      const [reportHold] = await this.sql<{ hit: number }[]>`
+        select 1 as hit from platform.report_safety_carryovers
+        where person_id = ${personId}::uuid
+        limit 1`;
+      if (reportHold) return true;
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "42P01") throw e;
     }
     return false;
   }
