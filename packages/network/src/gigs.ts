@@ -315,8 +315,11 @@ const GIG_HOME = /\b(?:(?:my|our|your|their|(?:the\s+)?(?:client|customer|host)(
 const GIG_VENUE = /\b(?:at\s+(?:(?:a|the)\s+)?venue|venue[- ]only)\b/i;
 const GIG_LOCATION = String.raw`(?:(?:(?:at|in|inside)\s+)?(?:(?:a|an|the)\s+)?${GIG_HOME.source}|${GIG_VENUE.source})`;
 const GIG_LOCATION_LIST = String.raw`${GIG_LOCATION}(?:\s+(?:or|nor)\s+${GIG_LOCATION})*`;
+// A refused location list refuses every location in it: "my home and your home
+// are not available" saves neither home, while a stated list ("my home and your
+// home are available") is left alone.
 const GIG_REFUSED_LOCATION = new RegExp(
-  String.raw`\b(?:(?:(?:not|never|no|neither)(?:\s+longer)?|(?:can'?t|cannot|won'?t)\s+be)\s+${GIG_LOCATION_LIST}|${GIG_LOCATION_LIST}\s+(?:is\s+)?(?:unavailable|(?:not|isn'?t|no\s+longer)\s+(?:available|possible|allowed|an option)))\b`,
+  String.raw`\b(?:(?:(?:not|never|no|neither)(?:\s+longer)?|(?:can'?t|cannot|won'?t)\s+be)\s+${GIG_LOCATION_LIST}|${GIG_LOCATION}(?:\s+(?:or|nor|and)\s+${GIG_LOCATION})*\s+(?:(?:is|are)\s+)?(?:unavailable|(?:not|isn'?t|aren'?t|no\s+longer)\s+(?:available|possible|allowed|an option)))\b`,
   "gi",
 );
 
