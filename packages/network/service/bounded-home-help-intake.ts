@@ -73,10 +73,15 @@ function parseDetails(fields: string[]): HomeHelpDetails | undefined {
   }
 }
 
+const DISALLOWED_CONTROL_CHARS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+
 /** Parse an explicit signed member command. The caller owns authentication, authorization and storage. */
 export function boundedHomeHelpCommand(text: string): BoundedHomeHelpCommand | undefined {
+  if (typeof text !== "string") return undefined;
   // Read one final period or exclamation mark as the end of the command, as the consent command does.
   const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").replace(/\s+/gu, " ").trim().replace(/[.!]$/, "").trim();
+  const hasHomeHelpPrefix = /^(?:offer home help|withdraw home help offer|(?:submit|revise|close) home help)\b/i.test(normalized);
+  if (DISALLOWED_CONTROL_CHARS.test(text)) return hasHomeHelpPrefix ? { kind: "invalid" } : undefined;
   if (/^offer home help$/i.test(normalized)) return { kind: "offer" };
   if (/^withdraw home help offer$/i.test(normalized)) return { kind: "withdraw_offer" };
   if (/^(?:offer home help|withdraw home help offer)\b/i.test(normalized)) return { kind: "invalid" };
@@ -103,9 +108,13 @@ export function boundedHomeHelpDraft(
   now: number,
   { reviewSlaHours = 12, previousExpiresAt }: { reviewSlaHours?: number; previousExpiresAt?: number } = {},
 ): HomeHelpDraft | undefined {
-  if (!Number.isSafeInteger(now) || now < 0 || !Number.isFinite(reviewSlaHours) || reviewSlaHours <= 0
-    || (previousExpiresAt !== undefined && !Number.isSafeInteger(previousExpiresAt))) return;
+  if (!details || typeof details !== "object"
+    || !Number.isSafeInteger(details.startsAt) || !Number.isSafeInteger(details.endsAt)
+    || !Number.isSafeInteger(now) || now < 0
+    || !Number.isFinite(reviewSlaHours) || reviewSlaHours <= 0
+    || (previousExpiresAt !== undefined && (!Number.isSafeInteger(previousExpiresAt) || previousExpiresAt < 0))) return;
   const reviewWindow = Math.trunc((details.endsAt - now <= DAY ? 1 : reviewSlaHours) * HOUR);
+  if (!Number.isSafeInteger(reviewWindow) || reviewWindow <= 0 || !Number.isSafeInteger(now + reviewWindow)) return;
   const expiresAt = Math.min(details.startsAt, now + reviewWindow, previousExpiresAt ?? Infinity);
   const draft = parseHomeHelpDraft({ ...details, expiresAt });
   if (draft && homeHelpDraftAllowed(true, true, true, true, now, expiresAt, draft.startsAt, draft.endsAt, draft.effortMinutes)) {
