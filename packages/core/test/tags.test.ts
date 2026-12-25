@@ -277,9 +277,9 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(evaluateTagHardFilters(landlord, tenantWithPetDog, "Housing")).toBe("tag_hard_conflict");
   });
 
-  test("general pet allergy hard-conflicts with cat and dog owners", () => {
+  test("general pet allergy hard-conflicts with cat, dog and other-pet owners", () => {
     const allergic = [makeTag("pet:pet_allergy", { polarity: "avoids", filterMode: "hard" })];
-    for (const ownerTag of ["pet:has_cats", "pet:has_dogs"]) {
+    for (const ownerTag of ["pet:has_cats", "pet:has_dogs", "pet:has_other_pets"]) {
       const owner = [makeTag(ownerTag)];
       expect(evaluateTagHardFilters(allergic, owner, "Friend")).toBe("tag_hard_conflict");
       expect(evaluateTagHardFilters(owner, allergic, "Friend")).toBe("tag_hard_conflict");
@@ -291,6 +291,8 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(evaluateTagHardFilters(catAllergic, [makeTag("pet:has_dogs")], "Friend")).toBeNull();
     const dogAllergic = [makeTag("pet:dog_allergy", { polarity: "avoids", filterMode: "hard" })];
     expect(evaluateTagHardFilters(dogAllergic, [makeTag("pet:has_cats")], "Friend")).toBeNull();
+    expect(evaluateTagHardFilters(catAllergic, [makeTag("pet:has_other_pets")], "Friend")).toBeNull();
+    expect(evaluateTagHardFilters(dogAllergic, [makeTag("pet:has_other_pets")], "Friend")).toBeNull();
 
     const context = { lane: "Friend", isMinor: false } as const;
     const affirmative = extractTagsDeterministic("I am allergic to pets", context).tags;
