@@ -313,10 +313,10 @@ export function findContactKinds(
             found.add(name);
             break;
           }
-          // A match exempted as a year list can end inside the year it
-          // completed: resume the scan after that year, not inside it, or a
-          // longer list is flagged by the leftover digits ("0 2001 2002 2003").
-          const resumed = danglingYearEnd(c, m);
+          // A match exempted as a year or date list can end inside the year
+          // or date it completed: resume the scan after it, not inside it, or
+          // a longer list is flagged by the leftover digits ("0 2001 2002 2003").
+          const resumed = danglingYearEnd(c, m) ?? dateListResume(c, m);
           if (resumed !== null) re.lastIndex = resumed;
         }
         re.lastIndex = 0;
@@ -345,6 +345,26 @@ function danglingYearEnd(text: string, m: RegExpExecArray): number | null {
   return m.index + m[0].length + following.length;
 }
 
+const ISO_DATE = /^(?:19|20)\d{2}-\d{2}-\d{2}$/;
+
+/**
+ * Where to resume scanning when a phone-pattern match is a list of ISO dates rather than a phone:
+ * the end of the match, or of the date its final digits dangle into. The greedy phone pattern takes
+ * at most 15 digits, so two dates ("2026-12-01 2026-12-02", 16 digits) match as "2026-12-01
+ * 2026-12-0" and leave a dangling "2". Null when the match is a phone. Masking (pii.ts) applies the
+ * same exemption as detection, so a date list is neither flagged as a phone nor masked as one; the
+ * date shape is the one pii.ts already exempts from grouped-number masking.
+ */
+export function dateListResume(text: string, m: RegExpExecArray): number | null {
+  const parts = m[0].split(/\s+/).filter(Boolean);
+  if (parts.length < 2 || !parts.slice(0, -1).every(p => ISO_DATE.test(p))) return null;
+  const last = parts[parts.length - 1]!;
+  if (ISO_DATE.test(last)) return m.index + m[0].length;
+  const following = text.slice(m.index + m[0].length).match(/^\d+/)?.[0] ?? "";
+  if (!following || !ISO_DATE.test(last + following)) return null;
+  return m.index + m[0].length + following.length;
+}
+
 /**
  * A phone-pattern match that is not an order number, a booking reference or a list of years. A label
  * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
@@ -358,6 +378,7 @@ function isPhone(text: string, m: RegExpExecArray): boolean {
   const groups = m[0].split(/[^\d]+/).filter(Boolean);
   if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;
   if (danglingYearEnd(text, m) !== null) return false;
+  if (dateListResume(text, m) !== null) return false;
   return true;
 }
 
