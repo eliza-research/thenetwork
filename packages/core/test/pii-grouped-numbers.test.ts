@@ -56,3 +56,17 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ref 1234567890123456789012")).toBe("ref [number]");
   });
 });
+
+describe("maskPii colon- and pipe-separated digitwise phones", () => {
+  it("masks a phone dictated digit by digit with colons or pipes whole", () => {
+    expect(maskPii("call 2:1:2:5:5:5:0:1:0:2 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call two|one|two|five|five|five|zero|one|zero|two tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 212:555:0102 tonight")).toBe("call [phone] tonight");
+  });
+
+  it("preserves times, ratios and short digit runs", () => {
+    expect(maskPii("meet at 12:30 tomorrow")).toBe("meet at 12:30 tomorrow");
+    expect(maskPii("the ratio is 1:2 in this recipe")).toBe("the ratio is 1:2 in this recipe");
+    expect(maskPii("pick 1 | 2 | 3 from the menu")).toBe("pick 1 | 2 | 3 from the menu");
+  });
+});
