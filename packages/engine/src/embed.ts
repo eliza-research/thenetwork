@@ -165,21 +165,39 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
 
 export function centroid(vs: readonly (readonly number[])[], dim: number): number[] {
   if (!Number.isSafeInteger(dim) || dim <= 0) return [];
-  const acc = new Float64Array(dim);
-  for (let k = 0; k < vs.length; k++) {
-    const v = vs[k]!;
+  // Scale by the largest finite component first: summing huge finite vectors
+  // (e.g. two [1e308, 0]) overflowed the accumulator to Infinity and the
+  // normalized result to NaN, while tiny vectors ([1e-200, 0]) underflowed
+  // the squared norm to 0 and came back unnormalized. The centroid direction
+  // is scale-invariant, so one global scale preserves it exactly.
+  let scale = 0;
+  for (const v of vs) {
     const len = v.length < dim ? v.length : dim;
     for (let i = 0; i < len; i++) {
       const x = v[i]!;
-      if (Number.isFinite(x)) acc[i]! += x;
+      if (Number.isFinite(x) && Math.abs(x) > scale) scale = Math.abs(x);
     }
   }
-  let normSq = 0;
-  for (let i = 0; i < dim; i++) {
-    const x = acc[i]!;
-    normSq += x * x;
+  const acc = new Float64Array(dim);
+  if (scale > 0) {
+    for (const v of vs) {
+      const len = v.length < dim ? v.length : dim;
+      for (let i = 0; i < len; i++) {
+        const x = v[i]!;
+        if (Number.isFinite(x)) acc[i]! += x / scale;
+      }
+    }
   }
-  const invNorm = normSq > 0 ? 1 / Math.sqrt(normSq) : 1;
+  let maxAcc = 0;
+  for (let i = 0; i < dim; i++) maxAcc = Math.max(maxAcc, Math.abs(acc[i]!));
+  let normSq = 0;
+  if (maxAcc > 0) {
+    for (let i = 0; i < dim; i++) {
+      const x = acc[i]! / maxAcc;
+      normSq += x * x;
+    }
+  }
+  const invNorm = normSq > 0 ? 1 / (maxAcc * Math.sqrt(normSq)) : 1;
   const out = new Array<number>(dim);
   for (let i = 0; i < dim; i++) out[i] = acc[i]! * invNorm;
   return out;
