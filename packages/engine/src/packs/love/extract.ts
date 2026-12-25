@@ -738,12 +738,15 @@ export const coarsePlace = (text: string): boolean => BOROUGH.test(normText(text
 const WANT_CTX = /\b(?:look(?:ing|in'?)?\s+(?:for|4)|lf|want|wanting|wanna|seeking|hoping (?:for|to)|hope to find|ready for|ready to|after|open to|into|interested in|in it for|here for|searching for|trying to find|tryna find|tryna|down for|prefer|ideally|goal is|aiming for)\b/;
 function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | undefined {
   let best: Cand<Goal> | undefined;
+  // The last explicit goal statement in the message wins: a correction
+  // later in the same message overrides the goal just stated.
+  const keep = (c: Cand<Goal>) => { if (!best || c.start >= best.start) best = c; };
   const bare = asked === "goal" || asked === "dealbreakers";
   for (const s of sentences(t)) {
     let x = s.text;
     for (const m of all(/\bnot (?:looking for |lookin for |after |into |trying to find |here for )?(?:anything|something|nothing) (?:too |super |very )?serious\b|\bnothing (?:too |super )?serious\b|\bcasual(?:ly)?\b|\bno strings\b|\bfwb\b|\bfriends with benefits\b|\bhook ?ups?\b|\bhooking up\b|\bkeep(?:ing)? (?:it|things) light\b|\bjust (?:for )?fun\b|\bjust dating around\b|\bnot looking for (?:a |any )?relationship\b|\bnot ready for (?:a |anything )?(?:relationship|serious)\b/, x)) {
       if (/\b(?:casual|hook ?ups?|fwb|no strings|just fun)\b/.test(m[0]) && negated(x, m.index, 3)) continue;
-      best = cand<Goal>("casual", s, m, /relationship/.test(m[0]) ? 0.8 : 0.95);
+      keep(cand<Goal>("casual", s, m, /relationship/.test(m[0]) ? 0.8 : 0.95));
       x = x.slice(0, m.index) + " ".repeat(m[0].length) + x.slice(m.index + m[0].length);
     }
     for (const m of all(/\b(?:long(?:er)?[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|future spouse|spouse|soulmate|love of my life|the one|marriage|to get married|to marry|marry|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
@@ -757,7 +760,7 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
         && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:something\s+|a\s+|an?\s+)?$/.test(prefix)
         && /^\s*(?:$|[,!.?;]|(?:dating|relationship|partner|commitment|instead|please|thanks|thank you|only|with|and|but)\b)/.test(tail);
       if (!(WANT_CTX.test(prefix) || bare || bareStart || affirmedStart)) continue;
-      best = cand<Goal>("long_term", s, m, 0.95);
+      keep(cand<Goal>("long_term", s, m, 0.95));
     }
     for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see(?:ing)? where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
       const prefix = x.slice(0, m.index);
