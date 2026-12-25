@@ -70,6 +70,9 @@ export class Projector {
   private setParticipantStatus(o: ObsOpportunity, id: MemberId, status: ParticipantStatus) {
     const prior = o.status[id];
     o.status[id] = status;
+    // Declines, like accepts, counts participants currently in that status
+    // (the real source recounts it from statuses), so it moves on change of mind.
+    this.store.counts.declines += Number(status === "declined") - Number(prior === "declined");
     const delta = Number(countsAsAcceptance(status)) - Number(countsAsAcceptance(prior));
     if (delta === 0) return;
     this.store.counts.accepts += delta;
@@ -184,7 +187,6 @@ export class Projector {
         if (!st || isTerminal(o.state)) return;
         if (o.status[r.memberId] === st) return;
         this.setParticipantStatus(o, r.memberId, st);
-        if (st === "declined") c.declines++;
         if (st === "accepted" || st === "declined") {
           s.pushFeed({ t: r.t, kind: st === "accepted" ? "accept" : "decline", text: `${this.name(r.memberId)} ${st === "accepted" ? "said yes to" : "passed on"} ${o.participants.length > 2 ? "a group" : "meeting " + this.names(o.participants.filter(x => x !== r.memberId))}`, members: [r.memberId], opportunityId: o.id, severity: st === "accepted" ? "good" : undefined });
         }
