@@ -238,10 +238,10 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 }
 
 const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
-const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
-const GIG_DOLLAR_AMOUNT = String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+(?:dollars?|bucks?)\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+(?:dollars?|bucks?)`;
-const GIG_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}\s+(${GIG_DOLLAR_UNIT})\b`, "i");
-const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "gi");
+const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|\/\s*(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
+const GIG_DOLLAR_AMOUNT = String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+(?:dollars?|bucks?)(?:\s+|\s*(?=\/))(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+(?:dollars?|bucks?)`;
+const GIG_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+|\s*(?=\/))(${GIG_DOLLAR_UNIT})\b`, "i");
+const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:(?:\s+|\s*(?=\/))(${GIG_DOLLAR_UNIT}))?\b`, "gi");
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
