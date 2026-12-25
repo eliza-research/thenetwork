@@ -184,12 +184,12 @@ export interface CopyLintResult {
 const UNRENDERED_TOKEN_RE = /\{\{\s*[A-Za-z0-9_.-]+\s*\}\}/;
 const POSTAL_ADDRESS_RE =
   /\b\d{1,6}\s+[A-Za-z0-9.'-]+\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|suite|ste|floor|fl|broadway)\b|\bp\.?\s*o\.?\s*box\s+\d+\b/i;
-const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
+const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s_-]?out|manage\s+(?:your\s+)?preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
 const AI_DISCLOSURE_RE =
-  /\b(ai\s+(?:assistant|agent|coordinator|concierge|matchmaker)|automated\s+(?:assistant|message|outreach)|sent\s+by\s+the\s+network(?:'s)?\s+ai|powered\s+by\s+ai)\b/i;
+  /\b(ai\s+(?:assistant|agent|coordinator|concierge|matchmaker)|ai[- ]powered|automated\s+(?:ai\s+)?(?:assistant|message|outreach)|(?<!\b(?:not|never)\s+(?:(?!only\b)\w+ly\s+)?)(?<!n't\s+(?:(?!only\b)\w+ly\s+)?)(?:sent|written|drafted|generated)\s+by\s+(?:the\s+network(?:'s)?\s+)?ai|i\s+am\s+an?\s+ai|powered\s+by\s+ai)\b/i;
 const FTC_TAG_RE = /(#ad\b|paid\s+partnership|sponsored\s+by)/i;
 const PROHIBITED_CLAIMS_RE =
-  /\b(guaranteed\s+(?:match|date|job|hire|income)|100%\s+human\s+not\s+a\s+bot|i\s+am\s+not\s+an?\s+ai|secret\s+attractiveness\s+score|clef\s+score)\b/i;
+  /\b(guaranteed\s+(?:match|date|job|hire|income)|100%\s+human\s+not\s+a\s+bot|i\s+am\s+not\s+an?\s+ai|(?:not|never|\w+n't)\s+(?:(?!only\b)\w+ly\s+)?(?:sent|written|drafted|generated)\s+by\s+(?:the\s+network(?:'s)?\s+)?ai|secret\s+attractiveness\s+score|clef\s+score)\b/i;
 
 export function hasUnrenderedTemplateTokens(text: string): boolean {
   return UNRENDERED_TOKEN_RE.test(text);
