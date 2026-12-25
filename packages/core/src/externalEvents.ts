@@ -343,13 +343,25 @@ export function fenceExternalEventText(text: string, label = "external_event"): 
   return fenceUntrusted(text, label);
 }
 
-const NAME_HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev)\.?$/i;
+const NAME_HONORIFIC_RE = /^(?:dr|mr|mrs|ms|mx|miss|prof|rev|hon|fr)\.?$/i;
+const NAME_SUFFIX_RE = /^(?:jr|sr|ii|iii|iv|md|phd|esq|dds)\.?$/i;
+const NAME_HONORIFIC_ATTACHED_RE = /^(?:dr|mr|mrs|ms|mx|prof|rev|hon|fr)\.(.+)$/i;
 
 function extractFirstName(rawName: unknown): string {
   if (typeof rawName !== "string") return "";
-  const parts = rawName.trim().split(/\s+/).filter(Boolean);
+  let source = rawName.trim();
+  const comma = source.indexOf(",");
+  if (comma > 0) {
+    const before = source.slice(0, comma).trim();
+    const after = source.slice(comma + 1).trim();
+    const afterFirst = after.split(/\s+/).filter(Boolean)[0] ?? "";
+    source = afterFirst && !NAME_SUFFIX_RE.test(afterFirst) ? after : before;
+  }
+  const parts = source.split(/\s+/).filter(Boolean);
   while (parts.length > 1 && NAME_HONORIFIC_RE.test(parts[0]!)) parts.shift();
-  return (parts[0] ?? "").replace(/,$/, "");
+  const attached = parts[0] ? NAME_HONORIFIC_ATTACHED_RE.exec(parts[0]) : null;
+  const first = attached ? attached[1]! : (parts[0] ?? "");
+  return first.replace(/^["'“”‘’([{]+/, "").replace(/["'“”‘’)\]},]+$/, "");
 }
 
 const DEFAULT_ADULT_CHECK_YEAR = 2026;
