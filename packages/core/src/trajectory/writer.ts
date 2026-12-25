@@ -4,6 +4,7 @@ import type { Clock } from "../clock.ts";
 import { scrubTrajectoryValue } from "../pii.ts";
 import { queryAllTraceManifestRows } from "./blob-store.ts";
 import { decryptTrajectoryPayload, encryptTrajectoryPayload } from "./keyring.ts";
+import { TRAJECTORY_STATUS_SEVERITY as STATUS_SEVERITY } from "./types.ts";
 import type {
   DecryptedTrajectorySpan,
   StoredTrajectoryRecord,
@@ -20,15 +21,6 @@ export { scrubTrajectoryValue };
 
 const compressZstd = promisify(zstdCompress);
 const decompressZstd = promisify(zstdDecompress);
-
-const STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
-  ok: 0,
-  fallback: 1,
-  budget_blocked: 2,
-  flagged: 3,
-  leak_blocked: 4,
-  error: 5,
-};
 
 function sanitizeSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 48) || "worker";

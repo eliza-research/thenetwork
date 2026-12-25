@@ -448,6 +448,29 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(detailMinor.spans[0]!.payload).toBeUndefined();
   });
 
+  it("excludes a trace with an earlier error from the OK list", async () => {
+    const server = await startGameServer();
+    const src = await server.source("game", "ntwrk");
+    expect(src).toBeInstanceOf(GameSource);
+    const game = src as GameSource;
+    const traceId = "trace-retry";
+    const startedAt = game.state().clock.now;
+    const span = {
+      schemaVersion: 1, traceId, app: "ntwrk", city: "nyc", kind: "llm",
+      name: "llm.chat", durationMs: 100,
+    } as const;
+    game.recordTrajectorySpan({ ...span, spanId: "attempt-1", startedAt, status: "error" });
+    await game.trajectories({ traceId });
+    game.recordTrajectorySpan({
+      ...span, spanId: "attempt-2", startedAt: startedAt + 60_000, status: "ok",
+    });
+    expect((await game.trajectoryDetail(traceId)).manifest?.status).toBe("error");
+    const errors = await game.trajectories({ traceId, status: "error" });
+    expect(errors.traces.map(row => row.status)).toEqual(["error"]);
+    const { traces } = await game.trajectories({ traceId, status: "ok" });
+    expect(traces.map(({ traceId, status }) => ({ traceId, status }))).toEqual([]);
+  });
+
   it("wires unified sim controls, speed presets, levels, and embedded mocks cleanly", async () => {
     const server = await startGameServer();
 

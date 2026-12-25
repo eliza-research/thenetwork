@@ -2,6 +2,7 @@ import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises
 import { dirname, join, resolve, sep } from "node:path";
 import { ObjectStore } from "../runtime/object-store.ts";
 import type { SQL } from "../runtime/postgres.ts";
+import { TRAJECTORY_STATUS_SEVERITY } from "./types.ts";
 import type {
   TrajectoryApp,
   TrajectoryBlobStore,
@@ -211,8 +212,13 @@ export function aggregateManifestRows(rows: readonly TrajectoryManifestRow[]): T
   const latest = sorted[sorted.length - 1]!;
   const startedAt = first.startedAt;
   const endedAt = Math.max(...sorted.map(r => r.startedAt + r.durationMs));
+  const status = sorted.reduce(
+    (worst, r) => (TRAJECTORY_STATUS_SEVERITY[r.status] > TRAJECTORY_STATUS_SEVERITY[worst] ? r.status : worst),
+    first.status,
+  );
   return {
     ...latest,
+    status,
     spanCount: sorted.reduce((sum, r) => sum + r.spanCount, 0),
     inputTokens: sorted.reduce((sum, r) => sum + r.inputTokens, 0),
     outputTokens: sorted.reduce((sum, r) => sum + r.outputTokens, 0),
@@ -244,6 +250,38 @@ export async function queryAllTraceManifestRows(
     }
     if (page.length < pageSize || added === 0) return rows;
   }
+}
+
+export async function queryTrajectoryManifestTraces(
+  store: TrajectoryManifestStore,
+  filter: TrajectoryQuery,
+): Promise<TrajectoryManifestRow[]> {
+  if (!filter.status) return store.query(filter);
+  const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
+  const offset = Math.max(0, filter.offset ?? 0);
+  const target = offset + limit;
+  const pageSize = 1000;
+  const seenChunks = new Set<string>();
+  const seenTraces = new Set<string>();
+  const traces: TrajectoryManifestRow[] = [];
+  for (let candidateOffset = 0; traces.length < target; candidateOffset += pageSize) {
+    const page = await store.query({ ...filter, limit: pageSize, offset: candidateOffset });
+    let added = 0;
+    for (const candidate of page) {
+      const chunkKey = `${candidate.appId}:${candidate.traceId}:${candidate.objectKey}:${candidate.byteOffset}`;
+      if (seenChunks.has(chunkKey)) continue;
+      seenChunks.add(chunkKey);
+      added += 1;
+      const traceKey = `${candidate.appId}:${candidate.traceId}`;
+      if (seenTraces.has(traceKey)) continue;
+      seenTraces.add(traceKey);
+      const aggregate = await store.getByTraceId(candidate.appId, candidate.traceId);
+      if (aggregate?.status === filter.status) traces.push(aggregate);
+      if (traces.length >= target) break;
+    }
+    if (page.length < pageSize || added === 0) break;
+  }
+  return traces.slice(offset, offset + limit);
 }
 
 export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
