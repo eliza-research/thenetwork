@@ -37,6 +37,7 @@ const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const CODE_DIGITS = "23456789";
 const VOUCH_CODE_PREFIX = "VCH-";
 const MAX_REASON_LEN = 200;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Generate an 8-char alternating letter-digit code (e.g. `K7M4P9Q2`) that never resembles a phone number. */
 export function generateVouchCode(): string {
@@ -339,14 +340,43 @@ export class VouchingStore {
   private async safetyFlagsForPeople(
     tx: SQL,
     personIds: readonly string[],
-    phoneHashesByPerson: ReadonlyMap<string, string | null>,
+    phoneHashesByPerson: ReadonlyMap<string, string | readonly string[] | null>,
   ): Promise<{ banned: Set<string>; safetyHeld: Set<string>; minorSignals: Set<string> }> {
     const banned = new Set<string>();
     const safetyHeld = new Set<string>();
     const minorSignals = new Set<string>();
     if (!personIds.length) return { banned, safetyHeld, minorSignals };
 
-    const hashes = [...new Set([...phoneHashesByPerson.values()].filter((h): h is string => !!h))];
+    const allHashesByPerson = new Map<string, Set<string>>();
+    const hashesSet = new Set<string>();
+    const addHash = (pid: string, hash: string | null | undefined) => {
+      if (!hash) return;
+      hashesSet.add(hash);
+      let set = allHashesByPerson.get(pid);
+      if (!set) {
+        set = new Set<string>();
+        allHashesByPerson.set(pid, set);
+      }
+      set.add(hash);
+    };
+    for (const [pid, val] of phoneHashesByPerson) {
+      if (typeof val === "string") addHash(pid, val);
+      else if (Array.isArray(val)) for (const h of val) addHash(pid, h);
+    }
+
+    try {
+      const phoneRows = await tx<{ person_id: string; e164: string }[]>`
+        select person_id::text as person_id, e164
+        from platform.phone_identities
+        where person_id = any(${tx.array([...personIds], "TEXT")}::uuid[])`;
+      for (const row of phoneRows) {
+        if (row.e164) addHash(row.person_id, this.phoneHash(row.e164));
+      }
+    } catch (err) {
+      if (!isOptionalTableError(err)) throw err;
+    }
+
+    const hashes = [...hashesSet];
     const banRows = await tx<{ person_id: string | null; phone_hash: string | null }[]>`
       select person_id::text as person_id, phone_hash
       from platform.bans
@@ -357,8 +387,13 @@ export class VouchingStore {
       if (row.person_id) banned.add(row.person_id);
       if (row.phone_hash) bannedHashes.add(row.phone_hash);
     }
-    for (const [pid, ph] of phoneHashesByPerson) {
-      if (ph && bannedHashes.has(ph)) banned.add(pid);
+    for (const [pid, phSet] of allHashesByPerson) {
+      for (const ph of phSet) {
+        if (bannedHashes.has(ph)) {
+          banned.add(pid);
+          break;
+        }
+      }
     }
 
     try {
@@ -382,6 +417,16 @@ export class VouchingStore {
         where person_id = any(${tx.array([...personIds], "TEXT")})
           and active = true`;
       for (const row of qRows) safetyHeld.add(row.person_id);
+    } catch (err) {
+      if (!isOptionalTableError(err)) throw err;
+    }
+
+    try {
+      const carryRows = await tx<{ person_id: string }[]>`
+        select distinct person_id::text as person_id
+        from platform.report_safety_carryovers
+        where person_id = any(${tx.array([...personIds], "TEXT")}::uuid[])`;
+      for (const row of carryRows) safetyHeld.add(row.person_id);
     } catch (err) {
       if (!isOptionalTableError(err)) throw err;
     }
@@ -762,6 +807,9 @@ export class VouchingStore {
         if (input.target.personId === input.voucherPersonId) {
           return { ok: false, error: "self_vouch", maxAllowance };
         }
+        if (!UUID_RE.test(input.target.personId)) {
+          return { ok: false, error: "vouchee_not_found", maxAllowance };
+        }
         const [found] = await t<{ id: string; phone_hash: string | null }[]>`
           select id::text as id, phone_hash from platform.people
           where id = ${input.target.personId}::uuid and deleted_at is null`;
@@ -776,9 +824,16 @@ export class VouchingStore {
           select id::text as id, lowest_age, age_verified_at, phone_hash, created_at, deleted_at
           from platform.people where id = ${voucheePersonId}::uuid and deleted_at is null`;
         if (!vp) return { ok: false, error: "vouchee_not_found", maxAllowance };
-        const targetHashes = new Map<string, string | null>([[vp.id, vp.phone_hash ?? voucheePhoneHash]]);
+        const candidateTargetHashes = [vp.phone_hash, voucheePhoneHash].filter((h): h is string => !!h);
+        const targetHashes = new Map<string, readonly string[]>([[vp.id, candidateTargetHashes]]);
         const targetSafety = await this.safetyFlagsForPeople(t, [vp.id], targetHashes);
         if (targetSafety.banned.has(vp.id) || targetSafety.safetyHeld.has(vp.id)) {
+          return { ok: false, error: "vouchee_blocked", maxAllowance };
+        }
+        const [targetStanding] = await t<{ vouching_revoked: boolean }[]>`
+          select vouching_revoked from platform.member_vouch_standing
+          where person_id = ${vp.id}::uuid`;
+        if (targetStanding?.vouching_revoked) {
           return { ok: false, error: "vouchee_blocked", maxAllowance };
         }
         if (targetSafety.minorSignals.has(vp.id) || (vp.lowest_age !== null && !canBeMatched(vp.lowest_age))) {
@@ -874,18 +929,31 @@ export class VouchingStore {
       const [vouchee] = await t<{ id: string; phone_hash: string | null }[]>`
         select id::text as id, phone_hash from platform.people where id = ${input.voucheePersonId}::uuid`;
 
+      const voucheeHashSet = new Set<string>();
+      if (vouchee?.phone_hash) voucheeHashSet.add(vouchee.phone_hash);
+      try {
+        const phoneRows = await t<{ e164: string }[]>`
+          select e164 from platform.phone_identities where person_id = ${input.voucheePersonId}::uuid`;
+        for (const r of phoneRows) {
+          if (r.e164) voucheeHashSet.add(this.phoneHash(r.e164));
+        }
+      } catch (err) {
+        if (!isOptionalTableError(err)) throw err;
+      }
+      const voucheeHashes = [...voucheeHashSet];
+
       const incoming = await t<{ id: string; voucher_person_id: string }[]>`
         select id::text as id, voucher_person_id::text as voucher_person_id
         from platform.member_vouches
         where status = 'active'
           and (
             vouchee_person_id = ${input.voucheePersonId}::uuid
-            ${vouchee?.phone_hash ? t`or (vouchee_person_id is null and vouchee_phone_hash = ${vouchee.phone_hash})` : t``}
+            ${voucheeHashes.length ? t`or (vouchee_person_id is null and vouchee_phone_hash = any(${t.array(voucheeHashes, "TEXT")}))` : t``}
           )
         order by created_at asc, id asc`;
 
-      const lockIds = [...new Set([input.voucheePersonId, ...incoming.map(r => r.voucher_person_id)])].sort();
-      for (const pid of lockIds) {
+      const lockedSet = new Set<string>([input.voucheePersonId, ...incoming.map(r => r.voucher_person_id)]);
+      for (const pid of [...lockedSet].sort()) {
         await t`select pg_advisory_xact_lock(hashtextextended(${`member-vouch:${pid}`}, 0))`;
       }
 
@@ -893,7 +961,9 @@ export class VouchingStore {
         await this.ensureStandingRow(t, input.voucheePersonId, nowDate);
         await t`
           update platform.member_vouch_standing
-          set vouching_revoked = true,
+          set is_seed_voucher = false,
+              seed_allowance = null,
+              vouching_revoked = true,
               vouching_revoked_reason = ${safeReason},
               vouching_revoked_at = coalesce(vouching_revoked_at, ${nowDate}),
               updated_at = ${nowDate}
@@ -905,17 +975,24 @@ export class VouchingStore {
       const penalizedVouchers = new Set<string>();
       const suspendedVouchers = new Set<string>();
 
-      // Re-select under lock to ensure exact state.
+      // Re-select under lock to ensure exact state, and acquire advisory locks for any
+      // voucher that inserted a vouch concurrently between the initial read and FOR UPDATE.
       const lockedIncoming = await t<{ id: string; voucher_person_id: string }[]>`
         select id::text as id, voucher_person_id::text as voucher_person_id
         from platform.member_vouches
         where status = 'active'
           and (
             vouchee_person_id = ${input.voucheePersonId}::uuid
-            ${vouchee?.phone_hash ? t`or (vouchee_person_id is null and vouchee_phone_hash = ${vouchee.phone_hash})` : t``}
+            ${voucheeHashes.length ? t`or (vouchee_person_id is null and vouchee_phone_hash = any(${t.array(voucheeHashes, "TEXT")}))` : t``}
           )
         order by created_at asc, id asc
         for update`;
+
+      const missingLockIds = [...new Set(lockedIncoming.map(r => r.voucher_person_id).filter(pid => !lockedSet.has(pid)))].sort();
+      for (const pid of missingLockIds) {
+        await t`select pg_advisory_xact_lock(hashtextextended(${`member-vouch:${pid}`}, 0))`;
+        lockedSet.add(pid);
+      }
 
       for (const v of lockedIncoming) {
         await t`
@@ -948,7 +1025,9 @@ export class VouchingStore {
           if (updated && updated.abuse_strikes >= cfg.abuseSuspensionThreshold) {
             await t`
               update platform.member_vouch_standing
-              set vouching_revoked = true,
+              set is_seed_voucher = false,
+                  seed_allowance = null,
+                  vouching_revoked = true,
                   vouching_revoked_reason = 'abuse_threshold_exceeded',
                   vouching_revoked_at = coalesce(vouching_revoked_at, ${nowDate}),
                   updated_at = ${nowDate}
@@ -995,6 +1074,21 @@ export class VouchingStore {
     const nowDate = new Date(at ?? this.now());
     try {
       await this.runInTx(tx, async t => {
+        const hashSet = new Set<string>();
+        const [personRow] = await t<{ phone_hash: string | null }[]>`
+          select phone_hash from platform.people where id = ${personId}::uuid`;
+        if (personRow?.phone_hash) hashSet.add(personRow.phone_hash);
+        try {
+          const phoneRows = await t<{ e164: string }[]>`
+            select e164 from platform.phone_identities where person_id = ${personId}::uuid`;
+          for (const r of phoneRows) {
+            if (r.e164) hashSet.add(this.phoneHash(r.e164));
+          }
+        } catch (err) {
+          if (!isOptionalTableError(err)) throw err;
+        }
+        const hashes = [...hashSet];
+
         await t`
           update platform.member_vouch_standing
           set vouch_code = null, updated_at = ${nowDate}
@@ -1003,7 +1097,11 @@ export class VouchingStore {
           update platform.member_vouches
           set status = 'expired', revoked_at = ${nowDate}, revoked_reason = 'account_erased', updated_at = ${nowDate}
           where status = 'active'
-            and (voucher_person_id = ${personId}::uuid or vouchee_person_id = ${personId}::uuid)`;
+            and (
+              voucher_person_id = ${personId}::uuid
+              or vouchee_person_id = ${personId}::uuid
+              ${hashes.length ? t`or (vouchee_person_id is null and vouchee_phone_hash = any(${t.array(hashes, "TEXT")}))` : t``}
+            )`;
       });
     } catch (err) {
       if (!isOptionalTableError(err)) throw err;
