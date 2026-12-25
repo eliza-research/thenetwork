@@ -13,15 +13,19 @@ export async function readCapped(req: Pick<Request, "headers" | "body">, max: nu
   const reader = req.body.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => {});
-      return "too_large";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel().catch(() => {});
+        return "too_large";
+      }
+      parts.push(value);
     }
-    parts.push(value);
+  } finally {
+    reader.releaseLock();
   }
   const out = new Uint8Array(new ArrayBuffer(size));
   let at = 0;
