@@ -35,6 +35,12 @@ export class Rng {
   }
   bool(p = 0.5): boolean { return this.next() < p; }
   int(min: number, maxInclusive: number): number {
+    // Safe-integer bounds only: an inverted/fractional/NaN range, or one so wide that
+    // maxInclusive - min + 1 overflows to Infinity, would return a value outside
+    // [min, maxInclusive] (or Infinity/NaN) instead of an integer in range.
+    if (!Number.isSafeInteger(min) || !Number.isSafeInteger(maxInclusive) || min > maxInclusive) {
+      throw new RangeError(`Rng.int bounds must be safe integers with min <= max, got [${min}, ${maxInclusive}]`);
+    }
     return min + Math.floor(this.next() * (maxInclusive - min + 1));
   }
   range(min: number, max: number): number { return min + this.next() * (max - min); }
@@ -98,7 +104,10 @@ export class EngineRng {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
-  int(n: number): number { return Math.floor(this.next() * n); }
+  int(n: number): number {
+    if (!Number.isSafeInteger(n) || n <= 0) throw new RangeError(`EngineRng.int bound must be a positive safe integer, got ${n}`);
+    return Math.floor(this.next() * n);
+  }
   range(lo: number, hi: number): number { return lo + this.next() * (hi - lo); }
   chance(p: number): boolean { return this.next() < p; }
   pick<T>(arr: readonly T[]): T {
