@@ -355,15 +355,24 @@ function readGitDiff(baseRef: string, headRef: string): { changedPaths: string[]
     // empty diff, and classifying it as routine would pass unexamined changes.
     if (baseRef) {
       try {
-        const fallback = readGitDiffRange(`${headRef}~1..${headRef}`);
-        // The fallback only diffs the head commit. On a PR merge-commit
-        // checkout that is the whole PR, but on a multi-commit branch tip
-        // earlier commits are not examined, so a green result here may be
-        // partial — say so instead of passing silently.
-        console.error(
-          "[ci-tier-guard] WARN base diff unreadable; fell back to head~1..head, which may not cover earlier commits",
-        );
-        return fallback;
+        // The fallback only diffs the head commit, so it covers the whole
+        // PR only on a merge-commit checkout (first parent = base tip).
+        // On a multi-commit branch tip earlier commits would pass
+        // unexamined, so refuse the fallback unless HEAD is a merge.
+        const parents = execFileSync("git", ["rev-list", "--parents", "-n", "1", headRef], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        })
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        if (parents.length >= 3) {
+          const fallback = readGitDiffRange(`${headRef}~1..${headRef}`);
+          console.error(
+            "[ci-tier-guard] WARN base diff unreadable; fell back to head~1..head (merge-commit checkout)",
+          );
+          return fallback;
+        }
       } catch {
         // Fall through to the fail-closed error below.
       }

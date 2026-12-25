@@ -49,9 +49,28 @@ describe("ci-tier-guard git diff reading", () => {
     }
   });
 
-  test("an unknown base falls back to the head commit diff", () => {
+  test("an unknown base on a non-merge tip blocks instead of diffing only the head commit", () => {
     const dir = makeRepo(2);
     try {
+      const result = runGuard(dir);
+      expect(result.status).not.toBe(0);
+      expect(result.output).toContain("could not read the change diff");
+      expect(result.output).not.toContain("PASS");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an unknown base falls back to the head commit diff on a merge-commit checkout", () => {
+    const dir = makeRepo(1);
+    try {
+      git(dir, ["checkout", "-qb", "feature"]);
+      mkdirSync(join(dir, "prompts"));
+      writeFileSync(join(dir, "prompts", "judge.md"), "changed\n");
+      git(dir, ["add", "."]);
+      git(dir, ["commit", "-qm", "touch a protected prompt"]);
+      git(dir, ["checkout", "-q", "-"]);
+      git(dir, ["merge", "-q", "--no-ff", "-m", "merge feature", "feature"]);
       const result = runGuard(dir);
       expect(result.output).toContain("tier=Tier2Protected");
       expect(result.output).toContain("fell back to head~1..head");
