@@ -12602,7 +12602,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         // Fail closed: no valid adult age means treated as a minor (core policy).
         age: mem?.age, minor: isMinor(mem?.age), minorSignal: false, stage: "new",
         optedOut: false, pendingAsks: [], unanswered: 0, onlyWhenAsked: false, reengaged: false,
-        proactive: [], outbound: 0, lastInbound: 0, lastAskAt: 0, joinedAt: this.now(), invitedBy: mem?.invitedBy,
+        proactive: [], outbound: 0, lastInbound: 0, lastAskAt: 0, joinedAt: mem?.joinedAt || this.now(), invitedBy: mem?.invitedBy,
         invites: [], invitesBlockedUntil: 0, lastGrowthAsk: 0,
         learned: { interests: new Set(), skills: new Set(), desires: new Map(), redLines: new Set() }, noShows: 0, completedSinceNoShow: 0, msgsIn: 0, asked: 0, answered: 0,
         suggested: new Map(),
