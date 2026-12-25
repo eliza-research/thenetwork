@@ -231,7 +231,10 @@ export function checkFhaCompliance(
   text: string,
   subCategory: ExchangeSubCategorySlug,
 ): FhaComplianceResult {
-  const variants = textVariants(text);
+  // Hyphenated spellings ("women-only", "no-kids", "service-animals not allowed") are the same
+  // statements as the spaced forms the patterns screen for, so also screen the text with
+  // dashes/underscores read as spaces. textVariants alone only squashes them ("womenonly").
+  const variants = [...textVariants(text), ...textVariants(text.replace(/[-_\u2010-\u2015]+/g, " "))];
   const violations: string[] = [];
   if (variants.some(v => FHA_RACE_ORIGIN_RE.test(v))) violations.push("fha_race_or_national_origin");
   if (variants.some(v => FHA_RELIGION_RE.test(v))) violations.push("fha_religion");
