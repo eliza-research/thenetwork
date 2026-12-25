@@ -7,7 +7,10 @@ export function safetyReviewCleared(facets: readonly Facet[], now: number): bool
     const at = facet.observedAt ?? facet.validFrom;
     for (const tag of facet.tags) {
       if (tag.startsWith("safety:") || (tag.startsWith("verify:") && tag.endsWith(":fail"))) {
-        signalAt = Math.max(signalAt ?? -Infinity, at ?? now);
+        // A signal with a non-finite time is a signal at an unknown time, not
+        // an old one: NaN would make every later comparison false and let an
+        // earlier clear close it. Read it as now, like a missing time.
+        signalAt = Math.max(signalAt ?? -Infinity, at !== undefined && Number.isFinite(at) ? at : now);
       } else if (tag === "review:cleared" && facet.provenance === "vouched" && at !== undefined && at <= now) {
         clearedAt = Math.max(clearedAt ?? -Infinity, at);
       }
