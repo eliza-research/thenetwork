@@ -177,7 +177,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
       secondPerProposal: div(flows.reduce((s, f) => s + f.expected.second, 0), flows.length),
       goodPerMember: div(2 * flows.reduce((s, f) => s + f.expected.good, 0), real.length),
     },
-    fairness: { byGroup, byGender, minMaxDateRatio: rates.length ? div(Math.min(...rates), Math.max(...rates)) : 0 },
+    fairness: { byGroup, byGender, minMaxDateRatio: rates.length >= 2 ? div(Math.min(...rates), Math.max(...rates)) : 0 },
     assortativity: {
       meanDesirabilityGap: div(gapSum, gapN),
       crossTierMismatchShare: div(crossTier, gapN),
