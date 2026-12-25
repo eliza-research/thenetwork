@@ -76,6 +76,56 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     // Ordinary listings stay clean.
     expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted, service animals welcome", "housing_apt").ok).toBe(true);
   });
+
+  test("blocks sexual orientation and gender identity discrimination, shared living included", () => {
+    expect(checkFhaCompliance("Sunny 2BR apartment, straight tenants only", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    expect(checkFhaCompliance("Sunny 2BR apartment, no LGBT tenants", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    expect(checkFhaCompliance("Sunny 2BR apartment, no gay or lesbian tenants", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    expect(checkFhaCompliance("Sunny 2BR apartment, cisgender only, no transgender tenants", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    // The shared-living carveout covers gender preference only, like race above.
+    expect(checkFhaCompliance("Shared 2BR, straight only", "housing_room_shared").ok).toBe(false);
+    // Welcoming listings stay clean.
+    expect(checkFhaCompliance("LGBTQ-friendly 2BR apartment, all welcome", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Gay-friendly building, everyone welcome", "housing_apt").ok).toBe(true);
+  });
+
+  test("sexual orientation arms cover the same terms, plural and people forms included", () => {
+    const violation = "fha_sexual_orientation_or_gender_identity";
+    // Not-welcome arm matches the no-arm term list.
+    for (const text of [
+      "Sunny 2BR, bisexual tenants not welcome",
+      "Sunny 2BR, queer tenants not welcome",
+      "Sunny 2BR, trans tenants not welcome",
+      "Sunny 2BR, straight tenants not welcome",
+      "Sunny 2BR, cisgender tenants not allowed",
+      "Sunny 2BR, lesbians not welcome",
+      "Sunny 2BR, trans people not permitted",
+    ]) expect(checkFhaCompliance(text, "housing_apt").violations, text).toContain(violation);
+    // Only arm covers every orientation/identity, plural and people forms.
+    for (const text of [
+      "Sunny 2BR, gay only",
+      "Sunny 2BR, lesbian only",
+      "Sunny 2BR, trans only",
+      "Sunny 2BR, heterosexuals only",
+      "Sunny 2BR, straight people only",
+      "Sunny 2BR, gay people only",
+      "Sunny 2BR, lesbian tenants only",
+      "Sunny 2BR, trans roommates only",
+      "Sunny 2BR, bisexuals only",
+      "Sunny 2BR, cis people preferred",
+    ]) expect(checkFhaCompliance(text, "housing_apt").violations, text).toContain(violation);
+    // Bare no-arm requires a person noun, so amenity lines stay clean.
+    expect(checkFhaCompliance("Sunny 2BR, no gay bars on this block", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Sunny 2BR near the lesbian bookstore, no trans bars nearby", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Sunny 2BR, no gay or lesbian bars on this block", "housing_apt").ok).toBe(true);
+    for (const text of [
+      "Sunny 2BR, no bisexual tenants",
+      "Sunny 2BR, no queer people",
+      "Sunny 2BR, no trans roommates",
+      "Sunny 2BR, no gays",
+      "Sunny 2BR, no lesbians",
+    ]) expect(checkFhaCompliance(text, "housing_apt").violations, text).toContain(violation);
+  });
 });
 
 describe("Local Exchange housing price floor", () => {
