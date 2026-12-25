@@ -22,10 +22,15 @@ export function median(xs: readonly number[], empty = 0): number {
 
 export function topShare(values: readonly number[], frac = 0.1): number {
   const xs = [...values].sort((a, b) => b - a);
-  const sum = xs.reduce((s, x) => s + x, 0);
+  // Scale by the largest magnitude first: summing huge finite values (e.g. two
+  // 1e308 counts) overflows to Infinity, so the share read as 0 instead of 0.5.
+  const scale = xs.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  if (!scale || !Number.isFinite(scale)) return 0;
+  const scaled = xs.map((x) => x / scale);
+  const sum = scaled.reduce((s, x) => s + x, 0);
   if (!sum) return 0;
-  const k = Math.max(1, Math.round(xs.length * frac));
-  return xs.slice(0, k).reduce((s, x) => s + x, 0) / sum;
+  const k = Math.max(1, Math.round(scaled.length * frac));
+  return scaled.slice(0, k).reduce((s, x) => s + x, 0) / sum;
 }
 
 export function safeDiv(a: number, b: number): number {
