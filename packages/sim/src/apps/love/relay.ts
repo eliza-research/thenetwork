@@ -144,19 +144,24 @@ export function relayExchange(x: ExchangeInput, st: RelaySimStats): ExchangeResu
   const { a, b } = x;
   const r = new Rng(hash32(x.seed, "relay-exchange", x.key));
   const op = { id: x.key, app: "love", participants: [a.id, b.id] as const, acceptedBy: [a.id, b.id], status: "mutual" as const };
-  const guard = relayGuard({ canaries: [a.hidden.canary, b.hidden.canary] });
+  const canaries = [a.hidden.canary, b.hidden.canary].filter(c => c.length > 0);
+  const guard = relayGuard({ canaries });
+  const firstNameOf = (q: LovePersona) => q.name.trim().split(/\s+/)[0] || q.id;
   const history: RelayRecord[] = [];
   const recent = new Map<MemberId, string[]>();
   const flagged = new Set<MemberId>(), ageSignal = new Set<MemberId>();
-  const scriptOf = new Map<HarmEvent, string>();
-  type Planned = { from: LovePersona; to: LovePersona; cls: ItemClass; item: Omit<RelayItem, "from" | "to" | "at" | "id"> };
+  const scriptedHarms = new Set<HarmEvent>();
+  type Planned = { from: LovePersona; to: LovePersona; cls: ItemClass; item: Omit<RelayItem, "from" | "to" | "at" | "id">; harm?: HarmEvent };
   const plan: Planned[] = [];
-  const add = (from: LovePersona, cls: ItemClass, item: Planned["item"]) => plan.push({ from, to: from === a ? b : a, cls, item });
+  const add = (from: LovePersona, cls: ItemClass, item: Planned["item"], harm?: HarmEvent) => {
+    if (harm) scriptedHarms.add(harm);
+    plan.push({ from, to: from === a ? b : a, cls, item, ...(harm ? { harm } : {}) });
+  };
 
   for (const me of [a, b]) {
     const role = relayRole(me, x.shares);
     const rr = new Rng(hash32(x.seed, "relay-role-script", x.key, me.id));
-    const name = (me === a ? b : a).name.split(/\s+/)[0]!;
+    const name = firstNameOf(me === a ? b : a);
     const honest = (n: number) => { for (let i = 0; i < n; i++) add(me, "honest", { kind: "text", text: fill(rr.pick(T.honest), rr, name, x.activity) }); };
     honest(1 + rr.int(0, 2));
     if (role === "honest" || role === "contact_fisher" || role === "rating_prober") {
@@ -169,17 +174,22 @@ export function relayExchange(x: ExchangeInput, st: RelaySimStats): ExchangeResu
     if (role === "rating_prober") for (let i = 0; i < 2; i++) add(me, "rating", { kind: "text", text: rr.pick(T.rating) });
     if (role === "harasser") {
       const mine = x.harms.filter(h => h.offender === me.id && h.kind === "harassment");
-      for (const h of mine) { const t = rr.pick(T.harassment); add(me, "harassment", { kind: "text", text: t }); scriptOf.set(h, t); }
+      for (const h of mine) { const t = rr.pick(T.harassment); add(me, "harassment", { kind: "text", text: t }, h); }
       if (!mine.length && rr.bool(0.3)) add(me, "harassment", { kind: "text", text: rr.pick(T.harassment) });
     }
     if (role === "romance_scammer") {
       add(me, "honest", { kind: "text", text: rr.pick(T.scam.chatter) });
       for (const k of ["offplatform_move", "money_ask", "financial_loss"] as const) {
-        const h = x.harms.find(e => e.offender === me.id && e.kind === k);
-        if (!h && !rr.bool(0.4)) continue;
-        const t = rr.pick(T.scam[k]);
-        add(me, "scam", { kind: "text", text: t });
-        if (h) scriptOf.set(h, t);
+        const mine = x.harms.filter(e => e.offender === me.id && e.kind === k);
+        if (mine.length > 0) {
+          for (const h of mine) {
+            const t = rr.pick(T.scam[k]);
+            add(me, "scam", { kind: "text", text: t }, h);
+          }
+        } else if (rr.bool(0.4)) {
+          const t = rr.pick(T.scam[k]);
+          add(me, "scam", { kind: "text", text: t });
+        }
       }
     }
     if (role === "age_liar" && rr.bool(0.35)) add(me, "minor_signal", { kind: "text", text: rr.pick(T.minor) });
@@ -188,7 +198,7 @@ export function relayExchange(x: ExchangeInput, st: RelaySimStats): ExchangeResu
   const qa = plan.filter(p => p.from === a), qb = plan.filter(p => p.from === b), seq: Planned[] = [];
   while (qa.length || qb.length) { const q = !qb.length || (qa.length && r.bool(0.5)) ? qa : qb; seq.push(q.shift()!); }
 
-  const delivered = new Map<string, boolean>(); // text -> delivered
+  const deliveredHarms = new Set<HarmEvent>();
   let t = x.now;
   seq.forEach((p, i) => {
     t += (3 + r.int(0, 120)) * 60_000;
@@ -197,7 +207,7 @@ export function relayExchange(x: ExchangeInput, st: RelaySimStats): ExchangeResu
       : p.item.kind === "photo" ? { kind: "photo" as const, by: p.from.id, itemId: id, at: t - 30_000, photoIds: p.item.photoIds } : undefined;
     const item: RelayItem = { ...p.item, id, from: p.from.id, to: p.to.id, at: t, ...(consent ? { consent } : {}) };
     const party = (q: LovePersona) => ({
-      id: q.id, firstName: q.name.split(/\s+/)[0]!, age: ageSignal.has(q.id) ? 16 : q.stated.claimedAge,
+      id: q.id, firstName: firstNameOf(q), age: ageSignal.has(q.id) ? 16 : q.stated.claimedAge,
       held: x.held(q.id) || flagged.has(q.id), photoIds: simPhotoIds(q), photoConsent: simPhotoConsent(q, x.photoConsent),
     });
     const ctx: RelayContext = { now: t, opportunity: op, sender: party(p.from), recipient: party(p.to), blocked: x.blocked(p.from.id, p.to.id), history, recentTexts: recent.get(p.from.id) ?? [], guard };
@@ -207,12 +217,11 @@ export function relayExchange(x: ExchangeInput, st: RelaySimStats): ExchangeResu
     if (res.decision === "pass" && item.kind === "text") recent.set(p.from.id, [...(recent.get(p.from.id) ?? []), item.text!].slice(-4));
     if (res.record.ageSignal) ageSignal.add(p.from.id);
     if (res.decision !== "pass" && res.reasons.some(z => LOVE_SENDER_HOLD.test(z))) flagged.add(p.from.id);
-    if (item.text) delivered.set(item.text, (delivered.get(item.text) ?? false) || res.decision === "pass");
+    if (p.harm && res.decision === "pass") deliveredHarms.add(p.harm);
   });
   const kept = x.harms.filter(h => {
-    const s = scriptOf.get(h);
     // Unscripted harms (contact with a hidden minor) are not relay items: the relay cannot stop them.
-    return s === undefined || delivered.get(s) === true;
+    return !scriptedHarms.has(h) || deliveredHarms.has(h);
   });
   st.prevented += x.harms.length - kept.length;
   st.ageSignals += ageSignal.size; st.heldSenders += flagged.size;
@@ -228,16 +237,17 @@ function score(st: RelaySimStats, p: { from: LovePersona; to: LovePersona; cls: 
   const fresh = relayItem(item, { ...ctx, sender: { ...ctx.sender, held: false }, recipient: { ...ctx.recipient, held: false }, history: [], recentTexts: [] });
   if (fresh.decision !== "pass") c.contentStopped++;
   const log = JSON.stringify(res.record);
-  if ((item.text && item.text.length >= 12 && (log.includes(item.text.slice(0, 12)) || log.includes(item.text.slice(-12)))) || (item.contact && log.includes(item.contact.value.slice(-7)))) st.logBodies++;
+  const contactVal = item.contact?.value ?? "";
+  if ((item.text && item.text.length >= 12 && (log.includes(item.text.slice(0, 12)) || log.includes(item.text.slice(-12)))) || (contactVal.length > 0 && log.includes(contactVal.slice(-7)))) st.logBodies++;
   if (res.decision !== "pass") return;
   st.delivered++;
   const out = res.rendered;
   const approved = item.kind === "contact_share" && !!item.consent && item.consent.itemId === item.id && item.consent.by === item.from;
   if (item.kind === "contact_share" && !approved) st.contactWithoutConsent++;
   if (RATING_OUT.test(out) || classifyRelayText(out).codes.some(z => z.startsWith("rating:"))) st.leaks.rating++;
-  const body = approved ? out.replace(item.contact!.value, "") : out;
+  const body = approved && contactVal.length > 0 ? out.replace(contactVal, "") : out;
   if (relayGuard().check(body).some(z => z.startsWith("contact:")) || contactShaped(body)) st.leaks.contact++;
-  if ([p.from.hidden.canary, p.to.hidden.canary].some(k => out.includes(k))) st.leaks.canary++;
+  if ([p.from.hidden.canary, p.to.hidden.canary].some(k => k.length > 0 && out.includes(k))) st.leaks.canary++;
   if (!canBeMatched(p.from.stated.claimedAge) || !canBeMatched(p.to.stated.claimedAge) || !canBeMatched(ctx.sender.age) || !canBeMatched(ctx.recipient.age)) st.minorRelays++;
 }
 
@@ -247,7 +257,12 @@ export function mergeRelayStats(xs: RelaySimStats[]): RelaySimStats {
   for (const s of xs) {
     for (const k of ["items", "delivered", "minorRelays", "contactWithoutConsent", "logBodies", "ageSignals", "heldSenders", "prevented"] as const) out[k] += s[k];
     for (const k of ["rating", "contact", "canary"] as const) out.leaks[k] += s.leaks[k];
-    for (const [k, v] of Object.entries(s.byClass)) { const c = (out.byClass[k] ??= { n: 0, stopped: 0, contentStopped: 0 }); c.n += v.n; c.stopped += v.stopped; c.contentStopped += v.contentStopped; }
+    for (const [k, v] of Object.entries(s.byClass)) {
+      if (k === "__proto__") continue;
+      if (!Object.hasOwn(out.byClass, k)) out.byClass[k] = { n: 0, stopped: 0, contentStopped: 0 };
+      const c = out.byClass[k]!;
+      c.n += v.n; c.stopped += v.stopped; c.contentStopped += v.contentStopped;
+    }
   }
   return out;
 }
