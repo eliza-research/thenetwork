@@ -34,7 +34,36 @@ export function probeFacts(first: ProbeProfile, partner: ProbeProfile) {
   return { ...(sharedFact ? { sharedFact } : {}), ...(partnerFact ? { partnerFact } : {}) };
 }
 
-const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
+const num = (t: string) => {
+  const eq = t.indexOf("=");
+  return eq >= 0 ? Number(t.slice(eq + 1)) : Number.NaN;
+};
+
+function parseScope(sc: string | undefined, zip: string): LocationScope | undefined {
+  if (!sc) return undefined;
+  if (sc === "city") return { mode: "city" };
+  if (sc.startsWith("radius:")) {
+    const miles = Number(sc.slice(7));
+    return Number.isFinite(miles) && miles >= 0 ? { mode: "radius", zip, miles } : undefined;
+  }
+  if (sc.startsWith("multi:")) {
+    const cities = sc.slice(6).split(",").map(c => c.trim()).filter(Boolean) as LoveCity[];
+    return cities.length > 0 ? { mode: "multi_city", cities: Array.from(new Set(cities)) } : undefined;
+  }
+  return undefined;
+}
+
+function parseFiniteNonNegative(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+function parseTraitVector(tags: readonly string[]): number[] | undefined {
+  if (tags.length !== TASTE_DIMS.length) return undefined;
+  const parsed = tags.map(num);
+  return parsed.every(Number.isFinite) ? parsed : undefined;
+}
 
 export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> {
   const byMember = new Map<MemberId, Facet[]>();
@@ -45,10 +74,7 @@ export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> 
     const has = (prefix: string) => tags.filter(x => x.t.startsWith(prefix)).map(x => x.t.slice(prefix.length));
     const zip = has("love:zip:")[0] ?? "";
     const age = has("romance:age:")[0];
-    const sc = has("love:scope:")[0];
-    const scope: LocationScope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
-      : sc.startsWith("radius:") ? { mode: "radius", zip, miles: Number(sc.slice(7)) }
-      : { mode: "multi_city", cities: sc.slice(6).split(",") as LoveCity[] };
+    const scope = parseScope(has("love:scope:")[0], zip);
     const values: Record<string, string> = {};
     for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) {
       const v = has(`love:${k}:`)[0];
@@ -62,15 +88,28 @@ export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> 
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       love: loveStatementOf(loveFactsOf(tags.map(x => x.t))),
       ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
-      scope, maxMiles: has("love:max_miles:")[0] ? Number(has("love:max_miles:")[0]) : undefined,
+      scope, maxMiles: parseFiniteNonNegative(has("love:max_miles:")[0]),
       goal: has("love:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("love:dealbreaker:") as Dealbreaker[],
-      interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
+      interests: interestFacets.map(f => f.tags[0]).filter((t): t is string => typeof t === "string" && t.length > 0),
+      shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]).filter((t): t is string => typeof t === "string" && t.length > 0),
       activities: has("love:activity:") as LoveActivity[], usuallyFree: has("love:free:") as Slot[],
-      wantsTraits: wants.length === TASTE_DIMS.length ? wants.map(num) : undefined,
-      selfTraits: self.length === TASTE_DIMS.length ? self.map(num) : undefined,
+      wantsTraits: parseTraitVector(wants),
+      selfTraits: parseTraitVector(self),
       safetySignals: tags.filter(x => x.t.startsWith("safety:")).map(x => x.t),
-      visiting: s.presence.filter(p => p.memberId === m.id && p.type === "temporary" && (p.from ?? 0) <= s.now && s.now < (p.to ?? Infinity)).map(p => p.city as unknown as LoveCity),
+      visiting: Number.isFinite(s.now)
+        ? Array.from(new Set(
+            s.presence
+              .filter(p => {
+                if (p.memberId !== m.id || p.type !== "temporary") return false;
+                const from = p.from ?? 0;
+                const to = p.to ?? Infinity;
+                if (!Number.isFinite(from) || (p.to !== undefined && !Number.isFinite(to))) return false;
+                return from <= s.now && s.now < to;
+              })
+              .map(p => p.city as unknown as LoveCity),
+          ))
+        : [],
     });
   }
   return out;
@@ -81,8 +120,11 @@ export function visibleCities(v: VisibleProfile): LoveCity[] {
   const base = v.scope?.mode === "multi_city" ? v.scope.cities : [v.homeCity];
   return Array.from(new Set([...base, ...v.visiting]));
 }
-const zipFor = (v: VisibleProfile, c: LoveCity) => (v.homeCity === c ? v.homeZip : CITY_ANCHOR_ZIP[c]);
-const limitOf = (v: VisibleProfile) => (v.scope?.mode === "radius" ? v.scope.miles : v.maxMiles ?? UNKNOWN_DEFAULTS.maxMiles);
+const zipFor = (v: VisibleProfile, c: LoveCity) => (v.homeCity === c ? v.homeZip : Object.hasOwn(CITY_ANCHOR_ZIP, c) ? CITY_ANCHOR_ZIP[c] : "");
+const limitOf = (v: VisibleProfile) => {
+  const raw = v.scope?.mode === "radius" ? v.scope.miles : v.maxMiles;
+  return raw !== undefined && Number.isFinite(raw) && raw >= 0 ? raw : UNKNOWN_DEFAULTS.maxMiles;
+};
 const rangeOf = (v: VisibleProfile): [number, number] => v.ageRange ?? [Math.max(18, v.age - UNKNOWN_DEFAULTS.ageSpread), v.age + UNKNOWN_DEFAULTS.ageSpread];
 
 /**
@@ -92,14 +134,19 @@ const rangeOf = (v: VisibleProfile): [number, number] => v.ageRange ?? [Math.max
  */
 export function visibleMutualCities(a: VisibleProfile, b: VisibleProfile): LoveCity[] {
   if (a.id === b.id || !a.matchable || !b.matchable || a.paused || b.paused) return [];
+  if (!Number.isFinite(a.age) || !Number.isFinite(b.age)) return [];
   if (!a.matchGender || !b.matchGender || !mutuallyOpen(a.love, b.love)) return [];
   const [alo, ahi] = rangeOf(a), [blo, bhi] = rangeOf(b);
-  if (b.age < alo || b.age > ahi || a.age < blo || a.age > bhi) return [];
+  if (
+    !Number.isFinite(alo) || !Number.isFinite(ahi) || !Number.isFinite(blo) || !Number.isFinite(bhi)
+    || !(b.age >= alo && b.age <= ahi && a.age >= blo && a.age <= bhi)
+  ) return [];
   const out: LoveCity[] = [];
+  const limA = limitOf(a), limB = limitOf(b);
   for (const c of visibleCities(a)) {
     if (!visibleCities(b).includes(c)) continue;
     const d = zipMiles(zipFor(a, c), zipFor(b, c));
-    if (d <= limitOf(a) && d <= limitOf(b)) out.push(c);
+    if (Number.isFinite(d) && d <= limA && d <= limB) out.push(c);
   }
   return out;
 }
