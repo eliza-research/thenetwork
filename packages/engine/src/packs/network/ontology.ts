@@ -130,6 +130,10 @@ const HV_RUNG_BAND: Readonly<Record<string, number>> = {
   principal_master: 9.2,
 };
 
+/** A tag value naming an Object.prototype member ("toString", "constructor") is not a mapped value. */
+const own = <T,>(map: Readonly<Record<string, T>>, key: string): T | undefined =>
+  Object.hasOwn(map, key) ? map[key] : undefined;
+
 const HV_DEPTH_MAP: Readonly<Record<string, number>> = {
   deepsalon: 0.85,
   deep_salon: 0.85,
@@ -183,31 +187,31 @@ export function parseOntologyTags(facets: readonly Facet[]): ParsedOntologyTags 
         const v = t.slice(6);
         if (SPEND_SET.has(v)) out.spendTier = v as SpendComfortTier;
       } else if (t.startsWith("hv:spend:")) {
-        const mapped = HV_SPEND_MAP[t.slice(9)];
+        const mapped = own(HV_SPEND_MAP, t.slice(9));
         if (mapped) out.spendTier = mapped;
       } else if (t.startsWith("stage:")) {
         const v = t.slice(6);
         if (STAGE_SET.has(v)) out.lifeStage = v as LifeStage;
       } else if (t.startsWith("hv:stage:")) {
-        const mapped = HV_STAGE_MAP[t.slice(9)];
+        const mapped = own(HV_STAGE_MAP, t.slice(9));
         if (mapped) out.lifeStage = mapped;
       } else if (t.startsWith("transition:")) {
         const v = t.slice(11);
-        if (v) pushUnique(out.transitions, HV_TRANSITION_MAP[v] ?? v);
+        if (v) pushUnique(out.transitions, own(HV_TRANSITION_MAP, v) ?? v);
       } else if (t.startsWith("hv:trans:")) {
         const v = t.slice(9);
-        if (v) pushUnique(out.transitions, HV_TRANSITION_MAP[v] ?? v);
+        if (v) pushUnique(out.transitions, own(HV_TRANSITION_MAP, v) ?? v);
       } else if (t.startsWith("humor:")) {
         const v = t.slice(6);
         if (HUMOR_SET.has(v)) pushUnique(out.humor, v as HumorRegister);
       } else if (t.startsWith("hv:humor:")) {
-        const mapped = HV_HUMOR_MAP[t.slice(9)];
+        const mapped = own(HV_HUMOR_MAP, t.slice(9));
         if (mapped) pushUnique(out.humor, mapped);
       } else if (t.startsWith("hv:depth:")) {
-        const mapped = HV_DEPTH_MAP[t.slice(9)];
+        const mapped = own(HV_DEPTH_MAP, t.slice(9));
         if (mapped !== undefined) out.depthHint = mapped;
       } else if (t.startsWith("hv:conn:")) {
-        const mapped = HV_CONN_MAP[t.slice(8)];
+        const mapped = own(HV_CONN_MAP, t.slice(8));
         if (mapped) facetConn = mapped;
       } else if (t.startsWith("hv:role:")) {
         const v = t.slice(8);
@@ -225,7 +229,7 @@ export function parseOntologyTags(facets: readonly Facet[]): ParsedOntologyTags 
         const dom = parts[0];
         const band = parts[1];
         if (dom && band) {
-          const val = HV_RUNG_BAND[band] ?? Number(band);
+          const val = own(HV_RUNG_BAND, band) ?? Number(band);
           if (Number.isFinite(val)) {
             const clamped = Math.max(0, Math.min(10, val));
             out.domainRungs[dom] = Math.max(out.domainRungs[dom] ?? 0, clamped);
