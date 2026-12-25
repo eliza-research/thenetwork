@@ -656,4 +656,31 @@ test("completed interviews count as employer answers and candidate silence does 
     expect(growth!.fit).toBe(1);
   });
 
+  test("network growth gaps with no coverable tags do not consume the gap cap", () => {
+    const input = emptyInput(NOW);
+    const categories = ["social", "professional", "hobby", "help", "events", "growth"] as const;
+    const unmatched = new Set<string>();
+    // Twelve unmet gaps (2 cities x 6 categories) whose objectives name no
+    // coverable need, so their tag lists are empty.
+    let n = 0;
+    for (const city of ["nyc", "sf"] as const) {
+      for (const category of categories) {
+        const owner = `empty-owner-${n}`;
+        const id = `a${String(n).padStart(2, "0")}`;
+        input.members.push(baseMember(owner, { homeCity: city }));
+        input.intents.push({ id, memberId: owner, app: "ntwrk", category, objective: "xyzzy plugh", status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 });
+        unmatched.add(id);
+        n++;
+      }
+    }
+    // The thirteenth gap is actionable: a band intent a connector can cover.
+    input.members.push(baseMember("owner", { homeCity: "la" }), baseMember("conn", { homeCity: "la", joinedAt: NOW - 90 * DAY }));
+    input.intents.push({ id: "z99", memberId: "owner", app: "ntwrk", category: "hobby", objective: "start a band", status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 });
+    input.facets.push({ id: "f1", memberId: "conn", kind: "skill", value: "band", tags: ["guitar", "drums", "bass", "vocals"], scope: "shareable", confidence: 1, provenance: "said" });
+    unmatched.add("z99");
+    const w = new World(input, resolveConfig({ cities: ["nyc", "sf", "la"] }), localEmbed);
+    const out = networkGrowth({ w, memberExclusions: {}, rng: new EngineRng(1), unmatchedIntents: unmatched });
+    expect(out.find(c => c.participants.includes("conn"))).toBeDefined();
+  });
+
 });
