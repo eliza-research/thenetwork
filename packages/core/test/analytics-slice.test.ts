@@ -462,3 +462,19 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     expect(directRow.sampleCount).toBe(6);
   }, 60_000);
 });
+
+describe("AnalyticsEngine.computeOutreachHeatmap local time", () => {
+  test("a record with no valid local day/hour lands in no cell instead of crashing or clamping", () => {
+    const engine = new AnalyticsEngine({ clock: new SimClock(Date.UTC(2026, 11, 7)) });
+    const record = (localDayOfWeek: number, localHour: number): OutreachTelemetryRecord => ({
+      occurredAt: Date.UTC(2026, 11, 6, 15), appId: "love", city: "nyc", channel: "sms",
+      campaignId: "cmp_nyc", localDayOfWeek, localHour,
+      sent: 1, delivered: 1, clicked: 0, replied: 0, converted: 0, stopped: 0, bounced: 0, rateLimited429: 0,
+    });
+    engine.ingestOutreach([record(Number.NaN, 15), record(7, 15), record(0, 24), record(0, 15)]);
+    const heatmap = engine.computeOutreachHeatmap({ appId: "love" });
+    expect(heatmap.totalSent).toBe(4);
+    expect(heatmap.cells.reduce((sum, c) => sum + c.sent, 0)).toBe(1);
+    expect(heatmap.cells.find(c => c.dayOfWeek === 0 && c.hour === 15)?.sent).toBe(1);
+  });
+});
