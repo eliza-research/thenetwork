@@ -158,7 +158,11 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     hostMap[new URL(origin).host] = app as AppId;
   }
   for (const pair of (e.BACKEND_EXTRA_HOSTS ?? "").split(",").map(s => s.trim()).filter(Boolean)) {
-    const [h, value] = pair.split("=").map(s => s?.trim().toLowerCase());
+    const [rawHost, value] = pair.split("=").map(s => s?.trim().toLowerCase());
+    // appForHost strips a trailing dot when looking a Host up, so store the
+    // same form: "pr.example.dev." would otherwise be a dead entry (and would
+    // slip past the staging-authority conflict checks below).
+    const h = rawHost?.replace(/\.$/, "").replace(/\.(?=:\d+$)/, "");
     const a = toAppId(value);
     if (!h || !a) throw new Error(`BACKEND_EXTRA_HOSTS: "${pair}" is not host=app with a known app`);
     if (env === "production") throw new Error("BACKEND_EXTRA_HOSTS is for staging and previews, not production");
