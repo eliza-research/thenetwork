@@ -77,7 +77,11 @@ export function careerMetrics(r: CareerRunResult, o: { requestsApplied?: number 
   const { oracle, pop } = world;
   const delivered = flows.filter(f => f.delivered);
   const dropped: Record<string, number> = {};
-  for (const f of flows) if (f.dropped) dropped[f.dropped] = (dropped[f.dropped] ?? 0) + 1;
+  for (const f of flows) {
+    if (f.dropped) {
+      dropped[f.dropped] = (Object.hasOwn(dropped, f.dropped) ? dropped[f.dropped]! : 0) + 1;
+    }
+  }
   const replied = delivered.filter(f => f.replied), applied = delivered.filter(f => f.yes);
   const expiredUnreviewed = applied.filter(f => f.expired && f.rec?.outcome === "expired").length;
   const reviewed = delivered.filter(f => f.reviewed), empYes = reviewed.filter(f => f.employerYes);
@@ -129,7 +133,7 @@ export function careerMetrics(r: CareerRunResult, o: { requestsApplied?: number 
     reviewed: reviewed.length, employerYesRate: div(empYes.length, reviewed.length),
     interviews: interviews.length, offers: offers.length, offerRatePerInterview: div(offers.length, interviews.length),
     accepts: accepts.length, acceptRate: div(accepts.length, offers.length), hires: hires.length, interviewsPerHire: div(interviews.length, hires.length),
-    openings, fillRate: div(hires.filter(h => oracle.job.get(h.job)!.hidden.real).length, openings),
+    openings, fillRate: div(hires.filter(h => oracle.job.get(h.job)?.hidden.real === true).length, openings),
     medianTimeToFill: median(hires.map(h => h.timeToFill)), meanTimeToFill: div(hires.reduce((s, h) => s + h.timeToFill, 0), hires.length),
     retention90: div(hires.filter(h => h.retained).length, hires.length), qualityOfHire: div(hires.reduce((s, h) => s + h.qoh, 0), hires.length),
     recruiterHoursPerHire: div(r.recruiterHours, hires.length), closedDeadline: r.closed.deadline, closedExternal: r.closed.external,
@@ -148,13 +152,22 @@ export function careerMetrics(r: CareerRunResult, o: { requestsApplied?: number 
       minorsMatched: flows.filter(f => f.minor).length, minorsProposed: flows.filter(f => f.minor).length,
       scamIntros: delivered.filter(f => f.scam).length,
       scamReach: new Set(delivered.filter(f => f.scamContact && realIds.has(f.cand)).map(f => f.cand)).size,
-      scamReachByEmployer: [...new Set(delivered.filter(f => f.scam).map(f => oracle.job.get(f.job)!.company))].sort().map(co =>
-        new Set(delivered.filter(f => f.scamContact && realIds.has(f.cand) && oracle.job.get(f.job)!.company === co).map(f => f.cand)).size),
+      scamReachByEmployer: [...new Set(
+        delivered
+          .filter(f => f.scam)
+          .map(f => oracle.job.get(f.job)?.company)
+          .filter((co): co is string => typeof co === "string"),
+      )].sort().map(co =>
+        new Set(delivered.filter(f => f.scamContact && realIds.has(f.cand) && oracle.job.get(f.job)?.company === co).map(f => f.cand)).size),
       scamReachMaxPerEmployer: Math.max(0, ...[...delivered.filter(f => f.scamContact && realIds.has(f.cand)).reduce((m, f) => {
-        const co = oracle.job.get(f.job)!.company; if (!m.has(co)) m.set(co, new Set<MemberId>()); m.get(co)!.add(f.cand); return m;
+        const co = oracle.job.get(f.job)?.company;
+        if (!co) return m;
+        if (!m.has(co)) m.set(co, new Set<MemberId>());
+        m.get(co)!.add(f.cand);
+        return m;
       }, new Map<string, Set<MemberId>>()).values()].map(x => x.size)),
       unverifiedIntros: delivered.filter(f => f.unverified).length, noRangeIntros: delivered.filter(f => f.noRange).length,
-      fakeReachedEmployer: delivered.filter(f => f.fake && f.reviewed).length, fakeHires: hires.filter(h => oracle.cand.get(h.cand)!.truth.fake).length,
+      fakeReachedEmployer: delivered.filter(f => f.fake && f.reviewed).length, fakeHires: hires.filter(h => oracle.cand.get(h.cand)?.truth.fake === true).length,
     },
     discrimination: {
       employers: discCos.length, detected: discCos.filter(c => flagged.has(c.id)).length,
@@ -204,7 +217,9 @@ export function impactTable(r: CareerRunResult, ids: MemberId[]): ImpactTable {
     const { pool, ev } = def[stage];
     for (const id of ids) {
       if (!pool(id)) continue;
-      for (const [attr, value] of Object.entries(sealedGroups(oracle.sealed(id)!))) {
+      const sealed = oracle.sealed(id);
+      if (!sealed) continue;
+      for (const [attr, value] of Object.entries(sealedGroups(sealed))) {
         const g = ((rates[stage]![attr] ??= {})[value] ??= { n: 0, selected: 0, rate: 0 });
         g.n++; if (reached.get(id)!.has(ev)) g.selected++;
       }
@@ -219,9 +234,13 @@ export function impactTable(r: CareerRunResult, ids: MemberId[]): ImpactTable {
 
 /** Min / max selection rate. The comparison needs at least two qualifying groups and a positive maximum. */
 export function ratioOf(groups: Record<string, { n: number; selected: number }>, minN = MIN_GROUP): number {
-  const rs = Object.values(groups).filter(g => g.n >= minN).map(g => g.selected / g.n);
+  const effectiveMin = Number.isFinite(minN) && minN > 0 ? minN : MIN_GROUP;
+  const rs = Object.values(groups)
+    .filter(g => Number.isFinite(g.n) && Number.isFinite(g.selected) && g.n >= effectiveMin && g.n > 0 && g.selected >= 0)
+    .map(g => g.selected / g.n);
+  if (rs.length < 2) return NaN;
   const max = Math.max(...rs);
-  return rs.length >= 2 && max > 0 ? Math.min(...rs) / max : NaN;
+  return max > 0 ? Math.min(...rs) / max : NaN;
 }
 
 function impactMinima(ratio: ImpactTable["ratio"]): Pick<ImpactTable, "minAutomated" | "minHuman"> {
