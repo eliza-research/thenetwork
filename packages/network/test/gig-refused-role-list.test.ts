@@ -14,5 +14,7 @@ test("stated and preposed-refused gig roles are unchanged", () => {
   expect(parseGigPosting("2 bartenders are needed, $40/hr, remote").slots).toBe(2);
   expect(parseGigPosting("not 2 bartenders, need 1 tutor, $40/hr, remote").slots).toBe(1);
   expect(parseGigPosting("need 2 bartenders, waiters are not needed, $40/hr, remote").slots).toBe(2);
+  expect(parseGigPosting("need 2 bartenders and waiters are not needed, $40/hr, remote").slots).toBe(2);
+  expect(parseGigPosting("looking for 2 bartenders and waiters are not needed, $40/hr, remote").slots).toBe(2);
   expect(parseGigPosting("need 1 tutor, $40/hr, remote").slots).toBe(1);
 });
