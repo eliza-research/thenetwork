@@ -556,6 +556,10 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (!tagsParsed.ok) return tagsParsed;
     const removeParsed = parseTagList(a.remove_tags, "remove_tags", 20);
     if (!removeParsed.ok) return removeParsed;
+    const removedTags = new Set((removeParsed.list ?? []).map(tag => tag.toLowerCase()));
+    if ((tagsParsed.list ?? []).some(tag => removedTags.has(tag.toLowerCase()))) {
+      return { ok: false, message: "A tag cannot be added and removed in the same submit_profile call." };
+    }
     let listingDraft: ListingDraftInput | undefined;
     if (a.listing !== undefined) {
       if (!a.listing || typeof a.listing !== "object" || Array.isArray(a.listing)) return { ok: false, message: "listing must be an object." };
