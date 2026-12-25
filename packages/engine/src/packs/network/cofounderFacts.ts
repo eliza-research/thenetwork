@@ -20,6 +20,7 @@ const ROLE: Readonly<Record<string, CofounderRole>> = {
 };
 const COMMITMENT: Readonly<Record<string, CofounderCommitment>> = {
   full_time_now: "FullTimeNow",
+  full_time: "FullTimeNow",
   part_time: "PartTimeNow",
   nights_and_weekends: "NightsAndWeekends",
   nights_weekends: "NightsAndWeekends",
