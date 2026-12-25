@@ -86,15 +86,15 @@ export function withVouchingPack(base: AppPack, vouching: VouchingPackPolicy): A
     return vouching.accessOf(lookupId);
   };
   const candidateBoostPm = (w: World, participants: readonly MemberId[]): number => {
+    if (!participants.length) return 0;
     let sum = 0;
-    let count = 0;
     for (const id of participants) {
-      const access = resolveAccess(w, id);
-      if (!access) continue;
-      sum += access.priorityBoost;
-      count += 1;
+      // A participant with no vouch access row (e.g. a career seat whose owner
+      // is not in the access map) has no boost; it still counts in the
+      // participant average instead of inflating the other participants' boost.
+      sum += resolveAccess(w, id)?.priorityBoost ?? 0;
     }
-    return count > 0 ? Math.round(sum / count) : 0;
+    return Math.round(sum / participants.length);
   };
   const vouchingMemberRule = {
     id: `vouching:${vouching.mode}`,
