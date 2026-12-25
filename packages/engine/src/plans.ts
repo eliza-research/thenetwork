@@ -1,4 +1,4 @@
-// Plans: "I'm free Saturday night and into X" (archived 2026-10-07 experience design report section 4,
+// Plans: "I'm free Saturday night and into X" (docs/design/2026-10-07-experience-design.md section 4,
 // Phase 2). A planner that runs BESIDE the generators (design 4.4): it starts from members' open
 // windows, not from an intent or a pair, and builds activity x public venue x group, scored by least
 // misery with one familiar face plus new people. Its output becomes attention items (attention.ts):
@@ -184,7 +184,7 @@ export function planMemberReason(w: World, id: MemberId, role: Role = "guest"): 
   return r === "interruption_budget" || (r === "contribution_budget" && role !== "host") ? null : r;
 }
 
-export const teenPlanSeat = (w: World, id: MemberId): boolean => teenGroupPlanApp(isFriendshipDomain(w.pack.id) ? "friendship" : w.pack.id) && teenCandidateIn(w, id, plansOf(w).lane);
+export const teenPlanSeat = (w: World, id: MemberId): boolean => teenGroupPlanApp(isFriendshipDomain(w.pack.id) ? "friends" : w.pack.id) && teenCandidateIn(w, id, plansOf(w).lane);
 
 export const planActivityOffered = (rosterHasMinor: boolean, a: ActivityType): boolean =>
   teenActivityOffered(rosterHasMinor, activityAllAges(a), a.adultPlans);
@@ -266,7 +266,7 @@ export interface Plan {
   /** Public place shown in the probe: venue or event name and area. */
   place: { name: string; area?: string };
   window: TimeSlot;
-  /** Exact candidate windows at this venue on a weekly Friendship partner review. */
+  /** Exact candidate windows at this venue on a weekly Friends partner review. */
   reviewedOptions?: TimeSlot[];
   /** Members probed (primary group, plus alternates once backfilled). */
   invited: MemberId[];
