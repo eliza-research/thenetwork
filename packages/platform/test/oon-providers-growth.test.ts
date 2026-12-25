@@ -537,6 +537,7 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "sf-remote-slash-hybrid", location: "Remote / Hybrid - Austin, TX" },
         { id: "sf-hybrid-remote-possible", location: "Hybrid, remote possible - Austin, TX" },
         { id: "sf-hybrid-comma-remote-local", location: "Hybrid, remote - San Francisco, CA" },
+        { id: "sf-not-hybrid-remote", location: "Not hybrid, fully remote - Austin, TX" },
       ])),
     );
     expect(sfRes.ok).toBe(true);
@@ -546,6 +547,7 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:sf:sf-remote",
       "rentahuman:sf:sf-hybrid-local",
       "rentahuman:sf:sf-hybrid-comma-remote-local",
+      "rentahuman:sf:sf-not-hybrid-remote",
     ]);
 
     const nycRes = await provider.fetchCandidates(
@@ -562,6 +564,7 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "nyc-remote-hybrid", location: "Remote-hybrid, Austin, TX" },
         { id: "nyc-hybrid-comma-remote", location: "Hybrid, remote - Austin, TX" },
         { id: "nyc-remote-paren-hybrid", location: "Remote (hybrid) - Austin, TX" },
+        { id: "nyc-no-hybrid-remote", location: "No hybrid, fully remote - Austin, TX" },
       ])),
     );
     expect(nycRes.ok).toBe(true);
@@ -570,6 +573,7 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:nyc:nyc-queens",
       "rentahuman:nyc:nyc-remote",
       "rentahuman:nyc:nyc-hybrid-local",
+      "rentahuman:nyc:nyc-no-hybrid-remote",
     ]);
   });
 });
