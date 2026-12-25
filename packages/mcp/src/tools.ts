@@ -711,6 +711,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.disable !== undefined && !parseList(a.disable)) return { ok: false, message: "disable must list valid domain names." };
     const enable = parseList(a.enable);
     const disable = parseList(a.disable);
+    if (enable?.some(d => disable?.includes(d))) {
+      return { ok: false, message: "A domain cannot be both enabled and disabled in one call." };
+    }
     let workModes: Partial<MemberWorkModes> | undefined;
     if (a.work_modes !== undefined) {
       if (!a.work_modes || typeof a.work_modes !== "object" || Array.isArray(a.work_modes)) {
