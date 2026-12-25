@@ -86,6 +86,40 @@ export class BiometricRetentionProhibitedError extends Error {
   }
 }
 
+
+/**
+ * Look-alike letters that Unicode compatibility decomposition does not fold to
+ * ASCII: Cyrillic and Greek confusables of Latin letters, plus a few Latin
+ * letters without decompositions. Keyed by lowercase code point; folding runs
+ * after lowercasing.
+ */
+const KEY_LOOKALIKE_FOLDS = new Map<string, string>([
+  ["а", "a"], ["е", "e"], ["о", "o"], ["р", "p"], ["с", "c"], ["х", "x"],
+  ["у", "y"], ["ѕ", "s"], ["һ", "h"], ["ј", "j"], ["і", "i"],
+  ["α", "a"], ["ε", "e"], ["ι", "i"], ["κ", "k"], ["ν", "v"], ["ο", "o"],
+  ["ρ", "p"], ["τ", "t"], ["υ", "u"], ["χ", "x"], ["μ", "u"], ["ω", "w"],
+  ["æ", "ae"], ["ø", "o"], ["đ", "d"], ["ł", "l"], ["þ", "th"], ["ð", "d"],
+]);
+
+/**
+ * Folds a payload key to the spelling the prohibited-key checks compare
+ * against. Deleting non-ASCII characters instead would let a prohibited key
+ * spelled in a look-alike encoding (`ｓｅｌｆｉｅ`, `sеlfie` with a Cyrillic е,
+ * `selﬁe`, `facevectοr` with a Greek ο) normalize to a string that matches
+ * nothing, carrying a biometric template past the zero-retention boundary.
+ * Compatibility decomposition folds fullwidth, ligature, circled, math-bold,
+ * and accented spellings; the look-alike map covers the Cyrillic/Greek
+ * confusables decomposition leaves behind. Benign keys in any script fold to
+ * strings that match nothing prohibited and stay allowed.
+ */
+function normalizeGuardKey(key: string): string {
+  const decomposed = key.normalize("NFKD").replace(/\p{M}/gu, "");
+  const folded = [...decomposed.toLowerCase()]
+    .map((ch) => KEY_LOOKALIKE_FOLDS.get(ch) ?? ch)
+    .join("");
+  return folded.trim().replace(/[^a-z0-9_]/g, "");
+}
+
 /**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
@@ -110,7 +144,7 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       continue;
     }
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+      const norm = normalizeGuardKey(k);
       const squashed = norm.replace(/_/g, "");
       if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
         throw new BiometricRetentionProhibitedError(k);
