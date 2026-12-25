@@ -42,4 +42,8 @@ describe("listedEventMinimumAge minors and spelled ages", () => {
     expect(listedEventMinimumAge({ title: "Twenty-One Pilots tribute", description: "Live covers all evening." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Eighteen Visions tribute", description: "Live covers all evening." })).toBe(0);
   });
+  it("reads a spelled-out age range like the digit range", () => {
+    expect(listedEventMinimumAge({ title: "Social", description: "Ages eighteen to twenty-one." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Social", description: "Ages 18 to 21." })).toBe(18);
+  });
 });
