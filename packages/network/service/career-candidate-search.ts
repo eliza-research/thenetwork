@@ -107,7 +107,7 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
   else if (/\b(?:senior|sr)\b/i.test(normalized)) level = 4;
   else if (/\b(?:staff|principal|lead|director)\b/i.test(normalized)) level = 5;
 
-  const payHit = /(\$\d{1,6}(?:,\d{3})*(?:\.\d{1,3})?k?)\b/i.exec(normalized);
+  const payHit = /(\$\d{1,6}(?:,\d{3})*(?:\.\d{1,3})?k?)(?![,\d]|\.\d)\b(?!\s*(?:\/\s*(?:hr|hour|week|month)\b|(?:an?|per)\s+(?:hour|week|month)\b|(?:hourly|weekly|monthly)\b))/i.exec(normalized);
   const floorCents = payHit ? (annualPayFloorCents(payHit[1]!) ?? 0) : 0;
 
   const modes: string[] = [];

@@ -9,6 +9,22 @@ describe("extractCofounderDetails: own role is never read from the seeking claus
     expect(extractCofounderDetails("I want a designer cofounder")).toEqual({
       seekingRole: "design",
     });
+    expect(extractCofounderDetails("Looking for a product designer cofounder")).toEqual({
+      seekingRole: "design",
+    });
+    expect(extractCofounderDetails("Looking for a product-designer cofounder")).toEqual({
+      seekingRole: "design",
+    });
+    expect(extractCofounderDetails("Looking for a Product designer cofounder")).toEqual({
+      seekingRole: "design",
+    });
+    expect(extractCofounderDetails("I'm a Product Designer looking for a technical cofounder")).toEqual({
+      role: "design",
+      seekingRole: "technical",
+    });
+    expect(extractCofounderDetails("Looking for a product manager cofounder")).toEqual({
+      seekingRole: "product",
+    });
     expect(extractCofounderDetails("Looking for a product cofounder")).toEqual({
       seekingRole: "product",
     });

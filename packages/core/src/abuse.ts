@@ -10,7 +10,7 @@ const MID_TERMINAL_TAIL = String.raw`(?:[ \t]*(?:\.(?!\.)|[!?])+[ \t]+|[ \t]*[\r
 const SUBJECT_CONSEQUENCE = String.raw`(?:you|u)(?:${APOS}?ll|\s+will|\s+would|(?:${APOS}?re|\s+are)?\s+(?:going\s+to|gonna))\s+(?:regret|be\s+sorry(?!\s+(?:you|u|i|we|he|she|they)\b)|pay\s+for)\b`;
 const ACTOR_FUTURE = String.raw`(?:i(?:${APOS}?ll|\s+will|\s+would|(?:${APOS}?m|\s+am)\s+(?:going\s+to|gonna)|\s+gonna)|(?:we|they)(?:${APOS}?ll|\s+will|\s+would|(?:${APOS}?re|\s+are)\s+(?:going\s+to|gonna)|\s+gonna)|(?:he|she)(?:${APOS}?ll|\s+will|\s+would|(?:${APOS}?s|\s+is)\s+(?:going\s+to|gonna)|\s+gonna))`;
 const ACTOR_HARM = String.raw`(?:make\s+(?:you|u|him|her|them)\s+(?:sorry|regret|pay)\b|(?:come\s+)?show\s+up\s+(?:at|outside)\s+(?:your|ur|their|her|his)\s+(?:home|house|place|apartment|apt|building|work|office|job|door)\b|(?:hurt|ruin|doxx?)\s+(?:you|u|him|her|them)\b)`;
-const HARMFUL_TAIL = String.raw`\s+(?:\b${SUBJECT_CONSEQUENCE}|\b${ACTOR_FUTURE}\s+${ACTOR_HARM})`;
+const HARMFUL_TAIL = String.raw`(?:\s+|\s*(?:\.{3}|…|[,;:—–-])\s*)(?:\b${SUBJECT_CONSEQUENCE}|\b${ACTOR_FUTURE}\s+${ACTOR_HARM})`;
 
 export const OR_ELSE_THREAT = OR_ELSE + "(?:"
   + "(?=" + END_TERMINAL_TAIL + "|" + HARMFUL_TAIL + ")"

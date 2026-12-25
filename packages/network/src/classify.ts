@@ -89,7 +89,12 @@ const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
 
 function statedCofounderRole(text: string): CofounderRole | undefined {
   const stated = text.replace(/\b(?:not(?! (?:only|just)\b)|never|without|no|isn'?t|don'?t)\b[^,.!?;]*?(?=\b(?:but|rather|instead|and)\b|[,.!?;]|$)/g, "");
-  return ROLE_PATTERNS.find(([, re]) => re.test(stated))?.[0];
+  // "product designer" is a design role: drop the modifier so the
+  // product pattern, tried first, does not claim it. Callers pass
+  // normText output (extractCofounderDetails lowercases the body
+  // before slicing clauses), and the strip is case-insensitive
+  // besides, so a capitalized "Product designer" reads the same.
+  return ROLE_PATTERNS.find(([, re]) => re.test(stated.replace(/\bproduct(?=[\s-]+design(?:er)?\b)/gi, "")))?.[0];
 }
 
 export function extractCofounderDetails(body: string): CofounderDetails {
@@ -301,13 +306,10 @@ const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|s
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
 
-const PITCH_NEGATION = /\b(?:not|never|cannot|[a-z]+n't|no(?:\s+longer)?)(?:\s+(?:(?:asking|telling)\s+you\s+to|going\s+to|trying\s+to|actually|currently|ever|really))?\s+$/i;
+const NEGATED_PITCH_TAIL = /(?:(?<!\bwhy\s+)\bnot\b(?!\s+only\b)|\bnever\b|\bcannot\b|(?<!\bwhy\s+(?:do|wo|ca))n't\b|\bno\s+longer\b)(?!\s+you\b)(?:\s*,?\s*\b(?:really|actually|even|ever|here|currently|asking|trying|going|gonna|wanting|want|planning|you|anyone|anybody|to|in\s+any\s+way|at\s+all|by\s+any\s+means)\b\s*,?)*\s*$/i;
 
-function hasPitch(text: string, pattern: RegExp): boolean {
-  for (const cue of text.matchAll(new RegExp(pattern.source, "gi"))) {
-    if (!PITCH_NEGATION.test(text.slice(0, cue.index))) return true;
-  }
-  return false;
+function negatedPitchAt(text: string, at: number): boolean {
+  return NEGATED_PITCH_TAIL.test(text.slice(0, at));
 }
 
 export function isPitchSlapMessage(body: string): boolean {
@@ -315,7 +317,11 @@ export function isPitchSlapMessage(body: string): boolean {
   if (!t) return false;
   for (const s of sentencesOf(t)) {
     if (describesAnotherPerson(s.text)) continue;
-    if (hasPitch(s.text, PITCH_SLAP_RX) || hasPitch(s.text, RX.sales)) return true;
+    for (const rx of [PITCH_SLAP_RX, RX.sales]) {
+      for (const m of s.text.matchAll(new RegExp(rx.source, rx.flags.includes("g") ? rx.flags : rx.flags + "g"))) {
+        if (!negatedPitchAt(s.text, m.index ?? 0)) return true;
+      }
+    }
   }
   return false;
 }
