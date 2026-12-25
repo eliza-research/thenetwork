@@ -360,25 +360,28 @@ export class PgAudit implements AuditSink {
     return this.hasApp;
   }
   async write(e: AuditEntry) {
-    const roles = `{${e.roles.join(",")}}`;
+    const roles = this.sql.array(e.roles, "TEXT");
     if (await this.appColumn()) {
       await this.sql`insert into network.staff_audit (at, actor, roles, action, target_type, target_id, reason, mode, ok, detail, app_id)
-        values (${new Date(e.at)}, ${e.actor}, ${roles}::text[], ${e.action}, ${e.targetType ?? null}, ${e.targetId ?? null}, ${e.reason ?? null}, ${e.mode ?? null}, ${e.ok}, ${e.detail ?? {}}::jsonb, ${e.app ?? null})`;
+        values (${new Date(e.at)}, ${e.actor}, ${roles}, ${e.action}, ${e.targetType ?? null}, ${e.targetId ?? null}, ${e.reason ?? null}, ${e.mode ?? null}, ${e.ok}, ${e.detail ?? {}}::jsonb, ${e.app ?? null})`;
       return;
     }
     const detail = e.app ? { ...e.detail, app: e.app } : e.detail ?? {};
     await this.sql`insert into network.staff_audit (at, actor, roles, action, target_type, target_id, reason, mode, ok, detail)
-      values (${new Date(e.at)}, ${e.actor}, ${roles}::text[], ${e.action}, ${e.targetType ?? null}, ${e.targetId ?? null}, ${e.reason ?? null}, ${e.mode ?? null}, ${e.ok}, ${detail}::jsonb)`;
+      values (${new Date(e.at)}, ${e.actor}, ${roles}, ${e.action}, ${e.targetType ?? null}, ${e.targetId ?? null}, ${e.reason ?? null}, ${e.mode ?? null}, ${e.ok}, ${detail}::jsonb)`;
   }
   async list(q: Parameters<AuditSink["list"]>[0] = {}): Promise<AuditEntry[]> {
-    const apps = q.apps ? `{${q.apps.join(",")}}` : null;
+    const hasApps = q.apps !== undefined;
+    const apps = this.sql.array(q.apps ?? [], "TEXT");
+    const hasActions = q.actions !== undefined;
+    const actions = this.sql.array(q.actions ?? [], "TEXT");
     const rows = await this.sql`select * from (select id, at, actor, roles, action, target_type, target_id, reason, mode, ok, detail,
         coalesce(to_jsonb(a)->>'app_id', detail->>'app') as app from network.staff_audit a) x
-      where (${apps}::text[] is null or app = any(${apps}::text[]))
+      where (${!hasApps}::boolean or app = any(${apps}))
         and (${q.actor ?? null}::text is null or actor = ${q.actor ?? null})
         and (${q.targetType ?? null}::text is null or target_type = ${q.targetType ?? null})
         and (${q.targetId ?? null}::text is null or target_id = ${q.targetId ?? null})
-        and (${q.actions ? `{${q.actions.join(",")}}` : null}::text[] is null or action = any(${q.actions ? `{${q.actions.join(",")}}` : null}::text[]))
+        and (${!hasActions}::boolean or action = any(${actions}))
       order by id desc limit ${auditLimit(q.limit)}`;
     return (rows as any[]).map(r => ({
       id: Number(r.id), at: new Date(r.at).getTime(), actor: r.actor, roles: r.roles ?? [], action: r.action,
