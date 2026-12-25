@@ -39,6 +39,28 @@ export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
   return match ? `https://partiful.com/e/${match[1]}` : null;
 }
 
+function lumaCanonicalUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  const absolute = /^(?:https?:)?\/\/([^/?#]+)(?:\/([^?#]*))?([?#].*)?$/i.exec(trimmed);
+  if (absolute) {
+    const host = (absolute[1] ?? "").toLowerCase();
+    const slug = (absolute[2] ?? "").replace(/^\/+/, "");
+    if ((host !== "lu.ma" && host !== "www.lu.ma") || !slug) return "";
+    return `https://lu.ma/${slug}${absolute[3] ?? ""}`;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return "";
+  const hostPrefixed = /^(?:www\.)?lu\.ma\/(.+)$/i.exec(trimmed);
+  if (hostPrefixed) {
+    const slug = (hostPrefixed[1] ?? "").replace(/^\/+/, "");
+    return slug ? `https://lu.ma/${slug}` : "";
+  }
+  if (/^(?:www\.)?lu\.ma\/?$/i.test(trimmed)) return "";
+  const slug = trimmed.replace(/^\/+/, "");
+  if (!/^[a-z0-9_-]+(?:[/?#].*)?$/i.test(slug)) return "";
+  return `https://lu.ma/${slug}`;
+}
+
 function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolean {
   const raw = obj.eventStatus;
   const values = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
@@ -351,11 +373,7 @@ export function parseLumaPublicCityHtml(
     if (isCancelledOrPostponedJsonLdEvent(ev)) continue;
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
-    const canonical = rawUrl.startsWith("https://")
-      ? rawUrl
-      : rawUrl
-        ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
-        : "";
+    const canonical = lumaCanonicalUrl(rawUrl);
     if (!title || !canonical) continue;
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (isPast) continue;
@@ -483,7 +501,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
           const ev = (row.event && typeof row.event === "object" ? row.event : row) as Record<string, unknown>;
           const title = stripInlineContacts(cleanExternalSnippet(ev.name ?? ev.title, 140));
           const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
-          const canonical = rawUrl.startsWith("https://") ? rawUrl : rawUrl ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}` : "";
+          const canonical = lumaCanonicalUrl(rawUrl);
           if (!title || !canonical) continue;
           const startsAt = parseIsoMs(ev.start_at);
           if (isEventPast(startsAt, nowMs)) continue;
