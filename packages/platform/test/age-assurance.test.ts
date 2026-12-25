@@ -265,4 +265,44 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects bare base64 image payloads under benign keys", () => {
+    const jpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+      0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43,
+    ]).toString("base64");
+    const png = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    ]).toString("base64");
+
+    expect(() => assertZeroBiometricRetention({ metadata: { notes: jpeg } })).toThrow(
+      BiometricRetentionProhibitedError,
+    );
+    expect(() => assertZeroBiometricRetention({ metadata: { attachment: png } })).toThrow(
+      BiometricRetentionProhibitedError,
+    );
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { blob: jpeg.replace(/(.{8})/g, "$1\n") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { payload: png.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    const textBlob = Buffer.from(
+      "vendor attestation blob: subject verified adult, no image attached here",
+    ).toString("base64");
+    expect(() => assertZeroBiometricRetention({ metadata: { notes: textBlob } })).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { signature: "a1b2c3d4e5f6".repeat(5) + "abcd" } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { selfieVerified: true, biometricMatchScore: 0.98 } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: "guardian confirmed by phone" } }),
+    ).not.toThrow();
+  });
 });
