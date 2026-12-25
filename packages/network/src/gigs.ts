@@ -117,6 +117,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bpython\b/i, "python"],
   [/\bfigma\b/i, "figma"],
   [/\bshopify\b/i, "shopify"],
+  [/\bvue(?:\.js)?\b/i, "vue"],
   [/\bphoto(?:graph(?:er|y))?\b/i, "photography"],
   [/\bvideo(?:graph(?:er|y))?\b/i, "videography"],
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
