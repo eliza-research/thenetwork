@@ -265,4 +265,44 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects payload spellings and encodings that exact-key matching misses", () => {
+    // Vendor spellings that carry a raw payload under a non-listed key.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { idPhotoBase64: "/9j/4AAQSkZJRg==" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { selfieImage: "/9j/4AAQSkZJRg==" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { govIdImage: "/9j/4AAQSkZJRg==" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Data-URI encodings the anchored image-only pattern missed.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { photo: " data:image/png;base64,iVBORw0KGgo=" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { photo: "data:image/png;charset=utf-8;base64,iVBORw0KGgo=" },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { blob: "data:application/octet-stream;base64,/9j/4AAQ==" },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Raw byte containers are binary payloads under any key.
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { blob: new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70, 73, 70]) },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Attestation results (booleans/numbers) carry no payload and stay allowed.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { selfieVerified: true, biometricMatchScore: 0.98 } }),
+    ).not.toThrow();
+  });
 });
