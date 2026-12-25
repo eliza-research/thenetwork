@@ -135,7 +135,7 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
   if (command.kind === "quiet") {
     if (command.ask === "scoped") return "Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them.";
     const saved = Array.isArray(prefs.quietHours) && prefs.quietHours.length === 2
-      && prefs.quietHours.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
+      && prefs.quietHours.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.abs(h * 60 - Math.round(h * 60)) < 1e-9)
       ? prefs.quietHours as [number, number] : [21, 9] as [number, number];
     const hours = command.hours ?? (command.start !== undefined || command.end !== undefined
       ? [quietStartAfterText(saved[0], command.start ?? saved[0], command.start !== undefined),

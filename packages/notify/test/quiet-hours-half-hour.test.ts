@@ -48,17 +48,25 @@ describe("notification planning reads the saved quiet window", () => {
     expect(holds).toEqual([{ personId: r.personId, reason: "quiet_hours" }]);
   });
 
-  test("a saved window that is not a half hour falls back to the default window", async () => {
+  test("a saved quarter-hour window is honored, not replaced by the default window", async () => {
     const { notifier, r } = setup([21.25, 9]);
     await notifier.add(requested(r.personId), AT_2115);
-    const { sends, holds } = await notifier.plan(AT_2115);
-    expect(sends).toEqual([]);
-    expect(holds).toEqual([{ personId: r.personId, reason: "quiet_hours" }]);
+    const before = await notifier.plan(AT_2115);
+    expect(before.holds).toEqual([]);
+    expect(before.sends.map(s => s.itemIds.length)).toEqual([1]);
+
+    const inside = setup([21.25, 9]);
+    await inside.notifier.add(requested(inside.r.personId), AT_2145);
+    const held = await inside.notifier.plan(AT_2145);
+    expect(held.sends).toEqual([]);
+    expect(held.holds).toEqual([{ personId: inside.r.personId, reason: "quiet_hours" }]);
   });
 
-  test("the saved-preferences parser keeps half hours and drops other values", () => {
+  test("the saved-preferences parser keeps minute precision and drops other values", () => {
     expect(parseSavedQuietHours([21.5, 9])).toEqual([21.5, 9]);
-    expect(parseSavedQuietHours([21.25, 9])).toBeUndefined();
+    expect(parseSavedQuietHours([21.25, 9])).toEqual([21.25, 9]);
+    expect(parseSavedQuietHours([20.25, 10.75])).toEqual([20.25, 10.75]);
+    expect(parseSavedQuietHours([21.251, 9])).toBeUndefined();
     expect(parseSavedQuietHours(["21", 9])).toBeUndefined();
     expect(parseSavedQuietHours([24, 9])).toBeUndefined();
   });
