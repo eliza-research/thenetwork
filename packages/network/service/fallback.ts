@@ -231,6 +231,7 @@ export function groupWarmSharedExternalEventPeers(
   }>();
   for (const r of rows) {
     if (r.appId !== opts.appId || r.city !== opts.city) continue;
+    if (r.domain !== "friendship" && r.domain !== "love") continue;
     if (!canBeMatched(r.memberAge)) continue;
     if (!WARM_POSITIVE_ACTIONS.has(r.action)) continue;
     if (r.createdAt < cutoff || r.createdAt > opts.now) continue;
