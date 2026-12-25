@@ -139,6 +139,7 @@ export function craigslistSlugForCity(city: City): string | undefined {
 }
 
 function sanitizeSearchTerms(publicTags: readonly string[]): string {
+  const seen = new Set<string>();
   const words = publicTags
     .map((t) =>
       t
@@ -149,6 +150,12 @@ function sanitizeSearchTerms(publicTags: readonly string[]): string {
         .trim(),
     )
     .filter((w) => w.length >= 2)
+    .filter((w) => {
+      const key = w.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .slice(0, 3);
   return words.join(" ").slice(0, 48).trim();
 }
