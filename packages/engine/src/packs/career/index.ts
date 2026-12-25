@@ -24,6 +24,32 @@ import { CAREER_CANDIDATE_POST_RULES, CAREER_CANDIDATE_PRE_RULES, CAREER_MEMBER_
 import { stripCareerTag } from "./schema.ts";
 import { careerAllows, firstSlate, SLATE } from "./selection.ts";
 
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    for (const item of value) deepFreeze(item);
+    return Object.freeze(value);
+  }
+  for (const v of Object.values(value as Record<string, unknown>)) deepFreeze(v);
+  return Object.freeze(value);
+}
+
+function frozenReadonlySet<T>(values: Iterable<T>): ReadonlySet<T> {
+  const backing = new Set<T>(values);
+  const wrapper: ReadonlySet<T> = Object.freeze<ReadonlySet<T>>({
+    get size() { return backing.size; },
+    has: (value: T) => backing.has(value),
+    forEach: (cb: (value: T, value2: T, set: ReadonlySet<T>) => void, thisArg?: unknown) => {
+      backing.forEach((v, v2) => cb.call(thisArg, v, v2, wrapper));
+    },
+    entries: () => backing.entries(),
+    keys: () => backing.keys(),
+    values: () => backing.values(),
+    [Symbol.iterator]: () => backing[Symbol.iterator](),
+  });
+  return wrapper;
+}
+
 /** The pack version carries the slate tuning (selection.ts SLATE), so a tuning change changes it. */
 export const CAREER_PACK_VERSION = `career-pack-0.5.0+slate.${Object.values(SLATE).join(".")}`;
 
@@ -33,7 +59,7 @@ export const CAREER_PACK_VERSION = `career-pack-0.5.0+slate.${Object.values(SLAT
  * activation, load, repetition) are weighted 0. Candidates are in state "normal" (3 roles per 7
  * days); job seats are "open" (a weekly slate capped per job in selection.ts, not an interruption budget).
  */
-export const CAREER_ENGINE_CONFIG: EngineConfigInput = {
+export const CAREER_ENGINE_CONFIG: EngineConfigInput = deepFreeze<EngineConfigInput>({
   cities: ["sf", "nyc", "la", "chicago", "miami"],
   timezones: { sf: "America/Los_Angeles", nyc: "America/New_York", la: "America/Los_Angeles", chicago: "America/Chicago", miami: "America/New_York" },
   budgets: {
@@ -50,28 +76,51 @@ export const CAREER_ENGINE_CONFIG: EngineConfigInput = {
   romance: { requireStatedPrefs: false },
   windowDays: 7,
   inviteTtlMs: 5 * DAY,
-};
+});
 
 /** Excluded companies ride on the core's typed constraints (boundary facets, any scope). */
 function careerConstraints(boundaries: readonly { tags: string[] }[]): MemberConstraints {
-  return {
-    dealbreakers: boundaries.flatMap(f => f.tags.flatMap(t => {
-      const ex = stripCareerTag(t, "exclude");
-      return ex !== undefined ? [`company:${ex}`] : [];
-    })),
-  };
+  if (!Array.isArray(boundaries)) return { dealbreakers: [] };
+  const seen = new Set<string>();
+  const dealbreakers: string[] = [];
+  for (const f of boundaries) {
+    if (!f || !Array.isArray(f.tags)) continue;
+    for (const t of f.tags) {
+      if (typeof t !== "string") continue;
+      const ex = stripCareerTag(t, "exclude")?.trim();
+      if (!ex) continue;
+      const key = `company:${ex}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        dealbreakers.push(key);
+      }
+    }
+  }
+  return { dealbreakers };
 }
+
+const EMPTY_ROLES = frozenReadonlySet<never>([]);
+const EMPTY_WARM_EDGES = frozenReadonlySet<never>([]);
+const EMPTY_OBJECTIVES = Object.freeze([]);
+const CAREER_LANES = deepFreeze([{ id: "professional" as const, minors: "never" as const }]);
+const CAREER_ACCOUNT_TIERS = deepFreeze([{ minAge: 13, maxAge: 17, matchable: false as const, label: "personal agent (13-17)" }]);
+const CAREER_BLIND_REVIEW = Object.freeze(["name", "age", "zip", "grad_year", "employment_gaps", "photo", "pronouns", "school"]);
+const CAREER_HIRE_STAGES = Object.freeze(["candidate_probe", "candidate_yes", "employer_review", "employer_yes", "intro", "interview", "offer", "hire", "check_in_90d"]);
+const CAREER_GIG_STAGES = Object.freeze(["worker_probe", "worker_yes", "poster_review", "poster_yes", "intro", "gig_complete"]);
+const CAREER_NO_WARM_LANES = Object.freeze(["professional" as const]);
+const CAREER_PUBLIC_WORDS = Object.freeze(["verified", "employer", "hiring", "only", "never"]);
+const CAREER_FACET_PHRASE = Object.freeze({ skill: "has" });
 
 export const careerPack: AppPack = {
   id: "career",
   version: CAREER_PACK_VERSION,
   ontology: {
-    lanes: [{ id: "professional", minors: "never" }],
+    lanes: CAREER_LANES,
     // Hiring has no contributor budget and no warm graph (a referral path is future work).
-    contributorRoles: new Set(),
-    warmEdges: new Set(),
-    funnelProbe: { lane: "professional", role: "seeker" },
-    objectives: [],
+    contributorRoles: EMPTY_ROLES,
+    warmEdges: EMPTY_WARM_EDGES,
+    funnelProbe: Object.freeze({ lane: "professional" as const, role: "seeker" as const }),
+    objectives: EMPTY_OBJECTIVES,
     objectivesFor: () => [],
     constraints: careerConstraints,
     isHost: () => false,
@@ -79,7 +128,7 @@ export const careerPack: AppPack = {
   eligibility: {
     minMatchAge: 18,
     // Founder decision: 13-17 may join Career (the personal agent), never matched, probed or slated.
-    accountTiers: [{ minAge: 13, maxAge: 17, matchable: false, label: "personal agent (13-17)" }],
+    accountTiers: CAREER_ACCOUNT_TIERS,
     memberRules: CAREER_MEMBER_RULES,
     pairRules: CAREER_PAIR_RULES,
     candidatePreRules: CAREER_CANDIDATE_PRE_RULES,
@@ -93,41 +142,49 @@ export const careerPack: AppPack = {
   },
   selection: {
     priority: firstSlate,
-    adjust: (w, c, v, times) => (careerAllows(w, c, times) ? v : -Infinity),
+    adjust: (w, c, v, times) => (Number.isFinite(v) && careerAllows(w, c, times) ? v : -Infinity),
     askQuestions: CAREER_ASK_QUESTIONS,
   },
   consent: {
-    default: {
-      kind: "application", initiator: "seeker", reviewer: "provider",
-      blindReview: ["name", "age", "zip", "grad_year", "employment_gaps", "photo", "pronouns", "school"],
-      stages: ["candidate_probe", "candidate_yes", "employer_review", "employer_yes", "intro", "interview", "offer", "hire", "check_in_90d"],
-    },
-    byKind: {
-      gig: {
-        kind: "application", initiator: "seeker", reviewer: "provider",
-        blindReview: ["name", "age", "zip", "grad_year", "employment_gaps", "photo", "pronouns", "school"],
-        stages: ["worker_probe", "worker_yes", "poster_review", "poster_yes", "intro", "gig_complete"],
-      },
-      cofounder: {
-        kind: "double_opt_in", blind: true, revealOn: "mutual_yes", expiresHours: 120,
-      },
-    },
+    default: Object.freeze({
+      kind: "application" as const, initiator: "seeker" as const, reviewer: "provider" as const,
+      blindReview: CAREER_BLIND_REVIEW,
+      stages: CAREER_HIRE_STAGES,
+    }),
+    byKind: Object.freeze({
+      gig: Object.freeze({
+        kind: "application" as const, initiator: "seeker" as const, reviewer: "provider" as const,
+        blindReview: CAREER_BLIND_REVIEW,
+        stages: CAREER_GIG_STAGES,
+      }),
+      cofounder: Object.freeze({
+        kind: "double_opt_in" as const, blind: true, revealOn: "mutual_yes" as const, expiresHours: 120,
+      }),
+    }),
   },
   attention: {
     config: DEFAULT_ATTENTION,
-    noWarmMentionLanes: ["professional"],
+    noWarmMentionLanes: CAREER_NO_WARM_LANES,
     probeAllowed: (_lane, othersCount) => othersCount === 1,
     laneActivity: LANE_ACTIVITY,
     probeText: (_ctx, activity) => careerProbeText(activity),
   },
   judge: careerJudge,
   explain: {
-    facetPhrase: { skill: "has" },
+    facetPhrase: CAREER_FACET_PHRASE,
     leadBits: (w, c, me) => careerLeadBits(w, c, me),
     safeFallback: CAREER_SAFE_FALLBACK,
-    publicWords: ["verified", "employer", "hiring", "only", "never"],
+    publicWords: CAREER_PUBLIC_WORDS,
   },
 };
+Object.freeze(careerPack.ontology);
+Object.freeze(careerPack.eligibility);
+Object.freeze(careerPack.scoring);
+Object.freeze(careerPack.selection);
+Object.freeze(careerPack.consent);
+Object.freeze(careerPack.attention);
+Object.freeze(careerPack.explain);
+Object.freeze(careerPack);
 
 export { careerSeats, careerSeatCapacity, seatFills, seatIdOf, isSeatId, postingIdOf, gigSeatIdOf, isGigSeatId, gigPostingIdOf, isAnyCareerSeatId, seatOwnerOf } from "./seats.ts";
 export { careerCompanyKey, T, SAFETY, SEARCH_INTENT, JOB_INTENT, GIG_INTENT, GIG_SEARCH_INTENT, MODES, JOB_TYPES, GIG_CATEGORIES, GIG_RATE_UNIT_SLUGS, GIG_TURNAROUNDS, stripCareerTag, hasCareerTagPrefix, isCareerTagExact, isCareerProxyTag, isCareerFirewallBlockedTag, isCareerSearchDetails, isCareerJobDetails, isCareerGigDetails, isCareerGigSearchDetails, type CareerMode, type CareerJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround, type CareerTagKey } from "./schema.ts";
