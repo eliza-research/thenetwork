@@ -427,10 +427,16 @@ export function videoMeetingTransportFromEnv(
         return { ok: false, error: "leak_guard_blocked" };
       }
       const durationMinutes = req.durationMinutes ?? 30;
-      const endpoint = req.meetingId
-        ? `${meetingsUrl}/${encodeURIComponent(req.meetingId)}`
+      // A Daily room is created under the deterministic dailyRoomName(oppId), so an
+      // update with no stored meeting id (an intro created before the room name was
+      // kept, or a create response without one) must still target that room.
+      // Posting to the collection instead would create a new anonymous room and
+      // hand the participants a link to it, leaving the private room untouched.
+      const roomName = dailyMode ? req.meetingId ?? dailyRoomName(req.oppId) : req.meetingId;
+      const endpoint = roomName
+        ? `${meetingsUrl}/${encodeURIComponent(roomName)}`
         : meetingsUrl;
-      const method = req.meetingId ? (dailyMode ? "POST" : "PATCH") : "POST";
+      const method = roomName ? (dailyMode ? "POST" : "PATCH") : "POST";
       const idempotencyKey = `work-video-update:${req.oppId}:${req.startAt}`;
       const startSec = Math.floor(req.startAt / 1000);
       const nbf = Math.max(0, startSec - 600);
@@ -480,7 +486,7 @@ export function videoMeetingTransportFromEnv(
             ? data.id
             : typeof data.name === "string"
               ? data.name
-              : req.meetingId;
+              : roomName;
         const joinUrl = dailyMode ? await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp) : url;
         return { ok: true, ...(id ? { id } : {}), url: joinUrl };
       } catch (err) {
