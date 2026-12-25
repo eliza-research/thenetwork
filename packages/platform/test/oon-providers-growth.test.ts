@@ -516,13 +516,28 @@ describe("career city filter matches whole words, not substrings", () => {
         }), { status: 200, headers: { "content-type": "application/json" } });
 
     const sfRes = await provider.fetchCandidates(
-      makeQuery({ city: "sf", limit: 10, publicTags: ["photography"] }),
+      makeQuery({ city: "sf", limit: 20, publicTags: ["photography"] }),
       makeCtx(rowsFor([
         { id: "mansfield", location: "Mansfield, TX" },
         { id: "sf-full", location: "San Francisco, CA" },
         { id: "sf-short", location: "SF, CA" },
         { id: "sf-remote", location: "Remote" },
         { id: "sf-hybrid", location: "Hybrid - Austin, TX" },
+        { id: "sf-hybrid-local", location: "Hybrid - San Francisco, CA" },
+        { id: "sf-not-remote", location: "Not remote - hybrid, Austin, TX" },
+        { id: "sf-remote-friendly", location: "Hybrid (remote-friendly), Austin, TX" },
+        { id: "sf-non-remote", location: "Non-remote - Austin, TX" },
+        { id: "sf-hybrid-remote", location: "Hybrid-remote, Austin, TX" },
+        { id: "sf-remote-hybrid", location: "Remote-hybrid, Austin, TX" },
+        { id: "sf-partial-remote", location: "Partial-remote, Austin, TX" },
+        { id: "sf-not-fully-remote", location: "Not fully remote, Austin, TX" },
+        { id: "sf-hybrid-comma-remote", location: "Hybrid, remote - Austin, TX" },
+        { id: "sf-hybrid-slash-remote", location: "Hybrid/remote - Austin, TX" },
+        { id: "sf-remote-paren-hybrid", location: "Remote (hybrid) - Austin, TX" },
+        { id: "sf-remote-slash-hybrid", location: "Remote / Hybrid - Austin, TX" },
+        { id: "sf-hybrid-remote-possible", location: "Hybrid, remote possible - Austin, TX" },
+        { id: "sf-hybrid-comma-remote-local", location: "Hybrid, remote - San Francisco, CA" },
+        { id: "sf-not-hybrid-remote", location: "Not hybrid, fully remote - Austin, TX" },
       ])),
     );
     expect(sfRes.ok).toBe(true);
@@ -530,16 +545,26 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:sf:sf-full",
       "rentahuman:sf:sf-short",
       "rentahuman:sf:sf-remote",
-      "rentahuman:sf:sf-hybrid",
+      "rentahuman:sf:sf-hybrid-local",
+      "rentahuman:sf:sf-hybrid-comma-remote-local",
+      "rentahuman:sf:sf-not-hybrid-remote",
     ]);
 
     const nycRes = await provider.fetchCandidates(
-      makeQuery({ city: "nyc", limit: 10, publicTags: ["photography"] }),
+      makeQuery({ city: "nyc", limit: 20, publicTags: ["photography"] }),
       makeCtx(rowsFor([
         { id: "queensland", location: "Brisbane, Queensland" },
         { id: "nyc-full", location: "New York, NY" },
         { id: "nyc-queens", location: "Queens, NY" },
         { id: "nyc-remote", location: "Remote" },
+        { id: "nyc-hybrid", location: "Hybrid - Austin, TX" },
+        { id: "nyc-hybrid-local", location: "Hybrid - New York, NY" },
+        { id: "nyc-not-remote", location: "Not remote - hybrid, Austin, TX" },
+        { id: "nyc-hybrid-remote", location: "Hybrid-remote, Austin, TX" },
+        { id: "nyc-remote-hybrid", location: "Remote-hybrid, Austin, TX" },
+        { id: "nyc-hybrid-comma-remote", location: "Hybrid, remote - Austin, TX" },
+        { id: "nyc-remote-paren-hybrid", location: "Remote (hybrid) - Austin, TX" },
+        { id: "nyc-no-hybrid-remote", location: "No hybrid, fully remote - Austin, TX" },
       ])),
     );
     expect(nycRes.ok).toBe(true);
@@ -547,6 +572,8 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:nyc:nyc-full",
       "rentahuman:nyc:nyc-queens",
       "rentahuman:nyc:nyc-remote",
+      "rentahuman:nyc:nyc-hybrid-local",
+      "rentahuman:nyc:nyc-no-hybrid-remote",
     ]);
   });
 });
