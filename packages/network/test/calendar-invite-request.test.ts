@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { calendarInviteRequest } from "../service/calendar-invite.ts";
+import { calendarInviteRequest, sanitizeCalendarVideoUrl } from "../service/calendar-invite.ts";
 
 // spec/calendarInvite.md, "The member asks for one current booking"
 describe("calendar invite request", () => {
@@ -53,6 +53,25 @@ describe("calendar invite request", () => {
       "if I want a calendar invite I'll ask",
     ]) {
       expect(calendarInviteRequest(text), text).toBeUndefined();
+    }
+  });
+
+  test("sanitizeCalendarVideoUrl accepts clean https links and rejects ICS line injection, unsafe schemes, and embedded credentials", () => {
+    expect(sanitizeCalendarVideoUrl("  https://meet.ntwrk.party/room/abc-123  "))
+      .toBe("https://meet.ntwrk.party/room/abc-123");
+    for (const bad of [
+      "",
+      "   ",
+      "https://meet.example/room\r\nATTENDEE:mailto:evil@example.com",
+      "https://meet.example/room\nSUMMARY:Injected",
+      "https://meet.example/room with spaces",
+      "https://meet.example/room\u0000",
+      "http://meet.example/room",
+      "javascript:alert(1)",
+      "https://user:pass@meet.example/room",
+      "not-a-url",
+    ]) {
+      expect(sanitizeCalendarVideoUrl(bad), bad).toBeUndefined();
     }
   });
 });
