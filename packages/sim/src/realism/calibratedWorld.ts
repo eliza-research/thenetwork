@@ -35,7 +35,7 @@ export function computeTemporalActivityFactor(
   city: City,
   channel: RealismChannel,
 ): TemporalActivityResult {
-  const tz = CITY_TZ[city] ?? "America/New_York";
+  const tz = Object.hasOwn(CITY_TZ, city) ? CITY_TZ[city] : "America/New_York";
   const parts = localParts(nowMs, tz);
   const hour = parts.hour;
   const weekday = (parts.weekday + 1) % 7;
@@ -157,16 +157,21 @@ export function evaluateWeatherAndClosurePivot(input: {
 
   const backupUsable =
     Boolean(input.backupVenue) &&
+    input.backupVenue!.id.trim().length > 0 &&
+    input.backupVenue!.id !== input.primaryVenue.id &&
     input.backupVenue!.status === "active" &&
     (!input.weather.outdoorBlocked || input.backupVenue!.weatherSensitive !== true);
-  const shouldPivot = evaluateBackupPivotV2(
-    closed || outdoorWeather,
-    full,
-    backupUsable,
-    input.nowMs,
-    input.meetingStartMs,
-    false,
-  );
+  const validTiming = Number.isFinite(input.nowMs) && Number.isFinite(input.meetingStartMs);
+  const shouldPivot =
+    validTiming &&
+    evaluateBackupPivotV2(
+      closed || outdoorWeather,
+      full,
+      backupUsable,
+      input.nowMs,
+      input.meetingStartMs,
+      false,
+    );
   return {
     venueDisrupted: true,
     reason: closed ? "closed" : full ? "full" : "weather_outdoor",
@@ -203,9 +208,12 @@ export function sampleAttendanceRealism(input: {
   const rng = new Rng(hash32("attendance-realism", input.seed, input.memberId, input.meetingId));
   // Heavy-tailed effective flake risk: occasional bad-day spikes even for reliable people.
   const spike = rng.bool(0.06) ? 0.18 : 0;
-  const weatherDelta = input.weather?.transitFlakeDelta ?? 0;
+  const baseFlakiness = Number.isFinite(input.baseFlakiness) ? input.baseFlakiness : 0;
+  const weatherDelta = Number.isFinite(input.weather?.transitFlakeDelta)
+    ? Math.max(0, input.weather!.transitFlakeDelta)
+    : 0;
   const pivotDelta = input.venuePivoted ? 0.06 : 0;
-  const flakeProb = clamp01(input.baseFlakiness + spike + weatherDelta + pivotDelta);
+  const flakeProb = clamp01(baseFlakiness + spike + weatherDelta + pivotDelta);
 
   if (rng.bool(flakeProb)) {
     const gaveNotice = rng.bool(0.55);
@@ -271,7 +279,7 @@ export function revealPreferencesOverTurns(
   profile: HiddenPreferenceProfile,
   turn: number,
 ): RevealedPreferences {
-  const safeTurn = Math.max(1, Math.floor(turn));
+  const safeTurn = Number.isFinite(turn) ? Math.max(1, Math.floor(turn)) : 1;
   const revealedInterests = profile.broadInterests.slice(0, Math.min(profile.broadInterests.length, safeTurn + 1));
   const revealedLogistics = safeTurn >= 2 ? [...profile.logisticsConstraints] : [];
   const revealedSoftPrefs = safeTurn >= 3 ? [...profile.softPreferences] : [];
@@ -333,7 +341,7 @@ export function buildSkewedCohortProfile(opts: {
   readonly preset: SupplySkewPreset;
 }): SkewedCohortSummary {
   const rng = new Rng(hash32("skewed-cohort", opts.seed, opts.city, opts.preset));
-  const count = Math.max(4, Math.floor(opts.count));
+  const count = Number.isFinite(opts.count) ? Math.max(4, Math.floor(opts.count)) : 4;
   const coreHoods = ["Core Hub", "Central Square", "Midtown"];
   const desertHoods = ["Outer Rim North", "Far East Fringe", "Airport Corridor"];
 
@@ -418,9 +426,19 @@ export function evaluateViralReferralAndLaneExpansion(input: {
   readonly invitesMonthlyCap?: number;
 }): ReferralAndLaneOutcome {
   const rng = new Rng(hash32("referral-lane", input.seed, input.memberId, input.triggerEvent, input.priorReferralsCount));
-  const minor = isMinor(input.memberAge);
-  const adult = canBeMatched(input.memberAge);
-  const cap = input.invitesMonthlyCap ?? 3;
+  const validAge = Number.isFinite(input.memberAge) && input.memberAge >= 0;
+  const minor = validAge && isMinor(input.memberAge);
+  const adult = validAge && canBeMatched(input.memberAge);
+  const cap =
+    input.invitesMonthlyCap === undefined
+      ? 3
+      : Number.isFinite(input.invitesMonthlyCap)
+        ? Math.max(0, Math.floor(input.invitesMonthlyCap))
+        : 0;
+  const priorReferrals = Number.isFinite(input.priorReferralsCount)
+    ? Math.max(0, Math.floor(input.priorReferralsCount))
+    : Number.POSITIVE_INFINITY;
+  const rating = Number.isFinite(input.enjoymentOrRating) ? clamp01(input.enjoymentOrRating) : 0;
 
   // Referrals require adult vouching and positive experience above threshold.
   const baseByEvent: Record<PositiveTriggerEvent, number> = {
@@ -429,11 +447,12 @@ export function evaluateViralReferralAndLaneExpansion(input: {
     gig_completed: 0.34,
     exchange_handoff: 0.28,
   };
-  const qualityLift = Math.max(0, (clamp01(input.enjoymentOrRating) - 0.55) / 0.45);
+  const baseRate = Object.hasOwn(baseByEvent, input.triggerEvent) ? baseByEvent[input.triggerEvent] : 0;
+  const qualityLift = Math.max(0, (rating - 0.55) / 0.45);
   const referralProbability =
-    !adult || input.priorReferralsCount >= cap
+    !adult || priorReferrals >= cap
       ? 0
-      : Number(clamp01(baseByEvent[input.triggerEvent] * qualityLift * 1.4).toFixed(3));
+      : Number(clamp01(baseRate * qualityLift * 1.4).toFixed(3));
   const shouldReferFriend = referralProbability > 0 && rng.bool(referralProbability);
 
   // /lanes cross-lane expansion: minors are strictly locked to "friendship" only.
@@ -450,8 +469,8 @@ export function evaluateViralReferralAndLaneExpansion(input: {
     } else if (candidatePool.some(l => l !== "friendship" && !currentSet.has(l))) {
       blockedReason = "minor_friendship_lane_only";
     }
-  } else if (adult && input.enjoymentOrRating >= 0.65) {
-    const available = candidatePool.filter(l => !currentSet.has(l));
+  } else if (adult && rating >= 0.65) {
+    const available = Array.from(new Set(candidatePool.filter(l => !currentSet.has(l))));
     if (available.length > 0 && rng.bool(0.38)) {
       expandedLane = rng.pick(available);
     }
