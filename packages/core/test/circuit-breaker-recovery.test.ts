@@ -167,4 +167,18 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     expect(after429.state).toBe("closed");
     expect(after429.consecutive5xx).toBe(0);
   });
+
+  test("a repeated safety report of an already-active kind does not re-trip or extend the cooldown", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({ clock, scopeKey: "resend:queue-repeat", thresholds: { baseCooldownMs: 60_000 } });
+    const first = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_100" });
+    expect(first.tripCount).toBe(1);
+    clock.advance(30_000);
+    const second = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_120" });
+    expect(second.tripCount).toBe(1);
+    expect(second.cooldownUntilMs).toBe(first.cooldownUntilMs);
+    expect(second.activeSafetySignals).toEqual(["queue_pressure:backlog_100", "queue_pressure:backlog_120"]);
+    const recovered = breaker.recordSafetySignal({ kind: "queue_pressure", active: false, reason: "backlog_normal" });
+    expect(recovered.state).toBe("closed");
+  });
 });
