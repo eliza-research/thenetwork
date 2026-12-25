@@ -54,12 +54,14 @@ export function opsConfigFromEnv(e: Env, base: { env: string; build: string; dep
   if (webhookUrl) {
     let u: URL;
     try { u = new URL(webhookUrl); } catch { throw new Error("ALERT_WEBHOOK_URL is not a URL"); }
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("ALERT_WEBHOOK_URL must use http or https");
     if (base.deployed && u.protocol !== "https:") throw new Error("ALERT_WEBHOOK_URL must be https when deployed");
   }
   const heartbeatUrl = e.OPS_HEARTBEAT_URL?.trim() || undefined;
   if (heartbeatUrl) {
     let u: URL;
     try { u = new URL(heartbeatUrl); } catch { throw new Error("OPS_HEARTBEAT_URL is not a URL"); }
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("OPS_HEARTBEAT_URL must use http or https");
     if (base.deployed && u.protocol !== "https:") throw new Error("OPS_HEARTBEAT_URL must be https when deployed");
   }
   const metricsToken = e.OPS_METRICS_TOKEN?.trim() || undefined;
@@ -118,7 +120,8 @@ interface CatalogMetrics { lastScanAgeMs: number | null }
 
 export async function catalogMetrics(sql: SQL, now: number): Promise<CatalogMetrics> {
   const [row] = await sql<{ checked_at: Date | null }[]>`select max(checked_at) as checked_at from network.public_event_imports`;
-  return { lastScanAgeMs: row?.checked_at ? now - new Date(row.checked_at).getTime() : null };
+  const checkedMs = row?.checked_at ? new Date(row.checked_at).getTime() : NaN;
+  return { lastScanAgeMs: Number.isFinite(checkedMs) ? Math.max(0, now - checkedMs) : null };
 }
 
 export interface OpsMetrics {
@@ -152,6 +155,7 @@ const WAITING = new Set([...WAITING_STATUSES, "collected", "send_unknown"]);
 export function sendOutcomes(statuses: Record<string, number>): NetworkMetrics["sends24h"] {
   const out = { attempted: 0, failed: 0, refused: 0, dryRun: 0, smsFallback: 0 };
   for (const [s, n] of Object.entries(statuses)) {
+    if (!Number.isFinite(n) || n <= 0) continue;
     if (!countSendOutcome(WAITING.has(s))) continue;
     if (s === "dry_run") out.dryRun += n;
     else if (FAILED.test(s)) { out.failed += n; out.attempted += n; }
@@ -187,7 +191,9 @@ export async function collectNetwork(p: NetworkProbe, now: number): Promise<Netw
       smsByDay: { today: s.sms.today, yesterday: s.sms.yesterday },
       safetySignalsWaiting: s.safetySignals ?? 0,
       biasAlerts24h: s.biasAlerts ?? 0,
-      ...(s.biasLastAt !== undefined ? { biasReportAgoMs: s.biasLastAt === null ? null : Math.max(0, now - s.biasLastAt) } : {}),
+      ...(s.biasLastAt !== undefined
+        ? { biasReportAgoMs: s.biasLastAt === null || !Number.isFinite(s.biasLastAt) ? null : Math.max(0, now - s.biasLastAt) }
+        : {}),
       ...(s.precision7d ? { precision7d: s.precision7d } : {}),
       ...(s.judge ? { judge24h: s.judge.day, judge7d: s.judge.week } : {}),
     };
@@ -339,7 +345,9 @@ export function evaluate(m: Pick<OpsMetrics, "networks" | "cost"> & { uptimeMs?:
   else if (m.line) {
     const r = m.line.restricted;
     if (r.length) {
-      const what = r.map(x => `"${x.action}" since ${new Date(x.since).toISOString().slice(0, 16)}Z`).join(", ");
+      const what = r
+        .map(x => `"${x.action}" since ${Number.isFinite(x.since) ? `${new Date(x.since).toISOString().slice(0, 16)}Z` : "unknown time"}`)
+        .join(", ");
       out.push({ key: "line_safety", level: "bad", count: r.length, text: `Blooio put the shared line under a safety action (${what}): new and agent texts wait; STOP and HELP still go. Check the Blooio dashboard.` });
     }
     for (const [app, n] of Object.entries(m.line.leakReview)) {
@@ -489,9 +497,13 @@ export function createOps(d: OpsDeps) {
     try {
       const day = dayOf(now);
       if (d.cost && accrue) {
+        const failedApps = new Set(networks.filter(n => n.error !== undefined).map(n => n.app));
         for (const [k, at] of [["today", now], ["yesterday", utcDayStart(now) - 1]] as const) {
           const fallbacks: Partial<Record<AppId, number>> = {};
-          for (const n of networks) fallbacks[n.app as AppId] = (fallbacks[n.app as AppId] ?? 0) + n.smsByDay[k];
+          for (const n of networks) {
+            if (failedApps.has(n.app)) continue;
+            fallbacks[n.app as AppId] = (fallbacks[n.app as AppId] ?? 0) + n.smsByDay[k];
+          }
           await d.cost.accrue(dayOf(at), fallbacks, k === "today");
         }
       }
