@@ -219,4 +219,37 @@ describe("parallel vouching prototypes (all 3 modes side-by-side)", () => {
     const strictRanked = store.rankCandidates(["open-1", "verified-1", "vouched-1", "seed-1"]);
     expect(strictRanked.map(r => r.memberId)).toEqual(["seed-1", "vouched-1"]);
   });
+
+  test("blocks minors from matching across all modes, ignores non-finite meetup counts, and hardens rankCandidates", () => {
+    const store = new VouchingPrototypeStore({ mode: "soft_priority_vouch" });
+    store.registerMember({ memberId: "teen-open", isAdult: false, verifiedIdentity: true, isSeedVoucher: true });
+    store.registerMember({ memberId: "toString", isAdult: true, verifiedIdentity: true });
+    store.registerMember({ memberId: "adult-nan", isAdult: true, verifiedIdentity: true, cleanMeetups: Number.NaN });
+
+    for (const mode of ALL_VOUCHING_MODES) {
+      expect(store.evaluateAccess("teen-open", mode)).toMatchObject({
+        canEnterMatching: false,
+        tier: "blocked",
+        priorityBoost: 0,
+      });
+    }
+
+    // Non-finite meetup counts cannot poison cleanMeetups or bypass needs_clean_meetup
+    expect(store.recordCleanMeetup("adult-nan", Number.NaN)).toBeNull();
+    expect(store.recordCleanMeetup("adult-nan", Number.POSITIVE_INFINITY)).toBeNull();
+    expect(store.recordCleanMeetup("adult-nan", 0.5)).toBeNull();
+    expect(store.allowanceOf("adult-nan", "two_tier_vouch_or_verify")).toMatchObject({
+      eligibleToVouch: false,
+      ineligibleReason: "needs_clean_meetup",
+      remaining: 0,
+    });
+
+    // rankCandidates deduplicates, excludes minors, and uses own-property finite baseScores
+    const ranked = store.rankCandidates(["teen-open", "toString", "toString", "adult-nan"], { "adult-nan": Number.NaN });
+    expect(ranked.map(r => r.memberId)).toEqual(["adult-nan", "toString"]);
+    expect(ranked.find(r => r.memberId === "toString")?.baseScore).toBe(50);
+    expect(ranked.find(r => r.memberId === "adult-nan")?.baseScore).toBe(50);
+
+    expect(() => store.setMode("bogus" as never)).toThrow(RangeError);
+  });
 });
