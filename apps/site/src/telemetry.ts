@@ -277,3 +277,19 @@ export function sendSiteEvent(
     return false;
   }
 }
+
+/**
+ * Sends a terminal join event with the stored attribution still attached, then clears the
+ * attribution. Clearing first (as the under-age branch once did) strips utm/ref from the
+ * event, so the decline cannot be attributed to the campaign that brought the visitor.
+ */
+export function sendSiteEventAndClearAttribution(
+  event: SiteTelemetryEvent,
+  opts: { readonly path?: string; readonly cta?: string; readonly app?: string } = {},
+): boolean {
+  try {
+    return sendSiteEvent(event, opts);
+  } finally {
+    clearStoredAttribution();
+  }
+}
