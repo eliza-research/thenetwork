@@ -186,8 +186,14 @@ const GIG_SLOT_RANGE = new RegExp(String.raw`\b(?:\d+|zero|${SPELLED_COUNT})\s*(
 
 const COUNTED_GIG_TITLE = new RegExp(String.raw`\bgig(?:\s+post(?:ing)?)?\s*:\s*(?=\d+\s+${COUNTED_GIG_ROLE}\b)`, "i");
 
+// "A couple/pair of movers" states two slots, the same value readOpeningCount already
+// gives "a couple dozen" (24). Without this the count was dropped to the one-slot
+// default, and "need a couple of movers" did not even start a gig.
+const COUPLE_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)\b(?:a\s+)?(?:couple|pair)(?:\s+of)?(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
+
 function normalizeGigSlots(text: string): string {
-  return text.replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
+  return text.replace(COUPLE_GIG_SLOTS, "2")
+    .replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
 }
 
 export function gigSlotAnswer(body: string): number | undefined {
