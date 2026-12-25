@@ -314,7 +314,7 @@ export function redactPrivate(s: string): string {
 
 /** Replace member-id-like strings inside free text with refs (or a neutral token). */
 export function scrubIds(s: string, refOf: Map<MemberId, string>): string {
-  return s.replace(/\b[a-z]{2,4}-\d-\d{4}\b/gi, m => refOf.get(m) ?? "another member");
+  return s.replace(/\b[a-z]{2,4}-\d-\d{4}\b/gi, m => refOf.get(m as MemberId) ?? refOf.get(m.toLowerCase() as MemberId) ?? "another member");
 }
 
 export interface MemberTextCheck {
