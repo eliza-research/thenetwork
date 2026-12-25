@@ -78,6 +78,23 @@ const DEFAULT_VIDEO_URL = "https://api.daily.co/v1";
 const DEFAULT_WORK_EMAIL_FROM = "intros@peon.biz";
 const REQUEST_TIMEOUT_MS = 10_000;
 
+async function readJsonObject(res: Response): Promise<Record<string, unknown>> {
+  const raw = await res.json().catch(() => ({}));
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+}
+
+function hasHeaderBreak(value: string): boolean {
+  return /[\r\n\0]/.test(value);
+}
+
+function isPlausibleEmail(value: string): boolean {
+  if (!value || hasHeaderBreak(value)) return false;
+  const at = value.indexOf("@");
+  return at > 0 && at === value.lastIndexOf("@") && at < value.length - 1;
+}
+
 function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
 }
@@ -206,15 +223,23 @@ export function workEmailTransportFromEnv(
   }
   const resendMode = isResendEndpoint(endpoint);
   const from = env.WORK_EMAIL_FROM?.trim() || DEFAULT_WORK_EMAIL_FROM;
+  if (hasHeaderBreak(from)) return undefined;
   return {
     async send(req: WorkEmailDispatchRequest): Promise<WorkEmailDispatchResult> {
-      const bodyText = req.text?.trim()
-        || `Hi both — connecting you on ${req.subject}. Reply all on this thread to coordinate next steps.`;
-      if (checkWorkCommsTextBaseline(`${req.subject}\n${bodyText}`).length > 0) {
-        return { ok: false, error: "leak_guard_blocked" };
+      const subject = req.subject.trim();
+      if (!subject || hasHeaderBreak(subject)) {
+        return { ok: false, error: "invalid_subject" };
       }
       const cand = req.candidateEmail.trim();
       const mgr = req.managerEmail.trim();
+      if (!isPlausibleEmail(cand) || !isPlausibleEmail(mgr)) {
+        return { ok: false, error: "invalid_email" };
+      }
+      const bodyText = req.text?.trim()
+        || `Hi both — connecting you on ${subject}. Reply all on this thread to coordinate next steps.`;
+      if (checkWorkCommsTextBaseline(`${subject}\n${bodyText}`).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
       const sameRecipient = cand.toLowerCase() === mgr.toLowerCase();
       const app = workDispatchApp(req);
       const idempotencyKey = `work-email:${app}:${req.oppId}`;
@@ -222,7 +247,7 @@ export function workEmailTransportFromEnv(
         from,
         to: [cand],
         ...(sameRecipient ? {} : { cc: [mgr] }),
-        subject: req.subject,
+        subject,
         text: bodyText,
         tags: [
           { name: "opportunity_id", value: workEmailTagValue(req.oppId) },
@@ -243,8 +268,11 @@ export function workEmailTransportFromEnv(
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (!res.ok) return { ok: false, error: `http_${res.status}` };
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          return { ok: false, error: `http_${res.status}` };
+        }
+        const data = await readJsonObject(res);
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
         }
@@ -315,7 +343,7 @@ export function videoMeetingTransportFromEnv(
         await tokenRes.body?.cancel().catch(() => {});
         return roomUrl;
       }
-      const tokenData = (await tokenRes.json().catch(() => ({}))) as Record<string, unknown>;
+      const tokenData = await readJsonObject(tokenRes);
       const token = typeof tokenData.token === "string" ? tokenData.token.trim() : "";
       if (!token) return roomUrl;
       const joined = attachDailyMeetingToken(roomUrl, token);
@@ -330,7 +358,13 @@ export function videoMeetingTransportFromEnv(
       if (checkWorkCommsTextBaseline(req.title).length > 0) {
         return { ok: false, error: "leak_guard_blocked" };
       }
-      const durationMinutes = req.durationMinutes ?? 30;
+      if (!Number.isFinite(req.startAt) || req.startAt <= 0) {
+        return { ok: false, error: "invalid_start_time" };
+      }
+      const durationMinutes =
+        req.durationMinutes !== undefined && Number.isFinite(req.durationMinutes) && req.durationMinutes > 0
+          ? req.durationMinutes
+          : 30;
       const idempotencyKey = `work-video:${workDispatchApp(req)}:${req.oppId}:${req.startAt}`;
       const startSec = Math.floor(req.startAt / 1000);
       const nbf = Math.max(0, startSec - 600);
@@ -366,7 +400,7 @@ export function videoMeetingTransportFromEnv(
         });
         if (!res.ok) {
           if (dailyMode && res.status === 400) {
-            const errData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+            const errData = await readJsonObject(res);
             const info = typeof errData.info === "string" ? errData.info : "";
             if (/already exists/i.test(info)) {
               const roomName = dailyRoomName(req.oppId);
@@ -387,17 +421,22 @@ export function videoMeetingTransportFromEnv(
                 }),
                 signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
               });
-              if (!upd.ok) return { ok: false, error: `http_${upd.status}` };
-              const updData = (await upd.json().catch(() => ({}))) as Record<string, unknown>;
+              if (!upd.ok) {
+                await upd.body?.cancel().catch(() => {});
+                return { ok: false, error: `http_${upd.status}` };
+              }
+              const updData = await readJsonObject(upd);
               const updUrl = typeof updData.url === "string" ? updData.url.trim() : "";
               if (!updUrl || !isValidWorkVideoLink(updUrl)) return { ok: false, error: "invalid_video_url" };
               const joinUrl = await withDailyMeetingToken(roomName, updUrl, nbf, exp);
               return { ok: true, id: roomName, url: joinUrl };
             }
+          } else {
+            await res.body?.cancel().catch(() => {});
           }
           return { ok: false, error: `http_${res.status}` };
         }
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const data = await readJsonObject(res);
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
         }
@@ -426,7 +465,13 @@ export function videoMeetingTransportFromEnv(
       if (checkWorkCommsTextBaseline(req.title).length > 0) {
         return { ok: false, error: "leak_guard_blocked" };
       }
-      const durationMinutes = req.durationMinutes ?? 30;
+      if (!Number.isFinite(req.startAt) || req.startAt <= 0) {
+        return { ok: false, error: "invalid_start_time" };
+      }
+      const durationMinutes =
+        req.durationMinutes !== undefined && Number.isFinite(req.durationMinutes) && req.durationMinutes > 0
+          ? req.durationMinutes
+          : 30;
       const endpoint = req.meetingId
         ? `${meetingsUrl}/${encodeURIComponent(req.meetingId)}`
         : meetingsUrl;
@@ -461,8 +506,11 @@ export function videoMeetingTransportFromEnv(
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (!res.ok) return { ok: false, error: `http_${res.status}` };
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          return { ok: false, error: `http_${res.status}` };
+        }
+        const data = await readJsonObject(res);
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
         }
@@ -734,6 +782,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     ((rawType.includes("bounce") || Boolean(bounceObj)) &&
       WORK_SOFT_BOUNCE_RE.test(`${bounceSubType ?? ""} ${bounceMessage ?? ""} ${reason ?? ""} ${combined}`));
   if (isSoftBounce) {
+    if (!oppId && !email && !messageId) return undefined;
     return { kind: "soft_bounce", ...meta };
   }
   const isHardBounce =
