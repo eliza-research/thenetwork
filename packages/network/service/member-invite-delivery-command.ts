@@ -9,7 +9,10 @@ export type MemberInviteDeliveryCommand =
 const REQUEST_PREFIX = /^send[ \t]+invite\b/i;
 const CONFIRM_PREFIX = /^confirm[ \t]+expected[ \t]+invite\b/i;
 const DECLINE_PREFIX = /^decline[ \t]+invite\b/i;
-const REQUEST = /^send[ \t]+invite[ \t]+(https:\/\/[a-z0-9.-]{1,80}\/(?:SKILL\.md|join)#invite=[A-Za-z0-9_-]{43})[ \t]+to[ \t]+([0-9+(). -]{1,40})$/i;
+// A real host name: dot-separated labels that neither start nor end with a hyphen,
+// so "https://-..-/join#invite=..." is invalid instead of a staged invite.
+const HOST = String.raw`[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*`;
+const REQUEST = new RegExp(String.raw`^send[ \t]+invite[ \t]+(https:\/\/${HOST}\/(?:SKILL\.md|join)#invite=[A-Za-z0-9_-]{43})[ \t]+to[ \t]+([0-9+(). -]{1,40})$`, "i");
 const CONFIRM = /^confirm[ \t]+expected[ \t]+invite[ \t]+(mit_[a-p]{32})$/i;
 const DECLINE = /^decline[ \t]+invite$/i;
 const REFERENCE = /^mit_[a-p]{32}$/;
@@ -20,7 +23,7 @@ export function memberInviteDeliveryCommand(text: string): MemberInviteDeliveryC
   if (REQUEST_PREFIX.test(line)) {
     const [, link, phone] = REQUEST.exec(line) ?? [];
     const e164 = normalizePhone(phone);
-    return link && e164 ? { kind: "stage", link, e164 } : { kind: "invalid" };
+    return link && e164 && new URL(link).hostname.length <= 80 ? { kind: "stage", link, e164 } : { kind: "invalid" };
   }
   const command = line.replace(/[.!]$/, "");
   if (CONFIRM_PREFIX.test(line)) {
