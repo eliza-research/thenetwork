@@ -442,6 +442,20 @@ export async function exchangeMemberSafetyProblem(
   } catch (err) {
     if (!isMissingOptionalExchangeTable(err)) throw err;
   }
+  try {
+    const [auth] = await tx<{ safety_held: boolean; age_failed: boolean }[]>`
+      select
+        (exists(select 1 from platform.report_safety_carryovers r where r.app_id = 'ntwrk' and r.person_id = ${personId}::uuid)
+          or exists(select 1 from network.members m join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+            where m.app_id = 'ntwrk' and m.person_id = ${personId}::uuid and (a.banned or a.staff_held or a.report_held))) as safety_held,
+        (exists(select 1 from platform.age_check_carryovers c where c.app_id = 'ntwrk' and c.person_id = ${personId}::uuid)
+          or exists(select 1 from network.members m join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+            where m.app_id = 'ntwrk' and m.person_id = ${personId}::uuid and a.age_check_failed)) as age_failed`;
+    if (auth?.safety_held) return "safety_held";
+    if (auth?.age_failed) return "minor_signal";
+  } catch (err) {
+    if (!isMissingOptionalExchangeTable(err)) throw err;
+  }
   return undefined;
 }
 
@@ -698,6 +712,24 @@ export async function findIsoWakeupCandidates(
       and status = 'active'
       and expires_at > ${new Date(now)}
       and member_id <> ${newOffer.memberId}
+      and exists(select 1 from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        left join network.members om on om.app_id = 'ntwrk' and om.id = ${newOffer.memberId}
+        where m.app_id = 'ntwrk' and m.id = exchange_items.member_id
+          and m.account_status = 'active' and not m.opted_out
+          and coalesce(a.age, m.age, 0) >= 18 and a.minor_signal_at is null
+          and not coalesce(a.age_check_failed, false) and not coalesce(a.banned, false)
+          and not coalesce(a.staff_held, false) and not coalesce(a.report_held, false)
+          and not (m.person_id is not null and exists(select 1 from platform.person_safety_quarantine q
+            where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null))
+          and not (m.person_id is not null and exists(select 1 from platform.report_safety_carryovers r
+            where r.app_id = 'ntwrk' and r.person_id = m.person_id))
+          and not (m.person_id is not null and exists(select 1 from platform.age_check_carryovers c
+            where c.app_id = 'ntwrk' and c.person_id = m.person_id))
+          and not (m.person_id is not null and om.person_id is not null and exists(select 1 from platform.person_blocks b
+            where (b.from_person = m.person_id and b.to_person = om.person_id) or (b.from_person = om.person_id and b.to_person = m.person_id))))
+      and not exists(select 1 from network.edges e where e.app_id = 'ntwrk' and e.type = 'blocked'
+        and ((e.from_id = exchange_items.member_id and e.to_id = ${newOffer.memberId}) or (e.from_id = ${newOffer.memberId} and e.to_id = exchange_items.member_id)))
     order by created_at asc, id asc
     limit 200
   `;
@@ -1216,8 +1248,10 @@ export async function handleExchangeStaff(
         membership_state: string | null;
         banned: boolean;
         safety_held: boolean;
+        report_held: boolean;
         quarantined: boolean;
         minor_signal: boolean;
+        age_check_failed: boolean;
       }[]>`
         select
           m.account_status,
@@ -1261,8 +1295,11 @@ export async function handleExchangeStaff(
               select 1 from platform.person_minor_signals s
               where s.person_id = m.person_id
             )
-          ) as minor_signal
+          ) as minor_signal,
+          coalesce(a.report_held, false) as report_held,
+          coalesce(a.age_check_failed, false) as age_check_failed
         from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
         left join platform.people p on p.id = m.person_id
         left join platform.age_floor f on f.phone_hash = p.phone_hash
         left join platform.signup_eligibility se on se.person_id = m.person_id
@@ -1278,6 +1315,7 @@ export async function handleExchangeStaff(
         || owner.membership_state === "restricted"
         || owner.banned
         || owner.safety_held
+        || owner.report_held
         || owner.quarantined;
       if (standingBlocked) {
         await deps.writeAudit(tx, {
@@ -1308,7 +1346,7 @@ export async function handleExchangeStaff(
         if (validAge(sa)) ageReadings.push(sa);
       }
       const effectiveAge = ageReadings.length > 0 ? Math.min(...ageReadings) : undefined;
-      if (owner.minor_signal || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge)) {
+      if (owner.minor_signal || owner.age_check_failed || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge)) {
         await deps.writeAudit(tx, {
           ...baseAudit,
           at: now,
