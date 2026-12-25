@@ -14,25 +14,42 @@ export interface TurnWatchMetrics { conditions: TurnWatchCount[] }
 
 interface Group { compliance: boolean; receipt: string | null; band: number; n: number }
 
-const RECEIPTS: Record<string, TurnWatchReceipt> = { unknown: "ReceiptUnknown", rejected: "ReceiptRejected", accepted: "ReceiptAccepted" };
+const MAX_TIMESTAMP_MS = 253_402_300_799_999;
+
+const RECEIPTS: Record<string, TurnWatchReceipt> = {
+  unknown: "ReceiptUnknown",
+  rejected: "ReceiptRejected",
+  accepted: "ReceiptAccepted",
+};
+
 function receiptOf(outcome: string | null): TurnWatchReceipt {
   if (outcome === null) return "NoReceipt";
-  const receipt = RECEIPTS[outcome];
-  if (!receipt) throw new Error(`turn watch: unexpected receipt outcome ${JSON.stringify(outcome)}`);
-  return receipt;
+  return Object.hasOwn(RECEIPTS, outcome) ? RECEIPTS[outcome]! : "ReceiptUnknown";
 }
 
 export async function turnWatchMetrics(sql: SQL, now: number): Promise<TurnWatchMetrics> {
+  if (typeof now !== "number" || !Number.isSafeInteger(now) || now < 0 || now > MAX_TIMESTAMP_MS) {
+    throw new RangeError(`turn watch: invalid timestamp ${String(now)}`);
+  }
   const [e0, e1, e2] = [turnWatchComplianceAfterMs, turnWatchReplyAfterMs, turnWatchWindowMs].sort((a, b) => a - b) as [number, number, number];
   const cut = (ms: number) => new Date(now - ms);
   const band = (column: string) =>
     sql`case when ${sql(column)} > ${cut(e1)} then ${e0}::bigint when ${sql(column)} > ${cut(e2)} then ${e1}::bigint else ${e2}::bigint end`;
   const youngest = cut(e0);
   const unconfirmed = await sql<Group[]>`select compliance, receipt, ${band("handled_at")} as band, count(*)::int as n from (
-      select exists(select 1 from jsonb_array_elements(replies) r where r->>'kind' = 'compliance') as compliance,
-        case when receipt_hash is null then null else receipt->>'outcome' end as receipt, handled_at
-      from platform.inbound where request_hash is not null and status = 'done' and response->>'outcome' = 'handled'
-        and jsonb_array_length(replies) > 0 and handled_at <= ${youngest}) t
+      select (coalesce(compliance, false)
+          or (case when jsonb_typeof(response) = 'object' then response->>'replyKind' = 'compliance' else false end)
+          or exists(
+            select 1 from jsonb_array_elements(case when jsonb_typeof(replies) = 'array' then replies else '[]'::jsonb end) r
+            where jsonb_typeof(r) = 'object' and r->>'kind' = 'compliance'
+          )) as compliance,
+        case when receipt_hash is null or jsonb_typeof(receipt) <> 'object' then null else receipt->>'outcome' end as receipt,
+        handled_at
+      from platform.inbound
+      where request_hash is not null and status = 'done'
+        and case when jsonb_typeof(response) = 'object' then response->>'outcome' = 'handled' else false end
+        and case when jsonb_typeof(replies) = 'array' then jsonb_array_length(replies) else 0 end > 0
+        and handled_at <= ${youngest}) t
     group by 1, 2, 3`;
   const unresolved = await sql<Group[]>`select false as compliance, null as receipt, ${band("arrived_at")} as band, count(*)::int as n
     from platform.inbound where ${signedTurnAwaitingResolution(sql)} and arrived_at <= ${youngest} group by 1, 2, 3`;
@@ -41,11 +58,13 @@ export async function turnWatchMetrics(sql: SQL, now: number): Promise<TurnWatch
   const count = (condition: TurnWatchCondition, groups: Group[]): TurnWatchCount => {
     let overdue = 0, compliance = 0;
     for (const g of groups) {
+      const n = Number(g.n);
+      if (!Number.isSafeInteger(n) || n <= 0) continue;
       const c = g.compliance === true;
       if (condition === "RepliesUnconfirmed" && !turnWatchUnconfirmed(receiptOf(g.receipt), c)) continue;
       if (!turnWatchOverdue(condition, c, Number(g.band))) continue;
-      overdue += g.n;
-      if (turnWatchPossibleCompliance(condition, c)) compliance += g.n;
+      overdue += n;
+      if (turnWatchPossibleCompliance(condition, c)) compliance += n;
     }
     return { condition, overdue, compliance };
   };
