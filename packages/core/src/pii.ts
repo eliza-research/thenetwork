@@ -3,10 +3,10 @@
 // run of 6 or more digits replaced by a label. A 5-digit zip stays: slop.date reads distance from it.
 // The masks are the leak guard's contact patterns (guard.ts CONTACT_PATTERNS), the same ones the
 // observatory's console scrubber starts from (apps/observatory/src/scrub.ts, which adds its own).
-import { CONTACT_PATTERNS, contactVariants, findLeaks } from "./guard.ts";
+import { CONTACT_PATTERNS, contactVariants, findLeaks, yearListResume } from "./guard.ts";
 
 const LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
-const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${LABEL[name] ?? name}]` }));
+const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ name, re: new RegExp(re.source, "gi"), label: `[${LABEL[name] ?? name}]` }));
 /** Six or more digits in a row (account, card and order numbers); a 5-digit zip is not touched. */
 const LONG_DIGITS = /\d{6,}/g;
 /** 9-digit US Social Security Number in 3-2-4 groups (e.g. 123-45-6789, 123 45 6789, 123.45.6789,
@@ -33,13 +33,40 @@ function maskGroupedDigits(match: string): string {
   return YEAR_OR_DATE_LIST.test(match) ? match : "[number]";
 }
 
+/**
+ * Mask one phone pattern, honouring the guard's year-list exemption: a run of years ("2020 2021
+ * 2022 2023") is not a phone, and the greedy pattern takes at most 15 digits, so masking it as a
+ * phone would leave a dangling digit ("[phone]3"). Resume after the year a match dangles into,
+ * exactly as detection does.
+ */
+function maskPhonePattern(text: string, re: RegExp, label: string): string {
+  let out = "";
+  let last = 0;
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const resume = yearListResume(text, m);
+    if (resume !== null) {
+      re.lastIndex = resume;
+      continue;
+    }
+    out += text.slice(last, m.index) + label;
+    last = m.index + m[0].length;
+  }
+  return out + text.slice(last);
+}
+
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
 function maskContactPatterns(text: string): string {
   let t = text
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
-  for (const m of MASKS) t = t.replace(m.re, x => (/^[\s(]/.test(x) ? x[0] + m.label : m.label));
+  for (const m of MASKS) {
+    t = m.name === "phone"
+      ? maskPhonePattern(t, m.re, m.label)
+      : t.replace(m.re, x => (/^[\s(]/.test(x) ? x[0] + m.label : m.label));
+  }
   return t.replace(LONG_DIGITS, "[number]");
 }
 
