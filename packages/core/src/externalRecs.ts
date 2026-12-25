@@ -205,6 +205,9 @@ export interface ExternalRecommendation {
   readonly url: string;
   readonly venue?: string;
   readonly startsAt?: number;
+  // Expiry bound for date-only events (the local midnight ending the event
+  // day, or a valid timed end), not a start time. Ranking drops the rec once
+  // now reaches it; never display it as when the event starts.
   readonly startsBefore?: number;
   readonly endsAt?: number;
   readonly priceCents?: number | null;
@@ -239,6 +242,9 @@ export interface RawExternalCandidate {
   readonly url: string;
   readonly venue?: string;
   readonly startsAt?: number;
+  // Expiry bound for date-only events (the local midnight ending the event
+  // day, or a valid timed end), not a start time. Ranking drops the rec once
+  // now reaches it; never display it as when the event starts.
   readonly startsBefore?: number;
   readonly endsAt?: number;
   readonly priceCents?: number | null;

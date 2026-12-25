@@ -37,6 +37,7 @@ import {
   parameterizeLocalExchangeUrl,
   parseCompensationCents,
   parseEventbriteCityJsonLd,
+  parseEventDateTime,
   parseLumaPublicCityHtml,
   parseMunicipalOpenDataRows,
   rankExternalRecommendations,
@@ -593,6 +594,79 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(parseEventbriteCityJsonLd(ebHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
       "Scheduled EB Night",
     ]);
+  });
+
+  test("date-only events expire at local midnight, not the next morning", async () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (name: string, url: string, extra: Record<string, unknown> = {}) =>
+      `<html><script type="application/ld+json">${JSON.stringify({
+        "@type": "Event",
+        name,
+        url,
+        startDate: "2026-12-11",
+        location: { "@type": "Place", name: "Brooklyn Hall" },
+        ...extra,
+      })}</script></html>`;
+    const luma = page("Date Only Night", "https://lu.ma/date-only-night");
+    const nextMorningNyc = Date.UTC(2026, 11, 12, 11, 0, 0);
+    expect(parseLumaPublicCityHtml(luma, "nyc", query, 3600, nextMorningNyc)).toEqual([]);
+    const lateEveningNyc = Date.UTC(2026, 11, 12, 4, 0, 0);
+    const kept = parseLumaPublicCityHtml(luma, "nyc", query, 3600, lateEveningNyc);
+    expect(kept.map(c => c.title)).toEqual(["Date Only Night"]);
+    expect(kept[0]!.startsAt).toBeUndefined();
+    expect(kept[0]!.startsBefore).toBe(Date.UTC(2026, 11, 12, 5, 0, 0));
+    const sfQuery = { ...query, city: "sf" } as const;
+    const lateEveningSf = Date.UTC(2026, 11, 12, 7, 0, 0);
+    expect(parseLumaPublicCityHtml(luma, "sf", sfQuery, 3600, lateEveningSf).map(c => c.title)).toEqual(["Date Only Night"]);
+
+    const pages = new Map([
+      ["https://partiful.com/e/dateOnlyPast", page("Partiful Yesterday", "https://partiful.com/e/dateOnlyPast")],
+      ["https://partiful.com/e/dateOnlyMulti", page("Partiful Multi Day", "https://partiful.com/e/dateOnlyMulti", { endDate: "2026-12-13" })],
+    ]);
+    const res = await new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: [...pages.keys()] } }).fetchCandidates(query, {
+      clock: new SimClock(nextMorningNyc),
+      allowLiveNetwork: false,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: {},
+      fetchImpl: async input => textResponse(pages.get(String(input)) ?? ""),
+    });
+    expect(res.candidates.map(c => c.title)).toEqual(["Partiful Multi Day"]);
+    expect(res.candidates[0]!.startsBefore).toBe(Date.UTC(2026, 11, 14, 5, 0, 0));
+  });
+
+  test("date-only bound pins DST midnights, the year boundary, and the city-less fallback", () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (startDate: string) =>
+      `<html><script type="application/ld+json">${JSON.stringify({
+        "@type": "Event",
+        name: "Boundary Night",
+        url: "https://lu.ma/boundary-night",
+        startDate,
+        location: { "@type": "Place", name: "Brooklyn Hall" },
+      })}</script></html>`;
+    const cases = [
+      // Spring-forward day in New York is 23 hours; its closing midnight is 04:00Z.
+      ["2026-03-08", "2026-03-09T04:00:00Z"],
+      // Fall-back day in New York is 25 hours; its closing midnight is 05:00Z.
+      ["2026-11-01", "2026-11-02T05:00:00Z"],
+      ["2026-12-31", "2027-01-01T05:00:00Z"],
+    ] as const;
+    for (const [startDate, bound] of cases) {
+      const boundMs = Date.parse(bound);
+      const kept = parseLumaPublicCityHtml(page(startDate), "nyc", query, 3600, boundMs - 1_000);
+      expect(kept.map(c => c.title), startDate).toEqual(["Boundary Night"]);
+      expect(kept[0]!.startsBefore, startDate).toBe(boundMs);
+      expect(parseLumaPublicCityHtml(page(startDate), "nyc", query, 3600, boundMs), startDate).toEqual([]);
+    }
+    // No city means no local midnight is known: the legacy fixed UTC grace
+    // (day start + 36h) still applies and no startsBefore bound is set.
+    // Every current provider passes its query city, so this only pins the
+    // fallback a future city-less caller would get.
+    const cityLess = parseEventDateTime("2026-12-11", Date.parse("2026-12-12T11:59:59Z"));
+    expect(cityLess).toEqual({ startsAt: undefined, startsBefore: undefined, isPast: false });
+    expect(parseEventDateTime("2026-12-11", Date.parse("2026-12-12T12:00:00Z")).isPast).toBe(true);
   });
 
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
