@@ -190,6 +190,9 @@ export const directWithdrawalPhrase = (text: string): boolean => DIRECT_WITHDRAW
 const WITHDRAWAL_QUOTE = /"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'(?:[^']|'(?=[\p{L}\p{N}]))*(?:'(?![\p{L}\p{N}])|$)/gu;
 const SHORT_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:(?:(?:i'm|i am)\s+)?afraid\s+not|not\s+a\s+chance|no\s+chance|that would(?:n't| not) work(?: for me)?|let'?s not do (?:that|this|it))(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
 const SHORT_REFUSAL_CLAUSES = /[.!?,;\n]/;
+const QUOTED_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:no(?: thanks| thank you| ty)?|nope|nah|hard pass|pass|not interested|count me out|i'm out|i can't(?: make it)?|can't make it|not for me|rather not)(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
+const OWN_YES = /\b(?:yes|yeah|yep|yup|sure|i'm in|i am in|count me in|sign me up|sounds good|let's do it)\b/;
+const NEGATED_OWN_YES = /\b(?:not|never|no longer|isn't|doesn't|don't|can't|won't)\s+(?:really\s+|so\s+|too\s+|quite\s+|very\s+)?(?:yes|yeah|yep|yup|sure|sounds? good|i'm in|i am in|count me in|sign me up|let's do it)\b/g;
 const OFFER_AGREEMENT = /\b(?:(?:i'm|i am) (?:totally|so|definitely|all|fully) in|(?:(?:(?:i'm|i am)(?: so| totally| really| definitely)?|i'd be|(?:i )?would be) )?up for (?:it|that|this))\b/;
 const OFFER_ACKNOWLEDGMENT = /(?:thanks|thank you|please|appreciate it|lol|haha|looking forward to it|(?:honestly )?(?:(?:this is|that's) )?(?:great|perfect|good) timing|(?:i've )?been meaning to do more of (?:this|that)|(?:this|that) is (?:great|lovely|perfect))/;
 const CONFIRMED_OFFER = new RegExp(
@@ -205,9 +208,12 @@ export const directAgreementIdiom = (text: string): boolean => DIRECT_AGREEMENT.
 function readNormalizedWithdrawal(text: string) {
   const direct = DIRECT_WITHDRAWAL.test(text) || SHORT_REFUSAL.test(text);
   const hasShortRefusal = (body: string) => body.split(SHORT_REFUSAL_CLAUSES).some(clause => SHORT_REFUSAL.test(clause.trim()));
+  const hasQuotedRefusal = (body: string) => body.split(SHORT_REFUSAL_CLAUSES).some(clause => QUOTED_REFUSAL.test(clause.trim()));
+  const ownYes = OWN_YES.test(text.replace(WITHDRAWAL_QUOTE, quote => " ".repeat(quote.length)).replace(NEGATED_OWN_YES, negated => " ".repeat(negated.length)));
   let quotedRefusal = false;
   const unquoted = text.replace(WITHDRAWAL_QUOTE, quote => {
-    if (!hasShortRefusal(quote.slice(1).replace(/["']$/, ""))) return quote;
+    const body = quote.slice(1).replace(/["']$/, "");
+    if (!hasShortRefusal(body) && !(ownYes && hasQuotedRefusal(body))) return quote;
     quotedRefusal = true;
     return " ".repeat(quote.length);
   });
