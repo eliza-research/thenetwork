@@ -33,7 +33,10 @@ export interface FriendshipInfo {
 const FRIEND_GENDER: Readonly<Record<string, StatedGender>> = { woman: "GenderWoman", man: "GenderMan", nonbinary: "GenderNonbinary" };
 const FRIEND_OPENNESS: Readonly<Record<string, FriendOpenness>> = { women: "FriendshipWithWomen", men: "FriendshipWithMen", anyone: "FriendshipWithAnyone" };
 function friendStatementOf(gender: string | undefined, openGender: string | undefined): FriendStatement {
-  return { friendGender: FRIEND_GENDER[gender ?? ""] ?? "GenderUnstated", friendOpenness: FRIEND_OPENNESS[openGender ?? ""] ?? friendOpennessUnanswered };
+  // Tag values are free-form: "constructor"/"toString" must read as unstated, not inherit Object members.
+  const own = <T,>(rec: Readonly<Record<string, T>>, key: string | undefined): T | undefined =>
+    key !== undefined && Object.hasOwn(rec, key) ? rec[key] : undefined;
+  return { friendGender: own(FRIEND_GENDER, gender) ?? "GenderUnstated", friendOpenness: own(FRIEND_OPENNESS, openGender) ?? friendOpennessUnanswered };
 }
 
 export const VERIFY_PASS = "pass";
@@ -62,7 +65,7 @@ function standingFromTags(tags: readonly string[], statedAt: number): StandingAv
   for (const t of tags) {
     const raw = t.startsWith(FT.free) ? t.slice(FT.free.length) : undefined;
     if (raw === undefined) continue;
-    const s = SLOT_TIME[raw as FriendshipSlot];
+    const s = Object.hasOwn(SLOT_TIME, raw) ? SLOT_TIME[raw as FriendshipSlot] : undefined;
     if (s) out.push({ byDay: [s.day], startHour: s.hour, endHour: s.hour + 3, source: "onboarding", statedAt });
   }
   return out;
