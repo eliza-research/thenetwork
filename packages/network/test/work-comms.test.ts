@@ -536,4 +536,18 @@ describe("work-comms transports", () => {
       expect(guestRes.phone).toBe("+12125550142");
     }
   });
+
+  test("a work email reply that opts out in the subject only is a stop, not a reply", () => {
+    for (const subject of ["STOP", "Re: STOP", "Unsubscribe", "Please stop emailing me"]) {
+      expect(parseWorkEmailWebhookEvent({
+        type: "email.replied",
+        data: { from: "cand@example.com", subject, text: "Best regards,\nCand" },
+      })).toMatchObject({ kind: "stop", email: "cand@example.com" });
+    }
+    // An intro subject that merely names an unsubscribe-flavoured role stays a reply.
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.replied",
+      data: { from: "cand@example.com", subject: "Re: Unsubscribe Specialist intro", text: "Thanks, happy to talk." },
+    })).toMatchObject({ kind: "reply", email: "cand@example.com" });
+  });
 });
