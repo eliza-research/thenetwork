@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isCareerDomain, type Facet, type Intent, type MemberId } from "@thenetwork/core";
+import { gigWindowValid } from "@thenetwork/core/rules/careerGig";
 import { hireEvidenceCurrent } from "@thenetwork/core/rules/careerHireDispatch";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import {
@@ -8,6 +9,7 @@ import {
 } from "../../engine/src/packs/career/schema.ts";
 import { isSeatId, postingIdOf } from "./jobs.ts";
 import { gigPostingIdOf, isGigSeatId } from "../../engine/src/packs/career/seats.ts";
+import { parseWindowSpec } from "../../engine/src/packs/career/gig.ts";
 
 export interface HireSeat {
   id: MemberId;
@@ -70,12 +72,16 @@ function readGigEvidence(records: Records, seat: HireSeat, candidate: MemberId, 
   const phoneUnverified = (rows: readonly Facet[]) => rows.some(fact => readable(fact)
     && fact.tags.some(tag => tag === "career:gig_phone_unverified"));
   const scamFree = (rows: readonly Facet[]) => !rows.some(fact => readable(fact) && fact.tags.includes(SAFETY.scam));
+  const windowOpen = approvedTerms.every(tag => {
+    const window = parseWindowSpec(stripCareerTag(tag, "gigWindow") ?? "");
+    return !window || gigWindowValid(now, window.start, window.end);
+  });
   const privateHome = approvedTerms.includes(T.gigPrivateHome);
   const establishedTrust = posterFacts.some(fact => readable(fact) && fact.tags.some(tag => isCareerTagExact(tag, "gigEstablishedTrust")));
   const workerClear = scamFree(candidateFacts) && !candidateFacts.some(fact => readable(fact) && fact.tags.includes(SAFETY.fakeCandidate));
   return {
     ...(goal ? { search: digest([goal.id, goal.createdAt, ordered(canonicalCandidateTags)]) } : {}),
-    ...(posting && approvedTerms.some(tag => hasCareerTagPrefix(tag, "gigRate")) ? {
+    ...(posting && windowOpen && approvedTerms.some(tag => hasCareerTagPrefix(tag, "gigRate")) ? {
       posting: digest([posting.id, posting.objective, posting.createdAt, ordered(approvedTerms), ordered(openings)]),
     } : {}),
     verified: scamFree(posterFacts) && !phoneUnverified(posterFacts) && workerClear && !phoneUnverified(candidateFacts)
