@@ -89,7 +89,9 @@ const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
 
 function statedCofounderRole(text: string): CofounderRole | undefined {
   const stated = text.replace(/\b(?:not(?! (?:only|just)\b)|never|without|no|isn'?t|don'?t)\b[^,.!?;]*?(?=\b(?:but|rather|instead|and)\b|[,.!?;]|$)/g, "");
-  return ROLE_PATTERNS.find(([, re]) => re.test(stated))?.[0];
+  // "product designer" is a design role: drop the modifier so the
+  // product pattern, tried first, does not claim it.
+  return ROLE_PATTERNS.find(([, re]) => re.test(stated.replace(/\bproduct(?=[\s-]+design(?:er)?\b)/g, "")))?.[0];
 }
 
 export function extractCofounderDetails(body: string): CofounderDetails {
