@@ -31,6 +31,7 @@ import {
   type VenueRejectionReason, type WorkEmailIntroRequest, type WorkIntroState, type WorkVideoMeetingRequest, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
+  corroboratedReliabilityNoShow,
   reliabilityEvidenceMoreRestrictive,
   reliabilityNoticeMessage,
   reliabilityRecoveryInfo,
@@ -8032,13 +8033,14 @@ export class ConsentNetwork implements NetworkUnderTest {
           ? promptAt >= feedbackAnchor && promptAt - feedbackAnchor < settlementDelayDays * DAY
           : meetingFeedbackWindow(promptAt - feedbackAnchor)
       );
+      const reportedMissingIdentified = foundMissing.some(x => x !== p && reportedAbsenceIdentifiesMember(going.length === 2, said(x)?.missing?.includes(p) === true));
       const finding = countAttendance({
         saidAttended: reply?.came === true, saidAbsent: reply?.came === false, hasFeedback: !!reply,
         counterpartVerified: confirms.some(x => x !== p), organizerVerified, pairMeeting: going.length === 2,
-        reportedMissing: foundMissing.some(x => x !== p && reportedAbsenceIdentifiesMember(going.length === 2, said(x)?.missing?.includes(p) === true)), explicitReply: (o.explicit ?? []).includes(p),
+        reportedMissing: reportedMissingIdentified, explicitReply: (o.explicit ?? []).includes(p),
         receivedFeedbackPrompt,
       });
-      return { p, finding };
+      return { p, finding, corroboration: { reportedMissingIdentified, receivedFeedbackPrompt, hasFeedback: !!reply } };
     });
     o.settledAttendance = Object.fromEntries(findings.map(({ p, finding }) => [p, finding.mark]));
     const present = findings.filter(({ finding }) => finding.mark === "Attended").map(({ p }) => p);
@@ -8057,10 +8059,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     // A reported no-show counts only when corroborated (network-consent-17): the member said they did
     // not come, or they were asked how it went and stayed silent (finalize runs 4 days after).
-    for (const { p, finding } of findings) {
+    for (const { p, finding, corroboration } of findings) {
       const x = this.members.get(p);
       if (!x) continue;
-      if (finding.mark === "Attended" && o.provisionalStrikeMembers?.includes(p)) {
+      const confirmedNoShow = corroboratedReliabilityNoShow(finding, corroboration);
+      if (!confirmedNoShow && o.provisionalStrikeMembers?.includes(p)) {
         const currentStrikes = x.strikes ?? 0;
         const charged = (x.noShows ?? 0) > 0 ? repeatNoShowStrikes : firstNoShowStrikes;
         x.strikes = Math.max(0, currentStrikes - charged);
@@ -8070,7 +8073,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         this.ctx.log("provisional_no_show_reversed", { oppId: o.id, memberId: p });
         continue;
       }
-      if (!finding.reliabilityNoShow) continue;
+      if (!confirmedNoShow) continue;
       const hadProvisional = !!o.provisionalStrikeMembers?.includes(p);
       this.projectReliability(x, "confirmed_no_show");
       if (!hadProvisional) {
