@@ -53,7 +53,7 @@ export class MatchRun {
 
   profile(id: EntityId): MatchProfile | undefined { return this.byId.get(id); }
 
-  profilesOf(memberId: MemberId): readonly MatchProfile[] { return this.byMember.get(memberId) ?? []; }
+  profilesOf(memberId: MemberId): readonly MatchProfile[] { return [...(this.byMember.get(memberId) ?? [])]; }
 
   profileIn(memberId: MemberId, lane: MatchLane): MatchProfile | undefined {
     return this.profilesOf(memberId).find(profile => profile.lane === lane && profile.id === memberId)
@@ -72,18 +72,18 @@ export class MatchRun {
 
   edges(lane: MatchLane): readonly MatchEdge[] {
     const done = this.laneEdges.get(lane);
-    if (done) return done;
+    if (done) return [...done];
     const edges = mutualEdges(this.profiles.filter(profile => profile.lane === lane).map(profile => ({ profile, result: this.candidates(profile) })));
     this.laneEdges.set(lane, edges);
-    return edges;
+    return [...edges];
   }
 
   circles(lane: MatchLane): readonly Circle[] {
     const done = this.laneCircles.get(lane);
-    if (done) return done;
+    if (done) return [...done];
     const circles = buildCircles(this.edges(lane), this.byId, laneLimits(lane), profile => profile.capacity);
     this.laneCircles.set(lane, circles);
-    return circles;
+    return [...circles];
   }
 
   tally(): SearchTally {
