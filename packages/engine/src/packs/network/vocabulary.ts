@@ -434,16 +434,21 @@ export const NEIGHBORHOODS: Record<City, string[]> = {
 
 const skillLabel = (tag: string) => skillDefByTag.get(tag)?.label ?? tag;
 
+const FIRST_PERSON_VERBS: Record<string, string> = {
+  plays: "play", teaches: "teach", has: "have", loves: "love", gives: "give", does: "do", cooks: "cook",
+  throws: "throw", shoots: "shoot", sings: "sing", edits: "edit", works: "work", produces: "produce",
+  builds: "build", masters: "master", writes: "write", illustrates: "illustrate", directs: "direct",
+  leads: "lead", publishes: "publish", backs: "back", funds: "fund", repairs: "repair",
+  organizes: "organize", paces: "pace",
+};
+
 export function skillFirstPerson(tag: string): string {
-  const l = skillLabel(tag);
-  const [verb, ...rest] = l.split(" ");
-  const verbs: Record<string, string> = {
-    plays: "play", teaches: "teach", has: "have", loves: "love", gives: "give", does: "do", cooks: "cook",
-    throws: "throw", shoots: "shoot", sings: "sing", edits: "edit", works: "work", produces: "produce",
-    builds: "build", masters: "master", writes: "write", illustrates: "illustrate", directs: "direct",
-    leads: "lead", publishes: "publish", backs: "back", funds: "fund", repairs: "repair",
-    organizes: "organize", paces: "pace",
-  };
-  if (verbs[verb!]) return `I ${verbs[verb!]} ${rest.join(" ")}`.trim();
+  const l = skillLabel(tag).trim();
+  if (!l) return "";
+  const [verb, ...rest] = l.split(/\s+/);
+  const key = verb ? verb.toLowerCase() : "";
+  if (Object.hasOwn(FIRST_PERSON_VERBS, key)) {
+    return `I ${FIRST_PERSON_VERBS[key]} ${rest.join(" ")}`.trim();
+  }
   return `I'm ${/^[aeiouAEIOU]|^ML/.test(l) ? "an" : "a"} ${l}`;
 }
