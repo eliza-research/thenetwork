@@ -78,6 +78,16 @@ const SELF_AVOIDANCE_TAGS = new Set([
   "lifestyle:no_420",
   "lifestyle:no_drugs",
 ]);
+const PET_OWNERSHIP_TAGS = new Set([
+  "pet:has_cats",
+  "pet:has_dogs",
+  "pet:has_other_pets",
+  "pet:service_animal",
+]);
+// Negation directly governing the ownership phrase ("don't have a dog",
+// "not a cat owner", "no longer have cats"). A negation further away
+// ("don't want a dog owner") still expresses avoidance of owners.
+const NEGATED_PET_OWNERSHIP_RE = /\b(?:don't|dont|do not|doesn't|doesnt|didn't|didnt|isn't|isnt|wasn't|wasnt|aren't|arent|never|not|no longer|can't|cant|cannot|can not|without)(?:\s+(?:have|has))?(?:\s+(?:a|an))?$/i;
 
 function hasActiveNegation(beforeSlice: string, dealbreakerClause: boolean): boolean {
   if (dealbreakerClause && !POSITIVE_RESTART_RE.test(beforeSlice)) return true;
@@ -193,6 +203,13 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       if (!nodeMeta) continue;
 
       if (SELF_AVOIDANCE_CANCEL_RE.test(localNegationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+        i = best.end;
+        continue;
+      }
+
+      // "I don't have a dog" states the member's own non-ownership; it must
+      // not become a hard avoids tag that rejects dog owners.
+      if (PET_OWNERSHIP_TAGS.has(nodeMeta.id) && NEGATED_PET_OWNERSHIP_RE.test(negationWindow)) {
         i = best.end;
         continue;
       }
