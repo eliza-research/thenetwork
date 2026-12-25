@@ -45,14 +45,15 @@ function letters(hex: string): string {
 }
 
 function decodeChange(value: unknown): ProfileFactChange | undefined {
-  if (!value || typeof value !== "object" || !("kind" in value)) return;
-  if (value.kind === "remove") return { kind: "remove" };
-  if (value.kind === "correct" && "value" in value && typeof value.value === "string") {
-    const text = value.value.trim();
+  if (!value || typeof value !== "object" || !Object.hasOwn(value, "kind")) return;
+  const record = value as Record<string, unknown>;
+  if (record.kind === "remove") return { kind: "remove" };
+  if (record.kind === "correct" && Object.hasOwn(record, "value") && typeof record.value === "string") {
+    const text = record.value.trim();
     if (text.length > 0 && text.length <= MEMBER_FACT_VALUE_LIMIT && !UNSAFE_TEXT.test(text)) return { kind: "correct", value: text };
   }
-  if (value.kind === "scope" && "scope" in value && (value.scope === "agent_private" || value.scope === "matchable" || value.scope === "shareable")) {
-    return { kind: "scope", scope: value.scope };
+  if (record.kind === "scope" && Object.hasOwn(record, "scope") && (record.scope === "agent_private" || record.scope === "matchable" || record.scope === "shareable")) {
+    return { kind: "scope", scope: record.scope };
   }
 }
 
@@ -89,10 +90,24 @@ export class ProfileFactEdits {
           on b.app_id=s.app_id and b.id=s.batch_id where b.app_id=f.app_id and b.member_id=f.member_id and s.fact_id=f.id and s.status='accepted')))`;
   }
 
+  private safeNow(): number | undefined {
+    const raw = this.now();
+    if (!Number.isFinite(raw)) return undefined;
+    const truncated = Math.trunc(raw);
+    if (!Number.isSafeInteger(truncated) || Number.isNaN(new Date(truncated).getTime())) return undefined;
+    return truncated;
+  }
+
+  private factValidAt(row: FacetRow, at: number): boolean {
+    return (row.valid_from === null || row.valid_from.getTime() <= at)
+      && (row.valid_to === null || row.valid_to.getTime() > at);
+  }
+
   async list(tx: SQL, owner: ProfileFactOwner, offset = 0): Promise<{ facts: ProfileFactView[]; hasMore: boolean }> {
-    if (!Number.isSafeInteger(offset) || offset < 0 || !profileFactEditMayRead(true, !!owner.memberId, true)) return { facts: [], hasMore: false };
+    const now = this.safeNow();
+    if (now === undefined || !Number.isSafeInteger(offset) || offset < 0 || !profileFactEditMayRead(true, !!owner.memberId, true)) return { facts: [], hasMore: false };
     const rows = await tx<FacetRow[]>`select f.id,f.kind,f.value,f.tags,f.privacy_scope,f.provenance,f.source,f.confidence,f.revision,
-      f.valid_from,f.valid_to,f.observed_at from network.facets f where ${this.eligible(tx, owner, this.now())}
+      f.valid_from,f.valid_to,f.observed_at from network.facets f where ${this.eligible(tx, owner, now)}
       order by f.kind,f.id limit ${MEMBER_FACT_PAGE_SIZE + 1} offset ${offset}`;
     return { facts: rows.slice(0, MEMBER_FACT_PAGE_SIZE).map(row => this.view(owner, row)), hasMore: rows.length > MEMBER_FACT_PAGE_SIZE };
   }
@@ -149,16 +164,18 @@ export class ProfileFactEdits {
   async stage(tx: SQL, owner: ProfileFactOwner, input: { reference: string; change: ProfileFactChange }): Promise<{
     code: string; expiresAt: number; fact: ProfileFactView; change: ProfileFactChange;
   } | undefined> {
-    if (!REFERENCE.test(input.reference) || !owner.memberId) return;
+    if (typeof input?.reference !== "string" || !REFERENCE.test(input.reference) || !owner.memberId) return;
     const change = decodeChange(input.change);
     if (!change) return;
-    const now = this.now();
+    const now = this.safeNow();
+    if (now === undefined) return;
+    const expiresAt = now + profileFactEditTtlMs;
+    if (!Number.isSafeInteger(expiresAt) || Number.isNaN(new Date(expiresAt).getTime())) return;
     const found = await this.resolve(tx, owner, input.reference, now);
     if (!found || !profileFactEditMayStage({ direct: true, ownerCurrent: true, exactFact: true,
       operationAllowed: this.operationAllowed(found, change), validInput: true })) return;
     const code = `pfc_${letters(randomBytes(16).toString("hex"))}`;
     const hash = this.challengeHash(owner, code);
-    const expiresAt = now + profileFactEditTtlMs;
     const { nonce, ciphertext, auth_tag } = this.seal(change, this.context(owner, input.reference, hash, expiresAt));
     await tx`insert into platform.profile_fact_edit_drafts (app_id,member_id,fact_reference,challenge_hash,staged_at,expires_at,nonce,ciphertext,auth_tag)
       values (${owner.app},${owner.memberId},${input.reference},${hash},${new Date(now)},${new Date(expiresAt)},${nonce},${ciphertext},${auth_tag})
@@ -177,11 +194,11 @@ export class ProfileFactEdits {
   }
 
   async stageIsCurrent(tx: SQL, owner: ProfileFactOwner, code: string): Promise<boolean> {
-    if (!CODE.test(code) || !owner.memberId) return false;
+    if (typeof code !== "string" || !CODE.test(code) || !owner.memberId) return false;
     const hash = this.challengeHash(owner, code);
     const [draft] = await this.draft(tx, owner, hash, false);
-    const now = this.now();
-    if (!draft || !this.isLive(draft, now)) return false;
+    const now = this.safeNow();
+    if (now === undefined || !draft || !this.isLive(draft, now)) return false;
     const change = this.open(owner, hash, draft);
     const fact = await this.resolve(tx, owner, draft.fact_reference, now);
     return !!change && !!fact && this.operationAllowed(fact, change);
@@ -193,20 +210,23 @@ export class ProfileFactEdits {
   }
 
   async cancel(tx: SQL, owner: ProfileFactOwner, code: string): Promise<boolean> {
-    if (!CODE.test(code) || !owner.memberId) return false;
+    if (typeof code !== "string" || !CODE.test(code) || !owner.memberId) return false;
     const hash = this.challengeHash(owner, code);
     const [draft] = await this.draft(tx, owner, hash, true);
     if (!draft) return false;
+    const now = this.safeNow();
     await this.clear(tx, owner, hash);
-    return profileFactEditMayCancel(true, true, this.isLive(draft, this.now()));
+    return now !== undefined && profileFactEditMayCancel(true, true, this.isLive(draft, now));
   }
 
   private async lockFact(tx: SQL, owner: ProfileFactOwner, fact: FacetRow): Promise<FacetRow | undefined> {
+    const now = this.safeNow();
+    if (now === undefined) return undefined;
     await tx`select b.id from platform.profile_suggestion_batches b where b.app_id=${owner.app} and b.member_id=${owner.memberId}
       and exists (select 1 from platform.profile_suggestions s where s.app_id=b.app_id and s.batch_id=b.id and s.fact_id=${fact.id})
       order by b.id for update`;
     const [locked] = await tx<FacetRow[]>`select f.id,f.kind,f.value,f.tags,f.privacy_scope,f.provenance,f.source,f.confidence,f.revision,
-      f.valid_from,f.valid_to,f.observed_at from network.facets f where ${this.eligible(tx, owner, this.now())} and f.id=${fact.id} for update of f`;
+      f.valid_from,f.valid_to,f.observed_at from network.facets f where ${this.eligible(tx, owner, now)} and f.id=${fact.id} for update of f`;
     return locked;
   }
 
@@ -220,19 +240,20 @@ export class ProfileFactEdits {
   }
 
   async confirm(tx: SQL, owner: ProfileFactOwner, code: string): Promise<AppliedProfileFactEdit | undefined> {
-    if (!CODE.test(code) || !owner.memberId) return;
+    if (typeof code !== "string" || !CODE.test(code) || !owner.memberId) return;
     const hash = this.challengeHash(owner, code);
     const [draft] = await this.draft(tx, owner, hash, true);
     if (!draft) return;
-    const now = this.now();
-    const change = this.isLive(draft, now) && this.open(owner, hash, draft);
-    const resolved = change && await this.resolve(tx, owner, draft.fact_reference, now);
-    const fact = resolved && await this.lockFact(tx, owner, resolved);
-    const confirmedAt = this.now();
+    const now = this.safeNow();
+    const change = now !== undefined && this.isLive(draft, now) ? this.open(owner, hash, draft) : undefined;
+    const resolved = change && now !== undefined ? await this.resolve(tx, owner, draft.fact_reference, now) : undefined;
+    const fact = resolved ? await this.lockFact(tx, owner, resolved) : undefined;
+    const confirmedAt = this.safeNow();
     await this.clear(tx, owner, hash);
-    if (!change || !fact || !this.isLive(draft, confirmedAt) || !profileFactEditMayApply({ direct: true, ownerCurrent: true,
-      exactDraft: true, exactFact: true, unchanged: this.reference(owner, fact) === draft.fact_reference,
-      operationAllowed: this.operationAllowed(fact, change), stagedAt: draft.staged_at.getTime(), now: confirmedAt })) return;
+    if (!change || !fact || confirmedAt === undefined || !this.factValidAt(fact, confirmedAt)
+      || !this.isLive(draft, confirmedAt) || !profileFactEditMayApply({ direct: true, ownerCurrent: true,
+        exactDraft: true, exactFact: true, unchanged: this.reference(owner, fact) === draft.fact_reference,
+        operationAllowed: this.operationAllowed(fact, change), stagedAt: draft.staged_at.getTime(), now: confirmedAt })) return;
 
     const operation = OPERATIONS[change.kind];
     const clearDerived = profileFactEditClearsDerived(operation);
@@ -256,6 +277,8 @@ export class ProfileFactEdits {
   }
 
   async purgeExpired(tx: SQL, app: AppId): Promise<void> {
-    await tx`delete from platform.profile_fact_edit_drafts where app_id=${app} and expires_at<=${new Date(this.now())}`;
+    const now = this.safeNow();
+    if (now === undefined) return;
+    await tx`delete from platform.profile_fact_edit_drafts where app_id=${app} and expires_at<=${new Date(now)}`;
   }
 }
