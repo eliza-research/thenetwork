@@ -24,6 +24,9 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     ["dots", "."],
     ["double spaces", "  "],
     ["non-breaking spaces", "\u00a0"],
+    ["underscores", "_"],
+    ["slashes", "/"],
+    ["colons", ":"],
   ])("masks card numbers and IBANs grouped with %s", (_label, separator) => {
     const card = ["4111", "1111", "1111", "1111"].join(separator);
     const iban = ["DE89", "3704", "0044", "0532", "0130", "00"].join(separator);
@@ -39,6 +42,13 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ssn 123 \r\n 45 \r\n 6789")).toBe("ssn [REDACTED_SSN]");
     expect(maskPii("card 4111\n1111\n1111\n1111")).toBe("card [number]");
     expect(maskPii("IBAN DE89\n3704\n0044\n0532\n0130\n00")).toBe("IBAN [number]");
+  });
+
+  it("masks SSNs grouped with underscores, slashes, or colons", () => {
+    expect(maskPii("ssn 123_45_6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123/45/6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123:45:6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("meet 12:30:45")).toBe("meet 12:30:45");
   });
 
   it("preserves year and ISO date lists with repeated spaces", () => {
