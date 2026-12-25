@@ -216,7 +216,7 @@ import type { Ban } from "@thenetwork/platform/store";
 import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "@thenetwork/blooio/webhook";
 import { normalizeAddress } from "@thenetwork/blooio/phone";
 import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "@thenetwork/blooio/queue";
-import { resolveTimeZone } from "@thenetwork/blooio/quiet-hours";
+import { DEFAULT_QUIET, isQuietAt, resolveTimeZone } from "@thenetwork/blooio/quiet-hours";
 import { hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "@thenetwork/notify";
 import { PgNotifyStore } from "@thenetwork/notify/postgres";
 import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "@thenetwork/core/rules/connectorTools";
@@ -2050,10 +2050,13 @@ export class NetworkService implements RuntimeHost {
         where m.app_id = ${appId} and m.id = ${memberId}
         limit 1`;
       if (!member) return undefined;
+      const nowDate = new Date(now);
       const [facets, intents, photoCountRows] = await Promise.all([
         tx<{ id: string; tags: string[]; value: string; privacy_scope: string }[]>`
           select id, tags, value, privacy_scope from network.facets
-          where app_id = ${appId} and member_id = ${memberId} and status = 'confirmed'`,
+          where app_id = ${appId} and member_id = ${memberId} and status = 'confirmed'
+            and (valid_from is null or valid_from <= ${nowDate})
+            and (valid_to is null or valid_to > ${nowDate})`,
         tx<{ id: string }[]>`
           select id from network.intents
           where app_id = ${appId} and member_id = ${memberId} and status = 'active'
@@ -2078,6 +2081,7 @@ export class NetworkService implements RuntimeHost {
       || member.report_held === true
       || member.age_conflict === true
       || birthFieldsOf(member, now).ageConflict === true
+      || (member.person_id != null && await this.accounts.hasActiveSafetyHoldOrQuarantine(member.person_id).catch(() => true))
     ) {
       return { remedy: null, photoDiagnostic: null, text: null };
     }
@@ -2133,6 +2137,7 @@ export class NetworkService implements RuntimeHost {
       const [rows, gatheringRows] = await Promise.all([
         tx<(AgeRow & {
           id: string;
+          person_id: string | null;
           joined_at: Date | null;
           age: number | null;
           unanswered_proactive: number;
@@ -2145,7 +2150,7 @@ export class NetworkService implements RuntimeHost {
           report_held: boolean | null;
           age_conflict: boolean | null;
         })[]>`
-          select m.id, m.joined_at, coalesce(a.age, m.age) as age, a.age as matching_age,
+          select m.id, m.person_id::text as person_id, m.joined_at, coalesce(a.age, m.age) as age, a.age as matching_age,
             m.unanswered_proactive, m.participation_state, m.participation_window, m.prefs,
             a.minor_signal_at, a.banned, a.staff_held, a.report_held,
             (greatest(a.birth_lower, a.floor_birth_lower) is not null
@@ -2158,12 +2163,16 @@ export class NetworkService implements RuntimeHost {
             and m.home_city = ${city}
             and m.account_status = 'active'
             and not m.opted_out
-            and not (m.participation_state = 'paused' and m.participation_window is null)
+            and not (m.participation_state in ('paused', 'receiving') and m.participation_window is null)
             and not coalesce((m.prefs->>'onlyWhenAsked')::boolean, false)
             and a.minor_signal_at is null
             and not coalesce(a.banned, false)
             and not coalesce(a.staff_held, false)
             and not coalesce(a.report_held, false)
+            and not exists (
+              select 1 from platform.person_safety_quarantine q
+              where q.person_id = m.person_id::text and q.active = true
+            )
           order by m.joined_at asc nulls last, m.id asc`,
         tx<{ member_id: string }[]>`
           select distinct r.member_id
@@ -2179,16 +2188,19 @@ export class NetworkService implements RuntimeHost {
       };
     });
     if (activeMembers.length === 0) return 0;
-    const activeOppMembers = new Set<string>();
-    for (const opp of rt.net.opps.values()) {
-      if (opp.stage === "probing" || opp.stage === "scheduled" || opp.stage === "review") {
-        for (const p of opp.participants) activeOppMembers.add(p);
+    const { activeOppMembers, awaitingMembers } = await rt.readState(net => {
+      const oppMembers = new Set<string>();
+      for (const opp of net.opps.values()) {
+        if (opp.stage === "probing" || opp.stage === "scheduled" || opp.stage === "review") {
+          for (const p of opp.participants) oppMembers.add(p);
+        }
       }
-    }
-    const busyAwaitingKinds = new Set(["probe", "booked", "confirmation", "checkin", "gathering", "feedback"]);
-    const awaitingMembers = new Set<string>(
-      rt.net.memberList().filter(m => m.awaiting !== undefined && busyAwaitingKinds.has(m.awaiting.kind)).map(m => m.id),
-    );
+      const busyAwaitingKinds = new Set(["probe", "booked", "confirmation", "checkin", "gathering", "feedback"]);
+      const awaiting = new Set<string>(
+        net.memberList().filter(m => m.awaiting !== undefined && busyAwaitingKinds.has(m.awaiting.kind)).map(m => m.id),
+      );
+      return { activeOppMembers: oppMembers, awaitingMembers: awaiting };
+    });
     const adultCount = activeMembers.filter(m => {
       const a = effectiveAgeOf(m, now) ?? m.age ?? 0;
       return canBeMatched(a) && !isMinor(a) && m.age_conflict !== true && birthFieldsOf(m, now).ageConflict !== true;
@@ -2198,13 +2210,19 @@ export class NetworkService implements RuntimeHost {
     let delivered = 0;
     for (const member of activeMembers) {
       const memberId = member.id as MemberId;
-      if (effectiveParticipation(member, now).state === "paused") continue;
+      const effectiveState = effectiveParticipation(member, now).state;
+      if (effectiveState === "paused" || effectiveState === "receiving") continue;
       if (member.prefs?.onlyWhenAsked === true) continue;
       if (activeOppMembers.has(memberId) || activeGatheringMembers.has(memberId) || awaitingMembers.has(memberId)) continue;
       if ((member.unanswered_proactive ?? 0) >= 2) continue;
       if (member.age_conflict === true || birthFieldsOf(member, now).ageConflict === true) continue;
       const age = effectiveAgeOf(member, now) ?? member.age ?? 0;
       if (!canBeMatched(age) || isMinor(age)) continue;
+      const rawPrefs = member.prefs as Record<string, unknown> | null;
+      const memberTz = resolveTimeZone(typeof rawPrefs?.timezone === "string" ? rawPrefs.timezone : undefined, city);
+      const savedQuiet = parseSavedQuietHours(rawPrefs?.quietHours);
+      const quietWindow = savedQuiet ? { startHour: savedQuiet[0], endHour: savedQuiet[1] } : DEFAULT_QUIET;
+      if (!memberTz || isQuietAt(now, memberTz, quietWindow)) continue;
       const joinedAtMs = member.joined_at instanceof Date ? member.joined_at.getTime() : member.joined_at ? Date.parse(String(member.joined_at)) : NaN;
       if (!Number.isFinite(joinedAtMs)) continue;
       if (Math.floor((now - joinedAtMs) / HOUR) < minWaitHours) continue;
@@ -2215,12 +2233,17 @@ export class NetworkService implements RuntimeHost {
       const sendId = `readiness_coach:${appId}:${memberId}:${evaluation.remedy.remedyKind}:${weekBucket}`;
       const alreadySent = await rt.scoped(tx => tx<{ id: string }[]>`
         select id from network.messages where app_id = ${appId} and id = ${sendId} limit 1
-      `).then(rows => rows.length > 0).catch(() => false);
+      `).then(rows => rows.length > 0).catch(() => true);
       if (alreadySent) continue;
+      let sent = false;
       await rt.unitOfWork(() => {
         rt.system(memberId, sendId, evaluation.text!, "proactive", "readiness_coaching");
-      }).catch(() => {});
-      delivered++;
+      }).then(() => {
+        sent = true;
+      }).catch(e => {
+        this.log(`[readiness-coaching] send failed (${rt.id} ${memberId}): ${(e as Error).message}`);
+      });
+      if (sent) delivered++;
     }
     return delivered;
   }
