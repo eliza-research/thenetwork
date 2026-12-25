@@ -1670,7 +1670,7 @@ const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "pleas
 
 /** A whole reply that is only a yes or a no ("Yes", "Not really", "Yes please"): an answer to a yes-or-no question, not an acknowledgement. */
 export function bareYesNoAnswer(body: string): "yes" | "no" | undefined {
-  const t = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
+  const t = body.normalize("NFKC").trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
   if (t === "of course" || t === "count me in" || t === "i would" || t === "sure thing") return "yes";
   if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
   const words = t.replace(/,/g, " ").split(/\s+/).filter(Boolean);
