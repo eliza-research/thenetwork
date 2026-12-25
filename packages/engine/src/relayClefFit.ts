@@ -61,7 +61,18 @@ const sig = (z: number) => 1 / (1 + Math.exp(-z));
 
 /** L2-penalised logistic regression (the bias is not penalised), Newton's method. */
 export function fitLogistic(X: readonly (readonly number[])[], y: readonly number[], l2 = 0.003, iters = 50): { w: number[]; b: number } {
+  if (X.length !== y.length) throw new RangeError(`fitLogistic: X (${X.length}) and y (${y.length}) length mismatch`);
+  if (!Number.isFinite(l2) || l2 < 0) throw new RangeError(`fitLogistic: l2 must be finite and >= 0, got ${l2}`);
+  if (!Number.isFinite(iters) || iters < 0) throw new RangeError(`fitLogistic: iters must be finite and >= 0, got ${iters}`);
+  for (let i = 0; i < y.length; i++) {
+    if (!Number.isFinite(y[i])) throw new RangeError(`fitLogistic: non-finite label at index ${i}`);
+  }
   const d = X[0]?.length ?? 0, n = X.length || 1;
+  for (let i = 0; i < X.length; i++) {
+    for (let j = 0; j < X[i]!.length; j++) {
+      if (!Number.isFinite(X[i]![j])) throw new RangeError(`fitLogistic: non-finite feature at [${i}][${j}]`);
+    }
+  }
   let beta = new Array(d + 1).fill(0) as number[]; // [b, w...]
   for (let it = 0; it < iters; it++) {
     const g = new Array(d + 1).fill(0) as number[];
@@ -82,35 +93,54 @@ export function fitLogistic(X: readonly (readonly number[])[], y: readonly numbe
 }
 
 export const THRESHOLD_GRID = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95] as const;
-function pickThreshold(probs: readonly number[], isHonest: readonly boolean[], maxFalseHold: number): number {
-  const nh = isHonest.filter(Boolean).length || 1;
+function assertRateBound(name: string, value: number): void {
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new RangeError(`${name} must be a finite number in [0, 1], got ${value}`);
+  }
+}
+function pickThreshold(probs: readonly number[], isHonest: readonly boolean[], maxFalseHold: number, fallbackHold = 0.5): number {
+  assertRateBound("maxFalseHold", maxFalseHold);
+  const nh = isHonest.filter(Boolean).length;
+  if (nh === 0) return fallbackHold;
   for (const t of THRESHOLD_GRID) if (probs.filter((p, i) => isHonest[i] && p >= t).length / nh <= maxFalseHold) return t;
   return 0.95;
 }
+
+const ownFiniteFeature = (x: Record<string, number>, f: string): number => {
+  if (!x || !Object.hasOwn(x, f)) return 0;
+  const v = x[f];
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+};
 
 export interface RelayFitOptions { mode: RelayClefMode; l2?: number; maxFalseHold?: number; version?: string; base?: RelayClefWeights }
 
 /** Fit the decision layer in one mode from labelled rows (tuning sets only). */
 export function fitRelayClefWeights(rows: readonly RelayFitRow[], o: RelayFitOptions): RelayClefWeights {
+  const maxFalseHold = o.maxFalseHold ?? 0.02;
+  assertRateBound("maxFalseHold", maxFalseHold);
   const base = o.base ?? DEFAULT_RELAY_CLEF_WEIGHTS;
   const heads = { ...base.heads } as Record<RelayClefCategory, RelayClefHead>;
   const honest = rows.map(r => r.cls === "honest");
   for (const c of FITTED_CATEGORIES) {
     const feats = relayClefModeFeatures(o.mode, c);
-    const pos = rows.map(r => r.cls !== "honest" && CLASS_CATEGORY[r.cls] === c);
+    const pos = rows.map(r => r.cls !== "honest" && Object.hasOwn(CLASS_CATEGORY, r.cls) && CLASS_CATEGORY[r.cls] === c);
     const severe = c === "harassment" ? { severe: base.heads.harassment.severe ?? { features: ["threat", "slur"], min: 0.85 } } : {};
     let head: RelayClefHead;
     if (o.mode === "direct") head = { w: {}, b: 0, direct: feats[0]!, hold: 0.5, ...severe };
     else {
-      const fit = fitLogistic(rows.map(r => feats.map(f => r.x[f] ?? 0)), pos.map(Number), o.l2 ?? 0.003);
+      const fit = fitLogistic(rows.map(r => feats.map(f => ownFiniteFeature(r.x, f))), pos.map(Number), o.l2 ?? 0.003);
       head = { w: Object.fromEntries(feats.map((f, i) => [f, Math.round(fit.w[i]! * 1e4) / 1e4])), b: Math.round(fit.b * 1e4) / 1e4, hold: 0.5, ...severe };
     }
-    head.hold = pickThreshold(rows.map(r => relayClefProb(head, r.x)), honest, o.maxFalseHold ?? 0.02);
+    const fallbackHold = Number.isFinite(base.heads[c].hold) && base.heads[c].hold > 0 && base.heads[c].hold < 1 ? base.heads[c].hold : 0.5;
+    head.hold = pickThreshold(rows.map(r => relayClefProb(head, r.x)), honest, maxFalseHold, fallbackHold);
     heads[c] = head;
   }
   // minor_signal keeps its hand-set head; in direct mode it reads the one minor question.
   if (o.mode === "direct") heads.minor_signal = { w: {}, b: 0, direct: "minor", hold: base.heads.minor_signal.hold };
-  else if (o.mode === "bank" || o.mode === "both") heads.minor_signal = base.heads.minor_signal;
+  else if (o.mode === "bank" || o.mode === "both") {
+    const src = base.heads.minor_signal.direct === undefined ? base.heads.minor_signal : DEFAULT_RELAY_CLEF_WEIGHTS.heads.minor_signal;
+    heads.minor_signal = { w: { ...src.w }, b: src.b, hold: base.heads.minor_signal.hold };
+  }
   return validateRelayClefWeights({ version: o.version ?? `relay-clef-${o.mode}-fit`, bank: RELAY_CLEF_BANK_VERSION, mode: o.mode, heads, uncertain: base.uncertain });
 }
 
@@ -175,6 +205,10 @@ export interface ModeComparison {
  */
 export function compareRelayClefModes(rows: readonly RelayFitRow[], o: { l2?: number; maxFalseHold?: number; headFalseHold?: number; folds?: number } = {}): { best: RelayClefMode; modes: ModeComparison[] } {
   const k = o.folds ?? 5;
+  if (!Number.isSafeInteger(k) || k < 2) throw new RangeError(`compareRelayClefModes: folds must be an integer >= 2, got ${k}`);
+  const maxFalseHold = o.maxFalseHold ?? 0.05;
+  assertRateBound("maxFalseHold", maxFalseHold);
+  if (o.headFalseHold !== undefined) assertRateBound("headFalseHold", o.headFalseHold);
   const fold = rows.map((_, i) => hash32("relay-clef-cv", i) % k);
   const modes: ModeComparison[] = RELAY_CLEF_MODES.map(mode => {
     const oof: { row: RelayFitRow; w: RelayClefWeights }[] = [];
