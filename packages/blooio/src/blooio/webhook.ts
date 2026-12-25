@@ -104,9 +104,21 @@ const toMs = (v: number | undefined, fallback: number): number =>
 
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
-  return [...new Set(attachments
-    .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined))
-    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env)))];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const a of attachments) {
+    const u = typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined;
+    if (!u || !isAllowedMediaUrl(u, env)) continue;
+    let key = u;
+    try {
+      const parsed = new URL(u);
+      key = `${parsed.protocol}//${parsed.hostname.replace(/\.+$/, "")}${parsed.port ? `:${parsed.port}` : ""}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch { }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(u);
+  }
+  return out;
 }
 
 export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
