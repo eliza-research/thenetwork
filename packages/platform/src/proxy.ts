@@ -24,7 +24,7 @@ export const PROXY_MAX_SKEW_S = 60;
 
 /** Trusted header namespaces, including the retired proxy contract. Strip client copies before signing. */
 export const isProxyHeader = (name: string) => {
-  const key = name.toLowerCase();
+  const key = name.trim().toLowerCase().replace(/[_.]/g, "-");
   return key.startsWith("x-network-proxy-") || key.startsWith("x-ntwrk-proxy-");
 };
 
