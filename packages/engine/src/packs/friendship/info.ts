@@ -83,10 +83,17 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
     const homeP = pres.find(p => p.type === "home");
     const home = hoodForCity(city, homeP?.areas[0]);
     const often = pres.flatMap(p => (p === homeP ? p.areas.slice(1) : p.areas)).map(a => hoodForCity(city, a)).filter((x): x is Neighborhood => !!x);
-    const val = (k: keyof typeof FT) =>
-      ts.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
-    const matchVal = (k: keyof typeof FT) =>
-      matchableTs.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
+    // A later facet restates the member's current answer, so the last tag of a
+    // kind is the one that counts (as in the visible-profile reader).
+    const lastVal = (tags: readonly string[], k: keyof typeof FT) => {
+      for (let i = tags.length - 1; i >= 0; i--) {
+        const t = tags[i]!;
+        if (t.startsWith(FT[k])) return t.slice(FT[k].length);
+      }
+      return undefined;
+    };
+    const val = (k: keyof typeof FT) => lastVal(ts, k);
+    const matchVal = (k: keyof typeof FT) => lastVal(matchableTs, k);
     const tol = Number(val("maxTravel"));
     m.set(id, {
       city, home, often, tolerance: Number.isFinite(tol) && tol > 0 ? tol : DEFAULT_TOLERANCE,
