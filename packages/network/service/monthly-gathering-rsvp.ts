@@ -193,5 +193,8 @@ export function rankGatheringInvitees(candidates: readonly GatheringPriorityEvid
     candidate.isolated, candidate.pendingSecondEncounter) }))
     .filter(candidate => candidate.score >= 0)
     .sort((a, b) => b.score - a.score || (a.memberId < b.memberId ? -1 : a.memberId === b.memberId ? 0 : 1))
+    // One member, one rank: duplicate evidence rows keep only their best score,
+    // so the invitee list cannot invite the same member twice.
+    .filter((candidate, index, ranked) => ranked.findIndex(other => other.memberId === candidate.memberId) === index)
     .map(candidate => candidate.memberId);
 }
