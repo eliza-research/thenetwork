@@ -31,7 +31,7 @@ export { calendarAvailability };
 import { DEFAULT_ATTENTION, type AttentionConfig } from "./config.ts";
 import { tokenize } from "./embed.ts";
 import { privateVocabulary } from "./explain.ts";
-import { candidateAgeReason } from "./filters.ts";
+import { candidateAgeReason, isMinor as isWorldMinor } from "./filters.ts";
 import { validityIncludes } from "./interval.ts";
 import { checkMemberFacing } from "./judgeCommon.ts";
 import type {
@@ -893,8 +893,13 @@ const ATTRIBUTE_KINDS = new Set(["interest", "skill", "goal"]);
  */
 export function warmMention(w: World, via: MemberId | undefined, recipient: MemberId, others: readonly MemberId[], consented: (id: MemberId) => boolean, category: Category, cfg: AttentionConfig = DEFAULT_ATTENTION): string | null {
   if (!via || others.length !== 1 || w.pack.attention.noWarmMentionLanes.includes(category)) return null;
-  const mv = w.get(via);
-  if (!mv || isMinor(mv.m.age) || mv.m.state === "paused" || w.holds.has(via)) return null;
+  const mv = w.get(via), mr = w.get(recipient), mo = w.get(others[0]!);
+  if (
+    !mv || !mr || !mo
+    || isWorldMinor(w, via) || isWorldMinor(w, recipient) || isWorldMinor(w, others[0]!)
+    || mv.m.ageCheckFailed === true || mr.m.ageCheckFailed === true || mo.m.ageCheckFailed === true
+    || mv.m.state === "paused" || w.holds.has(via)
+  ) return null;
   if (!consented(via) || !consented(others[0]!)) return null;
   const friendship = w.positive.get(via);
   if (!friendship?.has(recipient) || !friendship.has(others[0]!)) return null;
@@ -962,8 +967,8 @@ function shareableAttribute(w: World, other: MemberId, recipient: MemberId): str
 
 export function buildProbe(w: World, spec: ProbeSpec, recipient: MemberId, others: MemberId[], now: number): Probe | null {
   const ids = [recipient, ...others];
-  if (ids.some(id => !w.get(id))) return null;
-  const teenRoster = ids.some(id => isMinor(w.get(id)!.m.age));
+  if (ids.some(id => !w.get(id) || w.get(id)!.m.ageCheckFailed === true)) return null;
+  const teenRoster = ids.some(id => isWorldMinor(w, id));
   const meetingEnd = Math.max(now, spec.window?.end ?? now, ...(spec.options ?? []).map(o => o.end));
   if (teenRoster && (spec.mutual !== undefined || candidateAgeReason(w, {
     participants: ids, alternates: [], category: spec.category, window: { start: now, end: meetingEnd },
