@@ -524,9 +524,22 @@ export function getTagNode(tagId: string): TagNode | undefined {
 }
 
 export function listTagsByFacet(facet: TagFacetSlug): readonly TagNode[] {
-  return TAGS_BY_FACET.get(facet) ?? [];
+  const list = TAGS_BY_FACET.get(facet);
+  return list ? [...list] : [];
 }
 
+const VALID_FILTER_MODES: ReadonlySet<string> = new Set<TagFilterMode>(["hard", "soft", "info"]);
+const VALID_PROVENANCES: ReadonlySet<string> = new Set<TagProvenance>([
+  "explicit_user",
+  "connected_source",
+  "inferred_chat",
+  "vouched",
+]);
+const VALID_PRIVACY_SCOPES: ReadonlySet<string> = new Set<TagPrivacyScope>([
+  "matchable",
+  "shareable",
+  "agent_private",
+]);
 const HOUSING_RELIGION_DIET_BLOCKED = new Set(["lifestyle:kosher", "lifestyle:halal"]);
 const ADULT_SUBSTANCE_ALLOWED_LANES: ReadonlySet<TagLaneContext> = new Set(["Love", "Housing"]);
 
@@ -540,6 +553,8 @@ export function isTagAllowedInContext(
 ): boolean {
   const node = TAG_BY_ID.get(tagId);
   if (!node) return false;
+  if (!Object.hasOwn(TAG_LANE_TO_SPEC, lane)) return false;
+  if (!VALID_FILTER_MODES.has(filterMode) || !VALID_PROVENANCES.has(provenance)) return false;
   const specAllowed = tagFacetAllowedInLane(
     TAG_FACET_TO_SPEC[node.facet],
     TAG_LANE_TO_SPEC[lane],
@@ -564,5 +579,5 @@ export function privacyScopeForTag(tagId: string, requested?: TagPrivacyScope): 
   const node = TAG_BY_ID.get(tagId);
   const isSensitive = node ? node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]) : true;
   if (tagScopeFor(isSensitive) === "AgentPrivateTag") return "agent_private";
-  return requested ?? "matchable";
+  return requested !== undefined && VALID_PRIVACY_SCOPES.has(requested) ? requested : "matchable";
 }
