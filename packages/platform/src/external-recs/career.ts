@@ -2029,9 +2029,11 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
     const keywords = buildKeywords(query);
     // GitHub /search/users does not support an `is:hireable` qualifier; search by keywords + location
     // and hydrate each user via GET /users/{login} to enforce `hireable !== false` and read bio/location.
+    // User search returns organizations by default; `type:user` restricts it to personal accounts.
     const qParts = [
       keywords || "engineer",
       `location:"${citySpec?.shortName ?? query.city}"`,
+      "type:user",
     ].filter(Boolean);
     const trimmedBase = base.replace(/\/+$/, "");
     const searchUrl = new URL(trimmedBase.endsWith("/search/users") ? trimmedBase : `${trimmedBase}/search/users`);
@@ -2087,6 +2089,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
     for (const rawRow of parsed.items ?? parsed.users ?? []) {
       const login = String(rawRow.login ?? "").trim();
       if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(login)) continue;
+      if (typeof rawRow.type === "string" && rawRow.type !== "User") continue;
       let row = rawRow;
       // Real GitHub /search/users returns summary records without `hireable`, `bio`, `name`, `company`, or `location`.
       // Hydrate via GET /users/{login} so the opt-in `hireable === false` guard actually executes.
@@ -2114,6 +2117,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
           // Keep summary row if profile hydration fails.
         }
       }
+      if (typeof row.type === "string" && row.type !== "User") continue;
       if (row.hireable === false) continue;
       const displayName = stripInlineContacts(cleanExternalSnippet(row.name ?? login, 80));
       const bio = stripInlineContacts(cleanExternalSnippet(row.bio ?? row.summary ?? "", 220));
