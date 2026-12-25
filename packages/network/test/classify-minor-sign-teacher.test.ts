@@ -13,5 +13,8 @@ describe("minor signs beside a teacher or coach mention", () => {
     expect(minorSignOf("i'm a teacher and i have homework to grade tonight")).toBe(false);
     expect(minorSignOf("as a coach, i have homework for my team")).toBe(false);
     expect(minorSignOf("my students have homework tonight")).toBe(false);
+    expect(minorSignOf("i am a high school teacher and i have homework to grade")).toBe(false);
+    expect(minorSignOf("as a high school coach, i have homework for my team")).toBe(false);
+    expect(minorSignOf("i'm a middle school tutor and i have homework to grade")).toBe(false);
   });
 });
