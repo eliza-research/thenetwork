@@ -56,3 +56,17 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ref 1234567890123456789012")).toBe("ref [number]");
   });
 });
+
+describe("maskPii comma- and semicolon-separated digitwise phones", () => {
+  it("masks a phone dictated digit by digit with commas or semicolons whole", () => {
+    expect(maskPii("call 2, 1, 2, 5, 5, 5, 0, 1, 0, 2 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call two, one, two, five, five, five, zero, one, zero, two tonight"))
+      .toBe("call [phone] tonight");
+    expect(maskPii("call 2; 1; 2; 5; 5; 5; 0; 1; 0; 2 tonight")).toBe("call [phone] tonight");
+  });
+
+  it("preserves thousands separators and short digit lists", () => {
+    expect(maskPii("we raised 1,000,000 dollars last year")).toBe("we raised 1,000,000 dollars last year");
+    expect(maskPii("the score was 3, 2, 1 in the final rounds")).toBe("the score was 3, 2, 1 in the final rounds");
+  });
+});
