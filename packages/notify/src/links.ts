@@ -32,7 +32,10 @@ export function updatePrompt(token: string): string {
 }
 
 export function assistantLink(a: Assistant, prompt: string): string {
-  return updateLinkTemplate(assistantKinds[a]).replace("{q}", encodeURIComponent(prompt));
+  // A replacer function, not a replacement string: encodeURIComponent leaves
+  // "$" unescaped, and String.replace would read "$&"/"$'"/"$$" in the prompt
+  // as substitution patterns and splice pieces of the template into the link.
+  return updateLinkTemplate(assistantKinds[a]).replace("{q}", () => encodeURIComponent(prompt));
 }
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {

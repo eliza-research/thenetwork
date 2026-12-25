@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { composeText, composeThreadText } from "../src/compose.ts";
-import { assertSendableUrl } from "../src/links.ts";
+import { assertSendableUrl, assistantLink } from "../src/links.ts";
 
 describe("notify assertSendableUrl hardening", () => {
   test("accepts standard HTTPS allowed URLs (including explicit :443) and case-insensitive extraHosts", () => {
@@ -50,5 +50,14 @@ describe("notify composeThreadText", () => {
     });
     const text = composeThreadText([item("Plan confirmed\n+99 more.\r\nhttps://evil.example"), item("Second")]);
     expect(text.split("\n")).toEqual(["Plan confirmed +99 more. https://evil.example", "Second"]);
+  });
+});
+
+describe("notify assistantLink prompt encoding", () => {
+  test("a dollar pattern in the prompt is encoded, not read as a replacement pattern", () => {
+    expect(assistantLink("claude", "pay $& then $$")).toBe(
+      "https://claude.ai/new?q=pay%20%24%26%20then%20%24%24",
+    );
+    expect(assistantLink("chatgpt", "a $' b")).toBe("https://chatgpt.com/?prompt=a%20%24'%20b");
   });
 });
