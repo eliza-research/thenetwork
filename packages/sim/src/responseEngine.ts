@@ -140,8 +140,11 @@ const EXACT_MEMBER_INTENTS = new Set<PolicyDecision["intent"]>([
 class AsyncSemaphore {
   private active = 0;
   private queue: (() => void)[] = [];
+  private readonly max: number;
 
-  constructor(private readonly max: number) {}
+  constructor(max: number) {
+    this.max = Number.isFinite(max) ? Math.max(1, Math.floor(max)) : 1;
+  }
 
   get inFlight(): number {
     return this.active;
@@ -165,8 +168,11 @@ class AsyncSemaphore {
 
 class LruCache<V> {
   private map = new Map<string, V>();
+  private readonly capacity: number;
 
-  constructor(private readonly capacity: number) {}
+  constructor(capacity: number) {
+    this.capacity = Number.isFinite(capacity) ? Math.max(0, Math.floor(capacity)) : 0;
+  }
 
   get(key: string): V | undefined {
     const val = this.map.get(key);
@@ -246,13 +252,33 @@ export class DualResponseEngine {
       config.budget ??
       new LLMBudget({ maxCostMicro: DEFAULT_BUDGET_COST_MICRO, maxRequests: DEFAULT_BUDGET_REQUESTS });
     this.rng = new Rng(hash32("dual-response", config.seed ?? 1));
-    this.semaphore = new AsyncSemaphore(Math.max(1, config.maxConcurrency ?? 4));
-    this.l1Cache = new LruCache<string>(config.cacheCapacity ?? 2000);
+    this.semaphore = new AsyncSemaphore(
+      config.maxConcurrency !== undefined && Number.isFinite(config.maxConcurrency)
+        ? Math.max(1, Math.floor(config.maxConcurrency))
+        : 4,
+    );
+    this.l1Cache = new LruCache<string>(
+      config.cacheCapacity !== undefined && Number.isFinite(config.cacheCapacity)
+        ? Math.max(0, Math.floor(config.cacheCapacity))
+        : 2000,
+    );
     this.cassettePath = config.cassettePath;
-    this.backgroundMaxSpeed = config.hybridMaxSpeedRatio ?? 60;
-    this.spotlightMaxSpeed = config.spotlightMaxSpeedRatio ?? 1000;
-    this.budgetSoftThreshold = config.budgetSoftThreshold ?? 0.8;
-    this.hybridSampleRate = config.hybridSampleRate ?? 0.05;
+    this.backgroundMaxSpeed =
+      config.hybridMaxSpeedRatio !== undefined && Number.isFinite(config.hybridMaxSpeedRatio) && config.hybridMaxSpeedRatio >= 0
+        ? config.hybridMaxSpeedRatio
+        : 60;
+    this.spotlightMaxSpeed =
+      config.spotlightMaxSpeedRatio !== undefined && Number.isFinite(config.spotlightMaxSpeedRatio) && config.spotlightMaxSpeedRatio >= 0
+        ? config.spotlightMaxSpeedRatio
+        : 1000;
+    this.budgetSoftThreshold =
+      config.budgetSoftThreshold !== undefined && Number.isFinite(config.budgetSoftThreshold)
+        ? Math.max(0, Math.min(1, config.budgetSoftThreshold))
+        : 0.8;
+    this.hybridSampleRate =
+      config.hybridSampleRate !== undefined && Number.isFinite(config.hybridSampleRate)
+        ? Math.max(0, Math.min(1, config.hybridSampleRate))
+        : 0.05;
     this.env = config.env ?? (typeof process !== "undefined" ? process.env : {});
     this.canaries = [...(config.canaries ?? [])];
     this.onTurn = config.onTurn;
@@ -391,7 +417,8 @@ export class DualResponseEngine {
     if (!this.llmAvailable) return { use: false, fallbackReason: this.unavailableReason ?? "no_api_key" };
     if (this.budget.exhausted) return { use: false, fallbackReason: "budget_exhausted" };
 
-    const speed = ctx.currentSpeedRatio ?? this.currentSpeedRatio;
+    const rawSpeed = ctx.currentSpeedRatio ?? this.currentSpeedRatio;
+    const speed = Number.isFinite(rawSpeed) && rawSpeed >= 0 ? rawSpeed : this.currentSpeedRatio;
     if (speed >= TURBO_SPEED_CUTOFF) return { use: false, fallbackReason: "turbo_speed" };
 
     if (this.configuredMode === "llm") return { use: true };
@@ -434,18 +461,26 @@ export class DualResponseEngine {
 
   private loadCassette(path: string): void {
     if (!existsSync(path)) return;
+    let raw: string;
     try {
-      const raw = readFileSync(path, "utf8");
-      for (const line of raw.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
+      raw = readFileSync(path, "utf8");
+    } catch {
+      this.errorCount++;
+      return;
+    }
+    for (const line of raw.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
         const parsed = JSON.parse(trimmed) as { key?: string; text?: string };
         if (typeof parsed.key === "string" && typeof parsed.text === "string") {
           this.l2Cassette.set(parsed.key, parsed.text);
+        } else {
+          this.errorCount++;
         }
+      } catch {
+        this.errorCount++;
       }
-    } catch {
-      this.errorCount++;
     }
   }
 
@@ -461,13 +496,17 @@ export class DualResponseEngine {
   }
 
   private emitTurn(span: ResponseTurnSpan): void {
-    this.onTurn?.(span);
+    try {
+      this.onTurn?.(span);
+    } catch {
+      this.errorCount++;
+    }
   }
 
   private checkBrandLeak(text: string, fallbackText: string): { text: string; leakBlocked: boolean } {
     const cleaned = scrubCanaries(text, this.canaries);
     const leaks = this.guard.check(cleaned);
-    if (leaks.length > 0) {
+    if (!cleaned || leaks.length > 0) {
       this.leakBlockedCount++;
       return { text: fallbackText, leakBlocked: true };
     }
