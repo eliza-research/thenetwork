@@ -73,7 +73,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
   if (/^(?:quiet hours off|(?:turn off|clear) (?:my )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
   const quiet = /^(?:set )?(?:my )?quiet hours(?: (.*))?$/.exec(line);
   if (quiet) {
-    const range = /^(?:(?:from|to|are) )?(.+?) *(?: to | until |[-–—]) *(.+)$/.exec(quiet[1] ?? "");
+    const range = /^(?:(?:from|to|are|between) )?(.+?) *(?: to | until | and |[-–—]) *(.+)$/.exec(quiet[1] ?? "");
     const start = range ? hourOf(range[1]!.trim()) : undefined;
     const end = range ? hourOf(range[2]!.trim()) : undefined;
     return { kind: "quiet", hours: quietHoursCommandComplete(start !== undefined, end !== undefined, start ?? 0, end ?? 0) ? [start!, end!] : undefined };
