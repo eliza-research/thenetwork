@@ -221,6 +221,7 @@ export interface PeopleStore {
 
   putSession(s: Session): Promise<void>;
   getSession(tokenHash: string): Promise<Session | undefined>;
+  /** End the whole rotation chain containing this token (ancestors in their grace window and successors), not just its row. */
   revokeSession(tokenHash: string, at: number): Promise<void>;
   /**
    * Rotate in one step: `decide` reads the current row of `tokenHash` (undefined when it is gone or belongs to
@@ -636,7 +637,27 @@ export class MemoryPeopleStore implements PeopleStore {
     this.sessions.set(s.tokenHash, unboundSessionTakesNewPerson(phone !== undefined, true) && phone ? { ...s, personId: phone.personId } : { ...s });
   }
   async getSession(tokenHash: string) { const s = this.sessions.get(tokenHash); return s && { ...s }; }
-  async revokeSession(tokenHash: string, at: number) { const s = this.sessions.get(tokenHash); if (s) s.revokedAt = s.revokedAt === null ? at : Math.min(s.revokedAt, at); }
+  async revokeSession(tokenHash: string, at: number) {
+    // Revoking one token ends its whole rotation chain: a successor minted by
+    // rotating the presented token (or an ancestor still in its grace window)
+    // must not outlive a logout that presented any link of the chain.
+    // rotateSession calls this before inserting the successor, so a rotation
+    // still only ends the old row (at its grace time) and its ancestors.
+    const chain = new Set<string>();
+    const queue = [tokenHash];
+    while (queue.length) {
+      const hash = queue.pop()!;
+      if (chain.has(hash)) continue;
+      chain.add(hash);
+      const s = this.sessions.get(hash);
+      if (s?.rotatedFrom) queue.push(s.rotatedFrom);
+      for (const other of this.sessions.values()) if (other.rotatedFrom === hash) queue.push(other.tokenHash);
+    }
+    for (const hash of chain) {
+      const s = this.sessions.get(hash);
+      if (s) s.revokedAt = s.revokedAt === null ? at : Math.min(s.revokedAt, at);
+    }
+  }
   async rotateSession(tokenHash: string, e164: string, revokeAt: number, decide: (current: Session | undefined) => Session | undefined) {
     const current = this.sessions.get(tokenHash);
     const next = decide(current && current.e164 === e164 ? { ...current } : undefined);
