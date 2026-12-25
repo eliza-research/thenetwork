@@ -38,24 +38,24 @@ export function cloudProfileReviewOwner(o: CloudProfileReviewOwnerOptions): Sugg
         || !sameNetworkAuthority(turn.network_authority, context.networkAuthority)
         || typeof turn.body !== "string" || sha256(turn.body) !== context.commandSha256) return null;
       const command = turn.body.trim();
+      const arrivedAt = new Date(turn.arrived_at).getTime(), parentExpiresAt = arrivedAt + MAX_PARENT_AGE_MS;
+      if (!Number.isSafeInteger(arrivedAt) || arrivedAt > now || now >= parentExpiresAt) return null;
       if (context.action === "collect") {
-        if (!context.collectionProposal || !collectionProposalMatchesStoredCommand(context.collectionProposal, turn.body, context.batchId, new Date(turn.arrived_at).getTime(), now)
+        if (!context.collectionProposal || !collectionProposalMatchesStoredCommand(context.collectionProposal, turn.body, context.batchId, arrivedAt, now)
           || context.pendingExpiresAt !== context.collectionProposal.expiresAt) return null;
       } else if (context.action === "preview" || context.action === "delete") {
         if (command !== `${context.action} ${context.batchId}`) return null;
       } else if (!["accept", "reject", "edit"].some(verb => command.startsWith(`${verb} ${context.batchId}.`))) return null;
-      const arrivedAt = new Date(turn.arrived_at).getTime();
-      if (!Number.isSafeInteger(arrivedAt) || arrivedAt > now || now - arrivedAt >= MAX_PARENT_AGE_MS) return null;
       const requestNonce = randomUUID();
       const selector = parseProfileReviewOwnerRequest({ version: 1, channel: context.channel, messageId: context.messageId, app: context.app, memberId: context.memberId,
         batchId: context.batchId, action: context.action, commandSha256: context.commandSha256, networkAuthority: context.networkAuthority, requestNonce });
       if (!selector) return null;
       const result = await post(OWNER_PATH, `${context.messageId}:suggestions:owner:${requestNonce}`, selector);
-      if (!result) return null;
+      if (!result || result.now < now || result.now >= parentExpiresAt || result.now >= o.routePolicy.admitUntil) return null;
       const proof = parseProfileReviewOwnerProof(result.value, selector, result.selectorSha256, result.now);
-      if (!proof || result.now >= o.routePolicy.admitUntil || proof.expiresAt > o.routePolicy.admitUntil
+      if (!proof || proof.expiresAt > o.routePolicy.admitUntil
         || !routeEnvelopeAllowed(o.routePolicy, proof.networkAuthority, result.now)) return null;
-      return { userId: proof.userId, organizationId: proof.organizationId, chatId: proof.chatId, validUntil: proof.expiresAt };
+      return { userId: proof.userId, organizationId: proof.organizationId, chatId: proof.chatId, validUntil: Math.min(proof.expiresAt, parentExpiresAt) };
     } catch { return null; }
   };
 }
