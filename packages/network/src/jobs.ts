@@ -265,6 +265,15 @@ export function isPostingCommand(body: string): boolean {
 const POSTING_SITE = /\b(?:hybrid|on-?site)\s+(?:in|at|near)\s+([^,.;!?]+)|\b(?:job (?:site|location)|worksite|neighborhood)\s*[:=]\s*([^,.;!?]+)/i;
 const SITE_CLAUSE_END = /\b(?:but|where|between(?=\s+[$\d])|paying|must have|nice to have|and (?:i|we|you|must))\b|\$/i;
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
+const mustOf = (tags: readonly string[]): { skill: string; level: number }[] => {
+  const bySkill = new Map<string, number>();
+  for (const t of tags) {
+    if (!t.startsWith(T.must)) continue;
+    const [s, l] = t.slice(T.must.length).split(":");
+    if (s) bySkill.set(s, Math.max(bySkill.get(s) ?? 0, Number(l ?? 2)));
+  }
+  return [...bySkill].map(([skill, level]) => ({ skill, level }));
+};
 
 export function readOpeningCount(text: string): number {
   const dozen = /\bdozen$/i.test(text);
@@ -772,7 +781,7 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
     openings: Number.isFinite(openings) ? openings : 1, payMin, payMax, mode: (one(T.mode) ?? "onsite") as CareerMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
-    must: tags.filter(t => t.startsWith(T.must)).map(t => { const [s, l] = t.slice(T.must.length).split(":"); return { skill: s!, level: Number(l ?? 2) }; }),
+    must: mustOf(tags),
     nice: tags.filter(t => t.startsWith(T.nice)).map(t => t.slice(T.nice.length)),
     ...(one(T.sponsors) ? { sponsors: one(T.sponsors) === "yes" } : {}),
     ...(intent.status !== "active" && (closedReason === "closed" || closedReason === "filled") ? { closedReason } : {}),
@@ -795,7 +804,7 @@ export function seatJob(input: Pick<EngineInput, "facets" | "intents">, seat: Me
   return {
     title: (intent?.objective ?? "").replace(/^Hire:\s*/i, "") || "a role",
     ...(pay?.length === 2 ? { pay: `$${pay[0]}k-$${pay[1]}k` } : {}), ...(mode ? { where: where(mode, area) } : {}),
-    must: tags.filter(t => t.startsWith(T.must)).map(t => { const [s, l] = t.slice(T.must.length).split(":"); return { skill: s!, level: Number(l ?? 2) }; }),
+    must: mustOf(tags),
   };
 }
 
