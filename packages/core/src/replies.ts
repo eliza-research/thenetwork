@@ -649,7 +649,7 @@ const SENT_SET = "(?:these|those|them|this|that)";
 const SENT_MESSAGE = ` (?:(?:${SEND_QUANTITY} (?:of ${SENT_SET}|${MSGS})|${MSGS})\\b|anything\\b(?!(?: (?!else\\b|further\\b|anymore\\b|again\\b|ever\\b))\\w))`;
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
-const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|${STOP_RECEIVING}|don't (?:ever )?(?:text|message|contact)|${DONT_SEND_ME}|do not (?:ever )?(?:text|message|contact|send)|never (?:ever )?(?:text|message|contact|send) (?:me|us)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
+const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|${STOP_RECEIVING}|don't (?:ever )?(?:text|message|contact)|${DONT_SEND_ME}|do not (?:ever )?(?:text|message|contact|send)|never (?:ever )?(?:text|message|contact|send) (?:me|us)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|(?<!\\b(?:don't|dont|do not|never) )(?:leave (?:me|us) alone|leave me be)|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
 const TEXT_REFUSAL = new RegExp(`^(?:please |pls )?i (?:don't|do not|dont|no longer) want (?:to (?:get|receive) )?(?:(these|your|any more|anymore|any|more|the|those) )?${MSGS}(?: (anymore|any more))?(?: (?:please|pls|thanks|thank you))?$`);
 
 function readsTextRefusal(clause: string): boolean {
@@ -657,7 +657,7 @@ function readsTextRefusal(clause: string): boolean {
   return match !== null && textRefusalStops(match[1] !== undefined, match[2] !== undefined);
 }
 
-const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:ever\\s+)?(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
+const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|leave (?:me|us) alone|leave me be|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:ever\\s+)?(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
 const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\\s+thirty)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
 const BARE_STOP_REMAINDER = /\b(?:stop|unsubscribe)\b(?!\s+(?:by|at|in|over|for)\b)/;
 
@@ -802,7 +802,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
         askWhole = true;
         continue;
       }
-      const match = BOUNDED_CLAUSE.exec(scope?.statement ?? clause) ?? ((receivingClock || spanishClock) && index > 0 ? SECOND_BOUND.exec(clause) : null);
+      const match = BOUNDED_CLAUSE.exec(scope?.statement ?? clause) ?? (((receivingClock || spanishClock) || BOUNDED_CLAUSE.test(clauses[boundedIndex]!)) && index > 0 ? SECOND_BOUND.exec(clause) : null);
       if (!match) {
         if (boundedClauseRefuses(clause) || refusesAllTimes(clause)) return undefined;
         if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause) || (spanishClock && !BOUNDED_COURTESY.test(clause))) askScoped = true;
@@ -855,7 +855,9 @@ function isThirdPersonStopRequest(clause: string): boolean {
   return words.some(word => THIRD_PARTY.has(word)) ||
     (!words.some(word => SPEAKER_OR_ADDRESSEE.has(word)) && !addressedService);
 }
-const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
+const REPORTED_BOUNDED_HEAD = BOUNDED_HEAD.replace("leave (?:me|us) alone|leave me be",
+  "(?<!\\b(?:don't|dont|do not|never) )(?:leave (?:me|us) alone|leave me be)");
+const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${REPORTED_BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
 // A question about the words "unsubscribe" and "opt out" (what they mean, how or where they work, whether
 // to use them, what happens after) names the words. That clause loses the words before the rows read it,
 // so a request in the clause stands. A question that puts "you" before the word or the person after it
