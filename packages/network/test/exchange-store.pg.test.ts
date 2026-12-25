@@ -6,6 +6,7 @@ import {
   countActiveExchangeItems,
   createExchangeItem,
   exchangeMemberSafetyProblem,
+  findIsoWakeupCandidates,
   handleExchangeStaff,
   publishExchangeDraft,
   renewExchangeItem,
@@ -466,6 +467,45 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
         memberId: "mem_hf", memberAge: 30, qualityBand: "Q2Standard", draft, status: "active", now: NOW,
       }));
       expect(direct).toEqual({ ok: false, reason: "price_outlier_scam" });
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
+  test("ISO wakeup scan is not crowded out by older incompatible listings", async () => {
+    const url = await migratedDb("exchange_store_iso_wakeup");
+    const sql = new SQL({ url, max: 4 });
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values
+        ('ntwrk', 'mem_iso_seller', 'Seller', 'nyc', 31),
+        ('ntwrk', 'mem_iso_blocker', 'Blocker', 'nyc', 32),
+        ('ntwrk', 'mem_iso_seeker', 'Seeker', 'nyc', 29)`;
+      // 200 older same-side (offering) listings fill the old scan window;
+      // the compatible seeker is newer than all of them.
+      await sql`insert into network.exchange_items
+        (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city,
+         price_cents, tags, status, renewal_count, expires_at, created_at, updated_at)
+        select gen_random_uuid(), 'iso-blocker-' || g, 'ntwrk', 'mem_iso_blocker', 'offering',
+          'items', 'items_general', 'paid_in_person', 'Blocker ' || g, 'Same side listing.', 'nyc',
+          1000, array['interest:climbing'], 'active', 0,
+          ${new Date(NOW + 7 * DAY)}, ${new Date(NOW - 2 * DAY)}, ${new Date(NOW - 2 * DAY)}
+        from generate_series(1, 200) as g`;
+      await sql`insert into network.exchange_items
+        (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city,
+         price_cents, tags, status, renewal_count, expires_at, created_at, updated_at)
+        values (gen_random_uuid(), 'iso-seeker-1', 'ntwrk', 'mem_iso_seeker', 'seeking',
+          'items', 'items_general', 'iso', 'Looking for chalk bag', 'In search of one.', 'nyc',
+          2000, array['interest:climbing'], 'active', 0,
+          ${new Date(NOW + 7 * DAY)}, ${new Date(NOW - DAY)}, ${new Date(NOW - DAY)})`;
+      const wakeups = await sql.begin(tx => findIsoWakeupCandidates(tx as unknown as SQL, {
+        id: "00000000-0000-4000-8000-000000000001", ref: "iso-offer-1", appId: "ntwrk",
+        memberId: "mem_iso_seller", side: "offering", category: "items", subCategory: "items_general",
+        mode: "paid_in_person", title: "Spare chalk bag", summary: "Ready for pickup.", city: "nyc",
+        priceCents: 1000, tags: ["interest:climbing"], sharedRoommateGenderPref: null,
+        status: "active", renewalCount: 0, expiresAt: NOW + 7 * DAY, createdAt: NOW, updatedAt: NOW,
+      }, NOW));
+      expect(wakeups.map(w => w.seekerItem.memberId)).toEqual(["mem_iso_seeker"]);
     } finally {
       await sql.close();
       await dropDb(url);

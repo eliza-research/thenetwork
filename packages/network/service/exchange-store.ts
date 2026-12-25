@@ -698,6 +698,13 @@ export async function findIsoWakeupCandidates(
       and status = 'active'
       and expires_at > ${new Date(now)}
       and member_id <> ${newOffer.memberId}
+      -- Compatibility and relevance bind before the limit: older same-side or
+      -- unrelated listings must not crowd a compatible seeker out of the window.
+      and (side = ${newOffer.side === "offering" ? "seeking" : "offering"}
+        or (mode = 'swap' and ${newOffer.mode} = 'swap'))
+      and (sub_category = ${newOffer.subCategory} or tags && ${tx.array([...newOffer.tags], "TEXT")})
+      and (${newOffer.priceCents}::int is null or side <> 'seeking' or price_cents is null
+        or price_cents >= ${newOffer.priceCents}::int)
     order by created_at asc, id asc
     limit 200
   `;
