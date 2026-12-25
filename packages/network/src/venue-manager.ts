@@ -38,7 +38,19 @@ export interface VenueManagerState {
   rejected: [MemberId, string[]][];
   externalFetchCount: number;
   openCheckCount: number;
+  apiBudgetRemaining?: number;
+  initialApiBudget?: number;
   customCatalog?: boolean;
+}
+
+function sanitizeBudgetCap(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+function sanitizeBudgetRemaining(value: number, cap: number): number {
+  if (Number.isNaN(value)) return 0;
+  if (value === Number.POSITIVE_INFINITY) return cap;
+  return Math.min(cap, Math.max(0, Math.floor(value)));
 }
 
 function normalizeProviderCode(code: ExternalOpenResult | undefined): ProviderClosureSignal | undefined {
@@ -199,6 +211,7 @@ export class VenueManager {
   private readonly onClosureReport?: (report: VenueFeedbackReport) => void;
   private readonly sufficiencyThreshold: number;
   private apiBudgetRemaining: number;
+  private initialApiBudget: number;
 
   constructor(
     opts: {
@@ -212,7 +225,8 @@ export class VenueManager {
     this.provider = opts.provider;
     this.onClosureReport = opts.onClosureReport;
     this.sufficiencyThreshold = opts.sufficiencyThreshold ?? defaultLocalSufficiencyThreshold;
-    this.apiBudgetRemaining = opts.apiBudgetRemaining ?? 100;
+    this.initialApiBudget = sanitizeBudgetCap(opts.apiBudgetRemaining ?? 100);
+    this.apiBudgetRemaining = this.initialApiBudget;
     this.defaultSeedMode = opts.seedVenues === undefined;
     const seeds = opts.seedVenues ?? ALL_SEED_VENUES;
     for (const v of seeds) {
@@ -527,6 +541,8 @@ export class VenueManager {
       rejected: [...this.rejected.entries()].map(([id, set]) => [id, [...set]]),
       externalFetchCount: this.externalFetchCount,
       openCheckCount: this.openCheckCount,
+      apiBudgetRemaining: this.apiBudgetRemaining,
+      initialApiBudget: this.initialApiBudget,
       ...(this.defaultSeedMode ? {} : { customCatalog: true }),
     };
   }
@@ -558,5 +574,14 @@ export class VenueManager {
     for (const [id, list] of state.rejected ?? []) this.rejected.set(id, new Set(list));
     this.externalFetchCount = state.externalFetchCount ?? 0;
     this.openCheckCount = state.openCheckCount ?? 0;
+    const budgetCap = sanitizeBudgetCap(state.initialApiBudget ?? this.initialApiBudget);
+    this.initialApiBudget = budgetCap;
+    const remainingFromFetchCount = Number.isFinite(this.externalFetchCount)
+      ? Math.max(0, budgetCap - Math.max(0, Math.floor(this.externalFetchCount)))
+      : 0;
+    this.apiBudgetRemaining =
+      state.apiBudgetRemaining === undefined
+        ? remainingFromFetchCount
+        : Math.min(sanitizeBudgetRemaining(state.apiBudgetRemaining, budgetCap), remainingFromFetchCount);
   }
 }
