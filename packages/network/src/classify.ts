@@ -2114,7 +2114,9 @@ function flexibleClockMinute(hourRaw: number, minuteRaw: number, meridiem?: stri
     if (hourRaw < 1 || hourRaw > 12) return undefined;
     return ((hourRaw % 12) + (meridiem === "pm" ? 12 : 0)) * 60 + minuteRaw;
   }
-  if (hourRaw >= 1 && hourRaw <= 11) return (hourRaw + 12) * 60 + minuteRaw;
+  // Bare 1-10 read as evening ("after 7"); bare 11/12 stay late morning/noon,
+  // matching rescheduling's parse12hClock ("move it to Saturday at 11" = 11:00).
+  if (hourRaw >= 1 && hourRaw <= 10) return (hourRaw + 12) * 60 + minuteRaw;
   return hourRaw * 60 + minuteRaw;
 }
 
