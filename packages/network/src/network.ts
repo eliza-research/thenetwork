@@ -4392,10 +4392,13 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private standingListText(m: MemberState, page: number, now: number): string {
     const entries = this.standingEntries(m, now);
-    m.standingList = { keys: entries.map(e => e.key), at: now };
-    if (!entries.length) return STANDING_COPY.listEmpty(this.app.name);
+    if (!entries.length) {
+      m.standingList = { keys: [], at: now };
+      return STANDING_COPY.listEmpty(this.app.name);
+    }
     const perPage = 6, pages = Math.ceil(entries.length / perPage);
-    if (page > pages) return STANDING_COPY.listPages(pages);
+    if (!Number.isInteger(page) || page < 1 || page > pages) return STANDING_COPY.listPages(pages);
+    m.standingList = { keys: entries.map(e => e.key), at: now };
     const shown = entries.slice((page - 1) * perPage, page * perPage).map((e, i) => this.standingEntryView(m, e, (page - 1) * perPage + i, now));
     const tz = this.memberZone(m.id);
     return [
