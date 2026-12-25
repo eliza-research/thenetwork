@@ -265,4 +265,72 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects biometric templates serialized as strings under stem-free keys", () => {
+    // Deterministic L2-normalized embeddings, the canonical face-template
+    // form (ArcFace 512-dim, dlib/FaceNet 128-dim, MobileFaceNet 192-dim).
+    const embedding = (dim: number, seed: number) => {
+      let s = seed;
+      const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const v = Array.from({ length: dim }, () => rnd() * 2 - 1);
+      const n = Math.sqrt(v.reduce((acc, x) => acc + x * x, 0));
+      return v.map((x) => x / n);
+    };
+    const float32Bytes = (v: number[], littleEndian = true) => {
+      const buf = Buffer.alloc(v.length * 4);
+      v.forEach((x, i) => (littleEndian ? buf.writeFloatLE(x, i * 4) : buf.writeFloatBE(x, i * 4)));
+      return buf;
+    };
+
+    // Base64 and hex binary float templates under stem-free keys.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { features: float32Bytes(embedding(512, 42)).toString("base64") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { data: float32Bytes(embedding(128, 7)).toString("base64url") },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { blob: float32Bytes(embedding(192, 99)).toString("hex") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { vendorPayload: { x: float32Bytes(embedding(128, 5), false).toString("base64") } },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Float-list strings: CSV, bracketed, and whitespace separated.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { features: embedding(512, 42).join(",") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { vector: `[${embedding(128, 7).join(", ")}]` } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { payload: [embedding(128, 11).join(" ")] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Legitimate string metadata stays allowed: text blobs, digests, short
+    // score lists, probability distributions, integer histograms, prose
+    // with numbers, and unnormalized float lists.
+    const distribution = Array.from({ length: 128 }, (_, i) => Math.exp(-i / 20));
+    const distSum = distribution.reduce((acc, x) => acc + x, 0);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          notes: Buffer.from("vendor attestation: subject verified adult, no template attached").toString("base64"),
+          signature: "a1b2c3d4e5f6".repeat(5) + "abcd",
+          scores: "0.91,0.87,0.77",
+          distribution: distribution.map((x) => x / distSum).join(","),
+          histogram: Array.from({ length: 128 }, (_, i) => (i * 37) % 50).join(","),
+          unnormalized: embedding(512, 42)
+            .map((x) => x * 13.7)
+            .join(","),
+          prose: "verified 3 times in 2026, guardian confirmed by phone",
+          selfieVerified: true,
+        },
+      }),
+    ).not.toThrow();
+  });
 });
