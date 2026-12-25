@@ -70,6 +70,27 @@ function isOptionalTableError(error: unknown): boolean {
   return code === "42P01" || code === "42501" || code === "42703";
 }
 
+let vouchSavepointSeq = 0;
+
+export async function withVouchSavepoint<T>(tx: SQL, write: (sp: SQL) => Promise<T>): Promise<T> {
+  if ("savepoint" in tx) return tx.begin(write);
+  const spName = `sp_vouching_${++vouchSavepointSeq}`;
+  await tx.unsafe(`savepoint ${spName}`);
+  try {
+    const result = await write(tx);
+    await tx.unsafe(`release savepoint ${spName}`);
+    return result;
+  } catch (err) {
+    try {
+      await tx.unsafe(`rollback to savepoint ${spName}`);
+      await tx.unsafe(`release savepoint ${spName}`);
+    } catch {
+      // Preserve the original failure if rollback/release fails on a broken connection.
+    }
+    throw err;
+  }
+}
+
 interface StandingRow {
   person_id: string;
   vouch_code: string | null;
@@ -318,14 +339,14 @@ export class VouchingStore {
     for (let attempt = 0; attempt < 8; attempt++) {
       const candidate = generateVouchCode();
       try {
-        const [saved] = await tx<StandingRow[]>`
+        const [saved] = await withVouchSavepoint(tx, sp => sp<StandingRow[]>`
           insert into platform.member_vouch_standing (person_id, vouch_code, created_at, updated_at)
           values (${personId}::uuid, ${candidate}, ${nowDate}, ${nowDate})
           on conflict (person_id) do update set
             vouch_code = coalesce(platform.member_vouch_standing.vouch_code, excluded.vouch_code),
             updated_at = excluded.updated_at
           returning person_id::text as person_id, vouch_code, is_seed_voucher, seed_allowance,
-            clean_meetups, abuse_strikes, slashed_vouches, vouching_revoked, vouching_revoked_reason`;
+            clean_meetups, abuse_strikes, slashed_vouches, vouching_revoked, vouching_revoked_reason`);
         if (saved?.vouch_code) return saved;
       } catch (err) {
         const pgCode = (err as { code?: unknown } | null)?.code;

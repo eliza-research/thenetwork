@@ -100,7 +100,7 @@ import {
   type ReliabilityRecoveryInfo,
 } from "../src/member-reliability.ts";
 import { extractMemberDealbreakers, memberCommandOwner, memberQuestion, networkQaCommand, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
-import { formatIssueVouchReply, formatMyVouchesReply, VouchingStore } from "./vouching-store.ts";
+import { formatIssueVouchReply, formatMyVouchesReply, VouchingStore, withVouchSavepoint } from "./vouching-store.ts";
 import type { NetworkVouchingModeSetting } from "../src/vouching-modes.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
@@ -3652,13 +3652,15 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do nothing`;
       }
       if (this.vouching.isEnabled()) {
-        const [personRow] = await tx<{ phone_hash: string | null }[]>`
-          select phone_hash from platform.people where id = ${m.personId}::uuid and deleted_at is null`;
-        if (personRow?.phone_hash) {
-          await this.vouching.bindPendingVouchesForPerson(m.personId, personRow.phone_hash, at, tx).catch(err => {
-            this.log(`[vouching] bindPendingVouches skipped (${rt.id}): ${err instanceof Error ? err.message : String(err)}`);
-          });
-        }
+        await withVouchSavepoint(tx, async sp => {
+          const [personRow] = await sp<{ phone_hash: string | null }[]>`
+            select phone_hash from platform.people where id = ${m.personId}::uuid and deleted_at is null`;
+          if (personRow?.phone_hash) {
+            await this.vouching.bindPendingVouchesForPerson(m.personId, personRow.phone_hash, at, sp);
+          }
+        }).catch(err => {
+          this.log(`[vouching] bindPendingVouches skipped (${rt.id}): ${err instanceof Error ? err.message : String(err)}`);
+        });
       }
       return true;
     };

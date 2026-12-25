@@ -105,7 +105,7 @@ import {
 import type { CompositeVenueProvider } from "@thenetwork/platform/venue-provider";
 import type { ExternalVenueProvider } from "../src/venue-manager.ts";
 import type { MemberVouchAccess } from "../src/vouching-modes.ts";
-import type { VouchingStore } from "./vouching-store.ts";
+import { type VouchingStore, withVouchSavepoint } from "./vouching-store.ts";
 import type {
   VideoMeetingDispatchRequest,
   VideoMeetingTransport,
@@ -1982,13 +1982,14 @@ export class NetworkRuntime {
       const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current, now))
         ? { ...current, ...legacy, strikes: legacy.strikes } : current;
       const next = recordReliabilityChange(before, change.kind, now);
-      if (change.kind === "clean_attendance" && this.host.vouching) {
-        await this.host.vouching.recordCleanMeetup({
+      const vouching = this.host.vouching;
+      if (change.kind === "clean_attendance" && vouching && vouching.isEnabled?.() !== false) {
+        await withVouchSavepoint(tx, sp => vouching.recordCleanMeetup({
           personId: change.personId,
           count: 1,
           reason: `clean_attendance:${this.app.id}`,
           at: now,
-        }, tx).catch(err => {
+        }, sp)).catch(err => {
           this.host.log(`[vouching] clean meetup credit skipped (${this.id}): ${err instanceof Error ? err.message : String(err)}`);
         });
       }
