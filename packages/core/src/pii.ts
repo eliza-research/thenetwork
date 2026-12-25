@@ -65,6 +65,9 @@ function scrubTraceText(text: string): { value: string; leakDetected: boolean } 
   return { value: guardMasked(masked, text === masked ? leaks : findLeaks(masked)), leakDetected: leaks.length > 0 };
 }
 
+// Keys are compared with case and separators removed, so the snake_case names below also
+// match the camelCase/kebab-case spellings JS objects actually carry (accessToken,
+// refresh-token, api-key): exact lowercase matching let those values through unredacted.
 const SENSITIVE_KEYS = new Set([
   "authorization",
   "cookie",
@@ -72,13 +75,11 @@ const SENSITIVE_KEYS = new Set([
   "secret",
   "token",
   "apikey",
-  "api_key",
-  "access_token",
-  "refresh_token",
+  "accesstoken",
+  "refreshtoken",
   "phone",
   "e164",
   "email",
-  "birth_date",
   "birthdate",
   "ssn",
 ]);
@@ -99,7 +100,7 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
     let leakDetected = false;
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+      if (SENSITIVE_KEYS.has(key.toLowerCase().replace(/[^a-z0-9]/g, ""))) {
         out[key] = "[redacted]";
         leakDetected = true;
         continue;
