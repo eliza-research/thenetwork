@@ -128,9 +128,10 @@ function memberSlotMask(w: World, id: MemberId): number {
       });
       if (!isAvail && !hasSlotTag) continue;
       const cid = w.canonical(f.memberId);
-      let m = cache.get(cid) ?? 0;
-      for (const t of f.tags) m |= parseSlotTokenMask(t);
-      if (isAvail && f.value) m |= parseSlotTokenMask(f.value);
+      let facetMask = 0;
+      for (const t of f.tags) facetMask |= parseSlotTokenMask(t);
+      if (isAvail && f.value && facetMask === 0) facetMask = parseSlotTokenMask(f.value);
+      const m = (cache.get(cid) ?? 0) | facetMask;
       if (m !== 0) cache.set(cid, m);
     }
     slotMaskCache.set(w, cache);
