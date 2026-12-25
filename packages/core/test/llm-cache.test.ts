@@ -216,12 +216,34 @@ describe("withLLMCache clearCache epoch isolation", () => {
       expect(vi.getTimerCount()).toBe(2);
       vi.advanceTimersByTime(10);
       await expect(joiner).rejects.toMatchObject({ code: "deadline" });
-      expect(chat).toHaveBeenCalledExactlyOnceWith(MSGS, { deadlineMs: 0 });
+      expect(chat).toHaveBeenCalledExactlyOnceWith(MSGS, {});
       pending.resolve("shared");
       expect(await Promise.all([originator, unlimited, longWait])).toEqual(["shared", "shared", "shared"]);
       expect(vi.getTimerCount()).toBe(0);
       expect(await cached.chat(MSGS)).toBe("shared");
       expect(cached.cacheStats()).toEqual({ hits: 1, misses: 1, coalesced: 4, size: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the originator's deadline does not fail a joiner with no deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = deferred<string>();
+      const chat = vi.fn(() => pending.promise);
+      const cached = withLLMCache({ chat }, { clock: fakeClock() });
+      const originator = cached.chat(MSGS, { deadlineMs: 10 });
+      const joiner = cached.chat(MSGS);
+      vi.advanceTimersByTime(10);
+      await expect(originator).rejects.toMatchObject({ code: "deadline" });
+      // The shared call carries no single caller's deadline, so it can still settle and cache.
+      expect(chat).toHaveBeenCalledExactlyOnceWith(MSGS, {});
+      pending.resolve("shared");
+      expect(await joiner).toBe("shared");
+      expect(await cached.chat(MSGS)).toBe("shared");
+      expect(chat).toHaveBeenCalledTimes(1);
+      expect(cached.cacheStats()).toEqual({ hits: 1, misses: 1, coalesced: 1, size: 1 });
     } finally {
       vi.useRealTimers();
     }
