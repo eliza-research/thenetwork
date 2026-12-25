@@ -94,6 +94,49 @@ describe("Local Exchange housing price floor", () => {
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, side: "seeking", priceCents: 20_000 })).toBe(true);
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "iso", side: "seeking", priceCents: 20_000 })).toBe(true);
   });
+
+  test("applies the monthly floor to split-cost offering listings", () => {
+    const splitCostSublet = {
+      category: "housing",
+      subCategory: "housing_sublet",
+      mode: "split_cost",
+      side: "offering",
+      city: "nyc",
+    } as const;
+
+    expect(exchangeHousingPricePlausible({ ...splitCostSublet, priceCents: 20_000 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...splitCostSublet, priceCents: null })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...splitCostSublet, priceCents: 70_000 })).toBe(true);
+  });
+
+  test("split-cost price is the member share, so its floor is half the city floor", () => {
+    const splitCostRoom = {
+      category: "housing",
+      subCategory: "housing_room_shared",
+      mode: "split_cost",
+      side: "offering",
+      city: "nyc",
+    } as const;
+
+    expect(exchangeHousingPricePlausible({ ...splitCostRoom, priceCents: 60_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...splitCostRoom, priceCents: 35_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...splitCostRoom, priceCents: 34_999 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...splitCostRoom, priceCents: 20_000 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...splitCostRoom, mode: "paid_in_person", priceCents: 60_000 })).toBe(false);
+  });
+
+  test("seeking split-cost states a budget, not a scam lure", () => {
+    const seekingSplitSublet = {
+      category: "housing",
+      subCategory: "housing_sublet",
+      mode: "split_cost",
+      side: "seeking",
+      city: "nyc",
+    } as const;
+
+    expect(exchangeHousingPricePlausible({ ...seekingSplitSublet, priceCents: 20_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...seekingSplitSublet, mode: "paid_in_person", priceCents: 20_000 })).toBe(false);
+  });
 });
 
 describe("Local Exchange contraband, childcare & rideshare safe boundaries", () => {
