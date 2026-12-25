@@ -565,6 +565,10 @@ export function resolvePlans(input: PlansConfigInput = {}): PlansConfig {
   if (cfg.size.partner !== 2) throw new Error("plans.size.partner is 2 (D15)");
   if (cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
   if (cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
+  // A partner plan seats exactly size.partner members and books only on both yeses
+  // (plans.ts partnerPlanFor), so its quorum is the partner size: below it the first
+  // yes alone books a one-to-one plan, above it (or NaN) the plan can never book.
+  if (!Number.isInteger(cfg.quorum.partner) || cfg.quorum.partner !== cfg.size.partner) throw new Error("plans.quorum.partner is the partner size (both members must consent)");
   return cfg;
 }
 export function plansConfigHash(cfg: PlansConfig): string {
