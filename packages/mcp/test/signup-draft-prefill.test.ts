@@ -212,6 +212,15 @@ test("a recorded age below 13 hides and scrubs the draft; a birthday below 13 on
   await teen.accounts.recordAge(PHONE_A, undefined, 15);
   const teenPage = await openSignup(teen, "friends.help", teenClient, PHONE_A);
   expect(shows(teenPage.form, "Ari", "sf")).toBe(true);
+  // The recorded age locks the adult lanes from the first render, before any
+  // birthday is typed: dating/work disabled and unchecked, friendship open.
+  const laneInput = (lane: string) => new RegExp(`<input[^>]*data-lane-checkbox="${lane}"[^>]*>`).exec(teenPage.form)?.[0] ?? "";
+  for (const lane of ["dating", "business"]) {
+    expect(laneInput(lane), lane).toContain("disabled");
+    expect(laneChecked(teenPage.form, lane), lane).toBe(false);
+  }
+  expect(laneInput("friendship")).not.toContain("disabled");
+  expect(teenPage.form).toMatch(/data-minor-lane-note(?![^>]*hidden)/);
   expect(await (await teenPage.join({ firstName: "Ari", birthdate: "1997-01-15", homeCity: "sf", smsConsent: "yes" })).text()).toContain("Signup confirmed.");
   const person = await teen.accounts.personFor(PHONE_A);
   const lowest = (await teen.people.getPerson(person!.id))!.lowestAge;

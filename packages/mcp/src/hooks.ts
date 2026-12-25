@@ -26,6 +26,8 @@ export interface SignedIn {
 export interface BrowserSignup {
   consent: Pick<AppInfo["consent"], "text" | "version">;
   requiresInvitation: boolean;
+  /** True when a recorded age under 18 already limits this signup to the friendship lane. */
+  minorOnly?: boolean;
 }
 
 type BrowserSignupResult = { ok: true; membership: Membership; created: boolean } | { ok: false; error: JoinError };
@@ -505,7 +507,12 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       if (!app || app.joinMode === "waitlist") return undefined;
       const eligibility = await p.accounts.canJoin(app, who);
       if ((eligibility.person?.id ?? null) !== who.personId || (!eligibility.canJoin && eligibility.reason !== "invite_only")) return undefined;
-      return { consent: app.consent, requiresInvitation: eligibility.reason === "invite_only" };
+      // A recorded under-18 age locks the adult lanes from the first render: the
+      // page script only reacts to the typed birthday, so without this a teen
+      // who types an adult birthday sees dating/work enabled and checked.
+      const recordedAge = await p.accounts.lowestAge(who.e164, eligibility.person);
+      const minorOnly = recordedAge !== undefined && !canBeMatched(recordedAge);
+      return { consent: app.consent, requiresInvitation: eligibility.reason === "invite_only", ...(minorOnly ? { minorOnly } : {}) };
     },
     async joinSignup(id, who, input, invitation) {
       const app = p.app(id);
