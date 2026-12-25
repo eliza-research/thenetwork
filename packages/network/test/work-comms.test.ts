@@ -536,4 +536,49 @@ describe("work-comms transports", () => {
       expect(guestRes.phone).toBe("+12125550142");
     }
   });
+
+  test("readLumaGuest handles null fallback fields, answer-keyed screening entries, blank name fallbacks, and malformed guest envelopes", async () => {
+    const nullFallbackRes = await readLumaGuest({
+      eventId: "evt_123",
+      guestId: "gst_456",
+      apiKey: "luma_key_1",
+      nowMs: START_MS,
+      fetchImpl: async () => Response.json({
+        guest: {
+          id: "gst_456",
+          approval_status: null,
+          status: "approved",
+          user_first_name: "   ",
+          user_name: "",
+          name: "Maya Lin",
+          registration_answers: null,
+          custom_answers: [
+            { question_id: "adult_18_plus", question_type: "text", answer: "Yes" },
+            { question_id: "interest_detail", question_type: "text", answer: "Board games" },
+          ],
+        },
+      }),
+    });
+    expect(nullFallbackRes.kind).toBe("guest");
+    if (nullFallbackRes.kind === "guest") {
+      expect(nullFallbackRes.status).toBe("approved");
+      expect(nullFallbackRes.screening.firstName).toBe("Maya");
+      expect(nullFallbackRes.screening.confirmedAdult18Plus).toBe(true);
+      expect(nullFallbackRes.screening.answeredScreeningQuestion).toBe(true);
+      expect(nullFallbackRes.screening.screeningAnswerText).toBe("Board games");
+    }
+
+    const malformedEnvelopeRes = await readLumaGuest({
+      eventId: "evt_123",
+      guestId: "gst_456",
+      apiKey: "luma_key_1",
+      nowMs: START_MS,
+      fetchImpl: async () => Response.json({
+        guest: null,
+        id: "gst_456",
+        approval_status: "approved",
+      }),
+    });
+    expect(malformedEnvelopeRes).toEqual({ kind: "unavailable" });
+  });
 });
