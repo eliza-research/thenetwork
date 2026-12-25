@@ -47,6 +47,7 @@ import {
   GooglePlacesProvider,
   SimulatedVenueProvider,
   YelpFusionProvider,
+  resolveExternalVenueSearchCenter,
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
@@ -109,6 +110,27 @@ describe("5-city platform & MCP validation (offline)", () => {
     }
     const bad = checkArgs("prepare_signup", { firstName: "Ari", homeCity: "boston" }, ["friendship"], apps.friendship);
     expect(bad.ok).toBe(false);
+  });
+
+  test("external venue search center is independent of memberAreas order, matching the sorted cache key", () => {
+    const forward = resolveExternalVenueSearchCenter("sf", ["Hayes Valley", "Mission District"], "date");
+    // Reversed roster order shares the sorted cache key, so it must search
+    // around the same center instead of the other member's area.
+    expect(resolveExternalVenueSearchCenter("sf", ["Mission District", "Hayes Valley"], "date")).toEqual(forward);
+    // Case/whitespace variants also share the cache key.
+    expect(resolveExternalVenueSearchCenter("sf", [" mission district ", "HAYES VALLEY"], "date")).toEqual(forward);
+    expect(resolveExternalVenueSearchCenter("sf", ["Mission District", "Hayes Valley"], "group"))
+      .toEqual(resolveExternalVenueSearchCenter("sf", ["Hayes Valley", "Mission District"], "group"));
+    // A single area still centers on that area, as before.
+    const single = resolveExternalVenueSearchCenter("sf", ["Mission District"], "date");
+    expect(single.neighborhood).toBe("Mission District");
+    expect(single.lat).toBeCloseTo(37.7599);
+    expect(single.lng).toBeCloseTo(-122.4148);
+    // Unknown areas fall back deterministically, regardless of order.
+    expect(resolveExternalVenueSearchCenter("sf", ["Zzz Unknown", "Aaa Unknown"], "date"))
+      .toEqual(resolveExternalVenueSearchCenter("sf", ["Aaa Unknown", "Zzz Unknown"], "date"));
+    // No areas: city center with no neighborhood, as before.
+    expect(resolveExternalVenueSearchCenter("sf", [], "date").neighborhood).toBeUndefined();
   });
 
   test("YelpFusionProvider & GooglePlacesProvider never fire without keys and parse mock payloads cleanly", async () => {
