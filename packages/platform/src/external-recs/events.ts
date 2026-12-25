@@ -1006,12 +1006,12 @@ const AFTER_DARK_TEXT_RE = /\b(?:night|evening|late|7\s*pm|8\s*pm|9\s*pm|10\s*pm
 
 export function inferSinglesActivityKind(text: string): string {
   const lower = text.toLowerCase();
-  if (/\b(?:wine\s*bar|wine\s+tasting)\b/.test(lower)) return "wine_bar";
-  if (/\b(?:cocktail|mixology|speakeasy)\b/.test(lower)) return "cocktail";
-  if (/\b(?:brewery|craft\s+beer|taproom|beer\s+garden)\b/.test(lower)) return "brewery";
-  if (/\b(?:bar\s+crawl|pub\s+crawl|happy\s+hour|drinks\s+mixer|open\s+bar|dive\s+bar)\b/.test(lower)) return "drinks";
-  if (/\b(?:(?<!(?:juice|coffee|espresso|mocktail|sober)[\s-]+)bars?|pub|tavern)\b/.test(lower)) return "bar";
-  if (/\b(?<!(?:soft|non[\s-]?alcoholic)[\s-]+)(?:drinks|beer|wine)\b/.test(lower)) return "drinks";
+  if (/\b(?:wine\s*bars?|wine\s+tastings?)\b/.test(lower)) return "wine_bar";
+  if (/\b(?:cocktails?|mixology|speakeas(?:y|ies))\b/.test(lower)) return "cocktail";
+  if (/\b(?:brewer(?:y|ies)|craft\s+beers?|taprooms?|beer\s+gardens?)\b/.test(lower)) return "brewery";
+  if (/\b(?:bar\s+crawls?|pub\s+crawls?|happy\s+hours?|drinks\s+mixers?|open\s+bars?|dive\s+bars?)\b/.test(lower)) return "drinks";
+  if (/\b(?:(?<!(?:juice|coffee|espresso|mocktail|sober)[\s-]+)bars?|pubs?|taverns?)\b/.test(lower)) return "bar";
+  if (/\b(?<!(?:soft|non[\s-]?alcoholic)[\s-]+)(?:drinks|beers?|wines?)\b/.test(lower)) return "drinks";
   if (/\b(?:comedy|stand[\s-]?up)\b/.test(lower)) return "comedy";
   if (/\b(?:live\s+music|dj\s+night|club\s+night|nightclub|concert|rave)\b/.test(lower)) return "live_music";
   if (/\b(?:hike|hiking|trail|walking\s+tour|run\s+club|running\s+club|5k|10k|marathon|climbing|bouldering)\b/.test(lower)) return "hike";
