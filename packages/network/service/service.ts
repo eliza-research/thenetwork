@@ -702,7 +702,15 @@ const JOIN_BIRTH_YEAR_RX = /(?<![\w/.-])(?:(born(?:\s+in)?)\s+)?((?:19[2-9]\d|20
 const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?|since(?:\s+(?:about|around|like|early|mid|late|at\s+least))*|graduated|class\s+of|started|living\s+here\s+since|in(?:\s+(?:about|around|like|early|mid|late))*|the)\s*$/i;
 // "my birthday is in 2012" gives a birth year. "my birthday party was in 2020" does not.
 const BIRTH_WORD_RX = /\b(?:born|birth(?:[\s-]?(?:year|date))?|dob|(?:birth|b)-?day(?:['\u2019]?s)?(?=\s*(?:$|[^\p{L}\s]|(?:is|was|in|on)\b)))(?!\p{L})/iu;
-const RELATIVE_BORN_RX = /\bmy\s+(?:(?!i\b)[\p{L}'\u2019-]+\s+){1,3}(?:was|were)\s+born(?:\s+in)?\s*$/iu;
+const RELATIVE_BORN_RX = /(?<!\b(?:me|i)\s+and\s+)\b(?:my|our)\s+(?:(?!i\b)[\p{L}'\u2019-]+\s+){1,3}(?:was|were)\s+born(?:\s+in)?\s*$/iu;
+
+const RELATIVES = "kids?|child|children|baby|babies|boys?|girls?|twins?|triplets|(?:step|grand)?(?:sons?|daughters?|child|children)|(?:step)?(?:brothers?|sisters?)|siblings?|nieces?|nephews?|cousins?|godsons?|goddaughters?|wife|husband|partner|(?:girl|boy)?friends?|mom|mum|mother|dad|father|dog|cat";
+// "my daughter born in 2012", "my kid's birthday is in 2012", "a son born in 2012": someone else's birth, up to the year.
+const RELATIVE_BIRTH_RX = new RegExp(
+  `(?<!\\b(?:me|i)\\s+and\\s+)\\b(?:(?:my|our)\\s+(?:(?!(?:i|name(?:['\\u2019]?s)?|is|says?)\\b)[\\p{L}'\\u2019-]+\\s+){0,2}(?:${RELATIVES})|an?\\s+(?:son|daughter|niece|nephew))`
+  + `(?:['\\u2019]s?)?(?:\\s*,)?(?:\\s+(?:who|was|were|is))*\\s+(?:born|birth(?:[\\s-]?(?:day|year|date))?|b-?day|dob)(?!\\p{L})`
+  + `(?:(?!\\b(?:i|me|my|and)\\b)[^.,;:!?\\n])*$`, "iu");
+const saysRelativeBirth = (text: string) => RELATIVE_BORN_RX.test(text) || RELATIVE_BIRTH_RX.test(text);
 
 // A birthplace can hold a comma: "born in Brooklyn, NY in 2012", "born in Queens, in 2012".
 const BIRTHPLACE_RX = /\b([Bb]orn|BORN)(?:\s+(?:and\s+raised|AND\s+RAISED))?\s+(?:in|at|near|on|IN|AT|NEAR|ON)(?:\s+(?!(?:and|AND)\b)[^\s.,;:!?]+)+(?:,\s*(?:[a-z]{2}|new york|new jersey|california|illinois|florida|texas|(?!\p{L}+(?:ed|ED)\b)\p{Lu}[\p{L}'\u2019-]*(?:\s+\p{Lu}[\p{L}'\u2019-]*){0,2}))*,?\s+(?:in|IN)\s*$/u;
@@ -711,7 +719,7 @@ const BIRTHPLACE_RX = /\b([Bb]orn|BORN)(?:\s+(?:and\s+raised|AND\s+RAISED))?\s+(
 function yearAfterBirthplace(text: string, index: number): boolean {
   if (!/^\d{4}\s*(?:$|[.,;:!?\n]|and\b)/i.test(text.slice(index))) return false;
   const place = BIRTHPLACE_RX.exec(text.slice(0, index));
-  return !!place && !RELATIVE_BORN_RX.test(text.slice(0, place.index + place[1]!.length));
+  return !!place && !saysRelativeBirth(text.slice(0, place.index + place[1]!.length));
 }
 
 /** The words around `index`, up to the nearest punctuation or "and": "moved here in 2019" in "born in 1996 and moved here in 2019". */
@@ -730,7 +738,7 @@ function birthYearIn(text: string, dayKey: number): { year?: number; worstAge?: 
     if (year < 1920 || year > currentYear) continue;
     const before = text.slice(Math.max(0, (m.index ?? 0) - 32), m.index ?? 0);
     // "moved to NYC in 2012" dates an event. Reading it as a birth year records an adult as a child.
-    if (m[1] && RELATIVE_BORN_RX.test(before + m[1])) continue;
+    if (saysRelativeBirth(text.slice(0, (m.index ?? 0) + (m[1]?.length ?? 0)))) continue;
     if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before) && !BIRTH_WORD_RX.test(clauseAt(text, m.index ?? 0))
       && !yearAfterBirthplace(text, m.index ?? 0)) continue;
     hits.push({ year, raw: m[0], index: m.index ?? 0 });

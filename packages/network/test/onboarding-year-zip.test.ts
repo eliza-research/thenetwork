@@ -120,6 +120,15 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     "Maya, 29, my daughter was born in 2012",
     "Maya, 29, my twin boys were born in 2012",
     "Maya, 29, my daughter was born in Brooklyn, NY in 2012",
+    "Maya, 29, my daughter was born here in 2012",
+    "Maya, 29, my daughter born in 2012",
+    "Maya, 29, my daughter, born in 2012",
+    "Maya, 29, my little girl born 2012",
+    "Maya, 29, my kid's birthday is in 2012",
+    "Maya, 29, my kid’s birthday is in 2012",
+    "Maya, 29, my son's birth year is 2012",
+    "Maya, 29, our twins were born in 2012",
+    "Maya, 29, have a son born in 2012",
     "Maya, born in Ohio, graduated from NYU in 2019",
     "Maya, born in Ohio, Moved to NYC in 2012",
     "Maya, born in Brooklyn, NY, moved to LA in 2012",
@@ -132,6 +141,7 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
   test("a birth year still counts beside an event year", () => {
     expect(parseJoinText("Maya, born 1996, graduated college in 2018", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
     expect(parseJoinText("Maya, born in Brooklyn, NY in 1996", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+    expect(parseJoinText("Maya, born 1996, my daughter was born in 2012", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
     expect(parseJoinText("Maya, 1996, been here since about 2015", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
   });
 
@@ -148,6 +158,12 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     "Kid, my mom says I was born in 2012",
     "Kid, from 2012",
     "Kid, born in NYC in 2012",
+    "Kid, my name is Kid born in 2012",
+    "Kid, me and my twin were born in 2012",
+    "Kid, my twin brother and I were born in 2012",
+    "Kid, my dad says my birthday is in 2012",
+    "Kid, I'm a girl born in 2012",
+    "Kid, my sister is 9 and I was born in 2012",
     "Kid, born in Brooklyn, NY in 2012",
     "Kid, born in brooklyn, ny in 2012",
     "KID, BORN IN BROOKLYN, NY IN 2012",
