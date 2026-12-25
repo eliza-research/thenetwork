@@ -489,6 +489,7 @@ const STOPWORDS = new Set((
 /** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov", "carries"/"carried"/"carrying"/"carry" → "carri". */
 export function stem(w: string): string {
   if (w.length <= 2 || /\d/.test(w)) return w;
+  if (/^[bcdfghjklmnpqrstvwxz](?:ied|ying)$/.test(w)) return `${w[0]}ie`;
   // "-ies"/"-ied" keep their "i": "carries"/"carried" → "carri", "movies" → "movi".
   // The suffix loop below stripped "ies" to "carr" and then the double-letter rule
   // to "car", which matches neither the base form ("carry") nor "-ing" ("carrying"),
