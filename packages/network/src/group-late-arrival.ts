@@ -63,6 +63,12 @@ function normalizeLateArrivalWords(body: string): string {
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
       (_match, arrivingSorry: string | undefined, arriveSorry: string | undefined) => `${arrivingSorry ?? arriveSorry ?? ""}I'll be `)
+    // "I'm 10 minutes late" / "I am half an hour behind" state the same
+    // present late arrival as "I'll be 10 minutes late", which the report
+    // grammar reads; without this the amount form needs "running" or
+    // "I'll be" and the plainest spelling is missed.
+    .replace(/^((?:sorry[,!\s]+)?)(?:i['’]m|i am|im)\s+(?=(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)|(?:half[-\s]+(?:an?\s+)?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(?:hours?|hrs?)(?:\s+(?:and\s+)?(?:(?:a\s+)?(?:half|quarter)|\d{1,3}\s*(?:min|mins|minutes?)))?|\d{1,3}\s*(?:min|mins|minutes?))\s+(?:late|behind(?:\s+schedule)?)\b)/i,
+      (_match, sorry: string | undefined) => `${sorry ?? ""}I'll be `)
     .replace(/^late\s+by\s+/i, "running late by ");
 }
 
