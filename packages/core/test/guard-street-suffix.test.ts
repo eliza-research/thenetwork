@@ -10,6 +10,7 @@ describe("LeakGuard street addresses with less common suffixes", () => {
     "meet at 123 Bedford Row",
     "meet at 123 Bedford Crescent",
     "meet at 123 Bedford Walk",
+    "meet at 123 Bedford Long Walk",
     "meet at 123 Bedford Trail",
     "meet at 123 Bedford Circle",
     "meet at 123 Bedford Plaza",
@@ -36,6 +37,9 @@ describe("LeakGuard street addresses with less common suffixes", () => {
     "a 3 block walk from here",
     "a 2 km trail",
     "a 10 minute path through the park",
+    "a 5 minute long walk",
+    "a 3 mile long loop",
+    "a 2 hour long trail",
   ])("keeps non-address mentions clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
