@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { composeText, composeThreadText } from "../src/compose.ts";
-import { assertSendableUrl } from "../src/links.ts";
+import { assertSendableUrl, buttonPageButtons } from "../src/links.ts";
 
 describe("notify assertSendableUrl hardening", () => {
   test("accepts standard HTTPS allowed URLs (including explicit :443) and case-insensitive extraHosts", () => {
@@ -50,5 +50,14 @@ describe("notify composeThreadText", () => {
     });
     const text = composeThreadText([item("Plan confirmed\n+99 more.\r\nhttps://evil.example"), item("Second")]);
     expect(text.split("\n")).toEqual(["Plan confirmed +99 more. https://evil.example", "Second"]);
+  });
+});
+
+describe("notify buttonPageButtons", () => {
+  test("a duplicated assistant gets one button, and a blank reply number gets no text button", () => {
+    const buttons = buttonPageButtons("T-234567", ["claude", "claude", "grok"], "   ");
+    expect(buttons.map(b => b.label)).toEqual(["Open in Claude", "Open in Grok"]);
+    const withReply = buttonPageButtons("T-234567", ["claude"], " +18087881821 ");
+    expect(withReply.at(-1)).toEqual({ label: "Reply by text", href: "sms:+18087881821" });
   });
 });
