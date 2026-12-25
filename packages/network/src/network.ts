@@ -6173,16 +6173,25 @@ export class ConsentNetwork implements NetworkUnderTest {
       else if (!ampm && hour >= 1 && hour <= 11) hour += 12;
       if (hour < 8 || hour > 21 || min < 0 || min >= 60) continue;
       let offset = 0;
+      const namedWeekday = dayToken !== "today" && dayToken !== "tonight" && dayToken !== "tomorrow";
       if (dayToken === "tomorrow") offset = 1;
-      else if (dayToken !== "today" && dayToken !== "tonight") {
+      else if (namedWeekday) {
         const target = dayMap[dayToken];
         if (target === undefined) continue;
         offset = (target - todayDow + 7) % 7;
-        if (offset === 0) offset = 7;
       }
-      const d = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + offset));
-      const start = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hour + min / 60, tz);
-      add({ start, end: start + duration });
+      const slotAt = (off: number) => {
+        const d = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + off));
+        const start = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hour + min / 60, tz);
+        return { start, end: start + duration };
+      };
+      let slot = slotAt(offset);
+      // Naming today's weekday for a time still far enough ahead today ("how about Tuesday 8pm?"
+      // on Tuesday morning) means today, not next week: next week's start is past the 7-day
+      // horizon, so the counter-proposal was dropped and the opportunity closed. Only a time
+      // already past, or inside the partner lead, rolls to next week.
+      if (namedWeekday && offset === 0 && slot.start < now + PARTNER_LEAD) slot = slotAt(7);
+      add(slot);
     }
     if (!out.length) {
       const tags = availabilityTags(text.replace(exactRx, " "), now, tz);
