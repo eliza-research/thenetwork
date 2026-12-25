@@ -8480,7 +8480,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private planSeatOk(m: MemberState, exceptOpp?: string, o: { busyOk?: boolean; opps?: Iterable<Opp> } = {}): boolean {
-    return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
+    this.syncRecord(m);
+    return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && this.canStartMatching(m) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
   }
 
   private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], ongoing?: Opp): boolean {
@@ -8838,6 +8839,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     const publicEventIssue = o.stage === "probing" ? this.publicEventRefusal(o) : undefined;
     if (publicEventIssue) return this.close(o, publicEventIssue, { releasePartial: true });
     if (!o.planRun) return;
+    if (o.plan && this.planProbeWindowOpen(o.stage, o.plan, now)) {
+      for (const id of Object.keys(o.planRun.answers)) {
+        if (!o.planRun || !o.plan || o.stage === "closed" || o.planRun.stage === "closed") return;
+        if (!planTurnDue(o.planRun.answers[id] === "pending", participantProbe(o, id).told)) continue;
+        const member = this.members.get(id);
+        if (!member || !this.planSeatOk(member, o.id, { busyOk: true }) || !this.allowsMatchCategory(id, o.category)) {
+          this.planAnswer(o, id, false, true);
+        }
+      }
+    }
+    if (!o.planRun) return;
     for (const id of Object.keys(o.planRun.answers)) this.planProbe(o, id, now);
   }
 
@@ -8861,7 +8873,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const friendPartner = friendship && o.plan.partner;
     const friendReplacement = friendship && !o.plan.invited.includes(id);
     // spec/planDispatch.md, "A missing seat or an absence rules out the invitation"
-    const eligible = this.planSeatOk(m, o.id, { busyOk: true }) && (friendPartner
+    const eligible = this.planSeatOk(m, o.id, { busyOk: true }) && this.allowsMatchCategory(id, o.category) && (friendPartner
       ? this.planFriendPartnerFits(this.planWorld(now, true, [], o), about, o.plan.category, o)
       : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true, [], o), id, about.filter(peer => peer !== id), o));
     const seat = stepPlanDispatch(initialPlanDispatch, { type: "checkSeat", eligible });
