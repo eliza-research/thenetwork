@@ -1,7 +1,7 @@
 // Minimal OpenAI-compatible chat clients (Surplus Intelligence, OpenAI).
 // Default for every use is Surplus Intelligence gpt-6-luna (founder decision 2026-10-05); see
 // defaultLLM() / judgeLLM() / recommenderLLM(). Provider "surplus" falls back to OpenAI (same model
-// IDs) when SURPLUS_API_KEY is unset or Surplus fails with 408 / 429 / 5xx / timeout / a non-JSON
+// IDs) when SURPLUS_API_KEY is unset or Surplus fails with 408 / 409 / 429 / 5xx / timeout / a non-JSON
 // body; every fallback logs a warning and calls ClientOptions.onFallback. `fallback: false` (per
 // call or per client) keeps a call on the first provider. If neither key is set, a warning is
 // logged when this module loads.
@@ -78,7 +78,7 @@ export interface ResponseInfo {
   status: number;
   ok: boolean;
   latencyMs: number;
-  /** 0-based HTTP attempt inside one chat() call (408/429/5xx/bad-body retries, fallbacks and budget regrows). */
+  /** 0-based HTTP attempt inside one chat() call (408/409/429/5xx/bad-body retries, fallbacks and budget regrows). */
   attempt: number;
   /** How many completion-budget doublings (empty or length-truncated replies) preceded this attempt. */
   regrows: number;
@@ -187,7 +187,7 @@ export interface ClientOptions {
   fallback?: boolean;
   /** Shared spend limit; once spent, no further HTTP attempt is made by any client holding it. */
   budget?: LLMBudget;
-  /** Max retries for 408 / 429 / 5xx / network errors / timeouts / bad bodies on the last endpoint (default 4, or LLM_MAX_RETRIES). */
+  /** Max retries for 408 / 409 / 429 / 5xx / network errors / timeouts / bad bodies on the last endpoint (default 4, or LLM_MAX_RETRIES). */
   maxRetries?: number;
   /** First backoff delay in ms (default 1000); doubles per retry, capped at 30 s, with jitter. */
   retryBaseMs?: number;
@@ -266,7 +266,7 @@ type BodyFor = (opts: ChatOptions) => Record<string, unknown>;
 export interface Endpoint { baseUrl: string; apiKey: string }
 
 /**
- * Shared POST to /chat/completions over one or more endpoints, in order. A 408, 429, 5xx, network
+ * Shared POST to /chat/completions over one or more endpoints, in order. A 408, 409, 429, 5xx, network
  * error, timeout or non-JSON body moves to the next endpoint at once; the last endpoint retries with
  * backoff. Other 4xx errors fail at once (the next provider would reject the same request).
  */
@@ -327,7 +327,7 @@ const retryAfterOf = (clock: Clock, h?: Headers): number | undefined => {
 const warned = new Set<string>();
 const warnOnce = (key: string, msg: string) => { if (!warned.has(key)) { warned.add(key); console.warn(msg); } };
 const realClock = new RealClock();
-const RETRYABLE_STATUS = (s: number) => s === 408 || s === 429 || s >= 500;
+const RETRYABLE_STATUS = (s: number) => s === 408 || s === 409 || s === 429 || s >= 500;
 const NON_TRANSIENT_QUOTA_ERROR = /insufficient_quota|credit_balance_exhausted/i;
 
 function randomHex(bytes: number): string {
