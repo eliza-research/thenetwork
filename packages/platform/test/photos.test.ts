@@ -99,6 +99,14 @@ describe("metadata strip: an allowlist", () => {
     // A PNG whose first chunk is not IHDR is refused.
     expect(() => stripMetadata(cat(png().subarray(0, 8), chunk("tEXt", enc("a\0b")), chunk("IEND", new Uint8Array(0))), "image/png")).toThrow();
   });
+  test("an animated PNG keeps its frames; acTL, fcTL and fdAT survive the strip, text does not", () => {
+    const apng = cat([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], chunk("IHDR", new Uint8Array(13)),
+      chunk("acTL", Uint8Array.from([0, 0, 0, 2, 0, 0, 0, 0])), chunk("fcTL", new Uint8Array(26)), chunk("IDAT", enc("FRAME1")),
+      chunk("tEXt", enc("GPS\x0040.71")), chunk("fcTL", new Uint8Array(26)), chunk("fdAT", enc("FRAME2")), chunk("IEND", new Uint8Array(0)));
+    const p = stripMetadata(apng, "image/png");
+    for (const x of ["acTL", "fcTL", "fdAT", "FRAME1", "FRAME2"]) expect([x, has(p, x)]).toEqual([x, true]);
+    expect(has(p, "tEXt")).toBe(false); expect(has(p, "GPS")).toBe(false);
+  });
   test("WebP keeps the image chunks only; the VP8X flags no longer claim ICC, EXIF or XMP; a frame keeps its image chunks only", () => {
     const w = stripMetadata(webp(), "image/webp");
     for (const x of ["EXIF", "xmpmeta", "ICCP", "ICCPROFILE", "ZZZZ", "UNKNOWNWEBP", "GPS"]) expect([x, has(w, x)]).toEqual([x, false]);
