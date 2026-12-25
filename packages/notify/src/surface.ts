@@ -92,7 +92,7 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
   }
 
   const channelSig = bySurface.get(prefs.channel);
-  const channelScore = channelSig ? score(channelSig, now) : 0;
+  const channelScore = channelSig ? score({ ...channelSig, active: true }, now) : 0;
   const ranked = assistants
     .map(a => ({ a, s: score(bySurface.get(a)!, now) }))
     .sort((x, y) => y.s - x.s || x.a.localeCompare(y.a));
