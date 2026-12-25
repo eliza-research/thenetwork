@@ -240,6 +240,8 @@ const DIRECT_ETA_RX = /^(?:(?:omw|otw)[,\s]+)?(?:my\s+)?eta(?:\s*:\s*|\s+(?:(?:i
 const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
 const ETA_HALF_TAIL_RX = /^\s+and\s+(?:a\s+)?half\b/i;
 const ETA_QUARTER_TAIL_RX = /^\s+and\s+(?:a\s+)?quarter\b/i;
+const ETA_COMPOUND_MINUTES_TAIL_RX = /^\s+(?:and\s+)?(\d{1,3})\s*(?:min|mins|minutes?)\b/i;
+const ETA_COMPOUND_HOURS_HEAD_RX = /(?:^|\s)(\d+(?:\.\d+)?|half\s+an?|an?)\s*(?:hours?|hrs?)\s+(?:and\s+)?$/i;
 
 /** Spelled-out amounts ("ten minutes") read as their digits, so the existing arrival grammar applies unchanged. Only a word directly before a time unit (or "and a half") is rewritten. */
 const ARRIVAL_WORD_NUMBERS: Record<string, number> = (() => {
@@ -290,6 +292,19 @@ function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | 
   // "an hour and a half" / "an hour and a quarter": the fraction after the unit is part of the ETA.
   if (/^h/i.test(eta[3]!) && eta.index !== undefined && ETA_HALF_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 30;
   if (/^h/i.test(eta[3]!) && eta.index !== undefined && ETA_QUARTER_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 15;
+  // A compound duration ("1 hour 15 minutes") is one ETA, matching the group
+  // late-arrival parser: add the minutes tail after an hour amount, or the
+  // hour head before a minutes amount (the late cue links the minutes part).
+  if (eta.index !== undefined && /^h/i.test(eta[3]!)) {
+    const tail = ETA_COMPOUND_MINUTES_TAIL_RX.exec(text.slice(eta.index + eta[0].length));
+    if (tail) minutes += Number(tail[1]);
+  } else if (eta.index !== undefined) {
+    const head = ETA_COMPOUND_HOURS_HEAD_RX.exec(text.slice(0, eta.index));
+    if (head) {
+      const headAmount = head[1]!.toLowerCase();
+      minutes += (headAmount.startsWith("half") ? 0.5 : headAmount === "a" || headAmount === "an" ? 1 : Number(headAmount)) * 60;
+    }
+  }
   return Math.min(90, Math.max(1, Math.round(minutes)));
 }
 
