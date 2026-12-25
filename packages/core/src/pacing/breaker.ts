@@ -74,6 +74,10 @@ export interface BreakerDispatchCheck {
   readonly probeGrant?: number;
 }
 
+/** A restored counter that is NaN, infinite or negative (corrupt persisted snapshot) reads as zero: left as-is, NaN attempts make every rate comparison false and the breaker never trips. */
+const restoredCount = (value: number | undefined): number =>
+  value !== undefined && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+
 export class MultiSignalCircuitBreaker {
   private readonly clock: Clock;
   private readonly scopeKey: string;
@@ -143,13 +147,13 @@ export class MultiSignalCircuitBreaker {
     this.state = init?.state ?? "closed";
     this.openedAtMs = init?.openedAtMs ?? null;
     this.cooldownUntilMs = init?.cooldownUntilMs ?? null;
-    this.tripCount = init?.tripCount ?? 0;
+    this.tripCount = restoredCount(init?.tripCount);
     this.tripReason = init?.tripReason ?? null;
     this.tripSignal = init?.tripSignal ?? null;
     this.requiresManualReset = init?.requiresManualReset ?? false;
     this.throttled = init?.throttled ?? false;
-    this.consecutive5xx = init?.consecutive5xx ?? 0;
-    this.halfOpenSuccesses = init?.halfOpenSuccesses ?? 0;
+    this.consecutive5xx = restoredCount(init?.consecutive5xx);
+    this.halfOpenSuccesses = restoredCount(init?.halfOpenSuccesses);
     const restoredProbeGrantedAtMs =
       init?.halfOpenProbeInFlight === true ? (init?.halfOpenProbeGrantedAtMs ?? null) : null;
     this.halfOpenProbeInFlight = restoredProbeGrantedAtMs !== null;
@@ -159,12 +163,12 @@ export class MultiSignalCircuitBreaker {
     this.halfOpenProbeGrantSeq = this.halfOpenProbeGrant ?? 0;
     this.activeSafetySignals = new Set(init?.activeSafetySignals ?? []);
     this.window = {
-      attempts: init?.window.attempts ?? 0,
-      errors: init?.window.errors ?? 0,
-      delivered: init?.window.delivered ?? 0,
-      hardBounces: init?.window.hardBounces ?? 0,
-      spamComplaints: init?.window.spamComplaints ?? 0,
-      stops: init?.window.stops ?? 0,
+      attempts: restoredCount(init?.window.attempts),
+      errors: restoredCount(init?.window.errors),
+      delivered: restoredCount(init?.window.delivered),
+      hardBounces: restoredCount(init?.window.hardBounces),
+      spamComplaints: restoredCount(init?.window.spamComplaints),
+      stops: restoredCount(init?.window.stops),
     };
   }
 
