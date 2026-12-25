@@ -57,7 +57,8 @@ function zonedInstant(text: string): number | undefined {
   const monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   if (day < 1 || day > (monthDays[month - 1] ?? 0) || Number(hourText) > 23 || Number(minuteText) > 59 || Number(secondText ?? 0) > 59) return;
   const tzHours = Number(offsetHours ?? 0), tzMinutes = Number(offsetMinutes ?? 0);
-  if (zone === "-00:00" || tzMinutes > 59 || tzHours * 60 + tzMinutes > 14 * 60) return;
+  const offsetMinutes = tzHours * 60 + tzMinutes;
+  if (zone === "-00:00" || tzMinutes > 59 || offsetMinutes > (zone.startsWith("-") ? 12 : 14) * 60) return;
   const result = Date.parse(text);
   if (Number.isSafeInteger(result) && result >= 0) return result;
 }
