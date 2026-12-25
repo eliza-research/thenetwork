@@ -222,7 +222,7 @@ export interface ExchangeParseContext {
   readonly defaultCity: City;
 }
 
-const CREATE_PREFIX_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)?\s+(?:out|my|our)|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
+const CREATE_PREFIX_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|for\s+sale|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)?\s+(?:out|my|our)|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
 const NATURAL_OFFER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking)\b|(?:i'?m|i\s+am|im)\s+(?:selling|offering|renting\s+out|subletting|giving\s+away)\s+(?:my\s+|a\s+|an\s+|some\s+)?[a-z])/i;
 const FREE_DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|weekends?|weekdays?";
 const FREE_TIME = `(?:now|rn|today|tonight|tomorrow|tmrw|tmr|later|anytime|after|before|until|till|${FREE_DAY}|mornings|afternoons|evenings|nights|(?:this|next|most|all|any|every)\\s+(?:${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|time)|(?:at|around|from)\\s+\\d|on\\s+(?:${FREE_DAY}|the\\s+weekend)|in\\s+the\\s+(?:morning|afternoon|evening)|in\\s+(?:an?\\s+(?:hour|bit|sec|min(?:ute)?)|(?:a\\s+)?(?:few|couple)(?:\\s+(?:of\\s+)?(?:minutes|mins|hours|hrs))?|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?))|\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)|\\d{1,2}:[0-5]\\d)\\b`;
@@ -578,7 +578,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   ])].slice(0, 10);
 
   const cleanedTitle = message
-    .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
+    .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter|for\s+sale)\s*[:,-]?\s*/i, "")
     .trim()
     .slice(0, 120);
 
