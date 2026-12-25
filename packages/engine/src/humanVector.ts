@@ -16,7 +16,7 @@ import {
 import { isCareerProxyTag, stripCareerTag } from "./packs/career/schema.ts";
 import { parseAppearance, type BodyType } from "./packs/love/appearance.ts";
 import { latLonToHex } from "./spatialIndex.ts";
-import type { MemberIndex, World } from "./world.ts";
+import { pairKey, type MemberIndex, type World } from "./world.ts";
 
 export type { ConnectionOntologyType, HumorRegister, LifeStage, SpendComfortTier };
 
@@ -72,7 +72,8 @@ export function spendTierRank(tier: SpendComfortTier): number {
   if (tier === "low") return 1;
   if (tier === "moderate") return 2;
   if (tier === "high") return 3;
-  return 4;
+  if (tier === "unconstrained") return 4;
+  return 0;
 }
 
 export function spendTierCompatible(
@@ -315,12 +316,19 @@ function vouchSeedOf(cache: WorldVectorCache, id: MemberId): number {
     cache.vouchSeedBy.set(id, 0.35);
     return 0.35;
   }
-  let seed = Math.min(0.75, 0.35 + 0.08 * nbrs.size);
-  for (const j of nbrs.keys()) {
-    if (w.edgeHas(id, j, "vouched_for")) seed += 0.12;
-    else if (w.edgeHas(id, j, "invited_by")) seed += 0.06;
+  let validCount = 0;
+  let edgeBonus = 0;
+  for (const [j, s] of nbrs) {
+    if (j === id || w.minors.has(j) || w.blocked.has(pairKey(id, j)) || !(s > 0 && Number.isFinite(s))) continue;
+    validCount++;
+    if (w.edgeHas(id, j, "vouched_for")) edgeBonus += 0.12;
+    else if (w.edgeHas(id, j, "invited_by")) edgeBonus += 0.06;
   }
-  const clamped = clamp01(seed);
+  if (validCount === 0) {
+    cache.vouchSeedBy.set(id, 0.35);
+    return 0.35;
+  }
+  const clamped = clamp01(Math.min(0.75, 0.35 + 0.08 * validCount) + edgeBonus);
   cache.vouchSeedBy.set(id, clamped);
   return clamped;
 }
@@ -338,6 +346,7 @@ function vouchQualityOf(cache: WorldVectorCache, id: MemberId): number {
   let wSum = 0;
   let weightedVouch = 0;
   for (const [j, s] of nbrs) {
+    if (j === id || w.minors.has(j) || w.blocked.has(pairKey(id, j)) || !(s > 0 && Number.isFinite(s))) continue;
     const bonus = w.edgeHas(id, j, "vouched_for") ? 1.4 : w.edgeHas(id, j, "would_interact_again") ? 1.2 : 1.0;
     const wgt = s * bonus;
     wSum += wgt;
@@ -349,7 +358,8 @@ function vouchQualityOf(cache: WorldVectorCache, id: MemberId): number {
   return val;
 }
 
-function getOrCompileMember(cache: WorldVectorCache, id: MemberId): HumanVector | null {
+function getOrCompileMember(cache: WorldVectorCache, rawId: MemberId): HumanVector | null {
+  const id = cache.w.canonical(rawId);
   if (cache.byMember.has(id)) return cache.byMember.get(id) ?? null;
   const mi = cache.w.get(id);
   if (!mi || cache.w.minors.has(id) || !vectorEligible(mi.m.age, cache.adultMin)) {
@@ -403,7 +413,10 @@ function buildWorldVectorCache(w: World): WorldVectorCache {
   const fbStats = new Map<MemberId, { pos: number; neg: number; explicitNeg: number; total: number }>();
   for (const f of w.feedback) {
     if (f.at > now) continue;
-    const st = fbStats.get(f.about) ?? { pos: 0, neg: 0, explicitNeg: 0, total: 0 };
+    const fromId = w.canonical(f.from);
+    if (w.minors.has(fromId)) continue;
+    const aboutId = w.canonical(f.about);
+    const st = fbStats.get(aboutId) ?? { pos: 0, neg: 0, explicitNeg: 0, total: 0 };
     st.total++;
     if (f.sentiment === "negative") {
       st.neg += 1.0;
@@ -413,7 +426,7 @@ function buildWorldVectorCache(w: World): WorldVectorCache {
     } else if (f.wouldMeetAgain === false) {
       st.neg += 0.25;
     }
-    fbStats.set(f.about, st);
+    fbStats.set(aboutId, st);
   }
 
   const attStats = new Map<MemberId, { completed: number; noShow: number; resolved: number }>();
@@ -462,7 +475,8 @@ const POSITIVE_TAG_PREFIXES = [
   "econ_tier:",
 ] as const;
 
-export function memberMayHavePositiveVectorBonus(w: World, id: MemberId, includeLanguages: boolean): boolean {
+export function memberMayHavePositiveVectorBonus(w: World, rawId: MemberId, includeLanguages: boolean): boolean {
+  const id = w.canonical(rawId);
   const cache = ensureWorldVectors(w);
   const mi = w.get(id);
   if (!mi || w.minors.has(id) || !vectorEligible(mi.m.age, cache.adultMin)) return false;
@@ -674,10 +688,13 @@ function compileAdultVector(
   };
 
   const domainRungs: Record<string, ScoredCoordinate> = {};
+  const setDomainRung = (dom: string, coord: ScoredCoordinate) => {
+    Object.defineProperty(domainRungs, dom, { value: coord, enumerable: true, writable: true, configurable: true });
+  };
   for (const [dom, rung] of Object.entries(parsedTags.domainRungs)) {
     const adjusted = hasUnverifiedHype ? Math.min(rung, 3.5) : rung;
     const rungConf = parsedTags.verifiedCraft ? 0.85 : hasUnverifiedHype ? 0.25 : 0.62;
-    domainRungs[dom] = makeCoord(clampRung(adjusted), rungConf, now, parsedTags.verifiedCraft ? "vouched" : "said", "agent_private");
+    setDomainRung(dom, makeCoord(clampRung(adjusted), rungConf, now, parsedTags.verifiedCraft ? "vouched" : "said", "agent_private"));
   }
   for (const f of mi.caps) {
     const isVerifiedCap = f.provenance === "vouched" || f.provenance === "connected_source";
@@ -687,9 +704,9 @@ function compileAdultVector(
       const dom = sdef?.teaches ? (interestClusterByTag.get(sdef.teaches) ?? sdef.teaches) : undefined;
       if (dom) {
         const baseRung = isVerifiedCap ? 6.5 : 5.0;
-        const cur = domainRungs[dom]?.value ?? 0;
+        const cur = Object.hasOwn(domainRungs, dom) ? domainRungs[dom]!.value : 0;
         if (baseRung > cur) {
-          domainRungs[dom] = makeCoord(baseRung, isVerifiedCap ? 0.78 : 0.55, now, f.provenance, "agent_private");
+          setDomainRung(dom, makeCoord(baseRung, isVerifiedCap ? 0.78 : 0.55, now, f.provenance, "agent_private"));
         }
       }
     }
@@ -723,7 +740,7 @@ function compileAdultVector(
   };
   const hasHighEconTag = mi.tags.has("angel_patron") || mi.tags.has("non_dilutive_patron") || lifeStage === "post_exit";
   const inferredEcon = parsedTags.economicHint !== undefined
-    ? parsedTags.economicHint
+    ? clamp01(parsedTags.economicHint)
     : parsedTags.spendTier !== undefined
       ? Math.max(econFromSpend[parsedTags.spendTier], hasHighEconTag && !hasUnverifiedHype ? 0.91 : 0)
       : hasHighEconTag && !hasUnverifiedHype
@@ -731,7 +748,7 @@ function compileAdultVector(
         : clamp01(0.42 + (mi.tags.has("fundraising") && !hasUnverifiedHype ? 0.22 : 0) + (topDomainRung >= 8 && parsedTags.verifiedCraft ? 0.18 : 0));
 
   const inferredPublicity = parsedTags.publicityHint !== undefined
-    ? parsedTags.publicityHint
+    ? clamp01(parsedTags.publicityHint)
     : clamp01(
       0.15
       + (topDomainRung >= 9 && parsedTags.verifiedCraft ? 0.55 : topDomainRung >= 8 && parsedTags.verifiedCraft ? 0.25 : 0)
