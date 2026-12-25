@@ -4432,7 +4432,7 @@ export class NetworkService implements RuntimeHost {
       onEmployerVerifyStart: async (ctx, input) => {
         const rt = await this.runtimeOfMember(ctx.app.id, ctx.memberId) ?? this.runtimeFor(ctx.app.id);
         if (!rt) return { ok: false, error: "not_ready" };
-        return this.startEmployerEmailVerification(rt, ctx.memberId as MemberId, input);
+        return this.startEmployerEmailVerification(rt, ctx.memberId as MemberId, input, ctx.personId);
       },
       onEmployerVerifyConfirm: async (ctx, input) => {
         const rt = await this.runtimeOfMember(ctx.app.id, ctx.memberId) ?? this.runtimeFor(ctx.app.id);
@@ -8471,12 +8471,76 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
+  private async employerVerifyDbProblem(
+    tx: SQL,
+    app: AppId,
+    memberId: MemberId,
+    personId?: string,
+  ): Promise<"adults_only" | "review" | "not_ready" | undefined> {
+    const [member] = await tx<{ person_id: string | null; account_status: string; opted_out: boolean }[]>`
+      select person_id::text as person_id, account_status, opted_out
+      from network.members
+      where app_id = ${app} and id = ${memberId}
+      for update`;
+    if (!member || member.account_status !== "active" || member.opted_out) return "not_ready";
+    const pid = personId ?? member.person_id;
+    if (!pid) return undefined;
+    const [person] = await tx<{ deleted_at: Date | null }[]>`
+      select deleted_at from platform.people where id = ${pid}::uuid for update`;
+    if (!person || person.deleted_at !== null) return "not_ready";
+    const [membership] = await tx<{ state: string; review: string | null }[]>`
+      select state, review from platform.memberships
+      where person_id = ${pid}::uuid and app_id = ${app}`;
+    if (!membership || membership.state !== "active") return "not_ready";
+    if (membership.review !== null) return "review";
+    const phones = await tx<{ e164: string; hold: string | null }[]>`
+      select e164, hold from platform.phone_identities where person_id = ${pid}::uuid`;
+    for (const p of phones) {
+      if (p.hold !== null) return "review";
+      const [sup] = await tx<{ hit: number }[]>`
+        select 1 as hit from platform.suppression where phone_hash = ${this.phoneKey(p.e164)} limit 1`;
+      if (sup) return "review";
+      const consentRows = await tx<{ app_id: string | null; state: string; at: Date }[]>`
+        (select app_id, state, at from platform.consent_events where e164 = ${p.e164} and app_id = ${app} order by at desc, id desc limit 1)
+        union all
+        (select app_id, state, at from platform.consent_events where e164 = ${p.e164} and app_id is null order by at desc, id desc limit 1)`;
+      const last: { app?: ConsentEvent; global?: ConsentEvent } = {};
+      for (const row of consentRows) {
+        if (row.state !== "opted_in" && row.state !== "opted_out") continue;
+        const entry: ConsentEvent = {
+          e164: p.e164,
+          app: row.app_id === null ? null : app,
+          state: row.state,
+          source: "system",
+          at: row.at.getTime(),
+        };
+        if (row.app_id === null) last.global = entry;
+        else last.app = entry;
+      }
+      if (resolveConsent(last) === "opted_out") return "not_ready";
+    }
+    const hold = await currentStaffHold(tx, app, pid);
+    if (hold.local || hold.global) return "review";
+    const [quarantine] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.person_safety_quarantine
+      where person_id = ${pid} and active = true and cleared_at is null
+      limit 1`;
+    if (quarantine) return "review";
+    const [minorSignal] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.person_minor_signals
+      where person_id = ${pid}::uuid
+      limit 1`;
+    if (minorSignal) return "adults_only";
+    return undefined;
+  }
+
   /** Self-serve employer work-email domain verification: issue time-bounded 6-digit OTP via WorkEmailTransport. */
   async startEmployerEmailVerification(
     rt: NetworkRuntime,
     memberId: MemberId,
     input: { company: string; email: string; companyDomain?: string },
-  ): Promise<EmployerVerifyStartResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" }> {
+    personId?: string,
+  ): Promise<EmployerVerifyStartResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" | "review" }> {
     if (!isCareerDomain(rt.app.id)) return { ok: false, error: "not_ready" };
     const why = await rt.readState(n => n.managerProblem(memberId));
     if (why) return { ok: false, error: why };
@@ -8485,13 +8549,17 @@ export class NetworkService implements RuntimeHost {
       now: () => this.clock.now(),
       transport: this.workEmailTransport,
     });
-    return rt.scoped(tx => verifier.start(tx, {
-      app: rt.app.id,
-      memberId,
-      company: input.company,
-      email: input.email,
-      ...(input.companyDomain ? { companyDomain: input.companyDomain } : {}),
-    }));
+    return rt.scoped(async tx => {
+      const dbProblem = await this.employerVerifyDbProblem(tx, rt.app.id, memberId, personId);
+      if (dbProblem) return { ok: false as const, error: dbProblem };
+      return verifier.start(tx, {
+        app: rt.app.id,
+        memberId,
+        company: input.company,
+        email: input.email,
+        ...(input.companyDomain ? { companyDomain: input.companyDomain } : {}),
+      });
+    });
   }
 
   /** Self-serve employer work-email domain verification: verify OTP and grant `career:verified`. */
@@ -8500,7 +8568,7 @@ export class NetworkService implements RuntimeHost {
     memberId: MemberId,
     input: { email: string; code: string },
     personId?: string,
-  ): Promise<EmployerVerifyConfirmResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" }> {
+  ): Promise<EmployerVerifyConfirmResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" | "review" }> {
     if (!isCareerDomain(rt.app.id)) return { ok: false, error: "not_ready" };
     const why = await rt.readState(n => n.managerProblem(memberId));
     if (why) return { ok: false, error: why };
@@ -8509,12 +8577,16 @@ export class NetworkService implements RuntimeHost {
       now: () => this.clock.now(),
       transport: this.workEmailTransport,
     });
-    const res = await rt.scoped(tx => verifier.confirm(tx, {
-      app: rt.app.id,
-      memberId,
-      email: input.email,
-      code: input.code,
-    }));
+    const res = await rt.scoped(async tx => {
+      const dbProblem = await this.employerVerifyDbProblem(tx, rt.app.id, memberId, personId);
+      if (dbProblem) return { ok: false as const, error: dbProblem };
+      return verifier.confirm(tx, {
+        app: rt.app.id,
+        memberId,
+        email: input.email,
+        code: input.code,
+      });
+    });
     if (res.ok) {
       const now = this.clock.now();
       await this.audit.write({
