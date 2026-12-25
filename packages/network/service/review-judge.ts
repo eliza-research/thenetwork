@@ -75,7 +75,8 @@ export function cityIdFromNetworkId(networkId: string): string {
 
 /** Deterministic shard id in `[0, shardCount)` using sha256 (never `Math.random()`). */
 export function pickReviewJudgeShard(oppId: string, revision: number, shardCount = defaultShardsPerCity): number {
-  const safeShards = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, Math.floor(shardCount)));
+  const finiteShards = Number.isFinite(shardCount) ? Math.floor(shardCount) : defaultShardsPerCity;
+  const safeShards = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, finiteShards));
   if (safeShards === 1) return 0;
   const hex = sha256(`${oppId}:${revision}`).slice(0, 8);
   return parseInt(hex, 16) % safeShards;
@@ -87,9 +88,11 @@ export function effectiveReviewShardCount(
   reservePerCall: number,
   requestedShards = defaultShardsPerCity,
 ): number {
-  const safeRequested = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, Math.floor(requestedShards)));
-  const maxByReqs = Math.max(1, Math.floor(requestLimit));
-  const maxByBudget = Math.max(1, Math.floor(budgetMicros / Math.max(1, reservePerCall)));
+  const finiteRequested = Number.isFinite(requestedShards) ? Math.floor(requestedShards) : defaultShardsPerCity;
+  const safeRequested = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, finiteRequested));
+  const maxByReqs = Number.isFinite(requestLimit) ? Math.max(1, Math.floor(requestLimit)) : 1;
+  const safeReserve = Number.isFinite(reservePerCall) ? Math.max(1, reservePerCall) : 1;
+  const maxByBudget = Number.isFinite(budgetMicros) ? Math.max(1, Math.floor(budgetMicros / safeReserve)) : 1;
   return Math.max(1, Math.min(safeRequested, maxByReqs, maxByBudget));
 }
 
@@ -182,6 +185,27 @@ export async function reserveReviewJudgeShard(
     holdCategory: holdCategoryForCall(budgetFull ? "BudgetReached" : "RequestLimitReached"),
     reason: budgetFull ? "budget_reached" : "request_limit_reached",
   };
+}
+
+export async function releaseReviewJudgeShardReservation(
+  tx: SQL,
+  input: {
+    appId: AppId;
+    cityId: string;
+    bucketDate: string;
+    shardId: number;
+    reservedMicros: number;
+    nowMs: number;
+  },
+): Promise<void> {
+  const safeReserve = Number.isFinite(input.reservedMicros) ? Math.max(0, Math.trunc(input.reservedMicros)) : 0;
+  await tx`
+    update network.review_judge_shard_buckets
+    set requests_used = greatest(0, requests_used - 1),
+        spent_micros = greatest(0, spent_micros - ${safeReserve}),
+        updated_at = ${new Date(input.nowMs)}
+    where app_id = ${input.appId} and city_id = ${input.cityId}
+      and bucket_date = ${input.bucketDate}::date and shard_id = ${input.shardId}`;
 }
 
 export async function reconcileReviewJudgeShardSpend(
@@ -294,8 +318,10 @@ export function scaledReviewJudgeLimits(limits: ReviewJudgeLimits, activeCities:
   cityBudgetMicros: number;
   shardCount: number;
 } {
-  const cities = Math.max(1, Math.min(MAX_CITY_BUDGET_SCALE, Math.floor(activeCities)));
-  const activeMau = Math.max(0, Math.floor(activeMauOverride ?? limits.activeMau ?? 0));
+  const finiteCities = Number.isFinite(activeCities) ? Math.floor(activeCities) : 1;
+  const cities = Math.max(1, Math.min(MAX_CITY_BUDGET_SCALE, finiteCities));
+  const rawMau = activeMauOverride ?? limits.activeMau ?? 0;
+  const activeMau = Number.isFinite(rawMau) ? Math.max(0, Math.floor(rawMau)) : 0;
   const baseCityRequests = limits.cityRequestLimit ?? limits.requestLimit;
   const elasticCityRequests = activeMau > 0
     ? cityDailyRequestCeiling(activeMau, baseCityRequests)
@@ -609,13 +635,10 @@ export class ReviewJudgeWorker {
       return undefined;
     }
     if (dayOf(this.o.clock.now()) !== day) {
-      await tx`
-        update network.review_judge_shard_buckets
-        set requests_used = greatest(0, requests_used - 1),
-            spent_micros = greatest(0, spent_micros - ${reservePerCall}),
-            updated_at = ${new Date(this.o.clock.now())}
-        where app_id = ${rt.app.id} and city_id = ${cityId}
-          and bucket_date = ${day}::date and shard_id = ${shard.shardId}`;
+      await releaseReviewJudgeShardReservation(tx, {
+        appId: rt.app.id, cityId, bucketDate: day, shardId: shard.shardId,
+        reservedMicros: reservePerCall, nowMs: this.o.clock.now(),
+      });
       return undefined;
     }
     const leaseUntil = new Date(now + judgeLeaseMs);
@@ -630,9 +653,9 @@ export class ReviewJudgeWorker {
           and packet_hash = ${packet.packetHash} and status = 'running' and claims = ${claims}
         returning 1 as taken`;
     if (!taken.length) {
-      await reconcileReviewJudgeShardSpend(tx, {
+      await releaseReviewJudgeShardReservation(tx, {
         appId: rt.app.id, cityId, bucketDate: day, shardId: shard.shardId,
-        reservedMicros: reservePerCall, actualMicros: 0, nowMs: now,
+        reservedMicros: reservePerCall, nowMs: now,
       });
       return undefined;
     }
@@ -640,9 +663,9 @@ export class ReviewJudgeWorker {
       on conflict (app_id, day) do update set n = network.review_judge_requests.n + 1 where network.review_judge_requests.n < ${limits.requestLimit}
       returning n`;
     if (!slot.length) {
-      await reconcileReviewJudgeShardSpend(tx, {
+      await releaseReviewJudgeShardReservation(tx, {
         appId: rt.app.id, cityId, bucketDate: day, shardId: shard.shardId,
-        reservedMicros: reservePerCall, actualMicros: 0, nowMs: now,
+        reservedMicros: reservePerCall, nowMs: now,
       });
       const full = decide(limits.requestLimit);
       if (full !== "CallJudge") await this.writeDecided(tx, rt, packet, claims + 1, uncalled(full), now);
