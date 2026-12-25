@@ -681,7 +681,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         apiOrigin: "http://127.0.0.1:45555",
         fetch: spyFetch,
       });
-      await delegation.exchange("ntwrk", "code", "ver");
+      await expect(delegation.exchange("ntwrk", "code", "ver")).rejects.toThrow("Cloud delegation response unavailable");
       expect(capturedUrl.startsWith("https://api.eliza.app/")).toBe(true);
 
       expect(() =>
