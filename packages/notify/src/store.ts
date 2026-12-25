@@ -227,6 +227,11 @@ export class MemoryNotifyStore implements NotifyStore {
     delivery.outcomeAt = at;
     const s = this.sig(delivery.personId, surface);
     if (outcome === "acted") { s.acted++; s.ignoredStreak = 0; s.lastUsedAt = at; }
-    else { s.ignored++; s.ignoredStreak++; }
+    else {
+      s.ignored++;
+      // Use after the send already ended the streak (touch); settling the old
+      // delivery as ignored must not restart it and drop a surface in use.
+      if (!(s.lastUsedAt !== undefined && s.lastUsedAt > delivery.sentAt)) s.ignoredStreak++;
+    }
   }
 }
