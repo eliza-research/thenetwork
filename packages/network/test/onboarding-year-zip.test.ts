@@ -184,6 +184,9 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(networkQaCommand("anyone near me?")).toEqual({ kind: "stats" });
     expect(networkQaCommand("who's in SF?")).toEqual({ kind: "stats", city: "sf" });
     expect(networkQaCommand("how many people are in NYC?")).toEqual({ kind: "stats", city: "nyc" });
+    expect(networkQaCommand("how many people have joined?")).toEqual({ kind: "stats" });
+    expect(networkQaCommand("how many members joined?")).toEqual({ kind: "stats" });
+    expect(networkQaCommand("how many people have joined the dating app?")).toBeUndefined();
     expect(networkQaCommand("how does this work?")).toEqual({ kind: "how_it_works" });
     expect(networkQaCommand("what can you do?")).toEqual({ kind: "how_it_works" });
     expect(networkQaCommand("what do I do next?")).toEqual({ kind: "how_it_works" });
