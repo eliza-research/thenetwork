@@ -1875,7 +1875,7 @@ const exceptSpanIsOnlyExcludedTimes = (span: string) =>
   span.replace(EXCEPT_SPAN_TOKEN, "").trim() === "";
 const DAY_TOKEN = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
 export const EXACT_COUNTER_DAY = "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
-const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the (?:times|options|slots|days|dates))|none (of those )?work|no(ne)? of those (?:times |options |slots )?work|(?:those|these) (?:times |options |slots )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
+const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the (?:times|options|slots|days|dates))|none (of those )?work|no(ne)? of those (?:times |options |slots |days |dates )?work|(?:those|these) (?:times |options |slots |days |dates )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those (?:times|days|dates))\b/;
 const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)\b/;
 const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times|options|slots) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
 const OTHER_TIMES = /\bother times?\b/;
@@ -1916,7 +1916,7 @@ const EXPLICIT_PAIR_ALL = /^\s*(?:(?:yes|yeah|yep|sure|ok(?:ay)?)[,\s]+)?(?:eith
 const EXPLICIT_KEY = /^\s*(?:(?:yes|yeah|yep|sure|ok(?:ay)?)[,\s]+)?([abc])(?: (?:works?(?: for me)?|is (?:fine|good|perfect)|for me|please))?[\s.!,)]*$/;
 const EXPLICIT_KEY_LIST = /\b[abc]\b(?:\s*(?:,\s*(?:(?:or|and)\b)?|\b(?:or|and)\b|[&/])\s*(?:option\s+)?[abc]\b)+/g;
 const EXPLICIT_KEY_CLAUSE = /(^\s*|[,;.!\n]\s*|\b(?:and|or)\s+)([abc])\s+(?:works?(?: for me)?|is (?:fine|good|perfect)|for me|please)\b/g;
-const EXPLICIT_NO_OFFERED_TIMES = /^\s*(?:(?:sorry|thanks|thank you)[, ]+)?none of (?:(?:those|these)(?: times| options| slots)?|them|the (?:times|options|slots|days|dates)) works?(?: for me)?(?:[, ]+(?:sorry|thanks|thank you))?[.!\s]*$/;
+const EXPLICIT_NO_OFFERED_TIMES = /^\s*(?:(?:sorry|thanks|thank you)[, ]+)?none of (?:(?:those|these)(?: times| options| slots| days| dates)?|them|the (?:times|options|slots|days|dates)) works?(?: for me)?(?:[, ]+(?:sorry|thanks|thank you))?[.!\s]*$/;
 // A day and clock label cannot establish consent to a relative or separately named date.
 const UNBOUND_OFFER_DATE = /\b(?:today|tonight|tomorrow|tmr|yesterday)\b|\b(?:next|last|following)\s+(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}(?:st|nd|rd|th)\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\bthe\s+(?:(?:[5-9]|[12]\d|3[01])(?:st|nd|rd|th)|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty[- ]first|twenty[- ]second|twenty[- ]third|twenty[- ]fourth|twenty[- ]fifth|twenty[- ]sixth|twenty[- ]seventh|twenty[- ]eighth|twenty[- ]ninth|thirtieth|thirty[- ]first)\b|\b\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?\b/;
 const PROBE_DURATION = String.raw`(?:\d+|a|an|one|two|three|four|a few|a couple(?: of)?|half an?)\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)\b`;
@@ -3134,7 +3134,7 @@ export function parseProbeReply(
   const picked = all.filter(isPicked);
   const open = offered.filter(slot => probeExclusionAlternative(requiredPart !== undefined, requiredPart === slot.part,
     neg.has(slot.key) && !isPicked(slot.key), contradictedExclusion)).map(slot => slot.key);
-  const wholeMatch = /\b(?:none of (?:those|them|these|the (?:times|options|slots|days|dates))|none (?:of those )?work|no(?:ne)? of those (?:times |options |slots )?work|(?:those|these) (?:times |options |slots )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.exec(t);
+  const wholeMatch = /\b(?:none of (?:those|them|these|the (?:times|options|slots|days|dates))|none (?:of those )?work|no(?:ne)? of those (?:times |options |slots |days |dates )?work|(?:those|these) (?:times |options |slots |days |dates )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those (?:times|days|dates))\b/.exec(t);
   const wholeTimeRejection = wholeMatch !== null;
   const subsetNeither = rejectedTimes && !wholeTimeRejection && !bareGroupRejection && neg.size > 0 && open.length > 0;
   const unclear = { answer: "unclear" as const, keys: [], why: c.why === "none" && qualifiedTimeRefusals.size ? "slot" as const : c.why };
