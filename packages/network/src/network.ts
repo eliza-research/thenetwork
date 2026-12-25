@@ -4114,11 +4114,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!m) return { ok: false, reason: "unknown_member" };
     m.minorSignal = false; m.minorReported = false; m.ageConflict = false;
     m.minorClearedAt = this.now();
+    // spec/safetyCase.md, "Clear a mistaken minor signal after checking ages": the clear dismisses
+    // the open and held minor reports (a held one would keep the teen out of the pool for good,
+    // because no other staff step can dismiss it).
     for (const x of this.reports) {
-      if (x.subjectId !== memberId || x.kind !== "minor") continue;
-      const next = REPORT_STATUS[reportAfterDecision(REPORT_PHASE[x.status], "DismissReport", true, true)];
-      if (next === x.status) continue;
-      x.status = next; x.decidedBy = actor; x.decidedAt = this.now();
+      if (x.subjectId !== memberId || x.kind !== "minor" || (x.status !== "open" && x.status !== "held")) continue;
+      x.status = "dismissed"; x.decidedBy = actor; x.decidedAt = this.now();
     }
     this.dirty = true;
     this.teenCachesChanged();
