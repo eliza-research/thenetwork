@@ -249,6 +249,37 @@ const CAREER_ROLE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 const MAX_EXTERNAL_GIG_PRICE_CENTS = 5_000_000;
+
+type StructuredCents =
+  | { state: "valid"; cents: number }
+  | { state: "zero" }
+  | { state: "oversized" }
+  | { state: "malformed" };
+
+function structuredCents(value: unknown): StructuredCents {
+  const numeric = typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim())
+    ? Number(value.trim())
+    : value;
+  if (typeof numeric !== "number" || !Number.isFinite(numeric)) return { state: "malformed" };
+  const cents = Math.round(numeric);
+  if (cents === 0) return { state: "zero" };
+  if (cents < 0) return { state: "malformed" };
+  if (cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "oversized" };
+  return { state: "valid", cents };
+}
+
+function firstStructuredCents(values: readonly StructuredCents[]): StructuredCents {
+  let sawZero = false;
+  let sawOversized = false;
+  for (const parsed of values) {
+    if (parsed.state === "valid") return parsed;
+    if (parsed.state === "zero") sawZero = true;
+    if (parsed.state === "oversized") sawOversized = true;
+  }
+  if (sawOversized) return { state: "oversized" };
+  return sawZero ? { state: "zero" } : { state: "malformed" };
+}
+
 const HN_MAX_RECENCY_MS = 45 * DAY;
 const HN_HIRING_STORY_RE = /\b(?:who\s+is\s+hiring|who'?s\s+hiring|freelancer|seeking\s+freelancer)\b/i;
 const HN_HIRING_COMMENT_RE = /\b(?:hiring|engineer|developer|designer|manager|remote|onsite|hybrid|full[- ]?time|salary|role|position|apply)\b/i;
@@ -1272,9 +1303,8 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
               const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? row.service ?? "", 120));
               const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
               const slug = String(row.slug ?? "featured-tasks").replace(/[^a-z0-9-]/gi, "");
-              const hourlyCents = typeof row.hourlyRateCents === "number" && Number.isFinite(row.hourlyRateCents)
-                ? Math.round(row.hourlyRateCents)
-                : undefined;
+              const hourly = structuredCents(row.hourlyRateCents);
+              const hourlyCents = hourly.state === "valid" ? hourly.cents : undefined;
               if (!rawId || !title) continue;
               candidates.push({
                 id: `taskrabbit:${query.city}:${rawId}`,
@@ -1335,9 +1365,8 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
               const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.businessName ?? row.name ?? "", 120));
               const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
               const slug = String(row.categorySlug ?? "handyman").replace(/[^a-z0-9-]/gi, "");
-              const quoteCents = typeof row.estimateCents === "number" && Number.isFinite(row.estimateCents)
-                ? Math.round(row.estimateCents)
-                : undefined;
+              const quote = structuredCents(row.estimateCents);
+              const quoteCents = quote.state === "valid" ? quote.cents : undefined;
               if (!rawId || !title) continue;
               candidates.push({
                 id: `thumbtack:${query.city}:${rawId}`,
@@ -1541,13 +1570,17 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
-      const budgetCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
-        ? Math.round(row.budgetCents)
-        : typeof row.rewardCents === "number" && Number.isFinite(row.rewardCents)
-          ? Math.round(row.rewardCents)
-          : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
-            ? Math.round(row.priceCents)
-            : parseCompensationCents(`${title} ${fullDesc}`);
+      const structuredBudget = firstStructuredCents([
+        structuredCents(row.budgetCents),
+        structuredCents(row.rewardCents),
+        structuredCents(row.priceCents),
+      ]);
+      if (structuredBudget.state === "zero") continue;
+      const budgetCents = structuredBudget.state === "valid"
+        ? structuredBudget.cents
+        : structuredBudget.state === "oversized"
+          ? undefined
+          : parseCompensationCents(`${title} ${fullDesc}`);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1730,12 +1763,18 @@ export class UpworkGigProvider implements ExternalRecProvider {
       .filter((node): node is Record<string, unknown> => Boolean(node && typeof node === "object"));
     const rows = graphqlNodes.length > 0 ? graphqlNodes : (parsed.jobs ?? parsed.results ?? parsed.items ?? []);
 
-    const parseRawMoneyCents = (money: unknown): number | undefined => {
-      if (!money || typeof money !== "object") return undefined;
-      const raw = Number((money as { rawValue?: unknown }).rawValue);
-      if (!Number.isFinite(raw) || raw <= 0) return undefined;
+    const parseRawMoneyCents = (money: unknown): StructuredCents => {
+      if (!money || typeof money !== "object") return { state: "malformed" };
+      const rawValue = (money as { rawValue?: unknown }).rawValue;
+      if (typeof rawValue === "string" && rawValue.trim() === "") return { state: "malformed" };
+      if (typeof rawValue !== "number" && typeof rawValue !== "string") return { state: "malformed" };
+      const raw = Number(rawValue);
+      if (!Number.isFinite(raw)) return { state: "malformed" };
       const cents = Math.round(raw * 100);
-      return cents <= MAX_EXTERNAL_GIG_PRICE_CENTS ? cents : undefined;
+      if (cents === 0) return { state: "zero" };
+      if (cents < 0) return { state: "malformed" };
+      if (cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "oversized" };
+      return { state: "valid", cents };
     };
 
     const candidates: RawExternalCandidate[] = [];
@@ -1748,14 +1787,19 @@ export class UpworkGigProvider implements ExternalRecProvider {
       const fullDesc = [row.description, row.summary].map(listingText).join("\n");
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
-      const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
-        ? Math.round(row.budgetCents)
-        : typeof row.hourlyRateCents === "number" && Number.isFinite(row.hourlyRateCents)
-          ? Math.round(row.hourlyRateCents)
-          : parseRawMoneyCents(row.amount) ??
-            parseRawMoneyCents(row.hourlyBudgetMax) ??
-            parseRawMoneyCents(row.hourlyBudgetMin) ??
-            parseCompensationCents(`${title} ${fullDesc}`);
+      const structuredPrice = firstStructuredCents([
+        structuredCents(row.budgetCents),
+        structuredCents(row.hourlyRateCents),
+        parseRawMoneyCents(row.amount),
+        parseRawMoneyCents(row.hourlyBudgetMax),
+        parseRawMoneyCents(row.hourlyBudgetMin),
+      ]);
+      if (structuredPrice.state === "zero") continue;
+      const priceCents = structuredPrice.state === "valid"
+        ? structuredPrice.cents
+        : structuredPrice.state === "oversized"
+          ? undefined
+          : parseCompensationCents(`${title} ${fullDesc}`);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
