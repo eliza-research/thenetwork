@@ -68,4 +68,48 @@ describe("apps/backend/deploy/settings", () => {
       }),
     ).toThrow(/BUILD_ID/);
   });
+
+  it("rejects trailing-dot .railway.internal, loopback/empty hosts, whitespace DB URLs, and prototype keys", () => {
+    for (const badUrl of [
+      "postgresql://u:p@postgres.railway.internal.:5432/network_staging",
+      "postgresql://u:p@localhost:5432/network_staging",
+      "postgresql://u:p@127.0.0.1:5432/network_staging",
+      "postgresql://u:p@[::1]:5432/network_staging",
+      "postgresql://u:p@0.0.0.0:5432/network_staging",
+      "postgresql://u:p@[::ffff:127.0.0.1]:5432/network_staging",
+      "postgresql://u:p@[::ffff:7f00:1]:5432/network_staging",
+      "postgresql://u:p@[0:0:0:0:0:ffff:127.0.0.1]:5432/network_staging",
+      "postgresql://u:p@[::ffff:0.0.0.0]:5432/network_staging",
+      "postgresql://u:p@0177.0.0.1:5432/network_staging",
+      "postgresql://u:p@2130706433:5432/network_staging",
+      "postgresql://u:p@0x7f000001:5432/network_staging",
+      "postgresql://u:p@127.1:5432/network_staging",
+      "postgresql://u:p@0:5432/network_staging",
+      "postgresql:///network_staging",
+    ]) {
+      expect(() =>
+        backendSettings({
+          BACKEND_RUNTIME_CONFIG: validRuntimeConfig({ NETWORK_DATABASE_URL: badUrl }),
+          PLATFORM_ENV: "staging",
+          BUILD_ID: SHA,
+        }),
+      ).toThrow(/externally reachable PostgreSQL/);
+    }
+
+    expect(() =>
+      backendSettings({
+        BACKEND_RUNTIME_CONFIG: validRuntimeConfig({ NETWORK_DATABASE_URL: "   " }),
+        PLATFORM_ENV: "staging",
+        BUILD_ID: SHA,
+      }),
+    ).toThrow(/NETWORK_DATABASE_URL is required/);
+
+    expect(() =>
+      backendSettings({
+        BACKEND_RUNTIME_CONFIG: '{"PLATFORM_ENV":"staging","NETWORK_DATABASE_URL":"postgresql://u:p@db.example.com:5432/db","__proto__":"polluted"}',
+        PLATFORM_ENV: "staging",
+        BUILD_ID: SHA,
+      }),
+    ).toThrow(/Invalid backend setting key/);
+  });
 });
