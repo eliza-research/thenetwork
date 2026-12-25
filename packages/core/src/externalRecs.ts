@@ -672,9 +672,9 @@ const PROVIDER_TAGS: ReadonlySet<string> = new Set([
   "upwork", "yc_cofounder", "github_talent", "singles_curated", "simulated",
 ]);
 
-const REC_ALCOHOL_RE = /\b(?:bar\s*crawl|wine\s*bar|cocktail|brewery|taproom|happy\s*hour|pub\s*crawl|beer\s*tasting|whiskey|vodka|spirits|drinks\s+mixer|open\s+bar)\b/i;
-const REC_HIKE_RE = /\b(?:hike|hiking|trail\s*run|rock\s*climbing|bouldering|long\s*walk|trekking|backpacking)\b/i;
-const REC_LOUD_RE = /\b(?:live\s*music|concert|comedy\s*(?:club|show)|nightclub|club\s*night|dj\s*set|rave|stand[- ]?up\s+comedy)\b/i;
+const REC_ALCOHOL_RE = /\b(?:bar\s*crawls?|wine\s*bars?|cocktails?|brewer(?:y|ies)|taprooms?|happy\s*hours?|pub\s*crawls?|beer\s*tastings?|whiskeys?|vodkas?|spirits|drinks?\s+mixers?|open\s*bars?)\b/i;
+const REC_HIKE_RE = /\b(?:hikes?|hiking|trail\s*runs?|rock\s*climbing|bouldering|long\s*walks?|trekking|backpacking)\b/i;
+const REC_LOUD_RE = /\b(?:live\s*music|concerts?|comedy\s*(?:clubs?|shows?)|nightclubs?|club\s*nights?|dj\s*sets?|raves?|stand[- ]?up\s+comedy)\b/i;
 
 const REC_SLOT_DAYS: Readonly<Record<string, readonly number[]>> = {
   sun: [0], sunday: [0],
