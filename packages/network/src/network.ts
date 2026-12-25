@@ -3075,6 +3075,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.first === id) o.first = undefined;
       if (o.via === id) o.via = undefined;
       if (o.cofounderIntents && id in o.cofounderIntents) { const { [id]: _, ...rest } = o.cofounderIntents; o.cofounderIntents = rest; }
+      // Nested sub-records that name them go too: a kept booking keeps no id, email or consent pair.
+      if (o.gatheringRepeat?.members.includes(id)) o.gatheringRepeat = undefined;
+      if (o.workIntro && (o.workIntro.candidateId === id || o.workIntro.managerId === id)) o.workIntro = undefined;
+      if (o.workIntroPending && (o.workIntroPending.candidateId === id || o.workIntroPending.managerId === id)) o.workIntroPending = undefined;
+      if (o.seat?.manager === id) o.seat = undefined;
+      if (o.review?.rerolls) o.review.rerolls = o.review.rerolls.filter(r => r.out !== id && r.in !== id);
       if (o.reschedule && (o.reschedule.roster.includes(id) || o.reschedule.offered.includes(id)
         || o.reschedule.accepted.includes(id) || o.reschedule.deliveredAt?.[id] !== undefined)) o.reschedule = undefined;
       if (o.roles) delete o.roles[id];
