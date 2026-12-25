@@ -47,16 +47,17 @@ export async function readLumaGuest(input: {
   env?: DevLoopbackEnv;
 }): Promise<LumaGuestRead> {
   const now = new Date(input.nowMs);
-  if (!input.eventId.trim() || !input.guestId.trim() || !input.apiKey.trim() || !Number.isFinite(now.getTime())) {
+  const eventId = input.eventId.trim(), guestId = input.guestId.trim(), apiKey = input.apiKey.trim();
+  if (!eventId || !guestId || !apiKey || !Number.isFinite(now.getTime())) {
     return { kind: "unavailable" };
   }
   const url = new URL("/v1/events/guests/get", resolveLumaApiBase(input.env));
-  url.searchParams.set("event_id", input.eventId);
-  url.searchParams.set("id", input.guestId);
+  url.searchParams.set("event_id", eventId);
+  url.searchParams.set("id", guestId);
   try {
     const response = await (input.fetchImpl ?? fetch)(url, {
       method: "GET",
-      headers: { accept: "application/json", "x-luma-api-key": input.apiKey },
+      headers: { accept: "application/json", "x-luma-api-key": apiKey },
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(4_000),
@@ -72,7 +73,7 @@ export async function readLumaGuest(input: {
     }
     const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
     const guest: unknown = isObject(parsed) && isObject(parsed.guest) ? parsed.guest : parsed;
-    if (!isObject(guest) || guest.id !== input.guestId) {
+    if (!isObject(guest) || guest.id !== guestId) {
       return { kind: "unavailable" };
     }
     const rawStatus = guest.approval_status !== undefined ? guest.approval_status : guest.status;
@@ -87,7 +88,7 @@ export async function readLumaGuest(input: {
       type: "guest.updated",
       data: {
         id: guest.id,
-        event: { id: input.eventId },
+        event: { id: eventId },
         approval_status: rawStatus,
         user_first_name: guest.user_first_name,
         user_name: guest.user_name ?? guest.name,
