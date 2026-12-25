@@ -734,7 +734,7 @@ export class ConnectedSourcesService {
           join platform.profile_suggestion_batches b on b.id = s.batch_id and b.app_id = s.app_id
           where b.app_id = ${targetApp}
             and b.person_id = ${source.personId}::uuid
-            and b.expires_at > ${new Date(syncedAt)}
+            and (b.expires_at > ${new Date(syncedAt)} or s.status in ('accepted', 'rejected'))
             and s.status in ('proposed', 'accepted', 'rejected')`;
         const seenHashes = new Set(existingHashes.map(r => r.original_value_hash));
 
