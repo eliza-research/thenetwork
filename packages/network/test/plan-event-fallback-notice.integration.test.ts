@@ -135,7 +135,7 @@ test.runIf(pgAvailable).each(cases)("a yes-sayer hears that the plan did not com
     expect(heard().some(text => text.includes("didn't come together"))).toBe(false);
     const next = await answer("ask-ari", people[0]!.e164, "Can you find me someone to go hiking with?");
     expect(next.outcome).toBe("handled");
-    expect(next.outcome === "handled" ? next.replies.join(" ") : "").toContain("That plan didn't come together this time.");
+    expect((next.outcome === "handled" ? next.replies.join(" ") : "").split("That plan didn't come together this time.").length - 1).toBe(1);
   } finally {
     await loopback?.stop(true);
     await service.close();

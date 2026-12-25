@@ -1314,6 +1314,7 @@ type SendHook =
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
+  | { t: "plan_event" }
   | { t: "invite_notice"; notice: InviteJoinNotice }
   | { t: "standing_renewal"; key: string; deadline: number }
   | EmptyIntentNotice;
@@ -9273,7 +9274,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       for (const id of fallback.members) {
         const m = this.members.get(id);
         if (m && ev && this.send(m, copy.planEvent(ev.title, whenPhrase(ev.start, tz), ev.listing?.venue ?? ev.area),
-          { type: "info", items: [{ key: ev.id, label: ev.title, tags: ev.tags }] }, "info") !== "refused") continue;
+          { type: "info", items: [{ key: ev.id, label: ev.title, tags: ev.tags }] }, "info", { hook: { t: "plan_event" } }) !== "refused") continue;
         this.noteFor(id, copy.planNotTogether);
       }
     } else if (fallback.kind === "next_week") for (const id of fallback.members) this.noteFor(id, copy.planNotTogether);
@@ -11897,6 +11898,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           this.ctx.log("reengagement", { memberId: m.id });
         },
       };
+      case "plan_event": return { onRefused: () => this.noteFor(m.id, copy.planNotTogether) };
       case "checkin": return {
         valid: () => !this.opts.quietProactive && !!m.weekly && !m.minor,
         onSent: () => { m.lastCheckinAt = now(); this.counters.checkinsSent++; this.expect(m, { kind: "checkin", at: now() }); this.ctx.log("checkin_sent", { memberId: m.id }); },
