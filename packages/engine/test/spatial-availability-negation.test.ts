@@ -37,3 +37,14 @@ it("carries the same refusal across a list until a positive cue", () => {
   expect(hours(["not busy Monday, Tuesday"])).toBe(28);
   expect(hours(["Busy Monday, Tuesday but free Wednesday"])).toBe(14);
 });
+
+describe("buildWeeklyAvailabilityMask day/hour pairing", () => {
+  it("pairs each day with the hours stated for it instead of cross-multiplying", () => {
+    // Monday morning (5h) + Tuesday evening (6h); not Monday evening or Tuesday morning.
+    expect(hours(["free Monday morning and Tuesday evening"])).toBe(11);
+    // Weekday evenings (5 x 6h) + weekend mornings (2 x 5h).
+    expect(hours(["weekday evenings and weekend mornings"])).toBe(40);
+    // A lead hour range still belongs to the day it leads.
+    expect(hours(["evenings Tuesday, mornings Thursday"])).toBe(11);
+  });
+});
