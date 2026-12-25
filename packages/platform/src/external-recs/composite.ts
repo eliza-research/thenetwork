@@ -130,6 +130,14 @@ function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
   ].join("|");
 }
 
+/** Finite whole-number cache capacity (at least 16); a non-finite size is the default bound, never unbounded. */
+export function resolveCompositeCacheMax(maxCacheEntries?: number): number {
+  // Math.max(16, NaN) is NaN, and `size >= NaN` is always false, so writeL1 would never evict.
+  return Number.isFinite(maxCacheEntries)
+    ? Math.max(16, Math.floor(maxCacheEntries!))
+    : 256;
+}
+
 function resolveRuntimeEnv(
   explicit: RuntimeEnvironment | undefined,
   env: Record<string, string | undefined>,
@@ -169,7 +177,7 @@ export class CompositeExternalRecProvider {
     this.allowLiveNetwork = opts.allowLiveNetwork ?? false;
     this.env = opts.env ?? {};
     this.runtimeEnv = resolveRuntimeEnv(opts.runtimeEnv, this.env);
-    this.maxCacheEntries = Math.max(16, opts.maxCacheEntries ?? 256);
+    this.maxCacheEntries = resolveCompositeCacheMax(opts.maxCacheEntries);
     this.userAgent = opts.userAgent ?? DEFAULT_USER_AGENT;
     this.defaultTimeoutMs = opts.defaultTimeoutMs ?? 8_000;
     this.defaultMaxResponseBytes = opts.defaultMaxResponseBytes ?? 8 * 1024 * 1024;
