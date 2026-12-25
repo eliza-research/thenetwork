@@ -30,7 +30,7 @@ const SENSITIVE_PHRASE_VOCAB = [
 ];
 
 const OWN_APP_URL_TOKEN =
-  /^[(\[]?(?:https:\/\/)?(?:ntwrk\.party|slop\.date|peon\.biz|friends\.help)(\/[a-z0-9/_.-]*)?[)\],.;!?]*$/i;
+  /^[(\[]?(?:https:\/\/)?(?:www\.)?(?:ntwrk\.party|slop\.date|peon\.biz|friends\.help)(\/[a-z0-9/_.-]*)?[)\],.;!?]*$/i;
 
 function ownAppContactTokens(text: string): string[] {
   const out: string[] = [];
