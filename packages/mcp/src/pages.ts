@@ -80,6 +80,12 @@ interface Respond {
   env?: Record<string, string | undefined>;
 }
 
+function safeFormTarget(target: string): boolean {
+  if (!target || /[;,\s\u0000-\u001f\u007f]/.test(target)) return false;
+  const parsed = URL.parse(target);
+  return !!parsed && (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.origin === target;
+}
+
 function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}): Response {
   const turnstile = o.turnstileSiteKey ? resolveMcpTurnstileScript(o.env ?? process.env) : undefined;
   const ts = turnstile ? ` ${turnstile.origin}` : "";
@@ -88,7 +94,7 @@ function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}
     ...(o.inlineScript ? [o.inlineScript.hash] : []),
   ];
   const scriptSrc = scriptTokens.length > 0 ? ` ${scriptTokens.join(" ")}` : " 'none'";
-  const targets = (o.formTargets ?? []).filter(t => t.length > 0 && !/[;,\s\u0000-\u001f\u007f]/.test(t));
+  const targets = (o.formTargets ?? []).filter(safeFormTarget);
   const csp = [
     "default-src 'none'", `style-src ${styleSource}`, "font-src 'self'", "img-src 'self' data:", `script-src${scriptSrc}`, `frame-src${ts || " 'none'"}`,
     `connect-src 'self'${ts}`, `form-action 'self'${targets.map(t => ` ${t}`).join("")}`, "base-uri 'none'", "frame-ancestors 'none'",
@@ -188,7 +194,8 @@ export function signupCompletePage(
   const text = typeof textOrOptions === "string"
     ? textOrOptions
     : textOrOptions?.text ?? DEFAULT_SIGNUP_COMPLETE_TEXT;
-  const lanesHref = (typeof textOrOptions === "object" ? textOrOptions?.lanesUrl : undefined) ?? options?.lanesUrl ?? `${siteOrigin}/lanes`;
+  const rawLanesUrl = (typeof textOrOptions === "object" ? textOrOptions?.lanesUrl : undefined) ?? options?.lanesUrl;
+  const lanesHref = safeLanesUrl(rawLanesUrl) ?? `${siteOrigin}/lanes`;
   return respond(
     app,
     "You're signed up",
@@ -223,12 +230,21 @@ function safeRetryPath(path: string | undefined): string | undefined {
   return path;
 }
 
+function safeLanesUrl(url: string | undefined): string | undefined {
+  if (!url || /[\u0000-\u001f\u007f\\]/.test(url)) return undefined;
+  if (url.startsWith("/")) return safeRetryPath(url);
+  const parsed = URL.parse(url);
+  if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) return undefined;
+  return url;
+}
+
 export function messagePage(at: PageApp, title: MessageTitle, text: string, status = 400, retryPath?: string) {
   const { app, siteOrigin } = pageAppOf(at);
+  const safeRetry = safeRetryPath(retryPath);
   const view = title === "Sign in first"
     ? load(consentsInitial, "LoadedSignedOut", 0).view
-    : pageFor(title === "Please try again" && !retryPath ? "ReplySignupUnavailable" : messageReplies[title]).view;
-  return respond(app, title, h(AuthMessageView, { app: appKeyOf(app), siteOrigin, view: view as AuthMessage, text, retryHref: safeRetryPath(retryPath) }), { status });
+    : pageFor(title === "Please try again" && !safeRetry ? "ReplySignupUnavailable" : messageReplies[title]).view;
+  return respond(app, title, h(AuthMessageView, { app: appKeyOf(app), siteOrigin, view: view as AuthMessage, text, retryHref: safeRetry }), { status });
 }
 
 /**
@@ -257,7 +273,7 @@ export function consentsPage(
     notice: shown.notice,
     confirmingGrantId: shown.view === "ConfirmingRemoval" ? o.confirmation?.grantId : undefined,
     removalProof: shown.view === "ConfirmingRemoval" ? o.confirmation?.proof : undefined,
-    lanesUrl: o.lanesUrl,
+    lanesUrl: safeLanesUrl(o.lanesUrl),
   });
   return respond(app, "Connected assistants", view);
 }
