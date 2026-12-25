@@ -17,9 +17,22 @@ export const LOVE_MATCH_LANE: MatchLane = "Love";
 const prof = (w: World) => loveProfiles(w.input);
 
 export function ageRangeOf(p: LoveProfile, o: LovePackOptions): [number, number] | undefined {
-  if (p.ageRange) return p.ageRange;
-  if (!o.asks) return [Math.max(18, p.age - o.unknownDefaults.ageSpread), p.age + o.unknownDefaults.ageSpread];
-  return o.silentFallback.enabled && p.silentAsks.includes("age_range") ? [Math.max(18, p.age - o.silentFallback.ageSpread), p.age + o.silentFallback.ageSpread] : undefined;
+  if (p.ageRange) {
+    const [lo, hi] = p.ageRange;
+    return Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi ? [lo, hi] : undefined;
+  }
+  if (!Number.isFinite(p.age)) return undefined;
+  if (!o.asks) {
+    const spread = o.unknownDefaults.ageSpread;
+    if (!Number.isFinite(spread) || spread < 0) return undefined;
+    return [Math.max(18, p.age - spread), p.age + spread];
+  }
+  if (o.silentFallback.enabled && p.silentAsks.includes("age_range")) {
+    const spread = o.silentFallback.ageSpread;
+    if (!Number.isFinite(spread) || spread < 0) return undefined;
+    return [Math.max(18, p.age - spread), p.age + spread];
+  }
+  return undefined;
 }
 
 export function missingFields(p: LoveProfile, o: LovePackOptions): ("orientation" | "age_range" | "distance" | "zip" | "location")[] {
@@ -86,24 +99,27 @@ export function loveHardPairCurrent(input: EngineInput, pair: readonly MemberId[
 }
 
 export function loveMemberRules(o: LovePackOptions): MemberRule[] {
+  const profileOf = (w: World, id: MemberId) => prof(w).get(w.canonical(id));
   return [
     { id: "lane", check: (_w, _id, _mi, c) => (c.category !== LOVE_LANE ? "lane_not_offered" : null) },
-    { id: "romance_opt_out", check: (w, id) => (prof(w).get(id)?.optedIn ? null : "romance_opt_out") },
-    { id: "review_hold", check: (w, id) => reviewReason(prof(w).get(id)!, o) },
+    { id: "romance_opt_out", check: (w, id) => (profileOf(w, id)?.optedIn ? null : "romance_opt_out") },
+    { id: "review_hold", check: (w, id) => { const p = profileOf(w, id); return p ? reviewReason(p, o) : "unknown_member"; } },
     {
       id: "reliability_holdout", check: (w, id) => {
-        const tier = memberReliabilityTier(w, id);
+        const tier = memberReliabilityTier(w, w.canonical(id));
         return tier === "RelCoolOff" || tier === "RelSuspended" ? "reliability_holdout" : null;
       },
     },
-    { id: "quality_quarantine", check: (w, id) => (memberQualityBandOf(w, id) === "Q0Quarantine" ? "quality_quarantine" : null) },
-    { id: "vampire_quarantine", check: (w, id) => (memberVampireTierOf(w, id) === "VampireQuarantined" ? "vampire_quarantine" : null) },
-    { id: "needs_answer", check: (w, id) => { const f = missingFields(prof(w).get(id)!, o)[0]; return f ? `needs_${f}` : null; } },
-    { id: "basics_pending", check: (w, id) => { const p = prof(w).get(id)!; return o.holdForBasics && o.compatAsks && needsBasics(p) && !p.silentAsks.includes("basics") ? "needs_basics" : null; } },
+    { id: "quality_quarantine", check: (w, id) => (memberQualityBandOf(w, w.canonical(id)) === "Q0Quarantine" ? "quality_quarantine" : null) },
+    { id: "vampire_quarantine", check: (w, id) => (memberVampireTierOf(w, w.canonical(id)) === "VampireQuarantined" ? "vampire_quarantine" : null) },
+    { id: "needs_answer", check: (w, id) => { const p = profileOf(w, id); if (!p) return "unknown_member"; const f = missingFields(p, o)[0]; return f ? `needs_${f}` : null; } },
+    { id: "basics_pending", check: (w, id) => { const p = profileOf(w, id); if (!p) return "unknown_member"; return o.holdForBasics && o.compatAsks && needsBasics(p) && !p.silentAsks.includes("basics") ? "needs_basics" : null; } },
     { id: "your_turn", check: (_w, _id, mi) => (mi.inOpenOpportunity ? "your_turn" : null) },
     {
       id: "recently_matched", check: (w, id) => {
-        const h = prof(w).get(id)!.history;
+        const p = profileOf(w, id);
+        if (!p) return "unknown_member";
+        const h = p.history;
         return o.pacing.likedDateDays > 0 && h.lastDateAt !== undefined && h.lastDateLiked && w.now - h.lastDateAt < o.pacing.likedDateDays * DAY ? "recently_matched" : null;
       },
     },
@@ -111,11 +127,19 @@ export function loveMemberRules(o: LovePackOptions): MemberRule[] {
 }
 
 export function lovePairRules(o: LovePackOptions): PairRule[] {
+  const pairProfiles = (w: World, a: MemberId, b: MemberId) => {
+    const ca = w.canonical(a), cb = w.canonical(b);
+    if (ca === cb) return { self: true as const };
+    const P = prof(w), pa = P.get(ca), pb = P.get(cb);
+    return { self: false as const, ca, cb, pa, pb };
+  };
   return [
     {
       id: "already_introduced", check: (w, a, b) => {
-        if (w.edgeHas(a, b, "met")) return "already_introduced";
-        for (const r of w.pairInteractions.get(pairKey(a, b)) ?? []) {
+        const ca = w.canonical(a), cb = w.canonical(b);
+        if (ca === cb) return "self_pair";
+        if (w.edgeHas(ca, cb, "met")) return "already_introduced";
+        for (const r of w.pairInteractions.get(pairKey(ca, cb)) ?? []) {
           const preReveal = r.outcome === "declined" || r.outcome === "expired";
           if (!preReveal || o.reprobeAfterDays <= 0) return "already_introduced";
           if (w.now - r.at < o.reprobeAfterDays * DAY) return "reprobe_cooldown";
@@ -123,28 +147,43 @@ export function lovePairRules(o: LovePackOptions): PairRule[] {
         return null;
       },
     },
-    { id: "unknown_member", check: (_w, _a, _b, _lane, ma, mb) => (!ma || !mb ? "unknown_member" : null) },
+    { id: "unknown_member", check: (w, a, b, _lane, ma, mb) => { const ca = w.canonical(a), cb = w.canonical(b); if (ca === cb) return "self_pair"; return !ma || !mb || !prof(w).has(ca) || !prof(w).has(cb) ? "unknown_member" : null; } },
     {
       id: "orientation_mismatch", check: (w, a, b) => {
-        const P = prof(w), pa = P.get(a)!, pb = P.get(b)!;
-        return seekingMatches(pa, pb) ? null : "orientation_mismatch";
+        const p = pairProfiles(w, a, b);
+        if (p.self) return "self_pair";
+        if (!p.pa || !p.pb) return "unknown_member";
+        return seekingMatches(p.pa, p.pb) ? null : "orientation_mismatch";
       },
     },
     {
       id: "age_range", check: (w, a, b) => {
-        const P = prof(w), pa = P.get(a)!, pb = P.get(b)!;
-        return ageRangeReason(pa, pb, o);
+        const p = pairProfiles(w, a, b);
+        if (p.self) return "self_pair";
+        if (!p.pa || !p.pb) return "unknown_member";
+        return ageRangeReason(p.pa, p.pb, o);
       },
     },
     {
       id: "dealbreaker", check: (w, a, b) => {
-        const P = prof(w), pa = P.get(a)!, pb = P.get(b)!;
-        return statedDealbreaker(pa, pb) || statedDealbreaker(pb, pa) ? "dealbreaker" : null;
+        const p = pairProfiles(w, a, b);
+        if (p.self) return "self_pair";
+        if (!p.pa || !p.pb) return "unknown_member";
+        return statedDealbreaker(p.pa, p.pb) || statedDealbreaker(p.pb, p.pa) ? "dealbreaker" : null;
       },
     },
   ];
 }
 
-export const LOVE_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
-  { id: "one_to_one", check: (_w, c) => (c.participants.length !== 2 || c.category !== LOVE_LANE || c.via ? "not_one_to_one" : null) },
-];
+const ONE_TO_ONE_RULE: CandidateRule = {
+  id: "one_to_one",
+  check: (w, c) => (
+    c.participants.length !== 2 || c.category !== LOVE_LANE || c.via
+    || w.canonical(c.participants[0]!) === w.canonical(c.participants[1]!)
+      ? "not_one_to_one"
+      : null
+  ),
+};
+Object.freeze(ONE_TO_ONE_RULE);
+
+export const LOVE_CANDIDATE_PRE_RULES: readonly CandidateRule[] = Object.freeze([ONE_TO_ONE_RULE]);
