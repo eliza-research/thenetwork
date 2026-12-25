@@ -1537,7 +1537,11 @@ const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
 const VENUE_REJECT_RX = /\b(?:not\s+interested\s+in\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|don'?t\s+like\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|skip\s+(?:that|this)\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|rather\s+go\s+somewhere\s+else|different\s+(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+next\s+time)\b/;
 const VENUE_LIKED_RX = /\b(?:(?:loved|liked|great|amazing|awesome|cool|nice|good|cozy|solid|lovely|charming|cute|fun|beautiful)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+(?:was|is)\s+(?:great|amazing|awesome|nice|cool|good|cozy|solid|lovely|charming|cute|fun|beautiful))\b/;
 const VENUE_DISLIKED_RX = /\b(?:(?:hated|terrible|awful|horrible|worst|dirty|gross)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)|(?:the\s+)?(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\s+(?:was|is)\s+(?:terrible|awful|horrible|bad|rough|meh|dirty|gross|not\s+great|wasn'?t\s+great))\b/;
-const VENUE_MENTION_RX = /\b(?:went\s+to|checked\s+out|tried|met\s+at|loved|recommend)\s+([A-Z][A-Za-z0-9'&-]+(?:\s+[A-Z][A-Za-z0-9'&-]+){0,3})\b/;
+const VENUE_MENTION_WORD = String.raw`(?:[\p{Lu}\p{Lt}][\p{L}\p{M}\p{N}'&-]+|\p{Lo}[\p{L}\p{M}\p{N}'&-]*)`;
+const VENUE_MENTION_RX = new RegExp(
+  String.raw`\b(?:went\s+to|checked\s+out|tried|met\s+at|loved|recommend)\s+(${VENUE_MENTION_WORD}(?:\s+${VENUE_MENTION_WORD}){0,3})(?=$|[^\p{L}\p{M}\p{N}'&-])`,
+  "u",
+);
 
 function unnegatedMatch(rx: RegExp, t: string): boolean {
   const global = new RegExp(rx.source, "g");
