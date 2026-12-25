@@ -27,10 +27,20 @@ import { pairKey, type World } from "./world.ts";
 // The Network's pass-3 prompt moved verbatim to packs/network/prompts.ts (networkPack.judge.deep).
 export { DEEP_PROMPT_VERSION, DEEP_SYSTEM } from "./packs/network/prompts.ts";
 
-export const RUBRIC_KEYS = [
+export const RUBRIC_KEYS = Object.freeze([
   "mutual_benefit", "reciprocity", "intent_timing", "logistics", "stage_fit", "values_energy", "novelty", "evidence_quality", "risk_safety",
-] as const;
+] as const);
 export type RubricKey = typeof RUBRIC_KEYS[number];
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function ownProp(obj: Record<string, unknown> | undefined, key: string): unknown {
+  return obj !== undefined && Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
 
 /** Pass-3 messages on the "private" context (pass3-deep-v2). */
 export function buildDeepMessages(w: World, c: Candidate): { messages: ChatMessage[]; refs: Record<string, MemberId>; context: DeepContext } {
@@ -60,21 +70,27 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
   const steelmanFor = f.text("steelman_for"), steelmanAgainst = f.text("steelman_against"), reasoning = f.text("reasoning");
   const verdict = f.verdict(true);
   const mp = f.prob("match_probability");
+  const rubricObj = isPlainRecord(o.rubric) ? o.rubric : undefined;
   const rubric = {} as Record<RubricKey, number>;
-  for (const k of RUBRIC_KEYS) { const v = f.score(o.rubric?.[k], `rubric.${k}`); if (v !== undefined) rubric[k] = Math.round(v); }
+  for (const k of RUBRIC_KEYS) {
+    const v = f.score(ownProp(rubricObj, k), `rubric.${k}`);
+    if (v !== undefined) rubric[k] = Math.round(v);
+  }
   const reasoningFirst = f.reasoningFirst(["steelman_for", "steelman_against", "reasoning"]);
   if (steelmanFor && steelmanAgainst && reasoning && verdict && !reasoningFirst) {
     f.errs.push("steelman_for, steelman_against, and reasoning must appear before verdict");
   }
   f.done("schema: ", ", ");
+  const thankObj = isPlainRecord(o.would_thank_us) ? o.would_thank_us : undefined;
   const thank: Record<string, "yes" | "no" | "unsure"> = {};
   for (const r of attending) {
-    const t = String(o.would_thank_us?.[r] ?? "unsure").toLowerCase();
+    const t = String(ownProp(thankObj, r) ?? "unsure").toLowerCase();
     thank[r] = t === "yes" || t === "no" ? t : "unsure";
   }
   const q = o.question_to_ask && typeof o.question_to_ask === "object" ? { ref: str(o.question_to_ask.ref, 12), question: str(o.question_to_ask.question, 400) } : undefined;
+  const whyObj = isPlainRecord(o.member_why) ? o.member_why : undefined;
   const why: Record<string, string> = {};
-  for (const r of attending) why[r] = typeof o.member_why === "object" && o.member_why ? str(o.member_why[r], 600) : "";
+  for (const r of attending) why[r] = whyObj ? str(ownProp(whyObj, r), 600) : "";
   return {
     pass: 3, evidenceReview: str(o.evidence_review), steelmanFor, steelmanAgainst, rubric, wouldThankUs: thank,
     reasoning, citedFacts: f.citedFacts(), verdict: verdict!,
@@ -104,7 +120,7 @@ export function hardGate(w: World, c: Omit<AgeCheckedCandidate, "alternates"> & 
   for (const id of everyone) if (w.holds.has(id)) return "safety_hold";
   for (let i = 0; i < everyone.length; i++) for (let j = i + 1; j < everyone.length; j++) if (w.blocked.has(pairKey(everyone[i]!, everyone[j]!))) return "blocked";
   // Pack part (after the core gate above; a pack can only add reasons). networkPack: romance and category opt-ins.
-  return judgePackOf(w).hardGate?.(w, c) ?? null;
+  return judgePackOf(w).hardGate?.(w, canonical) ?? null;
 }
 
 /**
@@ -113,14 +129,19 @@ export function hardGate(w: World, c: Omit<AgeCheckedCandidate, "alternates"> & 
  * details). Rejected text is dropped (callers fall back to template explanations).
  */
 export function gateMemberFacing(w: World, c: Candidate, v: DeepVerdict, refs: Record<string, MemberId>): { why: Record<MemberId, string>; rejected: { ref: string; reasons: string[] }[] } {
-  const vocab = privateVocabulary(w, [...c.participants, ...(c.via ? [c.via] : [])]);
+  const vocab = privateVocabulary(w, [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])].map(w.canonical));
   const why: Record<MemberId, string> = {};
   const rejected: { ref: string; reasons: string[] }[] = [];
   if (v.verdict !== "yes") return { why, rejected };
   for (const [ref, text] of Object.entries(v.memberWhy)) {
     if (!text) continue;
     const chk = checkMemberFacing(text, vocab);
-    if (chk.ok && refs[ref]) why[refs[ref]!] = text; else rejected.push({ ref, reasons: chk.reasons });
+    const memberId = Object.hasOwn(refs, ref) ? refs[ref] : undefined;
+    if (chk.ok && typeof memberId === "string" && memberId.length > 0) {
+      Object.defineProperty(why, memberId, { value: text, enumerable: true, writable: true, configurable: true });
+    } else {
+      rejected.push({ ref, reasons: chk.ok ? ["unknown_ref"] : chk.reasons });
+    }
   }
   return { why, rejected };
 }
