@@ -404,11 +404,21 @@ export function normalizeContactValue(
   raw: string,
   platform?: string,
 ): string | null {
-  const trimmed = raw.trim();
+  const trimmed = raw.normalize("NFKC").trim();
   if (!trimmed) return null;
   if (kind === "phone") {
-    if (trimmed.startsWith("+")) {
-      const compact = `+${trimmed.slice(1).replace(/[\s().-]+/g, "")}`;
+    // "00" is the international call prefix spelling of "+": a suppression recorded as
+    // 0044... must hash as the same contact as +44..., or the opt-out is lost.
+    const intl = trimmed.startsWith("+")
+      ? trimmed.slice(1)
+      : /^00[\s().-]*\d/.test(trimmed)
+        ? trimmed.slice(2)
+        : undefined;
+    if (intl !== undefined) {
+      // A trunk "(0)" after the country code (only 33/44, as in blooio phone.ts) is not
+      // part of the E.164 number: +44 (0)20... is +4420..., not +44020....
+      const body = intl.replace(/^([\s().-]*(?:33|44)[\s().-]*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1");
+      const compact = `+${body.replace(/[\s().-]+/g, "")}`;
       return E164_RE.test(compact) ? compact : null;
     }
     const digits = trimmed.replace(/\D+/g, "");
