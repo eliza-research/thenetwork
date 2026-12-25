@@ -125,6 +125,7 @@ export class HierarchicalGcraLimiter {
   private readonly clock: Clock;
   private readonly tats = new Map<string, number>();
   private lastNowMs: number | undefined;
+  private backwardShiftMs = 0;
 
   constructor(opts: { readonly clock: Clock; readonly initialTats?: GcraSnapshot }) {
     this.clock = opts.clock;
@@ -134,13 +135,23 @@ export class HierarchicalGcraLimiter {
   }
 
   private reconcileClock(nowMs: number): void {
-    if (this.lastNowMs !== undefined && nowMs < this.lastNowMs) {
-      const backwardMs = this.lastNowMs - nowMs;
-      for (const [key, tat] of this.tats.entries()) {
-        this.tats.set(key, tat - backwardMs);
-      }
+    if (!Number.isFinite(nowMs)) return;
+    if (this.lastNowMs === undefined || nowMs > this.lastNowMs) {
+      this.lastNowMs = nowMs;
+      this.backwardShiftMs = 0;
+      return;
     }
-    this.lastNowMs = nowMs;
+    // Shift TATs once for a given backward step from the high-water mark.
+    // Repeating the same back-and-forth step must not grant fresh credit
+    // each oscillation; only a drop below the previous low shifts further.
+    const desiredShiftMs = this.lastNowMs - nowMs;
+    const additionalShiftMs = desiredShiftMs - this.backwardShiftMs;
+    if (additionalShiftMs > 0) {
+      for (const [key, tat] of this.tats.entries()) {
+        this.tats.set(key, tat - additionalShiftMs);
+      }
+      this.backwardShiftMs = desiredShiftMs;
+    }
   }
 
   evaluate(specs: readonly GcraLimitSpec[], cost = 1): GcraDecision {
@@ -202,6 +213,7 @@ export class HierarchicalGcraLimiter {
   restore(tats: GcraSnapshot): void {
     this.tats.clear();
     this.lastNowMs = undefined;
+    this.backwardShiftMs = 0;
     for (const [key, tat] of Object.entries(tats)) {
       if (typeof tat === "number" && Number.isFinite(tat)) {
         this.tats.set(key, tat);
