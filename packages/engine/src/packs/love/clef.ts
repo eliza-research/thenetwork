@@ -3,9 +3,9 @@ import { ratingMaxBytes, ratingMaxPhotos } from "../../../../core/src/generated/
 import { canRatePhotos, adultsOnly, BODY_TYPES, photoReadinessDiagnostic, type AppearanceRater, type AppearanceScore, type BodyType, type PhotoReadinessDiagnostic, type PhotoRef, type RatingSubject } from "./appearance.ts";
 import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "./clefWeights.ts";
 
-export const CLEF_MODEL_IDS = { clef: "@cf/cloudflare/clef", "clef-flash": "@cf/cloudflare/clef-flash" } as const;
+export const CLEF_MODEL_IDS = Object.freeze({ clef: "@cf/cloudflare/clef", "clef-flash": "@cf/cloudflare/clef-flash" } as const);
 export type ClefModel = keyof typeof CLEF_MODEL_IDS;
-export const CLEF_PRICE_PER_M_INPUT: Record<ClefModel, number> = { clef: 0.24, "clef-flash": 0.09 };
+export const CLEF_PRICE_PER_M_INPUT: Readonly<Record<ClefModel, number>> = Object.freeze({ clef: 0.24, "clef-flash": 0.09 });
 const WORKERS_AI_BASE = "https://api.cloudflare.com/client/v4";
 
 export type ClefQuestion =
@@ -13,33 +13,33 @@ export type ClefQuestion =
   | { type: "choice"; instructions: string; criteria: Record<string, string> }
   | { type: "score"; instructions: string; criteria: string[] };
 
-const LEVELS7 = ["far below typical", "well below typical", "somewhat below typical", "typical", "somewhat above typical", "well above typical", "far above typical"];
-const LEVELS5 = ["very low", "low", "medium", "high", "very high"];
+const LEVELS7 = Object.freeze(["far below typical", "well below typical", "somewhat below typical", "typical", "somewhat above typical", "well above typical", "far above typical"]) as unknown as string[];
+const LEVELS5 = Object.freeze(["very low", "low", "medium", "high", "very high"]) as unknown as string[];
 
-export const CLEF_QUESTIONS: Record<string, ClefQuestion> = {
-  "gate.one_adult": { type: "noul", instructions: "Does this photo clearly show exactly one person, who is an adult?" },
-  "gate.face_visible": { type: "noul", instructions: "Is that person's face clearly visible (not hidden by sunglasses, a mask, a filter or distance)?" },
-  "gate.body_visible": { type: "noul", instructions: "Is most of that person's body visible (at least from head to hips)?" },
-  "rate.face": { type: "score", instructions: "How physically attractive is this person's face?", criteria: LEVELS7 },
-  "rate.body": { type: "score", instructions: "How physically attractive is this person's body and physique?", criteria: LEVELS7 },
-  "rate.overall": { type: "score", instructions: "Overall, how physically attractive is this person in this photo?", criteria: LEVELS7 },
-  "aux.photo_quality": { type: "score", instructions: "Technical photo quality (focus, lighting, framing).", criteria: LEVELS5 },
-  "aux.grooming": { type: "score", instructions: "How well groomed and put-together does the person look?", criteria: LEVELS5 },
-  "aux.fitness": { type: "score", instructions: "How physically fit does the person look?", criteria: LEVELS5 },
-  "aux.style": { type: "score", instructions: "How stylish is the person's clothing and presentation?", criteria: LEVELS5 },
-  "aux.expression": { type: "score", instructions: "How warm and approachable is the person's expression and posture?", criteria: LEVELS5 },
-  "aux.smile": { type: "noul", instructions: "Is the person smiling?" },
-  "body.type": {
-    type: "choice", instructions: "Which body type best describes this person? Answer unclear if the body is not visible.",
-    criteria: {
+export const CLEF_QUESTIONS: Readonly<Record<string, ClefQuestion>> = Object.freeze({
+  "gate.one_adult": Object.freeze({ type: "noul" as const, instructions: "Does this photo clearly show exactly one person, who is an adult?" }),
+  "gate.face_visible": Object.freeze({ type: "noul" as const, instructions: "Is that person's face clearly visible (not hidden by sunglasses, a mask, a filter or distance)?" }),
+  "gate.body_visible": Object.freeze({ type: "noul" as const, instructions: "Is most of that person's body visible (at least from head to hips)?" }),
+  "rate.face": Object.freeze({ type: "score" as const, instructions: "How physically attractive is this person's face?", criteria: LEVELS7 }),
+  "rate.body": Object.freeze({ type: "score" as const, instructions: "How physically attractive is this person's body and physique?", criteria: LEVELS7 }),
+  "rate.overall": Object.freeze({ type: "score" as const, instructions: "Overall, how physically attractive is this person in this photo?", criteria: LEVELS7 }),
+  "aux.photo_quality": Object.freeze({ type: "score" as const, instructions: "Technical photo quality (focus, lighting, framing).", criteria: LEVELS5 }),
+  "aux.grooming": Object.freeze({ type: "score" as const, instructions: "How well groomed and put-together does the person look?", criteria: LEVELS5 }),
+  "aux.fitness": Object.freeze({ type: "score" as const, instructions: "How physically fit does the person look?", criteria: LEVELS5 }),
+  "aux.style": Object.freeze({ type: "score" as const, instructions: "How stylish is the person's clothing and presentation?", criteria: LEVELS5 }),
+  "aux.expression": Object.freeze({ type: "score" as const, instructions: "How warm and approachable is the person's expression and posture?", criteria: LEVELS5 }),
+  "aux.smile": Object.freeze({ type: "noul" as const, instructions: "Is the person smiling?" }),
+  "body.type": Object.freeze({
+    type: "choice" as const, instructions: "Which body type best describes this person? Answer unclear if the body is not visible.",
+    criteria: Object.freeze({
       slim: "slim or slender build", athletic: "athletic or muscular build", average: "average build", curvy: "curvy build",
       plus_size: "larger or plus-size build", unclear: "body not visible enough to say",
-    },
-  },
-};
+    }),
+  }),
+});
 export const CLEF_STATE = "A dating-profile photo, rated for an internal matching signal that is never shown to anyone. Judge only what is visible in the photo.";
 
-export const CLEF_FEATURES: readonly string[] = clefFeatureNames(CLEF_QUESTIONS);
+export const CLEF_FEATURES: readonly string[] = Object.freeze(clefFeatureNames(CLEF_QUESTIONS));
 
 export interface ClefAnswer {
   type?: string; noul?: number; choice?: string; score?: number;
@@ -58,19 +58,32 @@ export function clefFeatureRow(questions: Record<string, ClefQuestion>, answers:
   const x: Record<string, number> = {};
   const confs: number[] = [];
   for (const [id, q] of Object.entries(questions)) {
-    const a = answers[id];
+    const a = answers && Object.hasOwn(answers, id) ? answers[id] : undefined;
     if (confidenceOf(id) && Number.isFinite(Number(a?.confidence))) confs.push(clamp01(Number(a!.confidence)));
     if (q.type === "noul") { x[id] = clamp01(Number(a?.noul ?? 0.5)); continue; }
     if (q.type === "score") {
       let s = Number(a?.score);
-      if (!Number.isFinite(s) && Array.isArray(a?.probabilities)) s = a!.probabilities.reduce((t, p, i) => t + p * i, 0);
-      x[id] = Number.isFinite(s) ? clamp01(s / (q.criteria.length - 1)) : 0.5;
+      if (!Number.isFinite(s) && Array.isArray(a?.probabilities)) {
+        const cleanProbs = a!.probabilities.map(p => (Number.isFinite(Number(p)) && Number(p) > 0 ? Number(p) : 0));
+        const pSum = cleanProbs.reduce((t, p) => t + p, 0);
+        if (pSum > 0) s = cleanProbs.reduce((t, p, i) => t + (p / pSum) * i, 0);
+      }
+      const denom = q.criteria.length - 1;
+      x[id] = Number.isFinite(s) && denom > 0 ? clamp01(s / denom) : 0.5;
       continue;
     }
     const keys = Object.keys(q.criteria);
     const pr = a?.probabilities;
-    const probs = keys.map((k, i) => Number(Array.isArray(pr) ? pr[i] : pr?.[k] ?? (a?.choice === k ? 1 : 0)));
-    const z = probs.reduce((t, p) => t + (Number.isFinite(p) ? p : 0), 0) || 1;
+    const probs = keys.map((k, i) => {
+      const raw = Array.isArray(pr)
+        ? pr[i]
+        : pr && Object.hasOwn(pr, k)
+          ? pr[k]
+          : (a?.choice === k ? 1 : 0);
+      const num = Number(raw);
+      return Number.isFinite(num) && num > 0 ? num : 0;
+    });
+    const z = probs.reduce((t, p) => t + p, 0) || 1;
     keys.forEach((k, i) => { x[`${id}=${k}`] = clamp01(probs[i]! / z); });
   }
   return { x, confidence: confs.length ? confs.reduce((s, c) => s + c, 0) / confs.length : 0.7 };
@@ -84,10 +97,28 @@ export function applyHead(w: ClefWeights, x: Record<string, number>): { face: nu
   const dim = (d: "face" | "body" | "overall") => {
     const h = w.heads[d], c = w.calibration[d];
     let s = h.b;
-    for (const [f, k] of Object.entries(h.w)) s += k * (x[f] ?? 0);
+    for (const [f, k] of Object.entries(h.w)) {
+      const val = x && Object.hasOwn(x, f) ? x[f] : 0;
+      s += k * (typeof val === "number" && Number.isFinite(val) ? val : 0);
+    }
     return clampZ((s - c.mean) / (c.sd || 1));
   };
   return { face: dim("face"), body: dim("body"), overall: dim("overall") };
+}
+
+const IMAGE_MIME_RE = /^image\/[a-z0-9.+-]+$/i;
+const HEADER_CONTROL_RE = /[\r\n\0]/;
+
+function assertClefOptions(o: ClefCallOptions): { token: string; accountId: string; model: ClefModel } {
+  const token = typeof o.token === "string" ? o.token.trim() : "";
+  const accountId = typeof o.accountId === "string" ? o.accountId.trim() : "";
+  if (!token || !accountId) throw new ClefError("Clef needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
+  if (HEADER_CONTROL_RE.test(token)) throw new ClefError("Clef token must not contain control characters");
+  const model = (o.model ?? "clef") as ClefModel;
+  if (typeof model !== "string" || !Object.hasOwn(CLEF_MODEL_IDS, model)) {
+    throw new ClefError(`Unknown Clef model: ${String(model)}`);
+  }
+  return { token, accountId, model };
 }
 
 export type ClefFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; redirect?: RequestRedirect; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
@@ -103,12 +134,11 @@ export interface ClefCallOptions {
 export interface ClefRequest { state: string; questions: Record<string, ClefQuestion>; images?: string[] }
 
 export async function clefRun(o: ClefCallOptions, req: ClefRequest, signal?: AbortSignal): Promise<ClefResult> {
-  if (!o.token || !o.accountId) throw new ClefError("Clef needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
-  const model = o.model ?? "clef";
-  const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(o.accountId)}/ai/run/${CLEF_MODEL_IDS[model]}`;
+  const { token, accountId, model } = assertClefOptions(o);
+  const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(accountId)}/ai/run/${CLEF_MODEL_IDS[model]}`;
   const body = { model, state: req.state, questions: req.questions, ...(req.images?.length ? { images: req.images } : {}) };
   const f = o.fetch ?? (globalThis.fetch as unknown as ClefFetch);
-  const res = await f(url, { method: "POST", headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", ...(signal ? { signal } : {}) });
+  const res = await f(url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", ...(signal ? { signal } : {}) });
   const j = (await res.json().catch(() => ({}))) as { success?: boolean; result?: ClefResult; errors?: { message?: string }[] };
   if (!res.ok || j.success === false || !j.result?.answers) throw new ClefError(`Workers AI ${res.status}: ${j.errors?.map(e => e.message).join("; ") || "no answers"}`, res.status);
   return j.result;
@@ -151,9 +181,9 @@ export class WorkersAIClefRater implements AppearanceRater {
   readonly id: string;
   private readonly w: ClefWeights;
   constructor(private o: ClefRaterOptions) {
-    if (!o.token || !o.accountId) throw new ClefError("WorkersAIClefRater needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
+    const { model } = assertClefOptions(o);
     this.w = validateClefWeights(o.weights ?? DEFAULT_CLEF_WEIGHTS);
-    this.id = `clef-${o.model ?? "clef"}-${this.w.version}`;
+    this.id = `clef-${model}-${this.w.version}`;
   }
 
   static fromEnv(env: Record<string, string | undefined> = process.env, o: Partial<ClefRaterOptions> = {}): WorkersAIClefRater {
@@ -163,12 +193,15 @@ export class WorkersAIClefRater implements AppearanceRater {
   }
 
   async ask(image: { bytes: Uint8Array; contentType?: string }, signal?: AbortSignal): Promise<ClefResult> {
+    if (!(image.bytes instanceof Uint8Array) || image.bytes.byteLength === 0) throw new ClefError("photo bytes must be non-empty");
     if (image.bytes.byteLength > ratingMaxBytes) throw new ClefError("photo over Clef's 4 MiB limit: resize before rating");
+    const contentType = image.contentType ?? sniffType(image.bytes);
+    if (typeof contentType !== "string" || !IMAGE_MIME_RE.test(contentType)) throw new ClefError(`Invalid image contentType: ${String(contentType)}`);
     const timeoutMs = this.o.timeoutMs ?? CLEF_PHOTO_TIMEOUT_MS;
     const effectiveSignal = signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined);
     return clefRun(
       { ...this.o, model: this.o.model ?? "clef" },
-      { state: CLEF_STATE, questions: CLEF_QUESTIONS, images: [`data:${image.contentType ?? sniffType(image.bytes)};base64,${b64(image.bytes)}`] },
+      { state: CLEF_STATE, questions: CLEF_QUESTIONS, images: [`data:${contentType};base64,${b64(image.bytes)}`] },
       effectiveSignal,
     );
   }
@@ -191,7 +224,9 @@ export class WorkersAIClefRater implements AppearanceRater {
 
   async features(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<{ photoId: string; x: Record<string, number>; confidence: number }[]> {
     if (!canRatePhotos(subject)) return [];
-    const selected = photos.slice(0, this.o.maxPhotos ?? ratingMaxPhotos);
+    const rawMaxPhotos = this.o.maxPhotos ?? ratingMaxPhotos;
+    const maxPhotos = Number.isFinite(rawMaxPhotos) ? Math.max(0, Math.min(ratingMaxPhotos, Math.floor(rawMaxPhotos))) : ratingMaxPhotos;
+    const selected = photos.slice(0, maxPhotos);
     if (selected.length === 0) return [];
     const results: ({ photoId: string; x: Record<string, number>; confidence: number } | null)[] = new Array(selected.length).fill(null);
     let cursor = 0;
@@ -227,6 +262,7 @@ export class WorkersAIClefRater implements AppearanceRater {
     if (!rows.length) return { score: null, readiness };
     const per = rows.map(r => ({ z: applyHead(this.w, r.x), g: r.x["gate.one_adult"]!, faceVis: r.x["gate.face_visible"] ?? 0.5, c: r.confidence }));
     const wsum = per.reduce((s, p) => s + p.g, 0);
+    if (!Number.isFinite(wsum) || wsum <= 0) return null;
     const mean = (k: "face" | "body" | "overall") => per.reduce((s, p) => s + p.g * p.z[k], 0) / wsum;
     const m = { face: mean("face"), body: mean("body"), overall: mean("overall") };
     const spread = per.length > 1 ? Math.sqrt(per.reduce((s, p) => s + (p.z.overall - m.overall) ** 2, 0) / (per.length - 1)) : this.w.confidence.singlePhotoSpread;
