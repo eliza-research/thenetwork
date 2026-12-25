@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { performance } from "node:perf_hooks";
 import { Rng, hash32, type ChatMessage, type ChatOptions, type LLM, type ResponseInfo } from "@thenetwork/core";
@@ -190,18 +192,51 @@ export async function runLlmParetoBenchmark(
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+function parsePositiveIntList(raw: string, flagName: string): number[] {
+  const parts = raw.split(",").map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    throw new RangeError(`--${flagName} must contain at least one positive integer`);
+  }
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) {
+      throw new RangeError(`--${flagName} contains invalid positive integer: ${part}`);
+    }
+    const n = Number(part);
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      throw new RangeError(`--${flagName} contains out-of-range positive integer: ${part}`);
+    }
+    if (!seen.has(n)) {
+      seen.add(n);
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+export function parseLlmParetoCliArgs(
+  argv?: readonly string[],
+): { sizes: number[]; seeds: number[]; json: boolean } {
   const { values } = parseArgs({
+    args: argv ? [...argv] : undefined,
     options: {
       sizes: { type: "string", default: "150,300" },
       seeds: { type: "string", default: "1,2" },
       json: { type: "boolean", default: false },
     },
   });
-  const sizes = values.sizes.split(",").map(Number).filter(x => Number.isFinite(x) && x > 0);
-  const seeds = values.seeds.split(",").map(Number).filter(x => Number.isFinite(x) && x > 0);
+  return {
+    sizes: parsePositiveIntList(values.sizes, "sizes"),
+    seeds: parsePositiveIntList(values.seeds, "seeds"),
+    json: values.json,
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const { sizes, seeds, json } = parseLlmParetoCliArgs();
   const report = await runLlmParetoBenchmark(sizes, seeds);
-  if (values.json) {
+  if (json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(`LLM Judge Token-Quality Pareto Benchmark (${report.model})`);
