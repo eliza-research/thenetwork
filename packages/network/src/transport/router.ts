@@ -8,6 +8,7 @@ import {
   type TransportChannel,
 } from "@thenetwork/core/rules/channelTransport";
 import { withinQuietHours } from "@thenetwork/core/rules/quietHours";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
 import type { CostKind, CostLedger } from "../../service/cost.ts";
 import { isBlooioDisabled } from "./adapters.ts";
 
@@ -107,6 +108,27 @@ export class BrandSenderFirewallError extends Error {
   }
 }
 
+function normalizeSenderPool(pool: BrandSenderPool): BrandSenderPool {
+  return {
+    brand: pool.brand,
+    phoneNumber: normalizeAddress(pool.phoneNumber).trim().toLowerCase(),
+    campaignId: pool.campaignId.trim().toLowerCase(),
+    rcsAgentId: pool.rcsAgentId.trim().toLowerCase(),
+    whatsappSenderId: pool.whatsappSenderId.trim().toLowerCase(),
+    emailFrom: pool.emailFrom.trim().toLowerCase(),
+  };
+}
+
+function brandPoolsIsolated(a: BrandSenderPool, b: BrandSenderPool): boolean {
+  const normA = normalizeSenderPool(a);
+  const normB = normalizeSenderPool(b);
+  return (
+    senderPoolsIsolated(toSpecSenderPool(a), toSpecSenderPool(b)) &&
+    senderPoolsIsolated(toSpecSenderPool(normA), toSpecSenderPool(normB)) &&
+    normA.emailFrom !== normB.emailFrom
+  );
+}
+
 /**
  * Verifies the Brand Sender Firewall across all configured sender pools.
  * Throws `BrandSenderFirewallError` if any two distinct brand families reuse a phone number,
@@ -128,10 +150,7 @@ export function assertBrandSenderFirewall(
     for (let j = i + 1; j < entries.length; j++) {
       const [, b] = entries[j]!;
       // spec/channelTransport.md, "Each brand family uses only its own sender pool"
-      if (
-        !senderPoolsIsolated(toSpecSenderPool(a), toSpecSenderPool(b)) ||
-        a.emailFrom.trim().toLowerCase() === b.emailFrom.trim().toLowerCase()
-      ) {
+      if (!brandPoolsIsolated(a, b)) {
         throw new BrandSenderFirewallError(
           `Brand sender firewall violation: '${a.brand}' and '${b.brand}' share sender credentials.`,
         );
@@ -270,11 +289,18 @@ export class MultiChannelTransportRouter {
       };
     }
 
-    // 3. Brand Sender Firewall: verify message brand matches sender pool brand.
+    // 3. Brand Sender Firewall: verify message brand matches sender pool brand and override stays isolated.
     const senderPool = msg.senderPoolOverride ?? this.senderPools[msg.brand];
+    const overrideViolatesIsolation =
+      msg.senderPoolOverride !== undefined &&
+      (Object.entries(this.senderPools) as [BrandAppId, BrandSenderPool][]).some(
+        ([otherBrand, otherPool]) =>
+          otherBrand !== msg.brand && !brandPoolsIsolated(msg.senderPoolOverride!, otherPool),
+      );
     if (
       !senderPool ||
-      !brandSenderFirewallOk(toSpecBrandFamily(msg.brand), toSpecBrandFamily(senderPool.brand))
+      !brandSenderFirewallOk(toSpecBrandFamily(msg.brand), toSpecBrandFamily(senderPool.brand)) ||
+      overrideViolatesIsolation
     ) {
       return {
         ok: false,
