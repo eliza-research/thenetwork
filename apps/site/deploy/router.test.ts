@@ -654,4 +654,81 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
       expect(rejectedRes.headers.get("content-security-policy"), badUrl).toBe(baseCsp);
     }
   });
+
+  test("hardens shortlink redirects, telemetry origin/path checks, HTML rewrite headers, and backend origin validation", async () => {
+    // 1. Prototype-chain slug does not match inherited Object.prototype properties on SHORTLINK_TARGETS
+    const protoShortlink = setup({ SHORTLINK_TARGETS: { launch: "/join" } });
+    const protoRes = await protoShortlink.run("/r/toString");
+    expect(protoRes.status).toBe(302);
+    expect(protoRes.headers.get("location")).toBe("/?ref=toString");
+
+    // 2. Shortlink absolute redirect rejects embedded credentials and non-standard ports
+    const credShortlink = setup({
+      SHORTLINK_TARGETS: {
+        cred: "https://user:pass@slop.date/join",
+        port: "https://slop.date:8443/join",
+      },
+    });
+    expect((await credShortlink.run("/r/cred")).status).toBe(400);
+    expect((await credShortlink.run("/r/port")).status).toBe(400);
+
+    // 3. Telemetry rejects protocol-relative paths and cross-port/cross-site origins
+    const tele = setup();
+    const protoRelRes = await tele.run("/_t", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://slop.date" },
+      body: JSON.stringify({ event: "page_view", path: "//evil.example/phish" }),
+    });
+    expect(protoRelRes.status).toBe(400);
+
+    const badPortOrigin = await tele.run("/_t", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://slop.date:8443" },
+      body: JSON.stringify({ event: "page_view", path: "/" }),
+    });
+    expect(badPortOrigin.status).toBe(403);
+
+    const upperCrossSite = await tele.run("/_t", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": " Cross-Site " },
+      body: JSON.stringify({ event: "page_view", path: "/" }),
+    });
+    expect(upperCrossSite.status).toBe(403);
+
+    // 4. Rewritten HTML drops stale Content-Length and matches CSP origins by whole token
+    const htmlBody = '<meta name="turnstile" content="{{TURNSTILE_SCRIPT_URL}}">';
+    const baseCsp = "script-src 'self' http://127.0.0.1:8080; frame-src 'self'; connect-src 'self'";
+    const htmlSite = setup({
+      ASSETS: {
+        fetch: async () =>
+          new Response(htmlBody, {
+            status: 200,
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "content-length": String(htmlBody.length),
+              "content-security-policy": baseCsp,
+            },
+          }),
+      },
+      PLATFORM_ENV: "dev",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:80/turnstile/v0/api.js",
+    });
+    const htmlRes = await htmlSite.run("/");
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.has("content-length")).toBe(false);
+    expect(htmlRes.headers.get("content-security-policy")).toContain("script-src 'self' http://127.0.0.1:8080 http://127.0.0.1");
+
+    // 5. Invalid, non-HTTP(S), credentialed BACKEND_ORIGIN or whitespace-only secret returns 503 instead of throwing
+    for (const over of [
+      { BACKEND_ORIGIN: "not a url" },
+      { BACKEND_ORIGIN: "ftp://api.example.test" },
+      { BACKEND_ORIGIN: "https://user:pass@api.example.test" },
+      { PLATFORM_PROXY_SECRET: "   " },
+    ] as Partial<Env>[]) {
+      const bad = setup(over);
+      const res = await bad.run("/api/app");
+      expect(res.status).toBe(503);
+      expect(bad.seen).toEqual([]);
+    }
+  });
 });
