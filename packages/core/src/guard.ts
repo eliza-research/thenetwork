@@ -190,6 +190,13 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   // "123 Bedford Ave", "40 W 25th St" (a number, one to three words, a street suffix).
   // Not a time ("7 PM at St. Mary's Park") and no preposition in between.
   { name: "street_address", re: /\b\d{1,5}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from)\b)[a-z0-9.]+){1,3}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway)\b/ },
+  // An EVM wallet address ("0x" + 40 hex digits): a payment identifier, like the
+  // cashapp/venmo handles below. Exactly 40 hex digits, so a short hex literal
+  // ("0x1234") or a longer hex run is not an address. Single spaces between hex
+  // groups ("0x de0b 2956 ...") are the same address spelled out, so they match
+  // too, still requiring exactly 40 hex digits in total. Input is lowercased by
+  // plain() before matching, so checksummed mixed-case addresses match too.
+  { name: "wallet_address", re: /\b0x(?: ?[0-9a-f]){40}\b/ },
   { name: "url", re: new RegExp(`\\b(?:https?|hxxps?|h\\*\\*ps?|tg|telegram|whatsapp|signal|snapchat|instagram|discord|venmo|cashapp|kik|line|weixin|viber|skype|messenger|fb-messenger|zoommtg|zoomus|wire|session|fb|sms|facetime|duo|imo|revolut|wise|qq|briar|simplex|threema|element|zelle|paypal|wechat|kakaotalk|threads|linkedin|slack):\\/\\/\\S+|\\bwww\\.\\S+|\\b[a-z0-9][a-z0-9-]*\\.(?:${TLDS})\\b(?:\\/\\S*)?|\\b[a-z0-9][a-z0-9-]+\\.(?!(?:${FILE_EXTS})\\/)[a-z]{2,24}\\/\\S+`) },
   // "@samlee", "dm me@samlee" (an @ inside a word but not an email).
   { name: "handle", re: /(?:^|[^a-z0-9._%+-])@[a-z0-9_][a-z0-9_.]{1,29}|[a-z0-9]@[a-z0-9_]{2,30}(?![a-z0-9_]*\.[a-z])/ },
