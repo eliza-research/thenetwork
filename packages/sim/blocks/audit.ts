@@ -388,12 +388,54 @@ async function deployGuard(b: Block) {
   });
 }
 
+const PG_STARTUP_CONTEXT_RE = /(?:^|[/\\\s'"])(?:pg_ctl|initdb|pg_isready|postgres)(?:\b|$)|\.s\.PGSQL\.|PG_BIN/i;
+const PG_UNAVAILABLE_MSG_RE = /(?:ECONNREFUSED|connection refused|did not start|no postgres|could not connect to server|not found:\s*install Postgres|(?:pg_ctl|initdb|pg_isready)\s+(?:failed|not found|exited)|Start the local test Postgres)/i;
+
+export function isPostgresUnavailableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const rec = err as { code?: unknown; path?: unknown; syscall?: unknown } | null;
+  const code = rec?.code;
+  const errPath = typeof rec?.path === "string" ? rec.path : "";
+  if (code === "ECONNREFUSED") return true;
+  if (code === "ENOENT" || code === "EPERM" || code === "EACCES") {
+    if (/\.sql\b/i.test(errPath) || /migrations?[/\\]/i.test(errPath)) return false;
+    return PG_STARTUP_CONTEXT_RE.test(errPath) || PG_STARTUP_CONTEXT_RE.test(msg);
+  }
+  return PG_UNAVAILABLE_MSG_RE.test(msg);
+}
+
+export function awaitFirstSocketMessage(
+  ws: Pick<WebSocket, "addEventListener" | "removeEventListener">,
+  timeoutMs = 5000,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ws.removeEventListener("message", onMessage);
+      ws.removeEventListener("error", onError);
+      ws.removeEventListener("close", onClose);
+      if (err) reject(err);
+      else resolve();
+    };
+    const onMessage = () => finish();
+    const onError = () => finish(new Error("socket error"));
+    const onClose = () => finish(new Error("socket closed before initial message"));
+    const timer = setTimeout(() => finish(new Error(`socket initial message timed out after ${timeoutMs}ms`)), timeoutMs);
+    ws.addEventListener("message", onMessage);
+    ws.addEventListener("error", onError);
+    ws.addEventListener("close", onClose);
+  });
+}
+
 // ---------------------------------------------------------------- the console's WebSockets (observatory-6)
 async function consoleSockets(b: Block) {
   const pg = await import("../../db/test/pg.ts");
   if (!pg.pgAvailable) { b.track("observatory-6: skipped (no Postgres on this machine)", false); return; }
   let url: string;
-  try { url = await pg.migratedDb("simaudit"); } catch (e) { b.track("observatory-6: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
+  try { url = await pg.migratedDb("simaudit"); } catch (e) { if (!isPostgresUnavailableError(e)) throw e; b.track("observatory-6: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
   const { createServer, WS_FORBIDDEN } = await import("../../../apps/observatory/src/server.ts");
   const audit = mkdtempSync(join(tmpdir(), "audit-console-"));
   const E = "sim-engineer-token-0000000000000000000", R = "sim-reviewer-token-0000000000000000000";
@@ -408,7 +450,7 @@ async function consoleSockets(b: Block) {
         const ws = new WebSocket(`${srv.url.replace(/^http/, "ws")}/ws?app=ntwrk&ticket=${ticket}`);
         sockets.push(ws);
         const closed = new Promise<number>(res => ws.addEventListener("close", e => res(e.code)));
-        await new Promise<void>((res, rej) => { ws.addEventListener("message", () => res(), { once: true }); ws.addEventListener("error", () => rej(new Error("socket error"))); });
+        await awaitFirstSocketMessage(ws, 5000);
         return { ws, closed };
       };
       const engineer = await open(E), reviewer = await open(R);
@@ -436,7 +478,7 @@ async function serviceLogin(b: Block) {
   const { MINUTE, SimClock } = await import("../../core/src/index.ts");
   const H = await import("./pipeline/harness.ts");
   let url: string;
-  try { url = await pg.migratedDb("simauditsvc"); } catch (e) { b.track("network-service-M1: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
+  try { url = await pg.migratedDb("simauditsvc"); } catch (e) { if (!isPostgresUnavailableError(e)) throw e; b.track("network-service-M1: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
   const role = `sim_audit_svc_${process.pid}`, password = "sim-audit-service-password-0000000";
   const clusterAdmin = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;
   const admin = new SQL({ url, max: 1 });
