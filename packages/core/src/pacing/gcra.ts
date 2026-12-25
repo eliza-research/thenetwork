@@ -152,7 +152,7 @@ export class HierarchicalGcraLimiter {
     let blockedKey: string | undefined;
 
     for (const spec of specs) {
-      const currentTat = pending[spec.key] ?? this.tats.get(spec.key) ?? nowMs;
+      const currentTat = this.tats.get(spec.key) ?? nowMs;
       const step = gcraStep(currentTat, nowMs, spec.limit, spec.windowMs, spec.burst ?? 0, cost);
       if (!step.allowed) {
         if (step.retryAfterMs > maxRetryAfterMs) {
@@ -161,7 +161,7 @@ export class HierarchicalGcraLimiter {
           blockedKey = spec.key;
         }
       } else {
-        pending[spec.key] = step.nextTatMs;
+        pending[spec.key] = Math.max(pending[spec.key] ?? Number.NEGATIVE_INFINITY, step.nextTatMs);
       }
     }
 
