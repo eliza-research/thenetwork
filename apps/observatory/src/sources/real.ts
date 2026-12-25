@@ -527,7 +527,7 @@ export class RealSource implements DataSource {
             (select count(*) from network.messages where app_id = ${app} and not system and direction = 'inbound')::int as inbound,
             (select count(*) from network.messages where app_id = ${app} and not system and direction = 'outbound')::int as outbound,
             (select count(*) from network.messages where app_id = ${app} and not system and direction = 'outbound' and proactive and status in ${sql(confirmedProactiveDeliveryStatuses)})::int as proactive,
-            (select count(*) from network.messages where app_id = ${app} and direction = 'outbound' and type = 'proposal')::int as invites,
+            (select count(*) from network.messages where app_id = ${app} and direction = 'outbound' and type = 'proposal' and status in ${sql(confirmedProactiveDeliveryStatuses)})::int as invites,
             (select count(*) from network.opportunities where app_id = ${app} and meeting_at is not null)::int as meetings_scheduled,
             (select count(*) from network.events where app_id = ${app} and type = 'member_blocked')::int as blocks,
             (select count(*) from network.events where app_id = ${app} and type = 'safety_flag')::int as adversarial,
