@@ -64,8 +64,14 @@ function matches(p: LoveOnboarding, f: string, want: unknown): boolean {
   const got = valueOf(p, f);
   if (want === null) return got === undefined;
   if (f === "location") return typeof got === "string" && typeof want === "string" && got.toLowerCase() === want.toLowerCase();
-  if (f === "values") return Object.entries(want as Record<string, unknown>).every(([k, v]) => (got as Record<string, unknown>)[k] === v);
-  if (f === "free") return same([...(got as string[])].sort(), [...(want as string[])].sort());
+  if (f === "values") {
+    if (!got || typeof got !== "object" || !want || typeof want !== "object") return false;
+    return Object.entries(want as Record<string, unknown>).every(([k, v]) => (got as Record<string, unknown>)[k] === v);
+  }
+  if (f === "free") {
+    if (!Array.isArray(got) || !Array.isArray(want)) return false;
+    return same([...(got as string[])].sort(), [...(want as string[])].sort());
+  }
   return same(got, want);
 }
 /** True when the field holds a value (for the "never guess" checks). */
@@ -88,9 +94,24 @@ export function readBackProblems(p: LoveOnboarding, msgs: string[], allowed?: Se
   if (SENSITIVE.test(head)) out.push(`sensitive: ${text}`);
   for (const f of readBackFacts(p)) {
     if (allowed && !allowed.has(f.field) && !(f.field === "activities" && allowed.has("interests"))) out.push(`unstated ${f.field}: ${text}`);
-    const fld = f.field === "interests" ? p.interests[0] : f.field === "activities" ? p.activities[0] : f.field === "dealbreakers" ? p.dealbreakers[0] : (p as unknown as Record<string, { evidence?: { text: string } }>)[f.field];
-    const evText = fld?.evidence?.text ?? "";
-    if (!evText.trim() || !msgs.some(m => m.includes(evText))) out.push(`no evidence ${f.field}: ${text}`);
+    const list = f.field === "interests" ? p.interests : f.field === "activities" ? p.activities : f.field === "dealbreakers" ? p.dealbreakers : undefined;
+    if (list) {
+      if (list.length === 0) {
+        out.push(`no evidence ${f.field}: ${text}`);
+      } else {
+        for (const item of list) {
+          const evText = item?.evidence?.text ?? "";
+          if (!evText.trim() || !msgs.some(m => m.includes(evText))) {
+            out.push(`no evidence ${f.field}: ${text}`);
+            break;
+          }
+        }
+      }
+    } else {
+      const fld = (p as unknown as Record<string, { evidence?: { text: string } }>)[f.field];
+      const evText = fld?.evidence?.text ?? "";
+      if (!evText.trim() || !msgs.some(m => m.includes(evText))) out.push(`no evidence ${f.field}: ${text}`);
+    }
   }
   return out;
 }
