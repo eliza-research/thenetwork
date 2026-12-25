@@ -9413,7 +9413,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!positive.length) continue;
       history.push({ planId: prior.id, activityId: p.activityId, venueId: p.venueId, city: p.city, at: p.window.start, attended, positive, recurringWant: [] });
     }
-    const crew = plans.detectCrews(history, [...this.crews, ...this.crewOffers.map(c => c.crew)], id => !!w.get(id)?.isHost, this.pcfg)
+    // A resolved offer that never formed a crew must not bar its members from a future crew for
+    // the same activity; a formed crew is already in this.crews and still blocks a duplicate.
+    const crew = plans.detectCrews(history, [...this.crews, ...this.crewOffers.filter(c => !c.resolved).map(c => c.crew)], id => !!w.get(id)?.isHost, this.pcfg)
       .find(candidate => candidate.members.includes(m.id));
     if (!crew || !this.recurrenceOk(o, crew.members)) return undefined;
     const a = plans.activityById.get(crew.activityId)!;
