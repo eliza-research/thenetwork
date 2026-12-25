@@ -261,4 +261,54 @@ describe("TimeSeriesChart, DrawerTabs, and LanesPageView a11y & age-prop contrac
     expect(container.querySelector('[data-saved-tag="skill:gtm_operator"]')).toBeNull();
     expect(container.querySelector('[data-saved-tag="interest:bouldering"]')).not.toBeNull();
   });
+
+  it("does not call an adult a minor, and locks adult lanes for a minor, in LanesPageView", () => {
+    const noop = () => {};
+    const renderLanes = (isMinor: boolean, availableDomains: ("dating" | "friendship" | "business")[]) =>
+      act(() => {
+        root.render(
+          <LanesPageView
+            app="Ntwrk"
+            page={{ ...lanesInitial, screen: "LanesEdit", signIn: { ...signInStart, auth: "SignInOtp" } }}
+            siteKey=""
+            selectedDomains={["friendship"]}
+            availableDomains={availableDomains}
+            isMinor={isMinor}
+            exchangeEnabled={false}
+            selectedTags={[]}
+            phone=""
+            code=""
+            phoneShown=""
+            retryMinutes={undefined}
+            checkRound={0}
+            onPhoneChange={noop}
+            onSubmitPhone={noop}
+            onCodeChange={noop}
+            onSubmitCode={noop}
+            onResend={noop}
+            onChangeNumber={noop}
+            onContinueWithPhone={noop}
+            onCheckPassed={noop}
+            onCheckFailed={noop}
+            onCheckExpired={noop}
+            onSelectedDomainsChange={noop}
+            onSubmitLanes={noop}
+          />,
+        );
+      });
+    const lane = (domain: string) => container.querySelector<HTMLInputElement>(`[data-lane-checkbox="${domain}"]`);
+
+    // An adult on a friendship-only surface: lanes are unavailable, not age-locked.
+    renderLanes(false, ["friendship"]);
+    expect(container.querySelector("[data-minor-lane-note]")).toBeNull();
+    expect(container.querySelector("[data-lane-adult-only]")).toBeNull();
+    expect(lane("dating")?.disabled).toBe(true);
+
+    // A minor even when every lane is available: adult lanes stay locked.
+    renderLanes(true, ["dating", "friendship", "business"]);
+    expect(container.querySelector("[data-minor-lane-note]")?.hasAttribute("hidden")).toBe(false);
+    expect(lane("dating")?.disabled).toBe(true);
+    expect(lane("business")?.disabled).toBe(true);
+    expect(lane("friendship")?.disabled).toBe(false);
+  });
 });
