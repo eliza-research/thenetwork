@@ -55,7 +55,12 @@ export class Rng {
     return a;
   }
   weighted<T>(items: readonly (readonly [T, number])[]): T {
+    // A NaN/negative/infinite weight makes the total NaN or skewed, so the draw silently
+    // falls through to the last item; an empty list crashed on items[-1]. Fail like pick().
+    if (!items.length) throw new Error("weighted pick from empty array");
+    if (items.some(([, w]) => !Number.isFinite(w) || w < 0)) throw new Error("weighted pick needs finite, non-negative weights");
     const total = items.reduce((s, [, w]) => s + w, 0);
+    if (!(total > 0)) throw new Error("weighted pick needs a positive total weight");
     let r = this.next() * total;
     for (const [item, w] of items) { if ((r -= w) < 0) return item; }
     return items[items.length - 1]![0];
