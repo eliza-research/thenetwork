@@ -7556,10 +7556,10 @@ export class ConsentNetwork implements NetworkUnderTest {
             o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== m.id);
           }
           m.noShows++;
+          if (!hadProvisional) m.completedSinceNoShow = 0;
           m.lastStrikeAt = this.now();
           this.notifyReliabilityChange(m);
         }
-        m.completedSinceNoShow = 0;
       } else {
         this.projectReliability(m, "clean_attendance");
         m.completedSinceNoShow++;
@@ -8081,7 +8081,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== p);
       }
       x.noShows++;
-      x.completedSinceNoShow = 0;
+      if (!hadProvisional) x.completedSinceNoShow = 0;
       x.lastStrikeAt = this.now();
       o.noShowCounted = [...(o.noShowCounted ?? []), p];
       this.notifyReliabilityChange(x);
