@@ -216,9 +216,10 @@ function parseAtsBoardsFromEnv(raw: string | undefined): AtsBoardConfig[] {
   const out: AtsBoardConfig[] = [];
   for (const part of raw.split(",")) {
     const [sysRaw, slugRaw] = part.split(":").map((s) => s.trim());
-    if (!sysRaw || !slugRaw || !/^[a-z0-9_-]{1,64}$/i.test(slugRaw)) continue;
-    if (sysRaw === "greenhouse" || sysRaw === "lever" || sysRaw === "ashby") {
-      out.push({ system: sysRaw, slug: slugRaw.toLowerCase() });
+    const system = sysRaw?.toLowerCase();
+    if (!system || !slugRaw || !/^[a-z0-9_-]{1,64}$/i.test(slugRaw)) continue;
+    if (system === "greenhouse" || system === "lever" || system === "ashby") {
+      out.push({ system, slug: slugRaw.toLowerCase() });
     }
   }
   return out;
