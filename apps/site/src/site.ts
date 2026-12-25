@@ -1,7 +1,7 @@
 // spec/sitePages.md, "Every site serves public pages and each special page has one site"
 import type { LandingLinks } from "@thenetwork/ui/site";
 import { type Brand, accents, appKeys, joinModes, logoMarks } from "../../../packages/core/src/generated/brandIdentity.ts";
-import { type SitePage, sitePageList } from "../../../packages/core/src/generated/sitePages.ts";
+import { type SitePage, isOneStepPage, sitePageList } from "../../../packages/core/src/generated/sitePages.ts";
 
 /** What a page needs beside the brand: the build writes it into the page, and the page script reads it back. */
 export interface SiteData {
@@ -52,6 +52,11 @@ export function pageNeedsScript(page: SitePage): page is ScriptPage {
       return unknownPage;
     }
   }
+}
+
+/** True when search engines must not index the page: the one-step pages, and every page of a staging build (`siteHost` is "" only on a production build), whose copy duplicates the production site. */
+export function pageIsNoindex(page: SitePage, siteHost: string): boolean {
+  return siteHost !== "" || isOneStepPage(page);
 }
 
 const escapeAttribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
