@@ -424,8 +424,8 @@ export function formatWeatherPivot(
     );
   }
   return clampSms(
-    `Rain is rolling in for ${act}${when}, so let's postpone today's session rather than getting soaked. Want me to look for next weekend?`,
-    `Rain is rolling in for ${act}, so let's postpone today. Want me to look for next weekend?`
+    `Rain is rolling in for ${act}${when}, so let's postpone ${whenText ? "it" : "today's session"} rather than getting soaked. Want me to look for next weekend?`,
+    `Rain is rolling in for ${act}, so let's postpone ${whenText ? "it" : "today"}. Want me to look for next weekend?`
   );
 }
 
