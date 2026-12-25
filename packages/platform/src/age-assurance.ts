@@ -100,6 +100,18 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
+      // An image data URI embedded inside a text field (markdown `![id](...)`,
+      // an HTML `<img>` tag, a vendor note) carries the same raw image bytes as
+      // one at the start of the string; the anchored check above sees neither
+      // the embedding nor percent-encoded SVG data URIs. The image mediatype
+      // plus payload separator keeps prose, https references, and non-image
+      // data URIs allowed.
+      if (
+        /data:image\\?\/[a-z0-9.+-]+(?:\s*;[^;,]*)*\s*;base64,/i.test(value) ||
+        /data:image\\?\/svg\+xml[;,]/i.test(value)
+      ) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       continue;
     }
     if (value === null || value === undefined || typeof value !== "object") continue;
