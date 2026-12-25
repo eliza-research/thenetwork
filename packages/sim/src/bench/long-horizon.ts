@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { publicAppId, Rng, hash32 } from "@thenetwork/core";
 import { randomMatcher as loveRandomMatcher } from "../apps/love/baselines.ts";
@@ -129,6 +131,7 @@ async function runSoulmateArm(arm: "random" | "love", weeks: number, n: number, 
 async function runFriendshipArm(arm: "random" | "friendship", weeks: number, n: number, seeds: readonly number[]): Promise<FriendshipArmSummary> {
   let meetupsHeld = 0;
   let repeatRateSum = 0;
+  let repeatRateCount = 0;
   let hall50Pairs = 0;
   let hall90Pairs = 0;
   let crewMembersWeek26 = 0;
@@ -140,7 +143,10 @@ async function runFriendshipArm(arm: "random" | "friendship", weeks: number, n: 
     const res = await runFriendshipWorldAsync({ seed, weeks, n, matcher });
     const m = friendshipMetrics(res);
     meetupsHeld += m.meetups;
-    repeatRateSum += m.repeatRate ?? 0;
+    if (typeof m.repeatRate === "number" && Number.isFinite(m.repeatRate)) {
+      repeatRateSum += m.repeatRate;
+      repeatRateCount++;
+    }
     v14Sum += m.v14;
     spendMismatchSum += m.strataQuality.spendMismatchRate;
     for (const hrs of res.world.hours.values()) {
@@ -159,7 +165,7 @@ async function runFriendshipArm(arm: "random" | "friendship", weeks: number, n: 
     weeks,
     n,
     meetupsHeld,
-    repeatRate: Number(safeDiv(repeatRateSum, seeds.length).toFixed(3)),
+    repeatRate: Number(safeDiv(repeatRateSum, repeatRateCount).toFixed(3)),
     hall50Pairs,
     hall90Pairs,
     crewMembersWeek26,
@@ -168,15 +174,74 @@ async function runFriendshipArm(arm: "random" | "friendship", weeks: number, n: 
   };
 }
 
-export async function runLongHorizonBenchmark(weeks = 26, seeds: number[] = [1, 2], nLove = 140, nFriendship = 140): Promise<LongHorizonReport> {
-  const loveRand = await runSoulmateArm("random", weeks, nLove, seeds);
-  const lovePack = await runSoulmateArm("love", weeks, nLove, seeds);
-  const friendshipRand = await runFriendshipArm("random", weeks, nFriendship, seeds);
-  const friendshipPack = await runFriendshipArm("friendship", weeks, nFriendship, seeds);
+export interface LongHorizonCliOptions {
+  weeks: number;
+  seeds: number[];
+  n: number;
+  json: boolean;
+}
+
+export function parseLongHorizonCliArgs(argv: readonly string[]): LongHorizonCliOptions {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: {
+      weeks: { type: "string", default: "26" },
+      seeds: { type: "string", default: "1,2" },
+      n: { type: "string", default: "140" },
+      json: { type: "boolean", default: false },
+    },
+  });
+  const weeksRaw = values.weeks.trim();
+  const weeks = Number(weeksRaw);
+  if (!weeksRaw || !Number.isSafeInteger(weeks) || weeks <= 0) {
+    throw new Error(`Invalid --weeks value: ${JSON.stringify(values.weeks)} (expected positive integer)`);
+  }
+  const nRaw = values.n.trim();
+  const n = Number(nRaw);
+  if (!nRaw || !Number.isSafeInteger(n) || n <= 0) {
+    throw new Error(`Invalid --n value: ${JSON.stringify(values.n)} (expected positive integer)`);
+  }
+  const tokens = values.seeds.split(",").map(t => t.trim());
+  if (tokens.length === 0 || tokens.some(t => t.length === 0)) {
+    throw new Error(`Invalid --seeds value: ${JSON.stringify(values.seeds)} (expected comma-separated positive integers)`);
+  }
+  const seeds: number[] = [];
+  const seen = new Set<number>();
+  for (const tok of tokens) {
+    const parsed = Number(tok);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      throw new Error(`Invalid seed in --seeds: ${JSON.stringify(tok)} (expected positive integer)`);
+    }
+    if (!seen.has(parsed)) {
+      seen.add(parsed);
+      seeds.push(parsed);
+    }
+  }
+  return { weeks, seeds, n, json: values.json };
+}
+
+export async function runLongHorizonBenchmark(weeks = 26, seeds: readonly number[] = [1, 2], nLove = 140, nFriendship = 140): Promise<LongHorizonReport> {
+  if (!Number.isSafeInteger(weeks) || weeks <= 0) {
+    throw new Error(`weeks must be a positive integer, received ${weeks}`);
+  }
+  if (!Number.isSafeInteger(nLove) || nLove <= 0) {
+    throw new Error(`nLove must be a positive integer, received ${nLove}`);
+  }
+  if (!Number.isSafeInteger(nFriendship) || nFriendship <= 0) {
+    throw new Error(`nFriendship must be a positive integer, received ${nFriendship}`);
+  }
+  const normalizedSeeds = [...new Set(seeds)];
+  if (normalizedSeeds.length === 0 || normalizedSeeds.some(s => !Number.isSafeInteger(s) || s <= 0)) {
+    throw new Error("seeds must be a non-empty list of positive integers");
+  }
+  const loveRand = await runSoulmateArm("random", weeks, nLove, normalizedSeeds);
+  const lovePack = await runSoulmateArm("love", weeks, nLove, normalizedSeeds);
+  const friendshipRand = await runFriendshipArm("random", weeks, nFriendship, normalizedSeeds);
+  const friendshipPack = await runFriendshipArm("friendship", weeks, nFriendship, normalizedSeeds);
 
   return {
     weeks,
-    seeds,
+    seeds: normalizedSeeds,
     soulmate: {
       random: loveRand,
       love: lovePack,
@@ -192,20 +257,11 @@ export async function runLongHorizonBenchmark(weeks = 26, seeds: number[] = [1, 
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values } = parseArgs({
-    options: {
-      weeks: { type: "string", default: "26" },
-      seeds: { type: "string", default: "1,2" },
-      n: { type: "string", default: "140" },
-      json: { type: "boolean", default: false },
-    },
-  });
-  const weeks = Number(values.weeks);
-  const seeds = values.seeds.split(",").map(Number).filter(x => Number.isFinite(x) && x > 0);
-  const n = Number(values.n);
+const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isMain) {
+  const { weeks, seeds, n, json } = parseLongHorizonCliArgs(process.argv.slice(2));
   const report = await runLongHorizonBenchmark(weeks, seeds, n, n);
-  if (values.json) {
+  if (json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(`Long-Horizon Benchmark (${report.weeks} weeks, seeds=${report.seeds.join(",")}, n=${n})`);
