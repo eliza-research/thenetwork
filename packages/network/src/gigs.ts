@@ -76,7 +76,10 @@ export const GIG_SCAM_PATTERNS: readonly RegExp[] = [
 ];
 
 export function detectGigScam(text: string): boolean {
-  const norm = text.normalize("NFKC");
+  // Format characters (zero-width space/joiner, word joiner, BOM, bidi controls) are invisible
+  // in the rendered posting, so a cue split by one ("wire\u200b transfer") must screen exactly
+  // like the plain spelling. Only the screening copy is stripped; the posting text is untouched.
+  const norm = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
   return GIG_SCAM_PATTERNS.some(rx => rx.test(norm));
 }
 
