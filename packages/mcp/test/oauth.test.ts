@@ -184,6 +184,17 @@ describe("redirect URI rules", () => {
     expect((await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q2}`))).headers.get("location")).toBeNull();
   });
 
+  test("registration refuses grant_types or response_types without the code flow", async () => {
+    const env = setup();
+    for (const body of [{ grant_types: [] }, { grant_types: ["refresh_token"] }, { response_types: [] }]) {
+      const res = await register(env, PEON, body);
+      expect(res.res.status).toBe(400);
+      expect(res.body.error).toBe("invalid_client_metadata");
+    }
+    expect((await register(env, PEON, { grant_types: ["authorization_code"], response_types: ["code"] })).res.status).toBe(201);
+    expect((await register(env, PEON)).res.status).toBe(201);
+  });
+
   test("a client registered on one site is unknown on another", async () => {
     const env = setup();
     const reg = await register(env, CAREER);
