@@ -133,7 +133,7 @@ function site(s: NetworkService, clock: SimClock, otp: FakeOtp) {
 function jpeg() {
   const seg = (m: number, p: Uint8Array) => Uint8Array.from([0xff, m, (p.length + 2) >> 8, (p.length + 2) & 0xff, ...p]);
   const enc = (x: string) => new TextEncoder().encode(x);
-  return Uint8Array.from([0xff, 0xd8, ...seg(0xe1, enc("Exif\0\0GPSLatitude 40.71")), ...seg(0xda, new Uint8Array(6)), ...enc("SCAN"), 0xff, 0xd9]);
+  return Uint8Array.from([0xff, 0xd8, ...seg(0xe1, enc("Exif\0\0GPSLatitude 40.71")), ...seg(0xc0, new Uint8Array(15)), ...seg(0xda, new Uint8Array(6)), ...enc("SCAN"), 0xff, 0xd9]);
 }
 
 describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the service (Postgres)", () => {

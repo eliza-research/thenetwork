@@ -22,8 +22,9 @@ function jpegWithExif(tag = "GPS 40.7128N 74.0060W"): Uint8Array {
   const exif = new TextEncoder().encode(`Exif\0\0${tag}`);
   const app1 = [0xff, 0xe1, 0, exif.length + 2, ...exif];
   const dqt = [0xff, 0xdb, 0, 4, 0, 0];
+  const sof = [0xff, 0xc0, 0, 17, ...new Uint8Array(15)];
   const sos = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0x34, 0x56];
-  return Uint8Array.from([0xff, 0xd8, ...app1, ...dqt, ...sos, 0xff, 0xd9]);
+  return Uint8Array.from([0xff, 0xd8, ...app1, ...dqt, ...sof, ...sos, 0xff, 0xd9]);
 }
 
 class MemoryPhotoStorage implements PhotoStorage {

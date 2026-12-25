@@ -144,15 +144,17 @@ export function stripMetadata(b: Uint8Array, type: PhotoType, keepOrientation = 
 }
 
 const JPEG_KEEP = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf, 0xc4, 0xcc, 0xdb, 0xdc, 0xdd]);
+const JPEG_FRAME = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
 
 function stripJpeg(b: Uint8Array, keepOrientation: boolean): Uint8Array {
   const out: Uint8Array[] = [b.subarray(0, 2)];
-  let i = 2, scanned = false, jfif = false, exif = false;
+  let i = 2, scanned = false, framed = false, jfif = false, exif = false;
   while (i < b.length) {
     if (b[i] !== 0xff) throw new BadImage("jpeg: marker expected");
     const m = b[i + 1]!;
     if (m === 0xd9) { if (!scanned) throw new BadImage("jpeg: no image data"); out.push(b.subarray(i, i + 2)); return concat(out); }
     if (m === 0xda) {
+      if (!framed) throw new BadImage("jpeg: no frame header");
       if (i + 4 > b.length) throw new BadImage("jpeg: truncated");
       const len = (b[i + 2]! << 8) | b[i + 3]!;
       if (len < 2 || i + 2 + len > b.length) throw new BadImage("jpeg: bad segment");
@@ -175,6 +177,7 @@ function stripJpeg(b: Uint8Array, keepOrientation: boolean): Uint8Array {
     const len = (b[i + 2]! << 8) | b[i + 3]!;
     if (len < 2 || i + 2 + len > b.length) throw new BadImage("jpeg: bad segment");
     const payload = b.subarray(i + 4, i + 2 + len);
+    if (JPEG_FRAME.has(m)) framed = true;
     if (JPEG_KEEP.has(m)) out.push(b.subarray(i, i + 2 + len));
     else if (m === 0xe0 && !jfif && payload.length >= 14 && ascii(payload, 0, 5) === "JFIF\0") {
       out.push(Uint8Array.of(0xff, 0xe0, 0x00, 0x10), payload.subarray(0, 12), Uint8Array.of(0, 0));
