@@ -305,13 +305,14 @@ export function careerHardGate(w: World, c: { participants: MemberId[]; lane?: s
 // ---------------------------------------------------------------------------------------- geo
 /** Markets a member can work in: candidates/workers their home market; onsite / hybrid seats their site market; remote seats & remote cofounders every run market. */
 export function careerMarkets(w: World, id: MemberId): City[] {
-  const mi = w.get(id);
+  const canon = w.canonical(id);
+  const mi = w.get(canon);
   if (!mi) return [];
-  const j = jobOf(w, id);
+  const j = jobOf(w, canon);
   if (j) return j.mode === "remote" ? [...w.cfg.cities] : [j.market ?? mi.m.homeCity];
-  const g = gigOf(w, id);
-  if (g) return gigMarkets(w, id);
-  const cof = careerCofounderMarkets(w, id);
+  const g = gigOf(w, canon);
+  if (g) return gigMarkets(w, canon);
+  const cof = careerCofounderMarkets(w, canon);
   if (cof.length > 1) return cof;
   return [mi.m.homeCity];
 }
