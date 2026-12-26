@@ -15,7 +15,10 @@ export const NETWORK_SAFE_FALLBACK = "The Network thinks this could be a good fi
 
 /** Replaces the whole explanation (was the network_growth branch of explain.ts). */
 export function networkLeadBits(c: { kind: string; anchor?: { label?: string } }): string[] | undefined {
-  if (c.kind === "network_growth") return [`You know a lot of people here, and the Network is looking for ${c.anchor?.label ?? "someone new"}.`];
+  if (c.kind === "network_growth") {
+    const label = c.anchor?.label?.trim().replace(/[.\s]+$/, "");
+    return [`You know a lot of people here, and the Network is looking for ${label || "someone new"}.`];
+  }
   return undefined;
 }
 
