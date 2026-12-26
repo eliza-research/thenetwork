@@ -2267,6 +2267,7 @@ export class NetworkService implements RuntimeHost {
         report_held: boolean | null;
       })[]>`
         select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
+          ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing,
           m.home_area, m.joined_at, m.prefs,
           a.minor_signal_at, a.banned, a.staff_held, a.report_held,
           (greatest(a.birth_lower, a.floor_birth_lower) is not null
@@ -2275,6 +2276,7 @@ export class NetworkService implements RuntimeHost {
           ${birthColumns(tx)}
         from network.members m
         left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        left join platform.people p on p.id = m.person_id
         where m.app_id = ${appId}
           and m.home_city = ${city}
           and m.account_status = 'active'
@@ -2347,8 +2349,15 @@ export class NetworkService implements RuntimeHost {
       if (m.age_conflict === true || birthFieldsOf(m, now).ageConflict === true) return false;
       return true;
     };
-    const adultActiveCount = activeMembers.filter(m => isAgeSafeForFallback(m) && !isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
-    const minorActiveCount = activeMembers.filter(m => isAgeSafeForFallback(m) && isMinor(m.age ?? 0) && canJoin(m.age ?? 0)).length;
+    const ageOf = (m: (typeof activeMembers)[number]): number | undefined => effectiveAgeOf(m, now);
+    const adultActiveCount = activeMembers.filter(m => {
+      const a = ageOf(m);
+      return isAgeSafeForFallback(m) && a !== undefined && !isMinor(a) && canJoin(a);
+    }).length;
+    const minorActiveCount = activeMembers.filter(m => {
+      const a = ageOf(m);
+      return isAgeSafeForFallback(m) && a !== undefined && isMinor(a) && canJoin(a);
+    }).length;
     let delivered = 0;
     const adultGapTags = new Set<string>();
     let waitingAdults = 0;
@@ -2374,8 +2383,8 @@ export class NetworkService implements RuntimeHost {
     for (const member of activeMembers) {
       const memberId = member.id as MemberId;
       if (!isAgeSafeForFallback(member)) continue;
-      const age = member.age ?? 0;
-      if (!canJoin(age)) continue;
+      const age = ageOf(member);
+      if (age === undefined || !canJoin(age)) continue;
       const joinedAtMs = member.joined_at instanceof Date
         ? member.joined_at.getTime()
         : member.joined_at
@@ -2880,20 +2889,38 @@ export class NetworkService implements RuntimeHost {
     if (groups.length === 0 || !this.notify) return 0;
     let notified = 0;
     for (const group of groups) {
-      const adultMembers = await rt.scoped(tx => tx<{ id: string; person_id: string; age: number | null }[]>`
-        select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age
-        from network.members m
-        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
-        where m.app_id = ${rt.app.id}
-          and m.id = any(${tx.array([...group.memberIds], "TEXT")})
-          and m.account_status = 'active'
-          and not m.opted_out
-          and coalesce(a.age, m.age, 0) >= 18
-          and (a.minor_signal_at is null)
-      `).catch(() => []);
-      if (adultMembers.length < 2) continue;
-      for (const m of adultMembers) {
-        if (!canBeMatched(m.age ?? 0) || isMinor(m.age ?? 0) || !m.person_id) continue;
+      const adultMembers = await rt.scoped(async tx => {
+        await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+        return tx<(AgeRow & { id: string; person_id: string | null; age: number | null; age_conflict: boolean | null })[]>`
+          select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
+            ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing,
+            (greatest(a.birth_lower, a.floor_birth_lower) is not null
+              and least(a.birth_upper, a.floor_birth_upper) is not null
+              and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+            ${birthColumns(tx)}
+          from network.members m
+          left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+          left join platform.people p on p.id = m.person_id
+          where m.app_id = ${rt.app.id}
+            and m.id = any(${tx.array([...group.memberIds], "TEXT")})
+            and m.account_status = 'active'
+            and not m.opted_out
+            and coalesce(a.age, m.age, 0) >= 18
+            and (a.minor_signal_at is null)
+        `;
+      }).catch(() => []);
+      const verifiedAdults = adultMembers.filter(m => {
+        const age = effectiveAgeOf(m, now);
+        return Boolean(m.person_id)
+          && age !== undefined
+          && canBeMatched(age)
+          && !isMinor(age)
+          && m.age_conflict !== true
+          && birthFieldsOf(m, now).ageConflict !== true;
+      });
+      if (verifiedAdults.length < 2) continue;
+      for (const m of verifiedAdults) {
+        if (!m.person_id) continue;
         const added = await this.notify.add({
           personId: m.person_id,
           app: rt.app.id,
