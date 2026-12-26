@@ -579,7 +579,7 @@ export class AnalyticsEngine {
             retention[day] = null;
             continue;
           }
-          const active = eligible.filter(m => m.optedOutAt === undefined && m.activeDays.some(d => d >= day)).length;
+          const active = eligible.filter(m => (m.optedOutAt === undefined || m.optedOutAt > m.joinedAt + day * DAY) && m.activeDays.some(d => d >= day)).length;
           retention[day] = round4(active / eligible.length);
         }
         return {
@@ -591,7 +591,7 @@ export class AnalyticsEngine {
       });
 
     const d30Eligible = filtered.filter(m => nowMs - m.joinedAt >= 30 * DAY);
-    const isRetainedD30 = (m: MemberLifecycleRecord) => m.optedOutAt === undefined && m.activeDays.some(d => d >= 30);
+    const isRetainedD30 = (m: MemberLifecycleRecord) => (m.optedOutAt === undefined || m.optedOutAt > m.joinedAt + 30 * DAY) && m.activeDays.some(d => d >= 30);
 
     const driverDefs: { id: string; label: string; test: (m: MemberLifecycleRecord) => boolean }[] = [
       {
