@@ -24,6 +24,8 @@ The [travel presence spec](../travelPresence.md) supplies bounded intervals for 
 
 Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
+Every participant in an introduction with a minor needs a current age pass, including a cached pair on ntwrk. The model starts with confirmed fixtures. A failed, missing, pending or expired result takes away the pass. A new confirmation clears only that restriction. The model tracks this result separately from other reasons to lose readiness. It tests stale candidates after a failure, a corrected check and a correction with a separate report still open.
+
 ```quint
 // -*- mode: Bluespec; -*-
 // quint-check: max-steps=30 max-samples=2000 verify-steps=6
@@ -96,7 +98,7 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 //   - Ages come from fixed birth keys on one day key (DAY): minDay = maxDay = DAY. The birthday rise
 //     and the sweep of open items are in the opportunity and relay models; here every flag is set at
 //     the moment of emission with the facts of that moment.
-//   - k (15), t (17), u (18), v (19), w (16) and y (17) have exact birth dates (`ready`, no staff step).
+//   - k (15), t (17), u (18), v (19), w (16) and y (17) have exact birth dates (`ready`, confirmed age checks).
 //     k and t are 2 years and 1 day apart; t, u, w and y are within 2 years of each other; t and v are
 //     within 2 years, but v is 19.
 //   - A lost readiness (a report, a signal, a conflict, a bar) is `loseReady`. A stated minor age also
@@ -186,6 +188,7 @@ module candidate_pool {
   var lastAction: str
   var teenStopped: bool
   var ready: str -> bool
+  var ageCheckPassed: str -> bool
 
   // ------------------------------------------------------------------ pure helpers (the decisions)
   pure def isBlocked(bl: Set[Set[str]], x: str, y: str): bool = bl.contains(Set(x, y))
@@ -238,9 +241,10 @@ module candidate_pool {
     rosterOk(involved, lane) and (not(involved.exists(m => minor.get(m)))
       or (teenGenerator(appOf(pack), gen) and teenIntroShape(friendshipLane(lane), formatOf(gen), true, useVia, gen == "event_anchor")))
   // spec/friendIntroAge.md pairAgeAllowed, with adult = not(minor) and the stored switch.
+  def readyForTeen(m: str): bool = ready.get(m) and ageCheckPassed.get(m)
   def sideOk(x: str, y: str, lane: str): bool =
     (not(minor.get(x)) and not(minor.get(y)))
-      or (not(teenStopped) and friendshipLane(lane) and ready.get(x) and ready.get(y)
+      or (not(teenStopped) and friendshipLane(lane) and readyForTeen(x) and readyForTeen(y)
           and teenAgesOk(BIRTH.get(x)) and teenAgesOk(BIRTH.get(y))
           and (ageOnDay(BIRTH.get(x), DAY) < 18 or ageOnDay(BIRTH.get(y), DAY) < 18)
           and withinTwoYears(BIRTH.get(x), BIRTH.get(y)))
@@ -248,7 +252,7 @@ module candidate_pool {
   def rosterOk(s: Set[str], lane: str): bool = s.forall(x => s.forall(y => sideOk(x, y, lane)))
   // spec/friendIntroAge.md teenFriendCandidate (filters.ts teenCandidateIn).
   def teenCandidate(m: str, lane: str): bool = all {
-    minor.get(m), not(teenStopped), friendshipLane(lane), ready.get(m),
+    minor.get(m), not(teenStopped), friendshipLane(lane), readyForTeen(m),
     teenAgesOk(BIRTH.get(m)), ageOnDay(BIRTH.get(m), DAY) < 18,
   }
 
@@ -294,6 +298,7 @@ module candidate_pool {
     minor' = MEMBERS.mapBy(m => START_AGE.get(m) < 18),
     teenStopped' = false,
     ready' = MEMBERS.mapBy(m => START_READY.contains(m)),
+    ageCheckPassed' = MEMBERS.mapBy(_ => true),
     held' = MEMBERS.mapBy(m => false),
     optIn' = MEMBERS.mapBy(m => m == "a" or m == "b" or m == "c"),
     city' = MEMBERS.mapBy(m => if (m == "f") "la" else "nyc"),
@@ -314,7 +319,7 @@ module candidate_pool {
 
   action keepPlanner = all { crews' = crews, offered' = offered, outcomes' = outcomes, wk' = wk }
   action keepWorld = all { pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked,
-                           teenStopped' = teenStopped, ready' = ready }
+                           teenStopped' = teenStopped, ageCheckPassed' = ageCheckPassed, ready' = ready }
   action keepPool = all { pool' = pool, anchor' = anchor }
 
   // ================================================================== world changes (other actors)
@@ -322,19 +327,24 @@ module candidate_pool {
     x != y, not(isBlocked(blocked, x, y)),
     blocked' = blocked.union(Set(Set(x, y))),
     pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city,
-    teenStopped' = teenStopped, ready' = ready,
+    teenStopped' = teenStopped, ageCheckPassed' = ageCheckPassed, ready' = ready,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "blockPair",
   }
   // AGENTS.md platform decision 1: the lowest age ever stated wins. A stated minor age that no exact
   // birth date agrees with is an age conflict: the member is no longer teen ready.
   action statesMinorAge(m: str): bool = all {
-    not(minor.get(m)), minor' = minor.set(m, true), ready' = ready.set(m, false),
+    not(minor.get(m)), minor' = minor.set(m, true), ageCheckPassed' = ageCheckPassed, ready' = ready.set(m, false),
     pack' = pack, held' = held, optIn' = optIn, city' = city, blocked' = blocked, teenStopped' = teenStopped,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "statesMinorAge",
   }
   // spec/friendIntroAge.md teenReady: a report, an open signal, a conflict or a bar ends readiness at once.
+  action ageCheck(m: str, passed: bool): bool = all {
+    ageCheckPassed.get(m) != passed, ageCheckPassed' = ageCheckPassed.set(m, passed),
+    pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked,
+    teenStopped' = teenStopped, ready' = ready, keepPool, keepPlanner, h' = h, n' = n, lastAction' = "ageCheck",
+  }
   action loseReady(m: str): bool = all {
-    ready.get(m), ready' = ready.set(m, false),
+    ready.get(m), ageCheckPassed' = ageCheckPassed, ready' = ready.set(m, false),
     pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked, teenStopped' = teenStopped,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "loseReady",
   }
@@ -342,31 +352,31 @@ module candidate_pool {
   // turns them on again (the staff roles are in review_desk and opportunity).
   action teenStop: bool = all {
     not(teenStopped), teenStopped' = true,
-    pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked, ready' = ready,
+    pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked, ageCheckPassed' = ageCheckPassed, ready' = ready,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "teenStop",
   }
   action teenResume: bool = all {
     teenStopped, teenStopped' = false,
-    pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked, ready' = ready,
+    pack' = pack, minor' = minor, held' = held, optIn' = optIn, city' = city, blocked' = blocked, ageCheckPassed' = ageCheckPassed, ready' = ready,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "teenResume",
   }
   action setHold(m: str, v: bool): bool = all {
     held' = held.set(m, v),
     pack' = pack, minor' = minor, optIn' = optIn, city' = city, blocked' = blocked,
-    teenStopped' = teenStopped, ready' = ready,
+    teenStopped' = teenStopped, ageCheckPassed' = ageCheckPassed, ready' = ready,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "setHold",
   }
   action setOptIn(m: str, v: bool): bool = all {
     optIn.get(m) != v, optIn' = optIn.set(m, v),
     pack' = pack, minor' = minor, held' = held, city' = city, blocked' = blocked,
-    teenStopped' = teenStopped, ready' = ready,
+    teenStopped' = teenStopped, ageCheckPassed' = ageCheckPassed, ready' = ready,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "setOptIn",
   }
   // geo.ts location: a dated trip overrides home.
   action travel(m: str, c: str): bool = all {
     city.get(m) != c, city' = city.set(m, c),
     pack' = pack, minor' = minor, held' = held, optIn' = optIn, blocked' = blocked,
-    teenStopped' = teenStopped, ready' = ready,
+    teenStopped' = teenStopped, ageCheckPassed' = ageCheckPassed, ready' = ready,
     keepPool, keepPlanner, h' = h, n' = n, lastAction' = "travel",
   }
 
@@ -412,7 +422,8 @@ module candidate_pool {
       val romanceScore = lane == "romance" and romanceSat(a, b)
       all {
         h' = { ...h,
-          introMinor: h.introMinor or not(teenIntroOk(involved, lane, useVia, gen)),
+          introMinor: h.introMinor or not(teenIntroOk(involved, lane, useVia, gen))
+            or (involved.exists(m => minor.get(m)) and involved.exists(m => not(ageCheckPassed.get(m)))),
           introViaMinor: h.introViaMinor or (useVia and involved.exists(m => minor.get(m))),
           minorWhileOff: h.minorWhileOff or (teenStopped and involved.exists(m => minor.get(m))),
           introBlocked: h.introBlocked or isBlocked(blocked, a, b),
@@ -688,7 +699,7 @@ module candidate_pool {
     nondet y = MEMBERS.oneOf()
     nondet c = CITIES.oneOf()
     nondet v = Set(true, false).oneOf()
-    any { blockPair(x, y), statesMinorAge(x), setHold(x, v), setOptIn(x, v), travel(x, c), loseReady(x) },
+    any { blockPair(x, y), statesMinorAge(x), setHold(x, v), setOptIn(x, v), travel(x, c), loseReady(x), ageCheck(x, v) },
   }
   // The staff switch and a teen anchor, for random simulation: retrieval for a teen friend candidate
   // and an intro to a pool member whom the roster rule admits.
@@ -972,6 +983,32 @@ module candidate_pool {
   run teenGapTest = initWith("friendship")
     .then(retrieve("t", "social", Set("u", "k", "v", "a")))
     .then(intro("k", "social", false, ""))
+    .fail()
+
+  run staleTeenPartnerAgeFailureTest = initWith("network")
+    .then(retrieve("t", "social", Set("u")))
+    .then(ageCheck("u", false))
+    .then(intro("u", "social", false, ""))
+    .fail()
+
+  run failedMinorAgeCheckTest = initWith("friendship")
+    .then(ageCheck("t", false))
+    .then(retrieve("u", "social", Set("t")))
+    .fail()
+
+  run restoredTeenPartnerAgeTest = initWith("friendship")
+    .then(ageCheck("u", false))
+    .then(ageCheck("u", true))
+    .then(retrieve("t", "social", Set("u")))
+    .then(intro("u", "social", false, ""))
+    .expect(n.teenIntros == 1 and safety)
+
+  run agePassPreservesReportTest = initWith("friendship")
+    .then(ageCheck("u", false))
+    .then(loseReady("u"))
+    .then(ageCheck("u", true))
+    .then(retrieve("t", "social", Set("u")))
+    .then(intro("u", "social", false, ""))
     .fail()
 
   // After a report u is not ready, so t and u are refused.

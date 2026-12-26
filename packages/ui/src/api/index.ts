@@ -1,4 +1,5 @@
 export * from "./client.ts";
+export * from "./connect.ts";
 export * from "./homeHelp.ts";
 export * from "./join.ts";
 export * from "./lanes.ts";

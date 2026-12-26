@@ -83,7 +83,7 @@ describe.skipIf(!pgAvailable)("console roles (migration 0010)", () => {
       { app_id: "love", member_id: "s3", age: 41, banned: true, staff_held: false, report_held: false, minor_signal_at: null, teen_pool_barred: false, teen_pool_held: false, signup_minor_cap: null, signup_age_observed: false, birth_exact: false, age_conflict: false },
     ] });
     expect(await as("network_observatory", tx => tx`select * from platform.matching_ages_ntwrk where member_id = 'n1'`)).toEqual({ v: [
-      { app_id: "ntwrk", member_id: "n1", age: 15, banned: false, staff_held: false, report_held: true, minor_signal_at: null, teen_pool_barred: false, teen_pool_held: false, signup_minor_cap: null, signup_age_observed: false, birth_exact: false, age_conflict: false },
+      { app_id: "ntwrk", member_id: "n1", age: 15, banned: false, staff_held: false, report_held: true, minor_signal_at: null, teen_pool_barred: false, teen_pool_held: false, signup_minor_cap: null, signup_age_observed: false, birth_exact: false, age_conflict: false, age_check_failed: false, age_check_passed: false },
     ] });
     for (const col of ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper", "floor_birth_youngest"]) {
       expect(await as("network_observatory_love", tx => tx.unsafe(`select ${col} from platform.matching_ages_love`))).toMatchObject({ e: expect.stringContaining(col) });
@@ -105,6 +105,54 @@ describe.skipIf(!pgAvailable)("console roles (migration 0010)", () => {
         (tx: SQL) => tx`select * from platform.person_minor_signals`,
       ]) expect(await as(role, q)).toEqual(denied);
     }
+  }, T);
+
+  test("a failed staff age check exposes only eligibility on the linked teen apps", async () => {
+    for (const role of ["network_observatory", "network_observatory_ntwrk", "network_observatory_friendship", "network_observatory_cross_app"]) {
+      expect(await as(role, tx => tx`select * from platform.teen_age_failures`)).toEqual(denied);
+      expect(await as(role, tx => tx`select * from platform.teen_age_failures_for_app`)).toEqual(denied);
+      expect(await as(role, tx => tx`select * from platform.age_check_carryovers`)).toEqual(denied);
+    }
+    expect(await as("network_service", tx => tx`select * from platform.teen_age_failures`)).toEqual(denied);
+    const failures = () => as("network_observatory_ntwrk", tx => tx`select member_id from platform.matching_ages_ntwrk where age_check_failed`);
+    await sql`insert into network.facets(app_id,id,member_id,kind,value,tags,privacy_scope,provenance,source,status,valid_from)
+      values ('love','s1:verify:age','s1','fact','private',array['verify:age:fail'],'agent_private','vouched','staff','confirmed',now()),
+        ('ntwrk','n1:verify:age','n1','fact','private',array['verify:age:pass'],'agent_private','vouched','staff','confirmed',now()),
+        ('ntwrk','n2:verify:age','n2','fact','private',array['verify:age:pass','verify:age:fail'],'agent_private','said','chat','confirmed',now())`;
+    expect(await failures()).toEqual({ v: [{ member_id: "n1" }] });
+    const scoped = (app: string) => as("network_service", async tx => {
+      await tx`select set_config('app.app_id',${app},true)`;
+      return tx`select * from platform.teen_age_failures_for_app`;
+    });
+    expect(await scoped("ntwrk")).toEqual({ v: [{ app_id: "ntwrk", member_id: "n1" }] });
+    expect(await scoped("friendship")).toEqual({ v: [] });
+    expect(await as("network_observatory_ntwrk", tx => tx`select id from network.facets where id='s1:verify:age'`)).toEqual({ v: [] });
+    await sql`update network.facets set tags = array['verify:age:pass'] where id = 's1:verify:age'`;
+    expect(await failures()).toEqual({ v: [] });
+    expect(await as("network_service", async tx => {
+      await tx`select set_config('app.app_id','love',true)`;
+      return tx`insert into platform.age_check_carryovers (person_id, app_id) values (${P.a}, 'love') returning app_id`;
+    })).toEqual({ v: [{ app_id: "love" }] });
+    expect(await as("network_service", async tx => {
+      await tx`select set_config('app.app_id','ntwrk',true)`;
+      return tx`delete from platform.age_check_carryovers where person_id=${P.a} returning app_id`;
+    })).toEqual({ v: [] });
+    expect(await failures()).toEqual({ v: [{ member_id: "n1" }] });
+    expect(await as("platform_service", tx => tx`delete from platform.age_check_carryovers where person_id=${P.a} returning person_id`))
+      .toEqual({ v: [] });
+    await sql`update platform.people set deleted_at=now() where id=${P.a}`;
+    expect(await as("platform_service", tx => tx`delete from platform.age_check_carryovers where person_id=${P.a} returning person_id`))
+      .toEqual({ v: [{ person_id: P.a }] });
+    await sql`update platform.people set deleted_at=null where id=${P.a}`;
+    expect(await failures()).toEqual({ v: [] });
+    const passes = () => as("network_observatory_ntwrk", tx => tx`select member_id from platform.matching_ages_ntwrk where age_check_passed`);
+    expect(await passes()).toEqual({ v: [{ member_id: "n1" }] });
+    await sql`update network.facets set valid_from=now()-interval '2 days', valid_to=now()-interval '1 day' where id='n1:verify:age'`;
+    expect(await passes()).toEqual({ v: [] });
+    expect(await as("network_service", async tx => {
+      await tx`select set_config('app.app_id','ntwrk',true), set_config('app.age_as_of',(now()-interval '36 hours')::text,true)`;
+      return tx`select member_id from platform.matching_ages where age_check_passed`;
+    })).toEqual({ v: [{ member_id: "n1" }] });
   }, T);
 
   test("teen pools: the cross-app teen hold and pair-avoid tables exist, the teen age confirmation table is gone, and no console role reads them", async () => {

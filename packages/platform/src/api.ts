@@ -30,7 +30,7 @@ import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopba
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
-import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
+import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isCareerDomain, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
 import { DEFAULT_MEMBER_WORK_MODES, type MemberWorkModes } from "../../core/src/types.ts";
 import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
@@ -125,6 +125,47 @@ export interface PublicApiOptions extends AccountHooks {
     enable: DomainId[];
     disable: DomainId[];
   }) => Promise<UpdateMemberDomainsResult>;
+  /** Self-serve employer work-email domain OTP verification for peon.biz (career). */
+  onEmployerVerifyStart?: (
+    ctx: MemberHookContext,
+    input: { company: string; email: string; companyDomain?: string },
+  ) => Promise<{ ok: true; challengeId: string; company: string; domain: string; expiresAt: number } | { ok: false; error: string }>;
+  onEmployerVerifyConfirm?: (
+    ctx: MemberHookContext,
+    input: { email: string; code: string },
+  ) => Promise<{ ok: true; company: string; domain: string; verifiedAt: number } | { ok: false; error: string }>;
+  /** 1-tap connected sources (/connect: Google Gmail + Calendar OAuth vault & staged suggestions). */
+  onListSources?: (ctx: { personId: string; app: AppId }) => Promise<{ sources: unknown[]; pendingBatches: unknown[] }>;
+  onStartGoogleSource?: (
+    ctx: { personId: string; e164: string; app: AppId; siteOrigin: string },
+    input: { capabilities?: string[]; syncMode?: string; returnPath?: string },
+  ) => Promise<{ ok: true; source: unknown; url: string } | { ok: false; error: "google_connect_unavailable" | "invalid" }>;
+  onCompleteGoogleSource?: (
+    ctx: { personId: string; e164: string; app: AppId },
+    input: { connectionId?: string; timezone?: string },
+  ) => Promise<
+    | { ok: true; status: "connected"; source: unknown; batchId: string | null; suggestionCount: number; scanError?: string }
+    | { ok: false; error: "invalid" | "not_connected" }
+  >;
+  onSyncGoogleSource?: (
+    ctx: { personId: string; e164: string; app: AppId },
+    input: { connectionId?: string; timezone?: string },
+  ) => Promise<
+    | { ok: true; status: "connected"; source: unknown; batchId: string | null; suggestionCount: number; scanError?: string }
+    | { ok: false; error: "invalid" | "not_connected" }
+  >;
+  onUpdateSourceSyncMode?: (ctx: { personId: string; sourceId: string }, syncMode: string) => Promise<unknown | null>;
+  onDisconnectSource?: (ctx: { personId: string; e164: string; sourceId: string }) => Promise<boolean>;
+  /** Stripe Identity verification start (POST /api/verify/identity/start, authenticated via web_sessions). */
+  onStartIdentityVerification?: (
+    req: Request,
+    ctx: { personId: string; appId: AppId; memberId?: string },
+  ) => Promise<Response>;
+  onGetSuggestionBatch?: (ctx: { personId: string; app: AppId; batchId: string }) => Promise<unknown | null>;
+  onDecideSuggestionBatch?: (
+    ctx: { personId: string; app: AppId; batchId: string },
+    input: { revision: number; decisions: Array<{ suggestionId: string; action: "accept" | "reject"; editedValue?: string; scope?: "agent_private" | "matchable" }> },
+  ) => Promise<{ ok: true; accepted: string[]; rejected: string[] } | { ok: false; error: "not_found" | "conflict" | "invalid" }>;
   /** GET /api/demo: a synthetic, scrubbed replay for the landing page. 404 without it. */
   demo?: (app: AppId) => unknown | Promise<unknown>;
   log?: (s: string) => void;
@@ -322,7 +363,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     } catch { return null; }
   };
   const oauthReturnPath = (path: unknown): path is string => typeof path === "string" && path.length === "/oauth/cloud-return?rid=".length+22 && /^\/oauth\/cloud-return\?rid=[A-Za-z0-9_-]{22}$/.test(path);
-  const sitePageReturnPath = (path: unknown): path is "/join" | "/phone" | "/lanes" | "/home-help" => path === "/join" || path === "/phone" || path === "/lanes" || path === "/home-help";
+  const sitePageReturnPath = (path: unknown): path is "/join" | "/phone" | "/lanes" | "/home-help" | "/connect" =>
+    path === "/join" || path === "/phone" || path === "/lanes" || path === "/home-help" || path === "/connect";
   const cloudReturnPath = (path: unknown): path is string => sitePageReturnPath(path) || oauthReturnPath(path);
   const startCloudHandoff = async (app: AppId, returnPath: string, prefill?: ReturnType<typeof readJoinPrefill>) => {
     const cloud=cloudFor(app);if(!cloud || !cloudReturnPath(returnPath))return;
@@ -450,7 +492,11 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       response.headers.append("set-cookie", cookie(appId, a.token, age));
     };
     const post = req.method === "POST";
-    if (!post && req.method !== "GET") return json(405, { ok: false, error: "method" });
+    const del = req.method === "DELETE";
+    const normalizedPath = url.pathname.replace(/\/+$/, "");
+    const isDeleteSourcePath = del && /^\/api\/sources\/[^/]+$/.test(normalizedPath);
+    if (!post && req.method !== "GET" && !isDeleteSourcePath) return json(405, { ok: false, error: "method" });
+    if (isDeleteSourcePath && !sameSiteRequest(req, appId)) return json(403, { ok: false, error: "origin" });
     if (!post && url.pathname === calendarInvitePath && o.calendarInvite) {
       return o.calendarInvite(app, url.searchParams.get("code") ?? "");
     }
@@ -521,7 +567,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (!cloud) return json(404, {ok: false, error: "not_found"});
         const pending = unseal("cloud-pending", cookies.get(pendingName));
         const pendingPath = pending?.app === appId ? pending.returnPath : undefined;
-        const failurePage: CallbackPage = pendingPath === "/phone" || pendingPath === "/lanes" ? "PhoneReturn" : pendingPath === "/home-help" ? "HomeHelpReturn"
+        const failurePage: CallbackPage = pendingPath === "/phone" || pendingPath === "/lanes" || pendingPath === "/connect" ? "PhoneReturn" : pendingPath === "/home-help" ? "HomeHelpReturn"
           : pendingPath === "/join" ? "JoinReturn" : oauthReturnPath(pendingPath) ? "ConnectorReturn" : "NoReturn";
         const reject = (status: number) => failedCallbackReturnsToPage(failurePage)
           ? new Response(null, {status: 303, headers: {location: `${pendingPath}?error=${callbackFailureCode(status)}`,
@@ -995,6 +1041,62 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           return json(200, { ok: true });
         });
 
+      case "POST /api/employer/verify/start":
+        if (!o.onEmployerVerifyStart || !isCareerDomain(appId)) return json(404, { ok: false, error: "not_found" });
+        return withSession(async who => {
+          const company = typeof b.company === "string" ? b.company.trim() : "";
+          const email = typeof b.email === "string" ? b.email.trim() : "";
+          const companyDomain = typeof b.companyDomain === "string" && b.companyDomain.trim() ? b.companyDomain.trim() : undefined;
+          if (!company || company.length > 80 || !email || email.length > 254 || (companyDomain && companyDomain.length > 253)) {
+            return json(400, { ok: false, error: "invalid" });
+          }
+          const c = await accounts.canJoin(app, who);
+          const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
+          if (!live || (who.personId !== null && who.personId !== live.personId) || live.state !== "active") {
+            return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
+          }
+          const r = await o.onEmployerVerifyStart!(
+            { app, personId: live.personId, memberId: live.memberId, e164: who.e164 },
+            { company, email, ...(companyDomain ? { companyDomain } : {}) },
+          );
+          if (!r.ok) {
+            const status = r.error === "rate_limited" ? 429
+              : r.error === "email_transport_unavailable" || r.error === "email_send_failed" ? 503
+              : r.error === "adults_only" || r.error === "review" ? 403
+              : r.error === "opt_in" || r.error === "not_ready" ? 409
+              : 400;
+            return json(status, { ok: false, error: r.error });
+          }
+          return json(200, r);
+        });
+
+      case "POST /api/employer/verify/confirm":
+        if (!o.onEmployerVerifyConfirm || !isCareerDomain(appId)) return json(404, { ok: false, error: "not_found" });
+        return withSession(async who => {
+          const email = typeof b.email === "string" ? b.email.trim() : "";
+          const code = typeof b.code === "string" ? b.code.trim() : "";
+          if (!email || email.length > 254 || !/^\d{6}$/.test(code)) {
+            return json(400, { ok: false, error: "invalid_code" });
+          }
+          const c = await accounts.canJoin(app, who);
+          const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
+          if (!live || (who.personId !== null && who.personId !== live.personId) || live.state !== "active") {
+            return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
+          }
+          const r = await o.onEmployerVerifyConfirm!(
+            { app, personId: live.personId, memberId: live.memberId, e164: who.e164 },
+            { email, code },
+          );
+          if (!r.ok) {
+            const status = r.error === "too_many_attempts" ? 429
+              : r.error === "adults_only" || r.error === "review" ? 403
+              : r.error === "opt_in" || r.error === "not_ready" ? 409
+              : 400;
+            return json(status, { ok: false, error: r.error });
+          }
+          return json(200, r);
+        });
+
       case "POST /api/join":
         return withSession(async who => {
           // Updated forms bind the reviewed fields to the displayed account. Check before
@@ -1110,6 +1212,242 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           return json(400, { ok: false, error: "invalid" });
         });
     }
+
+    // 1-tap Connected Sources (/connect: Google Gmail + Calendar + staged profile suggestions)
+    const resolveConnectedSourcesActor = async (who: Who) => {
+      const phoneHeld = await accounts.held(who.e164);
+      const person = phoneHeld ? undefined : await accounts.personFor(who.e164);
+      const banned = await accounts.banned(who.e164, person);
+      if (!phoneHeld && !banned && who.personId !== null && who.personId !== (person?.id ?? null)) {
+        return { kind: "unauthorized" as const };
+      }
+      const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
+      const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
+      const memberships = person ? await o.store.memberships(person.id) : [];
+      const hasAccount = Boolean(person && memberships.some(m => m.state !== "removed" && m.state !== "invited"));
+      if (phoneHeld || banned || safetyHeld || suppressed) {
+        return { kind: "held" as const, hasAccount };
+      }
+      if (!person || !hasAccount) {
+        return { kind: "not_member" as const };
+      }
+      const { availableDomains } = await accounts.memberDomains(person.id, who.e164);
+      const minorSignal = await o.store.minorSignalOpen(person.id);
+      const isAdult = !minorSignal && availableDomains.includes("career") && availableDomains.includes("love");
+      if (!isAdult) {
+        return { kind: "under_age" as const };
+      }
+      const stopped = resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out";
+      return { kind: "ok" as const, personId: person.id, stopped };
+    };
+    const siteOriginOf = (): string => {
+      const proto = dev && isLoopbackHostname(url.hostname) ? url.protocol : "https:";
+      return `${proto}//${host}`;
+    };
+    const decodePathId = (raw: string): string | null => {
+      try { return decodeURIComponent(raw); } catch { return null; }
+    };
+
+    if (req.method === "GET" && path === "/api/sources") {
+      if (!o.onListSources) return json(404, { ok: false, error: "not_found" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(200, { ok: true, hasAccount: actor.hasAccount, held: true, adultsOnly: false, sources: [], pendingBatches: [] });
+        if (actor.kind === "not_member") return json(200, { ok: true, hasAccount: false, held: false, adultsOnly: false, sources: [], pendingBatches: [] });
+        if (actor.kind === "under_age") return json(200, { ok: true, hasAccount: true, held: false, adultsOnly: true, sources: [], pendingBatches: [] });
+        const listed = await o.onListSources!({ personId: actor.personId, app: appId });
+        return json(200, { ok: true, hasAccount: true, held: false, adultsOnly: false, sources: listed.sources, pendingBatches: listed.pendingBatches });
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/sources/google/start") {
+      if (!o.onStartGoogleSource) return json(404, { ok: false, error: "not_found" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        if (actor.stopped) return json(403, { ok: false, error: "stopped" });
+        const capabilities = Array.isArray(b.capabilities) && b.capabilities.every(c => typeof c === "string")
+          ? (b.capabilities as string[])
+          : ["google.calendar.read", "google.gmail.triage"];
+        const syncMode = typeof b.syncMode === "string" ? b.syncMode : "continuous_proposals";
+        const returnPath = typeof b.returnPath === "string" ? b.returnPath : "/connect";
+        const started = await o.onStartGoogleSource!(
+          { personId: actor.personId, e164: who.e164, app: appId, siteOrigin: siteOriginOf() },
+          { capabilities, syncMode, returnPath },
+        );
+        if (!started.ok) {
+          return json(started.error === "google_connect_unavailable" ? 503 : 400, { ok: false, error: started.error });
+        }
+        return json(200, { ok: true, source: started.source, url: started.url });
+      });
+    }
+
+    if (req.method === "POST" && (path === "/api/sources/google/complete" || path === "/api/sources/google/sync")) {
+      const isComplete = path === "/api/sources/google/complete";
+      const handler = isComplete ? o.onCompleteGoogleSource : o.onSyncGoogleSource;
+      if (!handler) return json(404, { ok: false, error: "not_found" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        if (actor.stopped) return json(403, { ok: false, error: "stopped" });
+        if (b.connectionId !== undefined && typeof b.connectionId !== "string") {
+          return json(400, { ok: false, error: "invalid" });
+        }
+        if (b.timezone !== undefined && typeof b.timezone !== "string") {
+          return json(400, { ok: false, error: "invalid" });
+        }
+        const connectionId = typeof b.connectionId === "string" && b.connectionId.trim() ? b.connectionId.trim() : undefined;
+        const timezone = typeof b.timezone === "string" && b.timezone.trim() ? b.timezone.trim() : undefined;
+        const res = await handler(
+          { personId: actor.personId, e164: who.e164, app: appId },
+          { ...(connectionId !== undefined ? { connectionId } : {}), ...(timezone !== undefined ? { timezone } : {}) },
+        );
+        if (!res.ok) {
+          return json(res.error === "not_connected" ? 404 : 400, { ok: false, error: res.error });
+        }
+        return json(200, {
+          ok: true,
+          status: res.status,
+          source: res.source,
+          batchId: res.batchId,
+          suggestionCount: res.suggestionCount,
+          ...(res.scanError ? { scanError: res.scanError } : {}),
+        });
+      });
+    }
+
+    const syncModeMatch = req.method === "POST" ? /^\/api\/sources\/([^/]+)\/sync-mode$/.exec(path) : null;
+    if (syncModeMatch) {
+      if (!o.onUpdateSourceSyncMode) return json(404, { ok: false, error: "not_found" });
+      const sourceId = decodePathId(syncModeMatch[1]!);
+      if (!sourceId) return json(400, { ok: false, error: "invalid" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        if (actor.stopped) return json(403, { ok: false, error: "stopped" });
+        if (typeof b.syncMode !== "string") return json(400, { ok: false, error: "invalid" });
+        const updated = await o.onUpdateSourceSyncMode!({ personId: actor.personId, sourceId }, b.syncMode);
+        if (!updated) return json(404, { ok: false, error: "not_found" });
+        return json(200, { ok: true, source: updated });
+      });
+    }
+
+    const deleteSourceMatch = isDeleteSourcePath ? /^\/api\/sources\/([^/]+)$/.exec(path) : null;
+    if (deleteSourceMatch) {
+      if (!o.onDisconnectSource) return json(404, { ok: false, error: "not_found" });
+      const sourceId = decodePathId(deleteSourceMatch[1]!);
+      if (!sourceId) return json(400, { ok: false, error: "invalid" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        const disconnected = await o.onDisconnectSource!({ personId: actor.personId, e164: who.e164, sourceId });
+        if (!disconnected) return json(404, { ok: false, error: "not_found" });
+        return json(200, { ok: true });
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/verify/identity/start") {
+      if (!o.onStartIdentityVerification) return json(404, { ok: false, error: "not_found" });
+      return withSession(async who => {
+        const phoneHeld = await accounts.held(who.e164);
+        const person = phoneHeld ? undefined : await accounts.personFor(who.e164);
+        const banned = await accounts.banned(who.e164, person);
+        const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
+        const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
+        if (phoneHeld || safetyHeld || suppressed || banned) {
+          return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        }
+        if (!person) return json(403, { ok: false, error: "not_member" });
+        if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
+        const membership = await o.store.getMembership(person.id, appId);
+        const forwardHeaders = new Headers(req.headers);
+        forwardHeaders.delete("content-length");
+        const forwardReq = new Request(req.url, {
+          method: "POST",
+          headers: forwardHeaders,
+          body: JSON.stringify(b),
+        });
+        return o.onStartIdentityVerification!(forwardReq, {
+          personId: person.id,
+          appId,
+          ...(membership?.memberId ? { memberId: membership.memberId } : {}),
+        });
+      });
+    }
+
+    const batchGetMatch = req.method === "GET" ? /^\/api\/profile-suggestions\/([^/]+)$/.exec(path) : null;
+    if (batchGetMatch) {
+      if (!o.onGetSuggestionBatch) return json(404, { ok: false, error: "not_found" });
+      const batchId = decodePathId(batchGetMatch[1]!);
+      if (!batchId) return json(400, { ok: false, error: "invalid" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        const batch = await o.onGetSuggestionBatch!({ personId: actor.personId, app: appId, batchId });
+        if (!batch) return json(404, { ok: false, error: "not_found" });
+        return json(200, { ok: true, batch });
+      });
+    }
+
+    const batchDecideMatch = req.method === "POST" ? /^\/api\/profile-suggestions\/([^/]+)\/decide$/.exec(path) : null;
+    if (batchDecideMatch) {
+      if (!o.onDecideSuggestionBatch) return json(404, { ok: false, error: "not_found" });
+      const batchId = decodePathId(batchDecideMatch[1]!);
+      if (!batchId) return json(400, { ok: false, error: "invalid" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        if (actor.stopped) return json(403, { ok: false, error: "stopped" });
+        const revision = b.revision;
+        const decisions = b.decisions;
+        if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !Array.isArray(decisions) || !decisions.length || decisions.length > 50) {
+          return json(400, { ok: false, error: "invalid" });
+        }
+        const parsedDecisions: Array<{ suggestionId: string; action: "accept" | "reject"; editedValue?: string; scope?: "agent_private" | "matchable" }> = [];
+        for (const raw of decisions) {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return json(400, { ok: false, error: "invalid" });
+          const r = raw as Record<string, unknown>;
+          if (typeof r.suggestionId !== "string" || (r.action !== "accept" && r.action !== "reject")) return json(400, { ok: false, error: "invalid" });
+          if (r.editedValue !== undefined && typeof r.editedValue !== "string") return json(400, { ok: false, error: "invalid" });
+          if (r.scope !== undefined && r.scope !== "agent_private" && r.scope !== "matchable") return json(400, { ok: false, error: "invalid" });
+          parsedDecisions.push({
+            suggestionId: r.suggestionId,
+            action: r.action,
+            ...(typeof r.editedValue === "string" ? { editedValue: r.editedValue } : {}),
+            ...(r.scope === "agent_private" || r.scope === "matchable" ? { scope: r.scope } : {}),
+          });
+        }
+        const decided = await o.onDecideSuggestionBatch!(
+          { personId: actor.personId, app: appId, batchId },
+          { revision, decisions: parsedDecisions },
+        );
+        if (!decided.ok) {
+          const status = decided.error === "conflict" ? 409 : decided.error === "not_found" ? 404 : 400;
+          return json(status, { ok: false, error: decided.error });
+        }
+        return json(200, { ok: true, accepted: decided.accepted, rejected: decided.rejected });
+      });
+    }
+
     return json(404, { ok: false, error: "not_found" });
   }
 

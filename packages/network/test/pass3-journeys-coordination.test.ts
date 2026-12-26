@@ -724,6 +724,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
 
     expect(profileReadRequest("check my profile")).toBeDefined();
+    expect(profileReadRequest("Show me my current profile exactly as it is saved. Do not change anything.")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("Show me his profile exactly as it's saved.")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("Show my Network profile exactly as it is saved, and change my name.")).toBeUndefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
     expect(profileReadRequest("show my Friends profile, do not change anything")?.decision.intent).toBe("NamedRead");
     expect(profileReadRequest("show my Friends profile and do not change anything")?.decision.intent).toBe("NamedRead");
@@ -775,6 +778,29 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     );
     expect(longProfile.length).toBeLessThanOrEqual(1600);
     expect(longProfile).not.toContain("too long for one text");
+    expect(longProfile).toContain("Here's your friends profile (summary):");
+    expect(longProfile).toContain("Reply anytime to update it.");
+
+    const ntwrkProfile = savedProfileText(
+      APPS.ntwrk,
+      {
+        app: "ntwrk",
+        personId: "p1",
+        memberId: "m1",
+        state: "active",
+        review: null,
+        firstName: "Carson",
+        profile: { homeCity: "sf", about: "Building agents and running trails." },
+        joinedAt: now,
+        leftAt: null,
+      },
+      21,
+      { activeLanes: ["Love", "Friendship"] },
+    );
+    expect(ntwrkProfile).toContain("Here's your Network profile:");
+    expect(ntwrkProfile).not.toContain("Here is your saved");
+    expect(ntwrkProfile).not.toContain("The Network profile");
+    expect(ntwrkProfile).toContain("Reply anytime to update it.");
 
     const solo = soloConciergeRequest("anything fun tonight in Mission", "sf");
     expect(solo).toMatchObject({ period: "tonight", area: "Mission District", mentioned: true });
@@ -798,7 +824,7 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
         state: "normal",
         joinedAt: startMs,
         age,
-        birthExact: true,
+        birthExact: true, ageCheckPassed: true,
         birthKey,
         ageConflict: false,
         teenBarred: false,

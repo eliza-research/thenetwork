@@ -35,6 +35,28 @@ export function resolveConsent(last: ConsentLast): ConsentState | undefined {
   return appMayText(app.state === "opted_in", true, app.at, global.at) ? "opted_in" : "opted_out";
 }
 
+/**
+ * True when a global STOP is currently blocking this app (a global opt-out exists
+ * and has not been superseded by a strictly newer app opt-in).
+ */
+export function isGloballyStopped(last: ConsentLast): boolean {
+  const { app, global } = last;
+  if (!global || global.state !== "opted_out") return false;
+  if (!app || app.state !== "opted_in") return true;
+  return !appMayText(true, true, app.at, global.at);
+}
+
+/**
+ * True when this app is opted out ONLY because of an app-scoped `leave <app>`
+ * (not an active global STOP and not an under-age decline).
+ */
+export function isAppScopedLeaveOptOut(last: ConsentLast): boolean {
+  return resolveConsent(last) === "opted_out"
+    && !isGloballyStopped(last)
+    && last.app?.state === "opted_out"
+    && last.app.source === "leave";
+}
+
 /** Pick the two last events from a list (the memory store and tests). Ties go to the later entry. */
 export function lastEvents(events: readonly ConsentEvent[], e164: string, app: AppId): ConsentLast {
   const out: ConsentLast = {};
@@ -84,12 +106,20 @@ export function optOutPhrase(text: string): boolean {
   return coreOptOutPhrase(text, t => leaveTarget(t) !== undefined);
 }
 
-/** "leave love", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
+const EXPLICIT_LEAVE_VERB_RE = /^\s*(?:(?:ok|okay|hey|yes|yeah)\s+)?(?:please\s+|pls\s+|plz\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?|(?:i\s+(?:want|need)\s+to|i\s+wanna|i'?d\s+like\s+to)\s+)?(?:leave|quit|exit|unsubscribe(?:\s+from|\s+me\s+from)?)\s+/i;
+
+/** "leave love", "leave dating", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
 export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain" | "name">> = APPS): AppId | undefined {
   const leave = readAppLeaveName(text);
   if (!leave) return undefined;
-  return Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
+  const direct = Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
     || leave.name === a.name.toLowerCase().replace(/^the /, ""))?.id;
+  if (direct) return direct;
+  if (EXPLICIT_LEAVE_VERB_RE.test(text)) {
+    if (leave.name === "dating" && "love" in apps) return "love";
+    if ((leave.name === "work" || leave.name === "business") && "career" in apps) return "career";
+  }
+  return undefined;
 }
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */

@@ -21,6 +21,7 @@ export type ScriptPage =
   | "JoinPage"
   | "PhonePage"
   | "LanesPage"
+  | "ConnectPage"
   | "HomeHelpPage"
   | "PhotosAddPage"
   | "PhotosCheckPage"
@@ -34,6 +35,7 @@ export function pageNeedsScript(page: SitePage): page is ScriptPage {
     case "JoinPage":
     case "PhonePage":
     case "LanesPage":
+    case "ConnectPage":
     case "HomeHelpPage":
     case "PhotosAddPage":
     case "PhotosCheckPage":

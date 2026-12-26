@@ -35,9 +35,9 @@ export interface McpApp {
   openai: boolean;
 }
 
-const TEEN_FRIEND_RULE = "Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.";
-export const LOVE_AGE_RULE = "Nobody under 18 is matched for dates or work on this app. Matching is 18+ only, except friendship for ages 13–17.";
-export const WORK_AGE_RULE = "Nobody under 18 is matched for work on this app. Matching is 18+ only, except friendship for ages 13–17.";
+export const TEEN_FRIEND_RULE = "People under 18 can get friendship introductions only with people aged 13 to 18 born at most 2 years apart. We must verify everyone's age. Before anyone is contacted, an automated review can approve the introduction or hold it for staff.";
+export const LOVE_AGE_RULE = "Nobody under 18 is matched for dates or work on this app. Matching on this app is for adults only. People aged 13–17 can choose the separate Friends lane.";
+export const WORK_AGE_RULE = "Nobody under 18 is matched for work on this app. Matching on this app is for adults only. People aged 13–17 can choose the separate Friends lane.";
 
 function app(id: McpAppId, what: string, extra: { adultsOnly?: string[]; smsTerms?: boolean } = {}): McpApp {
   const p = PLATFORM_APPS[id];

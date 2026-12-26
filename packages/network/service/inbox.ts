@@ -64,13 +64,15 @@ export interface InboundTurn {
   consent?: {state: "opted_in" | "opted_out"; scope: "all" | "app"; app: AppId | null; at: number};
   /** The fixed confirmation of a consent change this turn recorded (STOP, leave): sent even if a later step of the turn fails. */
   confirmation?: {id: string; body: string};
+  /** Only set when this turn answered the member's current optional-service question. */
+  serviceChoiceAnswered?: true;
   /** This unit attempted to store its own complete reply. The row determines whether it committed. */
   atomicReplyCompletion?: true;
   /** Publish the notice key only in the completion write for this exact collected reply. */
   firstContactNotice?: { phoneHash: string; replyId: string };
 }
 export interface CollectedReply {id: string; body: string; kind: "reply" | "compliance"}
-export type AtomicReplyReason = "member_invitation" | "member_invitation_review" | "member_invitation_delivery" | "bounded_home_help" | "profile_fact_edit" | "cofounder_intent" | "participation_controls" | "calendar_invite" | "gathering_rsvp" | "gathering_followup" | "inbox_updates" | "travel_presence" | "career_candidate_search";
+export type AtomicReplyReason = "member_invitation" | "member_invitation_review" | "member_invitation_delivery" | "bounded_home_help" | "profile_fact_edit" | "cofounder_intent" | "participation_controls" | "calendar_invite" | "gathering_rsvp" | "gathering_followup" | "inbox_updates" | "travel_presence" | "career_candidate_search" | "member_vouch";
 
 interface WebhookEnvelope {
   ev: InboundMessage;

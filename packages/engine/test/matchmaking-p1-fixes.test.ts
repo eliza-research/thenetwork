@@ -292,7 +292,7 @@ describe("P1 matchmaking engine fixes", () => {
     const teens = teenIds.map((id, i) => makeMember(id, {
       homeCity: "nyc",
       age: 16,
-      teenReady: true,
+      teenReady: true, ageCheckPassed: true,
       birthKey: 20100110 + i,
     }));
     const teenFacets: Facet[] = teenIds.flatMap((id, i) => [

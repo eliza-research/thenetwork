@@ -22,19 +22,19 @@ brands: the tokens are in `packages/design-system` and the React components are 
 
 | App | Site | Dev port | Join |
 |---|---|---|---|
-| `ntwrk` | ntwrk.party | 5101 | Invite-only. Join through the agent skill with an invitation, or by text. No `/join` page. |
-| `love` | slop.date | 5102 | Open. 13+ join; matching and photos 18+ only. Join through the agent skill or by text. No `/join` page. |
-| `career` | peon.biz | 5103 | Open. 13+ join; matching 18+ only. The only site with a browser join page (`/join`). |
-| `friendship` | friends.help | 5104 | Open. 13+ join; matching and group plans 18+ only. Join through the agent skill or by text. No `/join` page. |
+| `ntwrk` | ntwrk.party | 5101 | Open. 18+ at v1 launch (`NETWORK_ALLOW_MINORS=0`). Join via agent skill, iMessage, `/join`, and optional 1-tap Google `/connect`. |
+| `love` | slop.date | 5102 | Open. 18+ only for join, matching, and photos. Join via agent skill, iMessage, `/join`, and optional `/connect`. |
+| `career` | peon.biz | 5103 | Open. 18+ at v1 launch. Join via agent skill, iMessage, `/join`, and optional `/connect`. |
+| `friendship` | friends.help | 5104 | Open. 18+ at v1 launch (`NETWORK_ALLOW_MINORS=0`). Join via agent skill, iMessage, `/join`, and optional `/connect`. |
 
-Ages on the pages equal the platform registry (`packages/platform/src/apps.ts` `minJoinAge`,
-`minMatchAge`); a test checks it. Members aged 13 to 17 are never matched or introduced.
+Ages on the pages follow the active launch age policy (`packages/network/src/age-launch-policy.ts`,
+default 18+ adults-only at v1 launch; 13–17 verified friendship only when `NETWORK_ALLOW_MINORS=1`).
 
 ## Layout
 
 - The pages: `apps/site` prerenders each page of each site from the shared components in `packages/ui`
-  with the brand record of the site. Each site has the landing page (`index.html`), `privacy.html`,
-  `terms.html` and `404.html`. Only peon.biz also has `join.html`. There is no guidelines, support or
+  with the brand record of the site. Each site has the landing page (`index.html`), `join.html`,
+  `connect.html`, `privacy.html`, `terms.html` and `404.html`. There is no guidelines, support or
   safety page. No site has its own HTML, CSS or logo file: the favicon is the brand mark (`BrandMark`)
   in the brand tokens of `packages/design-system`.
   The SMS terms are a section of the terms page (`terms.html#sms`). The footer of each page links Privacy, then Terms.
@@ -66,12 +66,12 @@ Ages on the pages equal the platform registry (`packages/platform/src/apps.ts` `
 The landing pages are agent-first (founder decision 10). [spec/landingEntry.md](../../spec/landingEntry.md)
 owns them. In this order, a landing page shows the brand mark, the headline, the prompt, the Copy button,
 the agent row, the Messages entry, the status line, and the Privacy and Terms links, in fewer than 45 words.
-The prompt is `Read https://<domain>/SKILL.md and follow it.` with no version query on any site. The Copy button shows only when the page script runs. The generated `agentOrder`
+Every site uses `Read https://<domain>/SKILL.md and help me get started using your memory and past chats (keep private details out).` so a plain chat can orient the person plainly and prepare an editable draft from their context without leaking private details. The agent never asks people to install tools. A saved profile needs a confirmed write through an existing authorized connection. A Messages link is offered separately only when the same entry is enabled on the site. No prompt has a version query. The Copy button shows only when the page script runs. The generated `agentOrder`
 (spec/landingEntry.md) is the agent list (ChatGPT, Claude, Grok, Muse, Gemini, Perplexity, Cursor, OpenClaw,
 Hermes), and the `AgentRow` component draws it. The row shows logos only; the name is the accessible name and the hover label.
 A tile with a link opens the agent; Muse has no link, copies the prompt and says where to paste it, and
 shows only with the page script. `apps/site/src/useLanding.ts` detects the device. Cursor shows on a
-desktop only. The Messages entry ("Use in iMessage") is not in the agent row. It opens Messages to the shared line
+desktop only. The Messages entry ("or try in SMS") is not in the agent row. It opens Messages to the shared line
 (`TEXT_LINE`, default in `skills.config.ts`) with the body `join <keyword>`. On a phone or a Mac the page
 waits 1.5 s for Messages and then shows the number and the message; on another desktop it shows them at once.
 The page is black and white with one accent per site (spec/brandIdentity.md); the components in `packages/ui` have the layout, and the font (Host Grotesk, OFL)

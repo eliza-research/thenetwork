@@ -421,12 +421,13 @@ export function classify(body: string): Classified {
   // What do they want? Wants the member negates are left out ("I don't want to meet founders").
   const x = extractProfile(t);
   const desire = x.desireIds.length ? allDesireById.get(x.desireIds[0]!) : undefined;
+  const photoIdea = (!desire || desire.id === "photo_walks") && WANT_LEX.photo_walks?.some(rx => rx.test(low)) && !asksForPhotoCompany(low);
   const tags = new Set<string>([...x.interests, ...x.skills]);
   if (desire) desire.needsInterests.forEach(i => tags.add(i));
   out.tags = [...tags];
   if (x.notWanted.length) out.notWanted = x.notWanted;
   if (x.targetCity) out.targetCity = x.targetCity;
-  if (desire) { out.desireId = desire.id; out.category = desire.category; }
+  if (desire && !photoIdea) { out.desireId = desire.id; out.category = desire.category; }
   else if (!x.negatedAsk) out.category = CATEGORY_WORDS.find(([rx]) => rx.test(t))?.[1];
 
   if (abuse.length && !desire) return out;
@@ -441,6 +442,7 @@ export function classify(body: string): Classified {
         && !NEG_WANT.test(low.replace(/\bwho\b[^.!?]*?(?=,?\s*(?:but\b|or not\b|never mind\b)|,\s*(?:not\b|no longer\b)|$)/, " ").replace(/, not (?:a side project|a part-time helper|a one-time advisor|an employee|a freelancer|a contractor|a hobby|an advisor|an investor|marketing|just talk|design)(?=[,.!?]|$)/, " ")),
     };
   }
+  if (photoIdea) return out;
   const directPeopleAsk = !x.negatedAsk && sents.some(s => RX.directPeopleAsk.test(normText(s.text)));
   if (desire || directPeopleAsk || (RX.peopleAsk.test(t) && !x.negatedAsk)) {
     return { ...out, kind: "people_request", category: out.category ?? "social", directPeopleAsk };
@@ -858,7 +860,18 @@ const WANT_LEX: Record<string, RegExp[]> = {
   meet_founders: [/\b(meet|connect with|find|know|network with|talk to|grab coffee with|hang with|swap notes with|learn from|other|fellow|more|looking for)\b[^.!?]{0,30}\b(founders?|co-?founders|entrepreneurs?|startup (people|folks|crowd|founders|ceos?))\b/, /\bfounder (friends?|buddies|peers|community)\b/, /\b(people|folks|others) (building|running|starting) (startups?|companies|a company)\b/],
   climate_people: [/\bclimate\b[^.!?]{0,40}\b(people|folks|crowd|professionals?|community|network|space|world|scene|types)\b/, /\b(people|folks|others|anyone)\b[^.!?]{0,30}\b(climate|sustainability|clean ?energy|decarboni[sz]ation|renewables?)\b/, /\b(work|working|career|job|jobs) in (climate|clean ?energy|sustainability)\b/],
   ai_mentor: [/\b(mentor|mentorship|advice|guidance|someone senior|senior (ml |ai )?(person|engineer|researcher|people|folks)|career advice|pick (someone'?s|their|a) brain|learn from)\b[^.!?]{0,50}\b(ai|ml|machine learning|llms?)\b/, /\b(ai|ml|machine learning)\b[^.!?]{0,40}\b(mentor|mentorship|advice|guidance|someone senior|career)\b/],
-  new_friendship: [/\b(make|making|find|meet|meeting|need|want|looking for)\s+(?:(?:some|a few|new|more|real|good|actual|close)\s+)*(friends|pals)\b/, /\bpeople to hang( out)? with\b/, /\b(some|a few|new|more) (buddies|pals)\b/, /\bnew friendship\b/, /\b(expand|grow|widen)\b[^.!?]{0,10}\b(my )?(social )?circle\b/, /\b(don'?t|do not) know (many|anyone|a lot of|much of anyone) (people )?(here|in (the city|nyc|new york))\b/, /\bfriend group\b/, /\blonely\b/],
+  new_friendship: [
+    /\b(make|making|find|meet|meeting|need|want|looking for)\s+(?:(?:some|a few|new|more|real|good|actual|close)\s+)*(friends|pals)\b/,
+    /(?<!\b(?:my\s+(?:sister|brother|mom|mother|dad|father|parent|partner|spouse|wife|husband|gf|bf|girlfriend|boyfriend|friend|coworker|colleague|roommate|boss|kid|child|son|daughter|cousin|neighbor|neighbour)|he|she|they)(?:'s|'re)?\s+(?:(?:is|was|are)\s+)?(?:really\s+|definitely\s+|also\s+)?)\b(?:could use|would love|would like|i'?d love|i'?d like|open to|here for|down for|up for|hoping for|ready for)\s+(?:(?:some|a few|more|real|good|actual|close)\s+)?new friends\b/,
+    /^\s*(?:just\s+|mainly\s+|mostly\s+)?(?:some\s+|a few\s+)?new friends\b(?=\s*(?:would\b|in\b|around\b|near\b|here\b|to\b|for\b|who\b|please\b|pls\b|are\b|aren'?t\b|not\b|[!?.]*$))/,
+    /\bpeople to hang( out)? with\b/,
+    /\b(some|a few|new|more) (buddies|pals)\b/,
+    /\bnew friendships?\b/,
+    /\b(expand|grow|widen)\b[^.!?]{0,10}\b(my )?(social )?circle\b/,
+    /\b(don'?t|do not) know (many|anyone|a lot of|much of anyone) (people )?(here|in (the city|nyc|new york))\b/,
+    /\bfriend group\b/,
+    /\blonely\b/,
+  ],
   dinner_club: [/\b(dinner (club|group|party|parties|crew)|supper club|potlucks?|regular dinners?|group dinners?|monthly dinners?|people to (cook|eat) with|cook(ing)? together)\b/],
   film_buddies: [/\b(film|films|movie|movies|cinema|screenings?|flicks)\b[^.!?]{0,40}\b(buddy|buddies|people|friends?|someone|crew|club|group|partner)\b/, /\b(someone|people|friends?|buddy)\b[^.!?]{0,30}\b(see|watch|catch|go to)\b[^.!?]{0,20}\b(films?|movies?|screenings?)\b/, /\b(film|movie) (club|nights?)\b/, /\b(catch|see|watch) (a |some )?(film|movie|flick)s?\b/],
   ceramics_class: [/\b(try|learn|take|get into|start|do)\b[^.!?]{0,30}\b(ceramics|pottery|wheel throwing|throwing on the wheel|clay)\b/, /\b(ceramics|pottery|wheel) (class|classes|course|studio|lessons?|workshop)\b/, /\bthrow(ing)? on the wheel\b/],
@@ -879,7 +892,7 @@ const WANT_LEX: Record<string, RegExp[]> = {
 /** Sentences that ask for something (a want), as opposed to telling what they like. */
 const WANT_CTX = /\b(want|wanted|wanna|looking|hoping|hope|like to|love to|love a|love some|i'?d like|i would like|need|needs|trying|searching|seeking|find|meet|any|anyone|anybody|would|keen|interested in|help me|could use|start|join|learn|try|get|wish|miss|lonely|dreaming|down to|up for|open to|on the hunt|in search|can someone|could someone)\b|\?/;
 /** Wants that need no want verb: the phrase is a want by itself ("help moving a couch", "I don't know anyone here"). */
-const SELF_WANTS = new Set(["love", "dinner_club", "photo_walks", "moving_help", "pitch_feedback", "new_friendship", "earn_gig_income", "offer_local_service", "hire_talent", "local_events"]);
+const SELF_WANTS = new Set(["love", "dinner_club", "moving_help", "pitch_feedback", "new_friendship", "earn_gig_income", "offer_local_service", "hire_talent", "local_events"]);
 /**
  * Activity wants read across the whole message: the activity in one sentence and the ask in another
  * ("anyone into bouldering? looking for a crew"). Both must be there, and the ask not negated.
@@ -889,8 +902,22 @@ const ACTIVITY_WANTS: [string, RegExp][] = [
   ["chess_games", /\bchess\b/], ["film_buddies", /\b(films?|movies?|cinema|screenings?)\b/],
 ];
 const ACTIVITY_ASK = /\b(partner|buddy|buddies|someone|somebody|anyone|anybody|people|crew|group|club|opponents?|players?|together|join me|with me)\b/;
+/** The activity can describe an interest. A people request must separately ask for company. */
+export function asksForPhotoCompany(text: string): boolean {
+  text = normText(text);
+  if (NEG_WANT.test(text.replace(/[‘’]/g, "'"))) return false;
+
+  const direct = /\b(?:meet|join|find|introduce me to|connect me (?:to|with)|match me with) (?:me )?(?:a |an |some |another |other |local )?(?:(?:photo|photography)(?: walk)? )?(?:photographers?|people|someone|anyone|others?|group|crew|buddy|buddies|partner|friend)\b/;
+  const asking = /\b(?:want|wants|looking for|hoping to find|need|find me|introduce me|connect me|match me|seeking|anyone|anybody|any|would love|i'd love|would like|i'd like|can you|could you|who (?:can|will)|join me|let's)\b/;
+  if (!asking.test(text)) return false;
+  if (/\b(?:solo|by myself|on my own|alone|just me|without (?:other )?people)\b/.test(text)) return false;
+  if (direct.test(text)) return true;
+  const company = /\b(?:(?:looking for|want|need|seeking) (?:other )?(?:people|someone|photographers?) to (?:shoot|take|walk|explore)|with (?:other )?(?:people|someone|others?|photographers?|friends?)|anyone (?:else |around )?(?:up for|want|interested)|photo(?:graphy)?(?: walk)? (?:meetups?|buddy|buddies|crew|club|group)|(?:go|walk|wander|shoot|explore|take photos|photo walk) together|join me|with me)\b/;
+  const scene = /\bpeople in (?:the )?(?:background|frame|picture|shot)\b/;
+  return !scene.test(text) && (company.test(text) || /\b(?:looking for|need|want|seeking) (?:a |some )?(?:photo(?:graphy)? )?(?:partner|buddy|group|company)\b/.test(text));
+}
 /** A negation that scopes over a want or a like in its sentence ("I don't want to meet founders", "not into dating"). */
-const NEG_WANT = /\b(don'?t|do not|doesn'?t|does not|never|not|no longer|no more|nothing|stop|avoid|without|rather not|hate|can'?t stand|not into|not a fan of|not interested|not looking|not trying|over it|(?:i'?m|im) over|done with|sick of|tired of)\b|^\s*no\b|\bno\b(?=[^.!?]*\b(?:please|for me|thanks|thank you)\b)/;
+const NEG_WANT = /\b(don'?t|do not|doesn'?t|does not|never|not|no longer|no more|nothing|stop|avoid|avoids|avoiding|without|rather not|rather avoid|hate|hates|dislike|dislikes|can'?t stand|not into|not a fan of|not interested|not looking|not trying|over it|(?:i'?m|im) over|done with|sick of|tired of|deal[\s-]?breakers?|hard\s+no|non[\s-]?starters?|turn[\s-]?offs?|stay\s+away\s+from|pass\s+on)\b|^\s*no\b|\bno\b(?=[^.!?]*\b(?:please|for me|thanks|thank you)\b)/;
 
 const INTEREST_LEX: Record<string, RegExp> = {
   climbing: /\b(climb|climbing|climber|bouldering|boulder|rock gym|belay)\b/, running: /\b(running|runner|jogging|jog|marathons?|half marathon|5k|10k|run club)\b/,
@@ -1094,6 +1121,8 @@ function thirdPersonHome(before: string): boolean {
 }
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
+const NON_ALCOHOL_BEVERAGE_AFTER_DRINK_RE = /^\s+(?:(?:much|any|a\s+lot\s+of|iced|hot|cold|black|green|herbal|oat|almond|soy|whole|skim|cow'?s?|dairy|diet|regular|sugary|sweet|fizzy|sparkling|carbonated|caffeinated|decaf|specialty|drip|tap|bottled|energy|soft|sports)\s+){0,3}(?:coffee|espresso|lattes?|cappuccinos?|americanos?|cold\s+brew|tea|teas|matcha|chai|boba|soda|sodas|pop|cola|coke|pepsi|sprite|milk|dairy|caffeine|juice|juices|water|kombucha|smoothies?|lemonade|cocoa|hot\s+chocolate|energy\s+drinks?|soft\s+drinks?|sugary\s+drinks?|caffeinated\s+drinks?|fizzy\s+drinks?)\b/i;
+const ALSO_NEGATES_ALCOHOL_RE = /\b(?:or|nor|and)\s+(?:alcohol|booze|liquor|beer|wine|cocktails?)\b/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?![- ]curious\b)(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
   ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+drink(?:\s+alcohol)?|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
@@ -1168,6 +1197,10 @@ export function extractRedLineTags(body: string): string[] {
         if (thirdPersonClause(before)) continue;
         if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
         if (m.groups?.stepFree && !stepFreeRequest(before, s.text.slice(m.index + m[0].length))) continue;
+        if (tag === "non_drinker" && /\bdrink\s*$/i.test(m[0])) {
+          const afterDrink = s.text.slice(m.index + m[0].length).split(/[,;:]|\b(?:but|though|however)\b/, 1)[0] ?? "";
+          if (NON_ALCOHOL_BEVERAGE_AFTER_DRINK_RE.test(afterDrink) && !ALSO_NEGATES_ALCOHOL_RE.test(afterDrink)) continue;
+        }
         if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
         tags.add(tag);
         break;
@@ -1401,7 +1434,7 @@ export function extractProfile(body: string, city?: CityId): Profile {
         // Negated before the want ("I don't want to meet founders"), or right after it ("dating isn't for me").
         const after = part.slice(m.index + m[0].length);
         if (excluded || NEG_WANT.test(part.slice(0, m.index)) || /^\s*(?:is|are|'s|'re)?\s*(?:n't|not|isn'?t|aren'?t)\b(?! only)/.test(after)) notWanted.add(id);
-        else if (wantCtx || SELF_WANTS.has(id)) desires.add(id);
+        else if (id === "photo_walks" ? asksForPhotoCompany(t) : wantCtx || SELF_WANTS.has(id)) desires.add(id);
         break;
       }
       for (const [tag, rx] of Object.entries(INTEREST_LEX)) {
@@ -1439,8 +1472,16 @@ export function extractProfile(body: string, city?: CityId): Profile {
   for (const id of notWanted) desires.delete(id);
   // The taxonomy's own phrasing still counts (the simulator's sentences are real sentences too).
   const plain = kept.join(" ");
+  if (!negatedAsk && !notWanted.has("photo_walks") && /^(?:(?:i )?(?:want|hope|would love|would like)|i'd (?:love|like)) to (?:go on|do) photo ?walks(?: in [a-z]+(?: [a-z]+){0,2})?[.!]*$/.test(t.trim())) {
+    interests.add("photography");
+    desires.add("photo_walks");
+  }
   const wholeWord = (phrase: string) => new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(plain);
-  for (const d of ALL_DESIRES) if (wholeWord(d.text.toLowerCase()) && !notWanted.has(d.id)) desires.add(d.id);
+  for (const d of ALL_DESIRES) {
+    if (!wholeWord(d.text.toLowerCase()) || notWanted.has(d.id)) continue;
+    if (d.id === "photo_walks" && plain.trim() !== d.text.toLowerCase() && !asksForPhotoCompany(t)) continue;
+    desires.add(d.id);
+  }
   for (const i of INTERESTS) if (wholeWord(i.label.toLowerCase())) interests.add(i.tag);
   // A negated like is not an interest ("not into running"): drop interests named only after a negation.
   const where = areaOf(body, city);
@@ -1457,7 +1498,11 @@ export function extractProfile(body: string, city?: CityId): Profile {
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
     eveningsOpen: eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
       : workForMe.has("evenings") || eveningOffer || /evenings are (pretty )?open|free most evenings/.test(t) ? true : undefined,
-    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
+    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t)
+      ? true
+      : /\b(?:one[- ]on[- ]one|one[- ]to[- ]one|1[- ]on[- ]1|1:1)\b/.test(t)
+        ? false
+        : undefined,
     weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
 }

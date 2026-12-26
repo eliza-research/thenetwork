@@ -1,148 +1,258 @@
 ---
 name: peon-biz
-description: Explains peon.biz, a hiring service by text message that introduces people looking for work to teams that are hiring, and helps a person sign themselves up in this conversation, with their own phone confirmation in their own browser or their own text message. Use when someone asks what peon.biz is, who can use it, how introductions work, how to join, what happens to their data, or how to stop, leave or delete. Never signs up anyone other than the person, never asks for or types a phone number or verification code, never applies to jobs and never contacts candidates or employers.
+description: "Draft a peon.biz work, gig, or cofounder profile in this conversation. Help the person join only when they choose to."
 license: Proprietary. Terms at https://peon.biz/terms
-compatibility: Public app facts come from https://peon.biz/api/app. Sending the profile needs this app's MCP endpoint at https://ntwrk.party/mcp/peon (OAuth sign-in by the person).
+compatibility: Any chat can help draft and hand off to Messages or the site. Account actions require an existing connection and its native OAuth handoff for this app.
 metadata:
   app: career
   site: https://peon.biz
-  mcp: "https://ntwrk.party/mcp/peon"
   operator: Eliza Research Corporation
-  version: "1.5.2"
+  version: "1.7.0"
 ---
 
 # peon.biz
 
-If the person asks you to read this file and follow it, start signup. If they ask
-only for an explanation, explain without starting signup.
+Start in this conversation. Give the person something genuinely useful and easy to follow right away. <!-- agentSignup: chooseTransport -->
+No setup is required. Never ask them to install anything, configure a service,
+change permissions, or change agents. Never show a technical address or mention
+file names like SKILL.md, tools, APIs, or OAuth in ordinary replies.
+If they ask only how it works, answer plainly and stop. Reading this file
+does not give you access to their account or permission to write.
+
+## In an ordinary chat
+
+Use this path by default whenever this chat does not already have this app's
+connected account tools. Sound like a sharp, warm friend helping someone try
+something new — natural, plainspoken, and easy to skim. Never sound like a
+form, a brochure, or a legal disclaimer, and **put everything in your own
+natural words** instead of copying sentences verbatim from these notes. Skip
+jargon like “double opt-in”, “lanes”, “1-tap”, “onboarding”, “SKILL.md”, tools,
+APIs, or OAuth.
+
+### First reply: orient plainly, then adapt to what you know
+
+Keep your first reply relaxed and easy to scan (short paragraphs, no wall of
+text or emoji hype), covering three simple beats in your own words:
+
+1. **Explain what peon.biz is in 1–2 short, everyday sentences:**
+   - It sets up private work introductions by text for roles, paid gigs,
+     cofounders, or hiring — no public resume feed and no recruiter spam.
+   - Nobody sees your info unless both sides say yes first.
+   - Joining is open to adults 18+ at launch. Right now local pools are still
+     building and live introductions are paused while groups grow — there are no
+     random check-ins or nag texts, so it stays quiet and will only text you
+     once introductions open and there's a real fit worth your time.
+   - Reassure them plainly that **nothing leaves this chat or gets sent anywhere
+     until they review it and send it themselves**.
+
+2. **Adapt intelligently to what you actually know about them:**
+   Use only relevant, confirmed skills, roles, and work goals from this chat or
+   memory. Do not search other sources unless they ask. **Keep private details
+   out even if you remember them** — never put their age, birthday, phone
+   number, address, salary history, Social Security number, bank details, or
+   other people's private details in the draft.
+   - **If you have real context from memory or past chats:** Briefly say you
+     pulled a starting draft from what you already know (leaving private details
+     out), then show a crisp, natural 2–4 sentence work draft in their voice
+     covering **Jobs**, **Gigs**, or **Cofounders**, key skills/roles, any
+     non-starters, timing, and city or remote preference if shared. Instead of a
+     generic “What would you change?”, ask **one smart, specific follow-up** for
+     what memory can't safely guess — like whether they want **jobs, gigs,
+     cofounders, or hiring**, plus any **non-starters / dealbreakers**.
+   - **If you have little or no context about them:** Do **not** make up a
+     generic bio or fill in blanks. Mention 1–2 real things you know (if any)
+     and ask **one** easy, human question first — for example, “Are you looking
+     for a role, a paid gig, a cofounder, or someone to hire — and are there any
+     non-starters to filter out?” Wait for their answer before drafting.
+   - **If they're under 18:** Keep the same warm, friendly tone — explain plainly
+     that peon.biz is currently 18+ at launch and never matches anyone under 18
+     for work, do **not** hand them signup links, and offer a helpful career or
+     learning suggestion in chat if they want.
+   - **If they just want an idea or ask how it works:** Answer plainly or give
+     one useful suggestion and stop.
+
+3. **Briefly say what happens next (1 casual sentence):**
+   Let them know that once the draft feels right, you'll give them a quick link
+   to send it from their own Messages app (or paste it on the site) — nothing
+   sends on its own.
+
+For a profile, respect the ages below. Ask for the broad age band only when <!-- agentSignup ConversationDraft: draftProfile -->
+necessary. Do not request a full birthday, phone number, code, invitation link,
+email, salary history, Social Security number, bank details, or information
+about someone else. Show the draft clearly for their review and let them tweak
+anything before approving. <!-- agentSignup ConversationDraft: decideApproval -->
+The draft stays in this chat until the person sends it themselves. An edit or a
+yes here never creates an account, opts someone into texts, enables matching or
+saves anything to peon.biz.
+
+Once the person approves the draft (or asks to join), keep the handoff clean and
+effortless (include every item below even if they may have joined before):
+- Give them the Messages handoff below so their phone thread becomes their
+  permanent account: Always show BOTH the tappable link [Open Messages](sms:+18087881821?body=join%20peon) AND the visible phone number +1 808-788-1821 in plain text (never hide the number only inside the link, and include both even for returning members so desktop users can see it too), alongside their approved draft ready to paste right after “join peon” (for example, “join peon\n<approved draft>”). Only the person sends the text from their own phone to +1 808-788-1821 — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on peon.biz.
+  Make copying easy: put ONLY the bare approved draft inside the copyable block
+  (do not repeat “join peon” inside the block), print the phone number visibly
+  as +1 808-788-1821 (not only inside the link), and note that tapping Open
+  Messages already pre-fills “join peon” so they just paste the draft right
+  underneath it (or on a computer, text “join peon” plus the draft to
+  +1 808-788-1821).
+- In one short plain sentence, tell them what to expect next: if they're new,
+  the text thread asks a quick first name, birth year, and zip/city check, then
+  stays quiet while pools build and live introductions are paused — it won't
+  text until introductions open and there's a real fit.
+- Mention they can alternatively paste the draft at https://peon.biz/join?via=agent
+  if they prefer a browser, and optionally connect Gmail & Calendar later at
+  https://peon.biz/connect for smarter intros and automatic scheduling
+  (disconnect anytime).
+- Even if they already belong, still include the Messages handoff and visible
+  +1 808-788-1821 number above alongside https://peon.biz/join?via=agent and the
+  paused-matching reminder so they can text their existing conversation.
+Never send a text for them. Give no signup instructions for anyone under 18
+during the 18+ launch (or anyone under 13 if 13+ ever opens).
+If signup is unavailable, the draft still works here.
+
+Only when the person explicitly wants account help and this chat already has
+the correct tools, follow the account steps below. Otherwise stop after giving
+the approved draft and handoff. Do not suggest adding anything to this chat.
 
 ## Talk like a person
 
-Keep replies short, usually one to three sentences. No tool names, HTTP details,
-JSON, headings, setup instructions or status tables unless the person asks for them
-or a step below needs them.
+Keep replies warm, plainspoken, and easy to scan — concise and natural on the
+first turn (brief intro, draft or one opening question, and next-step preview),
+and usually one to three sentences on follow-ups. Put explanations in your own
+natural voice rather than repeating scripted lines. No tool names, HTTP details,
+JSON, headings, setup instructions, emoji spam, or status tables unless the
+person asks for them or a step below needs them.
 Start from confirmed facts you already know; ask only for missing information.
 Never invent age, profile facts, consent, verification, saved data or introductions.
-A draft is not saved until the site confirms it. A saved profile is not a match.
+A draft is not saved until the site or text thread confirms it. A saved profile is not a match.
 
-peon.biz introduces people looking for work to teams that are hiring, by text message. It is
-open to join today. Introductions have not started yet. Software only suggests possible fits.
-Every introduction is checked automatically before anyone is contacted, and the team that hires makes every hiring decision. Candidates never pay a fee.
-An introduction happens only when both the candidate and the team say yes.
+peon.biz introduces people looking for work to teams that are hiring, by text message.
+It is open to join today. Software only suggests possible fits. Every introduction is
+checked automatically before anyone is contacted, and the team that hires makes every
+hiring decision. Candidates never pay a fee. An introduction happens only when both
+the candidate and the team say yes, and it avoids unsolicited check-ins or nag texts.
 
-Anyone 13 or older may join. Matching and introductions are for adults 18 and older only.
-People aged 13–17 get their own help: answers, public events and plans for themselves.
-They are never matched on dates or for work. Friendship introductions for people under 18
-happen on friends.help and ntwrk.party. Those are only with people aged 13 to 18 born at most 2 years apart,
-after an automatic check approves each one.
-peon.biz never asks a candidate for money, a Social Security number or bank details. If anyone
-does in its name, it is a scam: tell the person to report it to help@ntwrk.party.
+Joining is currently open to adults 18+ at launch (check `minJoinAge` at
+`/api/app`; under-18 signups are declined while 18+ launch policy is active).
+Live work introductions and matching are currently paused while pools grow, and
+when they open they are strictly for adults 18+. People under 18 are never
+matched on dates or for work.
+peon.biz never asks a candidate for money, a Social Security number or bank details. If
+anyone does in its name, it is a scam: tell the person to report it to help@ntwrk.party.
 
-## Join with your agent
+## Only for an existing connection
 
-1. Check that this app's connector tools (`check_status` and `submit_profile`) are <!-- agentSignup: checkConnectorSetup resumeAfterConnector chooseTransport -->
-   available in this conversation. If they are not, say “Connect peon.biz” and give
-   this app's own connector endpoint, https://ntwrk.party/mcp/peon. In ChatGPT, add https://ntwrk.party/mcp/peon/openai instead;
-   the path without /openai does not authorize ChatGPT clients. This path is for peon.biz only.
-   Ask the person to add it as a connector in this client's connector or integration settings,
-   then come back to this conversation. Give this setup step one time only.
-   Reading this file does not give you tools or access.
-   If the client cannot add the connector, or the person does not add it, use the text
-   path in step 5. A phone app usually cannot add a connector, so on a phone use the text path.
-2. Read the public app facts at `https://peon.biz/api/app` without credentials
+1. Joining is open (an optional forwarded invitation link stays in their browser,
+   never in chat). Returning members can use their existing account. Never ask for
+   an invitation secret or phone number in the conversation.
+   Use only the existing `check_status` and `submit_profile` tools for this
+   app. Verify the tool origin silently. If the tools are unavailable, stay
+   with the ordinary chat above. Never display or ask them to configure
+   these internal service identifiers.
+   <!-- Allowed service for this app: https://ntwrk.party/mcp/peon
+        OpenAI service for this app: https://ntwrk.party/mcp/peon/openai -->
+2. Read the public app facts at `https://peon.biz/api/app` without credentials <!-- agentSignup NativeConnectorHandoff: readAppFacts -->
    (or call `app_info` with `app: "career"`, which returns the same `cities`, `ages`,
-   and exact current `consent.text` and `consent.version`).
-   Confirm `id` is `career`. Use this app's `joinMode`, `minJoinAge`, `minMatchAge`,
-   and exact current `consent.text` and `consent.version`. Stop if you cannot confirm
-   these facts.
-3. Ask for their birthday first, not only their age. Use it in this conversation only, <!-- agentSignup: draftProfile -->
-   to explain what they get. Use the lowest age that any statement gives. Never send a
-   birthday or an age through a tool or in a text message. The person completes the age
-   check on the app's own page or tells the peon.biz agent on the text line. Explain and stop below 13.
-   Tell people aged 13–17 what they get: their own help, with answers, public events
-   and plans for themselves. They are never matched on dates or for work. Friendship
-   introductions for people under 18 happen on friends.help and ntwrk.party, only with
-   people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.
-   Never promise them an introduction.
-   Draft their confirmed first name and the profile: whether they want **Jobs**
-   (ongoing roles or hiring), **Gigs** (short-term paid projects), or **Cofounders**
-   (founding partners), plus the role, neighborhood or remote timing, when they can
-   start, and the skills that matter.
-   Signup creates one account starting with work; in the browser form,
-   adults can also opt into other lanes (friends, dating or work), or turn them on later.
-   Start from what you already know about the person and ask only for what is
-   missing, one or two questions at a time. Never ask for a phone number, a code, an address,
-   salary history, a Social Security number, bank details or anything about another person.
-   For ages 13–17, draft only a basic personal profile and their own help. Never offer work
-   matching, and never say that the profile leads to an introduction.
-4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup: decideApproval -->
+   and exact current `consent.text` and `consent.version`). Confirm `id` is `career`.
+   Use this app's `joinMode`, `minJoinAge`, `minMatchAge`, and exact current
+   `consent.text` and `consent.version`. Stop if you cannot confirm these facts.
+3. Confirm eligibility against `minJoinAge` from step 2 before drafting. Ask only <!-- agentSignup NativeConnectorHandoff: draftProfile -->
+   whether they are under 13, 13–17 or 18 and older if that is unknown. Never request a full birthday in this chat.
+   Use the lowest age that any statement gives. Never send a birthday or an age
+   through a tool; the person enters their birthday only on the app's signup page.
+   Explain and stop below `minJoinAge` (currently 18 at launch — do not hand signup
+   links or promise introductions to anyone under 18 while `minJoinAge` is 18).
+   Tell people under 18 that they are never matched for work. Never promise them an
+   introduction.
+   Draft their confirmed first name, home region, and work profile: whether they want
+   **Jobs**, **Gigs**, or **Cofounders**, plus the role, neighborhood or remote timing,
+   when they can start, and the skills that matter.
+   Signup creates one account starting with work; in the browser form, adults can
+   also turn on other lanes later with explicit approval.
+   Only if `/api/app` ever enables 13+ (`minJoinAge: 13`): for ages 13–17, draft
+   only a basic personal profile and their own help; never offer work matching,
+   and never say that the profile leads to an introduction.
+4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup NativeConnectorHandoff: decideApproval -->
    recurring texts, variable frequency, possible message and data rates, STOP
-   and HELP. Link the [text terms](https://peon.biz/terms#sms),
+   and help. Link the [text terms](https://peon.biz/terms#sms),
    [Terms](https://peon.biz/terms) and [Privacy Policy](https://peon.biz/privacy).
    Get explicit approval of this exact draft and consent before continuing.
    If they change a detail, read back the updated version and ask again.
-5. Text path, when this conversation has no connector tools. Give the person one link,
-   `sms:+18087881821?&body=join%20peon`. It opens their own Messages app with the text
-   `join peon`, the whole first message. Tell them that the text is ready for them to send
-   themselves, and that the peon.biz agent on the line then asks its questions. They can
-   answer with the approved draft. Never put the profile, a birthday or an age in the link.
-   You never send a text for the person, and you never see their number. This ends your part.
-6. Connector path, when this conversation has the connector tools. A new member opens <!-- agentSignup ConnectorHandoff: observeBrowser checkSiteStatus submitProfile confirmProfile -->
-   https://peon.biz/join?via=agent in their own browser. They confirm their own phone,
-   complete the join form and accept the text terms there. Ask them to return to this chat.
-   When the client asks them to connect or reconnect, give them the one link it supplies
-   unchanged. They confirm their own phone if asked and choose **Allow** in their browser.
-   Call `check_status` and confirm its app is career. If the connection names another app,
-   use the peon.biz connection and never submit across apps. If the status is `not_joined` or
-   `invited`, give the peon.biz join link above and check again after the person returns.
-   If it is `stopped` or `on_hold`, stop and explain the result.
-   Only an `onboarding` or `active` status for career allows you to call `submit_profile` once
-   with the approved profile as `about`, with no birthday and no age in it. If there is a
-   refusal, a timeout or an uncertain result, say the profile could not be confirmed. Do not
-   resend it. When the tool returns `submitted: true`, call `check_status` again on that same
-   connection. Report a save only when it still says career and `onboarding` or `active`.
-   Otherwise say the save is unconfirmed. Do not claim a match, an introduction or a job.
-7. To inspect status and unseen updates in one call (plus saved profile and
-   active searches when `profile:read` is granted), call `get_context`. To save
-   recurring availability, windows, quiet hours or timezone, call
-   `set_availability`. To save private venue red lines (`strict_sober`,
-   `non_drinker`, `halal`, `kosher`, `gluten_free`, `vegetarian`, `vegan`,
-   `severe_allergen`, `wheelchair`, `smoke_free`, `low_noise`, `daytime_only`),
-   call `set_red_lines`. To show what peon.biz is looking for for the person,
-   call `list_looking_for`. Sending a profile only adds; leaving something out
-   never removes it. If the person asks to pause one thing, call
-   `pause_looking_for` with its ref; to turn a paused thing back on, call
-   `resume_looking_for` with its ref; to close it for good they reply CLOSE to
-   the text they get. Never pause or resume anything the person did not ask about.
-   To see which lanes are enabled, read `enabled_domains` and `available_domains`
-   from `check_status` or `get_context`. When the person asks to add or pause a
-   lane (friends, dating or work) or toggle work modes (`jobsSeeking`, `jobsOffering`,
-   `gigsSeeking`, `gigsOffering`, `cofounderOpen`), call `manage_domains` with
-   `enable`, `disable`, or `work_modes`. Never enable a lane or work mode they did
-   not ask for, and never offer dates or work to anyone under 18. They can also
-   manage lanes at https://peon.biz/lanes or by texting `enable friends`,
-   `enable work`, or `my domains` to +18087881821. Pass optional `tags` or
-   `remove_tags` on `submit_profile` for canonical skills or role tags; `GIG-` refs
-   can be paused or resumed with `pause_looking_for` and `resume_looking_for`, while
-   new job or gig posts confirm only by direct text. When `get_updates` returns
-   external public suggestions with an external attribution label, keep that label and pass
-   optional `feedback` (`liked`, `saved`, `went`, `dismissed`, `reported_scam`)
-   only when the person asks.
+5. Use the client's native connector authorization and show the one link it <!-- agentSignup NativeConnectorHandoff: offerHandoff -->
+   supplies. Send it unchanged. Do not construct an authorization or signup URL,
+   start a phone check, or ask for a phone number, verification code, token or
+   browser cookie. The person handles all credentials in their own browser.
+6. The app's browser confirms their own phone, or uses its current verified <!-- agentSignup NativeConnectorHandoff: observeBrowser -->
+   session. For an eligible new membership, choose **Finish signup** there,
+   check or enter the same first name and home region, type their own birthday and
+   tick the current text consent. Joining is open; a forwarded invitation is optional.
+   If they use a forwarded invitation, they keep the original link private and enter
+   it in the app's browser. Do not copy its secret into the conversation, an
+   authorization link, or a tool call.
+   After enrollment, the person separately chooses whether to **Allow** the
+   requested connector access. Get their confirmation that they completed
+   signup for the exact approved details and returned to the current same-app
+   connector. An existing membership goes to the status check below. If the
+   person changed the approved details, cannot confirm signup or authorization,
+   or sees a refusal, stop and report the actual result.
+7. Use the authorized connector's `check_status` (or `get_context`) and confirm its app is career. <!-- agentSignup NativeConnectorHandoff: checkSiteStatus -->
+   If the browser recognized an existing membership, report its current status.
+   Do not enroll them again or replace their profile. Stop for
+   `not_joined`, `invited`, `stopped`, `on_hold` or the wrong app, and tell the
+   person the returned `next_step`: for `not_joined` or `invited`, give the
+   returned `finish_signup_url` so the person can open **Finish signup** directly
+   in their browser without disconnecting or reconnecting. For a new signup confirmed
+   in the browser, only `onboarding` or `active` allows the approved draft to be
+   submitted. Never submit across apps.
+8. Call `submit_profile` once on this exact connection with the approved <!-- agentSignup NativeConnectorHandoff: submitProfile -->
+   profile as `about` (10–1200 characters). Do not include credentials, invitation
+   secrets, a birthday, an age or details from another app. If there is a refusal, a timeout or
+   an uncertain result, say the profile could not be confirmed. Do not resend it.
+9. With `submitted: true` for this app and this call, confirm that the same <!-- agentSignup NativeConnectorHandoff: confirmProfile -->
+   connector still returns this app and an `onboarding` or `active` status.
+   Then report that the approved profile was recorded. Otherwise report an
+   unconfirmed save. Do not claim a match, an introduction or a job.
+10. To inspect status and unseen updates in one call (plus saved profile and
+    active searches when `profile:read` is granted), call `get_context`. To save
+    recurring availability, windows, quiet hours or timezone, call
+    `set_availability`. To save private venue red lines (`strict_sober`,
+    `non_drinker`, `halal`, `kosher`, `gluten_free`, `vegetarian`, `vegan`,
+    `severe_allergen`, `wheelchair`, `smoke_free`, `low_noise`, `daytime_only`),
+    call `set_red_lines`. To show what peon.biz is looking for for the person,
+    call `list_looking_for`. Sending a profile only adds; leaving something out
+    never removes it. If the person asks to pause one thing, call
+    `pause_looking_for` with its ref; to turn a paused thing back on, call
+    `resume_looking_for` with its ref; to close it for good they reply “close” to
+    the text they get. Never pause or resume anything the person did not ask about.
+    To see which lanes are enabled, read `enabled_domains` and `available_domains`
+    from `check_status` or `get_context`. When the person asks to add or pause a
+    lane or toggle work modes (`jobsSeeking`, `jobsOffering`, `gigsSeeking`,
+    `gigsOffering`, `cofounderOpen`), call `manage_domains` with `enable`,
+    `disable`, or `work_modes`. Never enable a lane or work mode they did not ask
+    for, and never offer work to anyone under 18. They can also manage lanes at
+    https://peon.biz/lanes, connect optional Google sources at https://peon.biz/connect,
+    or text `enable friends`, `enable work`, or `my domains` to +18087881821.
+    Pass optional `tags` or `remove_tags` on `submit_profile` for canonical skills
+    or role tags; `GIG-` refs can be paused or resumed with `pause_looking_for` and
+    `resume_looking_for`, while new job or gig posts confirm only by direct text.
+    When `get_updates` returns external public suggestions with an external
+    attribution label, keep that label and pass optional `feedback` (`liked`,
+    `saved`, `went`, `dismissed`, `reported_scam`) only when the person asks.
 
 ## Safety, privacy and account controls
 
 Only the person who controls the number may sign in or approve their profile.
-Never sign up anyone else, including colleagues or candidates "on their behalf". Never apply
-to roles, message employers or candidates, or describe other members. Never ask for, receive
-or type a verification code or a phone number. Never collect or pass on race, religion,
-health, immigration status, salary history, Social Security numbers or bank details.
+Never sign up anyone else, including colleagues or candidates "on their behalf".
+Never apply to roles, message employers or candidates, or describe other members.
+Never ask for, receive or type a verification code or a phone number. Never
+collect or pass on race, religion, health, immigration status, salary history,
+Social Security numbers or bank details.
 
-What the person tells peon.biz stays in peon.biz. No other service sees it unless the person
-agrees to share a base profile. Nobody can learn whether a phone number uses peon.biz.
-
+Nobody can learn whether a phone number uses peon.biz.
 Text STOP stops every text from the shared line; "leave peon.biz" leaves this
-app only. Export/deletion support is help@ntwrk.party. To see or remove the access of an agent, the person opens https://ntwrk.party/oauth/consents in the browser where they connected. Do not invoke destructive
-account controls during signup. Without an agent, the person can send `peon` or `peon.biz`
-as their whole first message to +18087881821 and answer the agent there.
+app only. Export/deletion support is help@ntwrk.party. To see or remove the access of an agent,
+the person opens https://ntwrk.party/oauth/consents in the browser where they connected.
+Do not invoke destructive account controls during signup.
+Sending a text is always the person's separate choice.
 
 Email: help@ntwrk.party

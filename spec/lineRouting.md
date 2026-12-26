@@ -144,6 +144,8 @@ pure def lawRoutedMemberHearsLeft(membershipInvited: bool, membershipRemoved: bo
 
 ### A refused app is never enrolled, even with "all of them"
 
+A verified reply to the current service offer must contain a whole affirmative choice before enrollment. A question, uncertainty, an incidental mention or a quotation cannot enroll anyone. A refusal also applies to a comma-separated list until an explicit positive choice such as “just friends”. The broader language reading stays available for interpretation. It does not establish consent on its own.
+
 The shell reads each of friends, dating and work as absent, wanted or refused. "Everything" adds only the apps that the answer did not refuse. A refusal ("not love", "no work") wins over a mention of the same app. A refusal covers its whole clause up to a comma, a full stop or a word such as "but" or "just" ("not looking for a date"). "Nothing romantic", "anything but love" and "love? no" are refusals. A refusal carries over "or" after a comma ("no dating, or work"). The app name "love" on its own requests Love. Using "love" as a verb in "I'd love to make friends" requests only Friendship. When the reading is unclear, it leans to refusal. A missed request only leaves an app out. The message continues to the member's conversation, where the person can name the app again. The order is Friendship, then Love, then Career. The text enrollment rule for other-app enrollment still checks each named app's age and running state. Before this rule, "all of them" or "everything" added every app, including an app that the same answer refused. For example, "everything but not dating" enrolled slop.date. The old reader also mistook a refusal for a request when the refusal was more than two words away.
 
 ```quint
