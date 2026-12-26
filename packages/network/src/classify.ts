@@ -1735,6 +1735,8 @@ const AFFIRM_RX = /(?:^|[^\w'])(?:yes+|yess+|yeah+|yea|yah|yep|yup|yessir|aye|su
 /** A word just before a yes that negates it ("not ok", "never down", "don't love it"). "Not sure" is a hedge. */
 const AFFIRM_NEG_BEFORE = /\b(?:not|never|don'?t|didn'?t|wouldn'?t|won'?t|isn'?t)\s+(?:\w+\s+)?$/;
 const HEDGE_RX = /\b(?:maybe|perhaps|possibly|probably|might|could be|not sure|unsure|idk|i don'?t know|dunno|no idea|let me (?:check|think|see|get back|look)|i'?ll (?:check|think|see|let you know|get back)|who is (?:it|this|that|he|she|they)|who'?s (?:it|this|that)|what'?s (?:it|this) about|depends|kinda|sort of|i guess|we'?ll see|tbd|on the fence|torn|not (?:at all |\w+ )?certain|hard to say|remind me|need to check|have to check|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\b|^\s*\?+\s*$/;
+/** A reversal replaces what came before it ("maybe, actually no"): the refusal after it stands. */
+const REVERSAL_RX = /\b(?:actually|on second thought|second thoughts|wait|jk|just kidding|nvm|never ?mind|scratch that|changed my mind|pensandolo bien|espera)\b/;
 const COND_RX = /\b(?:only if|only with|only when|only for|as long as|so long as|provided(?: that)?|unless|depends on|on (?:the )?condition|assuming|but only|(?:but|just|though) not (?:with|alone)|not alone with|not with (?:him|her|them)(?! (?:anymore|any more))|but not (?:him|her|them)|but not w\/ (?:him|her|them)|but without (?:him|her|them|a man|a woman)|but not (?:for|as) (?:dating|a date|romance)|but not at (?:my|our|your|his|her|their) (?:place|home|house|apartment)|but not at (?:(?:the|a|an) )?(?:park|bar|beach|restaurant|cafe|club|library|museum|theater|theatre|gym|pool|market|garden|plaza|home|work|office|school|hotel|movies|cinema)|pero no con|if and only|as long|solo si|solo con|siempre que|siempre y cuando|con tal (?:de )?que|if (?:it'?s|its|it is|they|she|he|there|the|you|i|we|that|this|someone|nobody|no one|everyone|it|a|an|my|their|his|her))\b|(?:^|[\s,.!])si\s+(?!(?:claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero)\b)[a-z]/;
 const RATHER_NOT_PLACE = new RegExp(String.raw`\brather not${AVOIDED_PLACE}`);
 const COUNTER_RX = /\b(?:different (?:day|time|week)|another (?:day|time|week)|next week|later (?:in the week|this month|on)|reschedule|instead|rain ?check|some other (?:day|time)|(?:can|could) we find (?:a different|another) (?:day|time)|how about|what about|later date|the week after|push it|otro dia|otra fecha|otra hora|mas adelante|la proxima|otra vez|la semana que viene|la proxima semana)\b/;
@@ -1759,13 +1761,16 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
     .replace(POSITIVE_NO_WAY_MISS, " yes ")
     .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
-  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false;
+  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false, hedgedRefusal = false, plainRefusal = false;
   for (const s of sentencesOf(t)) {
     // A question of the member's own ("Anyone around who'd want to meet someone to date?") is not an
     // answer: a yes elsewhere in the message ("Honestly this is great timing") is not consent to the probe.
     if (/\?/.test(s.text) && !/\b(?:can|could) we\b|\b(?:how|what) about\b/.test(s.text)) question = true;
     const allGoodThanks = /\ball (?:good|set)(?:,? (?:thanks?|thank you|ty|thx|tho|though|for now|for this|this time))\b/.exec(s.text);
-    if (allGoodThanks) refusalAt = Math.min(refusalAt, s.at + allGoodThanks.index);
+    const allGoodAt = allGoodThanks ? s.at + allGoodThanks.index : Infinity;
+    const allGoodEnd = allGoodThanks ? allGoodAt + allGoodThanks[0].length : Infinity;
+    if (allGoodThanks) refusalAt = Math.min(refusalAt, allGoodAt);
+    let sentenceHedgeAt = Infinity, sentenceHedgeEnd = Infinity;
     // Clauses inside a sentence: "yes, but only with a woman" keeps "only with" in its own clause.
     for (const c of s.text.matchAll(/[^,]+/g)) {
       let x = c[0];
@@ -1775,15 +1780,28 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
         hedge = true;
         x = x.replace(DOUBLE_NEG_MASK, m => " ".repeat(m.length));
       }
+      const hedgeMatch = HEDGE_RX.exec(x);
+      let clauseRefusalAt = Infinity, clauseRefusalEnd = Infinity;
       // Refusal words are blanked before the yes words are read ("no deal" is not a "deal").
       let y = x;
-      for (const rx of REFUSAL_RX) { const m = rx.exec(x); if (m && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && (!authoredAt(t, at + m.index) || inConditionalClause(t, at + m.index))) && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && WORK_REFUSAL_TIME.test(x))) { refusalAt = Math.min(refusalAt, at + m.index); y = y.slice(0, m.index) + " ".repeat(m[0].length) + y.slice(m.index + m[0].length); } }
+      for (const rx of REFUSAL_RX) { const m = rx.exec(x); if (m && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && (!authoredAt(t, at + m.index) || inConditionalClause(t, at + m.index))) && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && WORK_REFUSAL_TIME.test(x))) { refusalAt = Math.min(refusalAt, at + m.index); if (at + m.index < clauseRefusalAt) { clauseRefusalAt = at + m.index; clauseRefusalEnd = clauseRefusalAt + m[0].length; } y = y.slice(0, m.index) + " ".repeat(m[0].length) + y.slice(m.index + m[0].length); } }
       const deferred = DEFER.test(s.text);
       if (deferred) hedge = true;
       for (const m of x.matchAll(CANT)) {
         if (deferred) continue;
         if (CANT_HARMLESS.test(x.slice(m.index! + m[0].length)) || TIME_AHEAD.test(x.slice(m.index! + m[0].length))) continue;
         refusalAt = Math.min(refusalAt, at + m.index!);
+        if (at + m.index! < clauseRefusalAt) { clauseRefusalAt = at + m.index!; clauseRefusalEnd = clauseRefusalAt + m[0].length; }
+      }
+      // A hedge clause before the refusal clause in the same sentence ("tal vez, para nada")
+      // makes the refusal hedged, as core parseReply reads it (its first decisive signal wins);
+      // a reversal between them ("maybe, actually no") lets the refusal stand.
+      if (clauseRefusalAt < Infinity) {
+        if (sentenceHedgeAt < clauseRefusalAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, clauseRefusalEnd))) hedgedRefusal = true;
+        // A refusal no hedge clause precedes (or a reversal restores) stands on its own: it
+        // clears an earlier hedged refusal ("maybe, no. actually no") and is not undone by a
+        // later hedged one ("no thanks. maybe next week, I can't make it today").
+        else plainRefusal = true;
       }
       const am0 = AFFIRM_RX.exec(y);
       // An emoji is a yes only in a short reply with no question: "Still hoping to meet someone. Anything
@@ -1796,17 +1814,37 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
         // "Great" and the like are a yes only at the start of their clause ("great!", "perfect, see you then"):
         // "this is great timing" describes the moment, not an answer.
         else if (/^(?:great|perfect|awesome|amazing)$/.test(word) && !/^[\s\W]*(?:(?:oh|ok|okay|so|just|really|yes|yeah|yep|that'?s|is|it'?s)\s+)*$/.test(before)) { /* a description, not an answer */ }
-        else if (AFFIRM_NEG_BEFORE.test(before)) refusalAt = Math.min(refusalAt, at + am.index);
+        else if (AFFIRM_NEG_BEFORE.test(before)) {
+          refusalAt = Math.min(refusalAt, at + am.index);
+          if (at + am.index < clauseRefusalAt) { clauseRefusalAt = at + am.index; clauseRefusalEnd = clauseRefusalAt + am[0].length; }
+          if (sentenceHedgeAt < clauseRefusalAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, clauseRefusalEnd))) hedgedRefusal = true;
+          else plainRefusal = true;
+        }
         else if (/^down/.test(word) && /\bfeel(?:ing)?\s*$/.test(before)) { /* "feeling down" */ }
         else affirmAt = Math.min(affirmAt, at + am.index);
       }
       if (COND_RX.test(x) || RATHER_NOT_PLACE.test(x)) cond = true;
       if (HEDGE_RX.test(x)) hedge = true;
+      // Only a refusal-free clause can hedge a later refusal clause: "probably not" and
+      // "maybe another time" carry their hedge word inside the refusal itself.
+      if (hedgeMatch && clauseRefusalAt === Infinity && at + hedgeMatch.index < sentenceHedgeAt) { sentenceHedgeAt = at + hedgeMatch.index; sentenceHedgeEnd = sentenceHedgeAt + hedgeMatch[0].length; }
       const alternative = COUNTER_RX.exec(x);
       if (alternative) counterAt = Math.min(counterAt, at + alternative.index);
     }
+    // The sentence-level "all good thanks" refusal goes through the same hedge guard as the
+    // clause refusals: "maybe, all good thanks" is hedged, like core reads it. (Its REFUSAL_RX
+    // twin is end-anchored, so a trailing period kept it out of the clause tracking.)
+    if (allGoodAt < Infinity) {
+      if (sentenceHedgeAt < allGoodAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, allGoodEnd))) hedgedRefusal = true;
+      else plainRefusal = true;
+    }
   }
-  if (refusalAt < Infinity) return affirmAt > refusalAt && affirmAt < Infinity ? { answer: "unclear", why: "mixed" } : { answer: "no", why: "refusal" };
+  if (refusalAt < Infinity) {
+    if (affirmAt > refusalAt && affirmAt < Infinity) return { answer: "unclear", why: "mixed" };
+    // A hedged refusal is asked again: never booked, and not closed as a plain no either.
+    if (hedgedRefusal && !plainRefusal) return { answer: "unclear", why: "hedged" };
+    return { answer: "no", why: "refusal" };
+  }
   const shared = parseReply(body);
   if (cond || shared.reason === "conditional_yes" || /\b(?:pending (?:the|a|my|our|your) |contingent on |if [^,.!?]{1,45}\b(?:permits?|allows?)\b)/.test(t)) {
     return { answer: "unclear", why: "conditional" };
