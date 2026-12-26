@@ -444,7 +444,7 @@ function histories(input: EngineInput, C: (id: MemberId) => MemberId): Map<Membe
 
 export function loveMarkets(p: LoveProfile): City[] {
   if (p.scope?.mode === "multi") return [...new Set([...p.scope.markets, ...p.visiting])].sort();
-  return p.visiting.length ? [...p.visiting] : [p.homeMarket];
+  return p.visiting.length ? [...new Set(p.visiting)] : [p.homeMarket];
 }
 
 export function cellIn(p: LoveProfile, market: City): Cell | undefined {
