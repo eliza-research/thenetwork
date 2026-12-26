@@ -21,11 +21,13 @@ function makeQueue(line = LINE) {
     kind: "sim",
     async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
   };
+  const alerts: { id: string; reason: string }[] = [];
   const queue = new OutboundQueue({
     sql, clock: new SimClock(Date.UTC(2026, 11, 17, 12)), provider, line, app: "friends",
     checks: { live: () => true }, recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+    onAlert: (id, reason) => alerts.push({ id, reason }),
   });
-  return { queue, queries };
+  return { queue, queries, alerts };
 }
 
 describe("setLineSafety ignores a safety event naming another line", () => {
@@ -50,12 +52,49 @@ describe("setLineSafety ignores a safety event naming another line", () => {
     expect(queries[1]!.values[0]).toBe(LINE);
   });
 
-  test("an event naming no line, or a non-phone channel address, keeps the current behaviour", async () => {
+  test("an event naming no line keeps the current behaviour", async () => {
     const { queue, queries } = makeQueue();
     await queue.setLineSafety("review", "safety.number_banned");
-    await queue.setLineSafety("none", "safety.state_changed", "agent@example.com");
+    await queue.setLineSafety("none", "safety.state_changed");
     expect(queries).toHaveLength(2);
   });
+
+  // The fail-open branch is asymmetric: an unidentified restriction applies (a genuine
+  // ban must not be dropped), but an unidentified all-clear must not clear this line —
+  // a sibling identified by a non-phone channel address is exactly that hazard.
+  test("a non-phone channel address can restrict this line but cannot clear it", async () => {
+    const { queue, queries, alerts } = makeQueue();
+    await queue.setLineSafety("review", "safety.number_banned", "agent@example.com");
+    await queue.setLineSafety("none", "safety.state_changed", "agent@example.com");
+    await queue.setLineSafety(undefined, "safety.state_changed", "sibling@example.com");
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.text).toContain("insert into platform.line_safety");
+    expect(alerts).toEqual([
+      { id: LINE, reason: "line_safety_unidentified_clear_ignored" },
+      { id: LINE, reason: "line_safety_unidentified_clear_ignored" },
+    ]);
+  });
+
+  test("another line's event is logged as ignored, so org-wide deliveries are diagnosable", async () => {
+    const { queue, queries, alerts } = makeQueue();
+    await queue.setLineSafety("none", "safety.state_changed", OTHER);
+    expect(queries).toEqual([]);
+    expect(alerts).toEqual([{ id: LINE, reason: "line_safety_other_line_ignored" }]);
+  });
+});
+
+test("an unparseable own line: a named other line can restrict but cannot clear", async () => {
+  const { queue, queries, alerts } = makeQueue("agent@example.com");
+  await queue.setLineSafety("review", "safety.number_banned", OTHER);
+  await queue.setLineSafety("none", "safety.state_changed", OTHER);
+  await queue.setLineSafety("none", "safety.state_changed", "Agent@Example.com");
+  expect(queries.map(q => q.text)).toEqual([
+    expect.stringContaining("insert into platform.line_safety"),
+    expect.stringContaining("delete from platform.line_safety"),
+  ]);
+  expect(queries[0]!.values[0]).toBe("agent@example.com");
+  expect(queries[1]!.values[0]).toBe("agent@example.com");
+  expect(alerts).toEqual([{ id: "agent@example.com", reason: "line_safety_unidentified_clear_ignored" }]);
 });
 
 test("a non-E.164 stored line still recognises its own safety event", async () => {
