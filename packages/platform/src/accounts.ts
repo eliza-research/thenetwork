@@ -1604,14 +1604,30 @@ export class Accounts {
     return resolveConsent(await this.store.lastConsent(e164, app)) === "opted_in";
   }
 
-  /** Leave one app: the forget path. The phone and other memberships stay. */
+  /**
+   * Leave one app: the forget path. The phone and other memberships stay.
+   * Runs under the number's join lock, the same lock a carrier START records under
+   * (service.ts), so the ledger read below and the forget that follows it cannot
+   * interleave with a START landing in between (SD-105 under concurrent handling).
+   * True means the leave event was recorded; a superseded leave (a newer START
+   * kept the membership) also returns true, so callers that reply to the member
+   * must check `optedIn` before saying they left.
+   */
   async leave(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<boolean> {
+    return this.store.withLock(`join:${who.e164}`, () => this.leaveLocked(app, who, evidence));
+  }
+
+  private async leaveLocked(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<boolean> {
     const at = evidence?.at ?? this.now();
     const request = stepPrivacy(accountPrivacyInitial, { type: "beginPrivacyRequest", operation: "LeaveApp" });
     const admission = await this.store.beginAppLeave({ app: app.id, ...who, ...evidence, at });
     const m = admission.ok ? admission.membership : undefined;
+    // SD-105 (spec/models/turn_consent.md): a leave handled after a newer START is ordered by its
+    // own time. The ledger still reads opted in, so nothing is forgotten and no domain is disabled.
+    const superseded = !!m && m.state !== "removed" && await this.optedIn(app.id, who.e164);
     const optedOut = stepPrivacy(request, {
-      type: "recordLeaveConsent", recorded: admission.ok, membershipBound: hasScopedMembership(!!who.personId, !!m, m?.state === "removed"),
+      type: "recordLeaveConsent", recorded: admission.ok,
+      membershipBound: hasScopedMembership(!!who.personId, !!m, m?.state === "removed") && !superseded,
     });
     if (optedOut.phase === "AwaitingAppForget" && who.personId && m) {
       await this.hooks.onForget?.({ app, personId: who.personId, memberId: m.memberId, e164: who.e164 }, "leave");

@@ -48,7 +48,7 @@ interface Ctx {
   clock: { t: number };
 }
 
-function makeCtx(store: PeopleStore): Ctx {
+function makeCtx(store: PeopleStore, onForget?: (ctx: { app: { id: AppId } }) => void): Ctx {
   const clock = { t: Date.UTC(2026, 10, 28, 12) };
   const otp = new FakeOtp();
   const api = createPublicApi({
@@ -60,6 +60,7 @@ function makeCtx(store: PeopleStore): Ctx {
     minStartMs: 0,
     minVerifyMs: 0,
     log: () => {},
+    onForget,
   });
   return { ip: `198.51.100.${++ipSeq}`, api, store, otp, clock };
 }
@@ -513,6 +514,85 @@ for (const s of stores) {
 
       await c.api.accounts.leave(APPS.career, { e164: phone, personId: person.id });
       expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+    });
+
+    test("a delayed leave older than a newer START keeps the membership and its domain (SD-105)", async () => {
+      const forgotten: AppId[] = [];
+      const c = makeCtx(store, ctx => { forgotten.push(ctx.app.id); });
+      const phone = newPhone();
+      const cookie = await login(c, "career", phone);
+      expect((await callApi(c, "career", "POST", "/api/join", {
+        firstName: "Late", age: 31, consent: consentOf("career"), domains: ["career", "friendship"],
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      const t = c.clock.t;
+
+      await c.api.accounts.recordConsent(
+        { e164: phone, app: "career", state: "opted_in", source: "keyword:start", at: t + 4_000 }, person.id);
+      expect(await c.api.accounts.leave(APPS.career, { e164: phone, personId: person.id }, { at: t })).toBe(true);
+
+      expect(await c.api.accounts.optedIn("career", phone)).toBe(true);
+      expect((await store.getMembership(person.id, "career"))?.state).toBe("active");
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship", "career"]);
+      expect(forgotten).toEqual([]);
+
+      expect(await c.api.accounts.leave(APPS.career, { e164: phone, personId: person.id }, { at: t + 8_000 })).toBe(true);
+      expect(forgotten).toEqual(["career"]);
+      expect(await c.api.accounts.optedIn("career", phone)).toBe(false);
+      expect((await store.getMembership(person.id, "career"))?.state).toBe("removed");
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+    });
+
+    test("a delayed leave after a global STOP and a newer START keeps the membership (SD-105)", async () => {
+      const forgotten: AppId[] = [];
+      const c = makeCtx(store, ctx => { forgotten.push(ctx.app.id); });
+      const phone = newPhone();
+      const cookie = await login(c, "love", phone);
+      expect((await callApi(c, "love", "POST", "/api/join", {
+        firstName: "Restart", age: 31, consent: consentOf("love"), domains: ["love"],
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      const t = c.clock.t;
+
+      await c.api.accounts.recordConsent(
+        { e164: phone, app: null, state: "opted_out", source: "keyword:stop", at: t + 2_000 }, person.id);
+      await c.api.accounts.recordConsent(
+        { e164: phone, app: "love", state: "opted_in", source: "keyword:start", at: t + 4_000 }, person.id);
+      expect(await c.api.accounts.leave(APPS.love, { e164: phone, personId: person.id }, { at: t + 1_000 })).toBe(true);
+
+      expect(await c.api.accounts.optedIn("love", phone)).toBe(true);
+      expect((await store.getMembership(person.id, "love"))?.state).toBe("active");
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love"]);
+      expect(forgotten).toEqual([]);
+    });
+
+    test("a leave waits for the number lock, so a START recorded under it supersedes the leave (SD-105)", async () => {
+      const forgotten: AppId[] = [];
+      const c = makeCtx(store, ctx => { forgotten.push(ctx.app.id); });
+      const phone = newPhone();
+      const cookie = await login(c, "career", phone);
+      expect((await callApi(c, "career", "POST", "/api/join", {
+        firstName: "Race", age: 31, consent: consentOf("career"), domains: ["career"],
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      const t = c.clock.t;
+
+      // Hold the same per-number lock a carrier START records under: the leave
+      // must not read the ledger or forget until the START is in.
+      let leaveSettled = false;
+      let leaving!: Promise<boolean>;
+      await store.withLock(`join:${phone}`, async () => {
+        await c.api.accounts.recordConsent(
+          { e164: phone, app: "career", state: "opted_in", source: "keyword:start", at: t + 4_000 }, person.id);
+        leaving = c.api.accounts.leave(APPS.career, { e164: phone, personId: person.id }, { at: t })
+          .then(ok => { leaveSettled = true; return ok; });
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(leaveSettled).toBe(false);
+      });
+      expect(await leaving).toBe(true);
+      expect(await c.api.accounts.optedIn("career", phone)).toBe(true);
+      expect((await store.getMembership(person.id, "career"))?.state).toBe("active");
+      expect(forgotten).toEqual([]);
     });
 
     test("unchecking all lanes on ntwrk or unchecking the primary lane on love persists disabled rows without fallback", async () => {
