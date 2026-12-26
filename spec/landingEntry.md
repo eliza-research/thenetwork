@@ -8,7 +8,7 @@ The landing page of each public site sends the person to their own agent with on
 
 ### The prompt tells the agent to read the site's skill and write the person's profile
 
-Every site uses the unified prompt `Read https://<domain>/SKILL.md and write my profile using your memory and past chats (keep private details out).` It gives any ordinary chat a clear, setup-free task that draws on the person's existing context while keeping private details out. No prompt includes a version query. The page shows the prompt as text a person can select without the page script.
+Every site uses the unified prompt `Read https://<domain>/SKILL.md and help me get started using your memory and past chats (keep private details out).` It gives any ordinary chat a clear, setup-free task that orients the person plainly and draws on their existing context while keeping private details out. No prompt includes a version query. The page shows the prompt as text a person can select without the page script.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
@@ -16,7 +16,7 @@ import brandIdentity.* from "./brandIdentity"
 pure val promptLead = "Read https://"
 pure val promptSkillPath = "/SKILL.md"
 pure val promptVersionQuery = "?version="
-pure def promptTail(app: AppKey): str = " and write my profile using your memory and past chats (keep private details out)."
+pure def promptTail(app: AppKey): str = " and help me get started using your memory and past chats (keep private details out)."
 
 pure def promptCarriesVersion(app: AppKey): bool = false
 
@@ -260,10 +260,10 @@ pure def sometimesAgentWithoutScript(s: Landing): bool = not(s.mounted) and s.ag
 
 ### The Messages entry writes `join <keyword>` to the shared line
 
-Every site offers the Messages entry when enabled for its release. An available entry says "Use in iMessage". It links to the shared line with the body `join <keyword>`. The keyword comes from the brand record, so the shared line routes the message to this app. The entry is not in the agent row.
+Every site offers the Messages entry when enabled for its release. An available entry says "or try in SMS". It links to the shared line with the body `join <keyword>`. The keyword comes from the brand record, so the shared line routes the message to this app. The entry is not in the agent row.
 
 ```quint
-pure val messagesEntryLabel = "Use in iMessage"
+pure val messagesEntryLabel = "or try in SMS"
 pure val joinMessagePrefix = "join "
 
 pure def joinKeyword(app: AppKey): str = brandFor(app).keyword

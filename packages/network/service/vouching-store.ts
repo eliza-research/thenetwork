@@ -206,9 +206,12 @@ export function formatMyVouchesReply(status: PersonVouchStatus, cfg: VouchingMod
   }
   if (status.allowance.ineligibleReason === "needs_clean_meetup") {
     const needed = Math.max(1, cfg.unvouchedMinCleanMeetupsToVouch - status.cleanMeetups);
-    return `You have 0 vouches available yet. Complete ${needed} clean ${needed === 1 ? "meetup" : "meetups"} to unlock vouching (${earnHint}) ${activeLabel} ${codePart}`.replace(/\s+/g, " ").trim();
+    const earnTail = cfg.earnedPerCleanMeetup > 0
+      ? ` — earn +${cfg.earnedPerCleanMeetup} more per meetup, up to ${cap}`
+      : "";
+    return `You have 0 vouches available yet. Complete ${needed} clean ${needed === 1 ? "meetup" : "meetups"} to unlock vouching${earnTail}. ${activeLabel} ${codePart}`.replace(/\s+/g, " ").trim();
   }
-  const usage = rem > 0 ? "Text VOUCH +1... or VOUCH VCH-... to vouch for someone." : "";
+  const usage = rem > 0 ? 'Text "vouch +1..." or "vouch VCH-..." to vouch for someone.' : "";
   return `You have ${remLabel}. ${activeLabel} ${earnHint} ${codePart} ${usage}`.replace(/\s+/g, " ").trim();
 }
 
@@ -246,7 +249,7 @@ export function formatIssueVouchReply(result: LiveIssueVouchResult, earnedPerCle
     case "duplicate_vouch":
       return "You’ve already vouched for them.";
     case "vouchee_not_found":
-      return "I couldn’t find that vouch code. Double-check the code or text VOUCH with their +1 phone number.";
+      return 'I couldn’t find that vouch code. Double-check the code or text "vouch" with their +1 phone number.';
     case "vouchee_blocked":
     case "voucher_not_found":
       return "I couldn’t issue a vouch for that recipient right now.";

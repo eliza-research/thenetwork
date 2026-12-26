@@ -917,7 +917,7 @@ export function asksForPhotoCompany(text: string): boolean {
   return !scene.test(text) && (company.test(text) || /\b(?:looking for|need|want|seeking) (?:a |some )?(?:photo(?:graphy)? )?(?:partner|buddy|group|company)\b/.test(text));
 }
 /** A negation that scopes over a want or a like in its sentence ("I don't want to meet founders", "not into dating"). */
-const NEG_WANT = /\b(don'?t|do not|doesn'?t|does not|never|not|no longer|no more|nothing|stop|avoid|without|rather not|hate|can'?t stand|not into|not a fan of|not interested|not looking|not trying|over it|(?:i'?m|im) over|done with|sick of|tired of)\b|^\s*no\b|\bno\b(?=[^.!?]*\b(?:please|for me|thanks|thank you)\b)/;
+const NEG_WANT = /\b(don'?t|do not|doesn'?t|does not|never|not|no longer|no more|nothing|stop|avoid|avoids|avoiding|without|rather not|rather avoid|hate|hates|dislike|dislikes|can'?t stand|not into|not a fan of|not interested|not looking|not trying|over it|(?:i'?m|im) over|done with|sick of|tired of|deal[\s-]?breakers?|hard\s+no|non[\s-]?starters?|turn[\s-]?offs?|stay\s+away\s+from|pass\s+on)\b|^\s*no\b|\bno\b(?=[^.!?]*\b(?:please|for me|thanks|thank you)\b)/;
 
 const INTEREST_LEX: Record<string, RegExp> = {
   climbing: /\b(climb|climbing|climber|bouldering|boulder|rock gym|belay)\b/, running: /\b(running|runner|jogging|jog|marathons?|half marathon|5k|10k|run club)\b/,
@@ -1121,6 +1121,8 @@ function thirdPersonHome(before: string): boolean {
 }
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
+const NON_ALCOHOL_BEVERAGE_AFTER_DRINK_RE = /^\s+(?:(?:much|any|a\s+lot\s+of|iced|hot|cold|black|green|herbal|oat|almond|soy|whole|skim|cow'?s?|dairy|diet|regular|sugary|sweet|fizzy|sparkling|carbonated|caffeinated|decaf|specialty|drip|tap|bottled|energy|soft|sports)\s+){0,3}(?:coffee|espresso|lattes?|cappuccinos?|americanos?|cold\s+brew|tea|teas|matcha|chai|boba|soda|sodas|pop|cola|coke|pepsi|sprite|milk|dairy|caffeine|juice|juices|water|kombucha|smoothies?|lemonade|cocoa|hot\s+chocolate|energy\s+drinks?|soft\s+drinks?|sugary\s+drinks?|caffeinated\s+drinks?|fizzy\s+drinks?)\b/i;
+const ALSO_NEGATES_ALCOHOL_RE = /\b(?:or|nor|and)\s+(?:alcohol|booze|liquor|beer|wine|cocktails?)\b/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?![- ]curious\b)(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
   ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+drink(?:\s+alcohol)?|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
@@ -1195,6 +1197,10 @@ export function extractRedLineTags(body: string): string[] {
         if (thirdPersonClause(before)) continue;
         if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
         if (m.groups?.stepFree && !stepFreeRequest(before, s.text.slice(m.index + m[0].length))) continue;
+        if (tag === "non_drinker" && /\bdrink\s*$/i.test(m[0])) {
+          const afterDrink = s.text.slice(m.index + m[0].length).split(/[,;:]|\b(?:but|though|however)\b/, 1)[0] ?? "";
+          if (NON_ALCOHOL_BEVERAGE_AFTER_DRINK_RE.test(afterDrink) && !ALSO_NEGATES_ALCOHOL_RE.test(afterDrink)) continue;
+        }
         if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
         tags.add(tag);
         break;
@@ -1492,7 +1498,11 @@ export function extractProfile(body: string, city?: CityId): Profile {
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
     eveningsOpen: eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
       : workForMe.has("evenings") || eveningOffer || /evenings are (pretty )?open|free most evenings/.test(t) ? true : undefined,
-    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
+    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t)
+      ? true
+      : /\b(?:one[- ]on[- ]one|one[- ]to[- ]one|1[- ]on[- ]1|1:1)\b/.test(t)
+        ? false
+        : undefined,
     weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
 }

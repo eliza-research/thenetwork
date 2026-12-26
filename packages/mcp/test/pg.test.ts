@@ -377,7 +377,7 @@ describe.skipIf(!EXPLICIT_PG && !pgAvailable)("PgOAuthStore", () => {
       expect((await people.getMembership(person.id, "friendship"))?.state).toBe("onboarding");
       expect((await people.getMembership(person.id, "career"))?.state).toBe("active");
       expect((await friendshipTool("check_status")).body?.result.structuredContent)
-        .toMatchObject({ app: "friendship", status: "stopped", next_step: expect.stringContaining("text START") });
+        .toMatchObject({ app: "friendship", status: "stopped", next_step: expect.stringContaining("text start") });
       const profile = { about: "I would like a hiking group." };
       expect((await friendshipTool("submit_profile", profile)).body?.result.structuredContent)
         .toMatchObject({ app: "friendship", submitted: false, status: "stopped" });

@@ -56,6 +56,7 @@ import { appTagFacet } from "../src/apphooks.ts";
 import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
+import { scrubTagFromAbout } from "./profile-about-scrub.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
 import { PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
 import type { AppId, AppInfo } from "@thenetwork/platform/apps";
@@ -1121,7 +1122,7 @@ export class NetworkRuntime {
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
         this.net.setGatheringRepeatSources([]);
-        if (state?.matchingEnabled && this.matchingAllowed && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
+        if (state?.matchingEnabled && this.matchingAllowed && !this.net.quietProactiveEnabled() && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
           const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state, this.city));
           this.net.setGatheringRepeatSources(sources);
@@ -1833,13 +1834,30 @@ export class NetworkRuntime {
           where app_id=${app} and member_id=${memberId} and id=${facet.id}`;
       }
     }
-    const [membership] = await tx<{ interests: unknown }[]>`select profile->'interests' as interests from platform.memberships
+    const [membership] = await tx<{ interests: unknown; about: unknown }[]>`select profile->'interests' as interests, profile->>'about' as about from platform.memberships
       where app_id=${app} and member_id=${memberId} for update`;
+    const profilePatch: Record<string, unknown> = {};
+    let clearAbout = false;
     if (Array.isArray(membership?.interests)) {
       const interests = membership.interests.filter(interest => typeof interest !== "string"
         || (canonicalizeTagInput(interest)?.tagId !== tagId && canonicalizeLegacyTag(interest) !== tagId));
       if (interests.length !== membership.interests.length) {
-        await tx`update platform.memberships set profile=profile || ${{ interests: [...new Set(interests)] }}::jsonb
+        profilePatch.interests = [...new Set(interests)];
+      }
+    }
+    if (typeof membership?.about === "string" && membership.about.trim()) {
+      const scrubbed = scrubTagFromAbout(membership.about, tagId);
+      if (scrubbed !== membership.about) {
+        if (scrubbed) profilePatch.about = scrubbed;
+        else clearAbout = true;
+      }
+    }
+    if (Object.keys(profilePatch).length > 0 || clearAbout) {
+      if (clearAbout) {
+        await tx`update platform.memberships set profile=(profile - 'about') || ${profilePatch}::jsonb
+          where app_id=${app} and member_id=${memberId}`;
+      } else {
+        await tx`update platform.memberships set profile=profile || ${profilePatch}::jsonb
           where app_id=${app} and member_id=${memberId}`;
       }
     }

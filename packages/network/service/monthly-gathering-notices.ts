@@ -253,6 +253,7 @@ export async function queueGatheringNotices(rt: NetworkRuntime, accountsFor: (tx
     const candidateAddressOf = rt.addressOf;
     if (!candidateApp || !candidateCity || !isCity(candidateCity) || matchingAllowed !== true
       || !net || typeof net !== "object" || typeof net.matchingEnabled !== "function" || net.matchingEnabled() !== true
+      || (typeof net.quietProactiveEnabled === "function" && net.quietProactiveEnabled() === true)
       || !(adapter instanceof BlooioAdapter)
       || typeof candidateScoped !== "function" || typeof candidateUnitOfWork !== "function" || typeof candidateAddressOf !== "function") {
       return;

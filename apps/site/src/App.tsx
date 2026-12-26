@@ -165,7 +165,7 @@ function Join({ brand, site }: PartProps) {
       consentText={site.consentText}
       homeLabel={`Back to ${brand.name}`}
       blockedMessages={{
-        UnderAge: `You must be ${site.minJoinAge} or older to join ${brand.name}. We did not save your details.`,
+        UnderAge: `You must be ${join.minJoinAge} or older to join ${brand.name}. We did not save your details.`,
         InviteOnly: `${brand.name} is not open to new members right now. Please try again later.`,
       }}
     />
