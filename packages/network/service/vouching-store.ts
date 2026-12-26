@@ -69,7 +69,12 @@ function clampReason(reason: string): string {
 // invariant above and migration 0144). Staff endpoints and the ban path forward
 // free-text notes (which can carry names, phones, and emails) as `reason`; only a
 // code-shaped value (`confirmed_harassment`, `clean_attendance:friendship`) is kept,
-// anything else collapses to the caller's fallback code. The note itself stays in
+// anything else collapses to the caller's fallback code. The first segment must
+// contain an underscore: a single word is not accepted from callers, since it can
+// be a bare name. Migration 0145's CHECK is deliberately broader (it also allows
+// single-word codes) so internal writers' fixed codes (`issued`, `expired`) and
+// already-stored values of that shape are preserved; the asymmetry only makes
+// this caller-facing check stricter, never weaker. The note itself stays in
 // the staff audit/ban records that already hold it, outside these tables.
 const REASON_CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?::[a-z][a-z0-9]*(?:_[a-z0-9]+)*)?$/;
 
