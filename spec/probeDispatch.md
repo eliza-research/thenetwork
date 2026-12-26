@@ -124,6 +124,21 @@ pure def sometimesAgreed(participant: ParticipantProbe): bool = participant.phas
 pure def sometimesSettledNo(participant: ParticipantProbe): bool = participant.phase == Unavailable
 ```
 
+### A threaded reply stays with the invitation it answers
+
+A reply that names an earlier message may answer or clarify the open probe only when its verified parent is that probe or its current clarification. A reference that cannot be verified does not count. A plain message without a reference follows the existing receipt, time and consent checks.
+
+```quint
+pure def probeThreadCurrent(hasReference: bool, matchesProbe: bool, matchesClarification: bool): bool =
+  not(hasReference) or matchesProbe or matchesClarification
+
+pure def lawThreadedReplyNeedsCurrentQuestion(matchesProbe: bool, matchesClarification: bool): bool =
+  probeThreadCurrent(true, matchesProbe, matchesClarification) == (matchesProbe or matchesClarification)
+
+pure def lawPlainReplyKeepsExistingChecks(matchesProbe: bool, matchesClarification: bool): bool =
+  probeThreadCurrent(false, matchesProbe, matchesClarification)
+```
+
 ### A Love answer follows acceptance of the exact question
 
 A reviewed Love probe or its replacement time question can receive an answer only after the transport accepted that exact app, opportunity, and recipient's question. A pending queue row and an unresolved collected reply grant no authority to accept an answer. A direct response received before acceptance cannot settle the probe if it reaches the service later. The local simulator may record its own accepted delivery.

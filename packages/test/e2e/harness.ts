@@ -122,6 +122,7 @@ export interface StartStackOptions {
   twinCloudAuthApp?: AppId;
   twinFallbackCollector?: (info: FallbackInfo) => void;
   twinEnv?: Record<string, string | undefined>;
+  env?: Record<string, string | undefined>;
 }
 
 function buildTwinJudgeLLM(env: Record<string, string | undefined>, onFallback?: (info: FallbackInfo) => void) {
@@ -375,7 +376,7 @@ export async function startStack(o: StartStackOptions = {}): Promise<Stack | Twi
   }
 
   const photoDir = mkdtempSync(join(tmpdir(), "e2e-photos-"));
-  const env = { PLATFORM_ENV: "dev", PLATFORM_PROXY_SECRET: PROXY_SECRET, SERVICE_TURN_SECRET: TURN_SECRET };
+  const env: Record<string, string | undefined> = { PLATFORM_ENV: "dev", PLATFORM_PROXY_SECRET: PROXY_SECRET, SERVICE_TURN_SECRET: TURN_SECRET, ...o.env };
   const otp = new FakeOtp();
   const outbound = o.simulatedOutbound;
   const svc = await NetworkService.fromDatabase({

@@ -48,22 +48,23 @@ export interface LandingInput {
   textLine: string;
   /** The host of a staging build; "" on a production build, where the prompt names the brand domain. */
   siteHost?: string;
+  messagesReady?: boolean;
 }
 
 /**
  * The prompt, skill URL and Messages link of one app. The text line number and the site host are inputs, never constants.
  * Only the prerender calls it: the page script reads the links that the prerender wrote, so that both show the same prompt.
  */
-export function landingLinks(app: AppKey, { textLine, siteHost = "" }: LandingInput): LandingLinks {
+export function landingLinks(app: AppKey, { textLine, siteHost = "", messagesReady = true }: LandingInput): LandingLinks {
   // spec/landingEntry.md, "The prompt names the host of the site that serves it"
   const location = `${promptHost(app, siteHost)}${promptSkillPath}`;
   const joinMessage = `${joinMessagePrefix}${joinKeyword(app)}`;
   return {
-    prompt: `${promptLead}${location}${promptTail}`,
+    prompt: `${promptLead}${location}${promptTail(app)}`,
     skillUrl: `https://${location}`,
     joinMessage,
     textLine,
-    messagesHref: `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`,
+    messagesHref: !messagesReady ? "" : `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`,
   };
 }
 

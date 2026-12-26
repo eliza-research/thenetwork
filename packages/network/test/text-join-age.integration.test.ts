@@ -21,10 +21,10 @@ let evt = 0;
 const open: NetworkService[] = [];
 const newPhone = () => `+121255502${String(10 + ++phoneSeq).padStart(2, "0")}`;
 
-function service(clock: SimClock) {
+function service(clock: SimClock, apps = APPS) {
   const directs: { app: string; to: string; body: string }[] = [];
   const s = new NetworkService({
-    url, clock, instance: "text-join-age", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS,
+    url, clock, instance: "text-join-age", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS, apps,
     tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friendship: APP_SECRET, love: APP_SECRET },
     network: { seed: 1 },
     adapter: (_net, rt) => {
@@ -105,7 +105,7 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
   test("JA-1 spec/textEnrollment.md, \"A join needs permission to enter this app\": an age sent to an invite-only app is recorded before the invite-only reply", async () => {
     await fresh();
     const clock = new SimClock(START);
-    const { s, directs } = service(clock);
+    const { s, directs } = service(clock, { ...APPS, ntwrk: { ...APPS.ntwrk, joinMode: "invite" } });
     const NLINE = "+12125550778";
     await sql`insert into platform.app_lines (line_e164, app_id, city, provider, env) values (${NLINE}, 'ntwrk', 'nyc', 'blooio', 'dev')`;
     const p = newPhone();

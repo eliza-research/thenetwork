@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { DAY, MINUTE, isCareerDomain, isCity, isLoveDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { DAY, MINUTE, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, isAppId, isCareerDomain, isCity, isLoveDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { brandOf, copy as ntwrkCopy, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 import { plans } from "@thenetwork/engine";
 import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { noShowPingLateMin } from "@thenetwork/core/rules/meetupArrival";
@@ -11,7 +12,7 @@ import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, r
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "@thenetwork/blooio/queue";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "@thenetwork/blooio/types";
 import type { NetworkRuntime } from "./runtime.ts";
-import { APPS } from "@thenetwork/platform/apps";
+import { APPS, type AppInfo } from "@thenetwork/platform/apps";
 import { isMemberInvitationLink } from "../src/invitation.ts";
 import { EXPECTED_INVITATION_PREFIX } from "./expected-invitation-store.ts";
 import { cofounderDeliveryIdPrefix } from "@thenetwork/core/rules/cofounderDispatch";
@@ -21,7 +22,7 @@ import { lateArrivalDeliveryPrefix } from "@thenetwork/core/rules/groupLateArriv
 import { deferredNoShowPingKey, evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText, type MeetupCoordRecord } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "@thenetwork/core/rules/outboundAdmission";
+import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedAcceptanceReleaseAllowed, queuedProbePolicy } from "@thenetwork/core/rules/outboundAdmission";
 import { bookedGroupCanContinue } from "@thenetwork/core/rules/opportunityLifecycle";
 import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "@thenetwork/core/rules/engineAsks";
 import { friendPlanProbeDeliveryPrefix } from "@thenetwork/core/rules/friendshipPlanTimeChoice";
@@ -41,8 +42,32 @@ import { friendshipPlanOfferedWindows, friendshipPlanProbeDeliveryKey, friendshi
 import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
 
-/** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
-const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
+/**
+ * Fixed carrier/brand compliance replies contain zero member data. Exempting exact static
+ * templates strictly scoped to `app` prevents another member's private facet (e.g.
+ * "no networking-heavy events") from falsely parking mandatory HELP/STOP/START/leave/under-age
+ * compliance replies without exempting another app's templates.
+ */
+export function isStaticComplianceCopy(app: AppInfo, text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (trimmed === ELIZA_NOTICE || trimmed === UNDER_18_AGE_DECLINE || trimmed === UNDER_MIN_AGE_DECLINE) return true;
+  const c = app.id === "ntwrk" ? ntwrkCopy : copyFor(brandOf(app));
+  return trimmed === app.brand.help
+    || trimmed === app.brand.stop
+    || trimmed === app.brand.start
+    || trimmed === app.brand.stoppedHint
+    || trimmed === app.brand.leftHint
+    || trimmed === app.brand.underAge
+    || (app.brand.underAgeEs !== undefined && trimmed === app.brand.underAgeEs)
+    || trimmed === c.leftApp
+    || trimmed === c.notInApp
+    || trimmed === c.stopWelcomeBack
+    || trimmed === c.stopWelcomeBackPaused;
+}
+
+/** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz" / https://<domain>/connect), so the contact check allows them. */
+const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}/connect`, `https://${a.domain}`, `www.${a.domain}`, a.domain]);
 
 type TerminalNotice = "acceptance" | "booking";
 
@@ -528,18 +553,20 @@ async function releaseAdmission(tx: SQL, row: QueueRow, kind: TerminalNotice, ru
   const refused = { ok: false, reason: "opportunity_release_changed" } as const;
   if (!row.memberId || !row.oppId) return refused;
   const booked = kind === "booking";
-  const proof = [{ id: row.oppId, stage: "closed", closedFrom: "scheduled", bookedTold: [row.memberId] }];
+  const proof = booked
+    ? [{ id: row.oppId, stage: "closed", closedFrom: "scheduled", bookedTold: [row.memberId] }]
+    : [{ id: row.oppId, stage: "closed", closedFrom: "probing", askedAgain: [row.memberId] }];
   const [release] = await tx<{ state: string; meeting_at: Date | null; status: string; told: boolean; revision: number; lane: string | null }[]>`select opp.state,opp.meeting_at,seat.status,
     coalesce(schedule."scheduleRevision",0) as revision,schedule.lane,
     coalesce((saved.state->'opps') @> ${proof}::jsonb,false) as told from network.messages msg
     join network.opportunities opp on opp.app_id=msg.app_id and opp.id=msg.opportunity_id
     join network.participations seat on seat.app_id=msg.app_id and seat.opportunity_id=opp.id and seat.member_id=msg.member_id
-    left join network.network_state saved on ${booked} and saved.app_id=msg.app_id and saved.id=${runtimeId}
-    left join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text) on schedule.id=opp.id
+    left join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
+    left join lateral jsonb_to_recordset(case when ${booked} then saved.state->'opps' end) as schedule(id text,"scheduleRevision" int,lane text) on schedule.id=opp.id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='cancellation' and msg.body=${row.text} and seat.role='participant'`;
   if (!release) return refused;
-  if (!booked) return release.state === "SKIPPED" && release.status === "available" ? { ok: true } : refused;
+  if (!booked) return queuedAcceptanceReleaseAllowed(release.state === "SKIPPED", release.status === "available", release.told) ? { ok: true } : refused;
   const start = release.meeting_at?.getTime() ?? now;
   const current = bookedCancellationAllowed(release.state === "CANCELLED", release.status === "accepted", release.told, start - now);
   const receipts = current ? await cancellationBookingReceipts(tx, row.app, row.oppId, row.memberId, release.revision, release.lane) : [];
@@ -992,7 +1019,13 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       return !row.memberId && !rt.memberOf(row.to) ? { ok: true }
         : policy(row.to, { kind: row.kind, ...(row.oppId && !terminalNotice(row) ? { briefId: row.oppId } : {}), agentInitiated });
     },
+    trustedStaticCompliance: row => {
+      if (row.kind !== "compliance") return false;
+      const app = row.app === rt.app.id ? rt.app : (isAppId(row.app) ? APPS[row.app] : undefined);
+      return !!app && isStaticComplianceCopy(app, row.text);
+    },
     leaks: async row => {
+      if (row.kind === "compliance" && row.app === rt.app.id && isStaticComplianceCopy(rt.app, row.text)) return {};
       const sender = rt.net.relaySenderOf(row.id), recipient = (row.memberId as MemberId | undefined) ?? rt.memberOf(row.to);
       const base = sender && recipient ? rt.net.leakSources([recipient], [sender]) : leaks(row.to);
       const digestLink = row.id.startsWith("ntf_") ? await rt.notificationHandoffUrl(row.id, row.text) : undefined;

@@ -72,7 +72,7 @@ export async function sweepPhotos(d: PhotoSweepDeps): Promise<void> {
           left join platform.people p on p.id = m.person_id
           left join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = rating.app_id
           where rating.app_id = ${app} and m.person_id is not null
-            and (rating.id = m.id || ':appearance' or (rating.source = 'photo_rater' and rating.privacy_scope = 'agent_private'))
+            and (rating.id = m.id || ':appearance' or rating.id = m.id || ':photo_readiness' or (rating.source = 'photo_rater' and rating.privacy_scope = 'agent_private'))
             and (m.person_id::text, m.id) > (${after.person}, ${after.member})
           order by 1, 2 limit ${RATED_PAGE}`;
         const ages = await effectiveAgesOf(tx, app, rows.filter(r => !r.other_reason).map(r => r.member_id), now);

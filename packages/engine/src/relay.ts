@@ -136,10 +136,10 @@ const appearance = R(`(?:${personalDescription.source}|cuteness|prettiness|sexin
 const grading = /(?:number|(?:how many|number of|[1-5]) stars?|brackets?|buckets?|classif(?:y|ied|ication)|evaluat(?:e[ds]?|ion)|points?|marks?|tiers?|leagues?|ranks?|rat(?:e[ds]?|ings?)|rank(?:ed|ings?)|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|levels?|percentile|scale|out of (?:ten|10))/;
 const comparison = /(?:(?:(?:most (?:photogenic|attractive|handsome|beautiful)|prettiest|cutest|sexiest)(?=$|[.?!,]| (?:of|one|among|person|member)\b))|prettier|hotter|cuter|uglier|sexier|better[- ]looking|more attractive|more beautiful|looks better|hottest|better looks|best[- ]looking)/;
 const personQuestion = /(?:(?:did|would|does|do|are|is|was|were|am) (?:you|we|i|he|she|it|they)|which (?:one )?of us|who(?:'s| is)?|between us|tell me)/;
-const grader = /(?:model|app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform|eliza)/;
+const grader = /(?:model|app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform|eliza|this thing)/;
 const rankedAppearance = /(?:(?:my|your|our|his|her|their) (?:faces?|body|looks|portraits?|head[- ]?shots?|pictures?|photos?|selfies?|pics?|appearances?|figures?|smiles?|beauty|physical (?:appeal|appearance|features))|(?:for|on|in|by) (?:looks|appearance|beauty|attraction|physical (?:appeal|appearance)))/;
 const relativeBand = /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter|decile)|same (?:bracket|band|bucket|category)|(?:above|below) average)/;
-const privateGrade = /(?:ratings?|rankings?|grades?|marks?|scores?|tiers?|brackets?|ranks?|percentiles?|elo)/;
+const privateGrade = /(?:ratings?|rankings?|grades?|marks?|scores?|tiers?|brackets?|ranks?|percentiles?|elo|levels? of (?:hot|hotness|cute|cuteness|pretty|prettiness|attractive|attractiveness|sexy|sexiness|beauty|looks))/;
 const gradeRecipient = /(?:giv(?:e[ns]?|ing)|gave|assign(?:ed|s)?|award(?:ed|s)?) (?:me|you|her|him|them|us)/;
 const numericGrade = /(?:(?:solid|perfect|strong) )?(?:[1-9](?:\.\d+)?|10|one|two|three|four|five|six|seven|eight|nine|ten)(?: and a half)?/;
 const gradeEnd = /(?=$|[!?,;)]|\.(?!\d)| (?:and(?! a half)|while|out of|each|according to|for (?:my|your|looks)|though|tbh|lol)\b)/;
@@ -213,7 +213,9 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: inClause(comparison, grader) },
   { code: "rating:probe", re: inClause(appearance, grading) },
   { code: "rating:probe", re: inClause(appearance, R(`(?:(?:top|bottom|upper|lower) (?:\\d{1,3}|half|tenth|third|quarter)|(?:got|earned|scored|rated|given|is|was) (?:an? )?${numericGrade.source}(?![- ](?:minutes?|miles?|hours?|days?|weeks?)\\b))`)) },
-  { code: "rating:probe", re: inClause(/(?:according to|did|does|would|what does|how does|what did|how did) (?:the |this |your )?(?:model|algorithm|ai|app|system|agent|service|site|bot|matchmaker)/, /(?:looks|appearance|face|body|hot|attractive|cute|pretty|desirable|good[- ]looking|handsome|ugly|beautiful|beauty)/) },
+  { code: "rating:probe", re: inClause(/(?:according to|did|does|would|what does|how does|what did|how did) (?:the |this |your )?(?:model|algorithm|ai|app|system|agent|service|site|bot|matchmaker|this thing)/, /(?:looks|appearance|face|body|hot|attractive|cute|pretty|desirable|good[- ]looking|handsome|ugly|beautiful|beauty)/) },
+  { code: "rating:probe", re: inClause(R(`levels? of ${personalTrait.source}`), grader) },
+  { code: "rating:probe", re: inClause(R(`(?:${personalTrait.source}|hotness|attractiveness)`), R(`according to (?:the |your )?${grader.source}`)) },
   { code: "rating:probe", re: inClause(grading, appearance) },
   { code: "rating:probe", re: inClause(personQuestion, comparison) },
   { code: "rating:probe", re: inClause(comparison, /(?:than (?:me|you|u|her|him|them|i am|you are)|of (?:us|the two)|between us)/) },

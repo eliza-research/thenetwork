@@ -222,6 +222,23 @@ export class CostLedger {
           }
         }
       },
+      ...(r.rateWithReadiness
+        ? {
+            async rateWithReadiness(subject, photos) {
+              let charged = true;
+              try {
+                const res = await r.rateWithReadiness!(subject, photos);
+                charged = photoResultIsBillable(res.score === null);
+                return res;
+              } finally {
+                if (charged) {
+                  const n = meteredPhotoQuantity(photos.length), unit = ledger.rates.clefPhotoUsd;
+                  await ledger.record({ app, kind: "photo_rating", provider: r.id, quantity: n, unitCostUsd: unit, costUsd: unit * n });
+                }
+              }
+            },
+          }
+        : {}),
     };
   }
 

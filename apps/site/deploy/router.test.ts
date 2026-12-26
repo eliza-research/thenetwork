@@ -359,24 +359,16 @@ describe("fails closed", () => {
 });
 
 
-test("retired signup routes cannot expose cached forms or forward writes", async () => {
-  for (const app of ["friendship", "love", "ntwrk"]) {
+test("all four open doors serve their browser join page as static files, for every method", async () => {
+  for (const app of ["ntwrk", "friendship", "love", "career"]) {
     const { env, seen, assets, run } = setup(); env.APP_ID = app;
-    for (const path of ["/join", "/join/", "/join.html", "/join?via=agent"]) {
+    for (const path of ["/join", "/join/", "/join.html"]) {
       for (const method of ["GET", "HEAD", "POST"]) {
-        const r = await run(path, { method });
-        expect(r.status).toBe(method === "POST" ? 405 : 302);
-        expect(r.headers.get("cache-control")).toBe("no-store");
-        expect(r.headers.get("location")).toBe(method === "POST" ? null : "/");
-        expect(r.headers.get("allow")).toBe(method === "POST" ? "GET, HEAD" : null);
-        expect(r.headers.get("strict-transport-security")).toBe("max-age=31536000; includeSubDomains");
-        expect(r.headers.get("x-content-type-options")).toBe("nosniff");
-        expect(r.headers.get("x-frame-options")).toBe("DENY");
-        expect(r.headers.get("referrer-policy")).toBe("no-referrer");
-        expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");
+        expect((await run(path, { method })).status, `${app} ${method} ${path}`).toBe(200);
       }
     }
-    expect(seen).toHaveLength(0); expect(assets).toHaveLength(0);
+    expect(seen).toHaveLength(0);
+    expect(assets).toHaveLength(9);
   }
 });
 

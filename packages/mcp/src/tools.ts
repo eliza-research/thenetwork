@@ -16,7 +16,7 @@ import { publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
 import { minorNoticeFor, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { photoSlotsMax } from "@thenetwork/core/rules/photoRelayItem";
 import { profileSubmissionAccepted } from "@thenetwork/core/rules/mcpProfileSubmission";
-import { appsOn, connectorApp, connectorSurface, LOVE_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
+import { appsOn, connectorApp, connectorSurface, LOVE_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, TEEN_FRIEND_RULE, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
 import { checkChildcareOrRideshareBoundary, exchangeCategoryMatchesSubCategory, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
@@ -186,7 +186,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
       name: "check_status",
       description: `Status; allows access on ${signIn.domain}.`,
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
-      outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr }, ["app", "status", "next_step", "manage_url"]),
+      outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr, google_connected: bool, google_last_synced_at: text, connect_url: text }, ["app", "status", "next_step", "manage_url"]),
       annotations: annotations("Status"),
       ...schemes("check_status"),
     },
@@ -211,6 +211,9 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
         available_domains: arr,
         ...(supportsWorkModes ? { work_modes: obj } : {}),
         ...(host.id === "ntwrk" ? { exchange_enabled: bool } : {}),
+        google_connected: bool,
+        google_last_synced_at: text,
+        connect_url: text,
       }, ["app", "status", "next_step", "profile_read_granted", "profile", "looking_for", "updates"]),
       annotations: { title: "Context", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("get_context"),
@@ -851,12 +854,14 @@ const textKeyword = (a: McpApp) => (a.keyword ? ` Or text "${a.keyword}" as your
 
 const MINOR_SINGLE_PLAYER = "You are signed up. Since you're under 18, I won't introduce you to other members, but I can suggest public places and events.";
 
+const MINOR_WAITING = "You are signed up. I can suggest public places and events now.";
 const MINOR_SIGNED_UP: Record<MinorNotice, string> = {
-  MinorTeenFriendNotice: "You are signed up. People under 18 are introduced only for friendship, to people close to their age.",
-  MinorBirthdayNotice: `${MINOR_SINGLE_PLAYER} If you tell me your birthday (month, day and year), I can look for friendship close to your age.`,
+  MinorTeenFriendNotice: `You are signed up. ${TEEN_FRIEND_RULE}`,
+  MinorAgeCheckNotice: `${MINOR_WAITING} Before a friendship introduction, we need to verify everyone's age.`,
+  MinorBirthdayNotice: `${MINOR_WAITING} For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.`,
   MinorSinglePlayerNotice: MINOR_SINGLE_PLAYER,
-  MinorLoveNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
-  MinorCareerNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
+  MinorLoveNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
+  MinorCareerNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
 };
 
 const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) => string> = {
@@ -866,7 +871,7 @@ const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) =>
   AcceptInvitation: a => `Invited. Reply to the invitation text or ${publicSignupUsesBrowser(a.id) ? `open ${publicSignupUrl(a)}.` : connectAgain(a)}`,
   ReplyToLastText: () => "Joining is not finished. Reply to the last text from the agent to finish.",
   AlreadySignedUp: (_a, minor) => (minor ? MINOR_SIGNED_UP[minor] : "You are signed up."),
-  TextStart: () => `Messages are stopped. To start again, text START to the line.`,
+  TextStart: () => `Messages are stopped. To start again, text start to the line.`,
   EmailSupport: a => `On hold. The person should email ${a.links.support.replace("mailto:", "")}.`,
 };
 
@@ -926,8 +931,12 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const about = safeText(fields.about, PROFILE_MAX_CHARS);
   const neighborhood = safeText(fields.neighborhood, 100);
   const home_region = isCity(fields.homeCity) ? fields.homeCity : null;
+  const waitlist_city = safeText(fields.waitlistCity, 80);
   const interests = Array.isArray(fields.interests)
     ? fields.interests.slice(0, 20).flatMap(value => { const text = safeText(value, 100); return text ? [text] : []; })
+    : [];
+  const dealbreakers = Array.isArray(fields.dealbreakers)
+    ? fields.dealbreakers.slice(0, 12).flatMap(value => { const text = safeText(value, 80); return text ? [text] : []; })
     : [];
   const red_lines = Array.isArray(fields.redLines)
     ? fields.redLines.slice(0, 20).flatMap(value => { const text = safeText(value, 60); return text ? [text] : []; })
@@ -950,9 +959,11 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const work_modes = fields.workModes && typeof fields.workModes === "object" && !Array.isArray(fields.workModes)
     ? fields.workModes : undefined;
   const exchange_enabled = typeof fields.exchangeEnabled === "boolean" ? fields.exchangeEnabled : undefined;
-  if (!first_name && !about && !neighborhood && !home_region && !interests.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
+  if (!first_name && !about && !neighborhood && !home_region && !waitlist_city && !interests.length && !dealbreakers.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
   return {
     first_name, about, interests, neighborhood, home_region,
+    ...(waitlist_city ? { waitlist_city } : {}),
+    ...(dealbreakers.length ? { dealbreakers } : {}),
     ...(red_lines.length ? { red_lines } : {}),
     ...(tags.length ? { tags } : {}),
     ...(work_modes ? { work_modes } : {}),
@@ -1137,7 +1148,8 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const status: PublicStatus = g.personId === null ? "not_joined" : await c.hooks.status(g.personId, g.app, g.phoneKey);
       const a = c.apps[g.app];
       const personId = g.personId;
-      const notice = personId !== null && await c.hooks.minorMember(personId, g.phoneKey)
+      const isMinor = personId !== null ? await c.hooks.minorMember(personId, g.phoneKey) : false;
+      const notice = personId !== null && isMinor
         ? (await c.hooks.minorNotice?.(personId, g.app, g.phoneKey)) ?? minorNoticeFor(a.id, false, false, false, true)
         : undefined;
       const finishSignupUrl = status === "not_joined" || status === "invited" ? await c.mintFinishSignupUrl?.() : undefined;
@@ -1147,6 +1159,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
+      const google = personId !== null && !isMinor && status === "active" && c.hooks.googleConnection
+        ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
+        : undefined;
       return {
         kind: "ok",
         data: {
@@ -1155,6 +1170,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           manage_url: a.links.support,
           ...(finishSignupUrl ? { finish_signup_url: finishSignupUrl } : {}),
           ...(domains ? { enabled_domains, available_domains } : {}),
+          ...(google ? {
+            google_connected: google.connected,
+            ...(google.lastSyncedAt ? { google_last_synced_at: google.lastSyncedAt } : {}),
+            connect_url: google.connectUrl,
+          } : {}),
         },
       };
     }
@@ -1220,6 +1240,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
       const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && domains?.workModes !== undefined;
       const showExchangeEnabled = !isMinor && g.app === "ntwrk" && typeof domains?.exchangeEnabled === "boolean";
+      const google = personId !== null && !isMinor && status === "active" && c.hooks.googleConnection
+        ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
+        : undefined;
       return {
         kind: "ok",
         data: {
@@ -1234,6 +1257,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           ...(domains ? { enabled_domains, available_domains } : {}),
           ...(showWorkModes ? { work_modes: domains!.workModes } : {}),
           ...(showExchangeEnabled ? { exchange_enabled: domains!.exchangeEnabled } : {}),
+          ...(google ? {
+            google_connected: google.connected,
+            ...(google.lastSyncedAt ? { google_last_synced_at: google.lastSyncedAt } : {}),
+            connect_url: google.connectUrl,
+          } : {}),
         },
       };
     }

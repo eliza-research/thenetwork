@@ -67,6 +67,11 @@ export function AuthSignupView({
         <input type="hidden" name="consentVersion" value={consent.version} />
         <input type="hidden" name="domainsPresent" value="1" />
         {signupDraftNoteShown(prefilled, !!(error || birthdateError)) ? <p className="text-sm text-muted-foreground">Check the details from your agent, add your birthday and finish.</p> : null}
+        {props.app === "Ntwrk" && requiresInvitation ? (
+          <Field label="Invitation link" controlId="signup-invitation" description="Paste the private invitation here. Keep it out of your assistant chat.">
+            <Input name="invitation" type="text" autoComplete="off" spellCheck={false} required />
+          </Field>
+        ) : null}
         <Field label="First name" controlId="signup-first-name">
           <Input name="firstName" type="text" autoComplete="given-name" maxLength={50} required defaultValue={prefill?.firstName || undefined} />
         </Field>
@@ -78,7 +83,8 @@ export function AuthSignupView({
         >
           <Input name="birthdate" type="date" autoComplete="off" required />
         </Field>
-        <LanePicker app={props.app} availableLanes={availableLanes} selected={selectedLanes} minorOnly={minorOnly} liveAgeHint />
+        {props.app === "Ntwrk" ? <p className="text-sm text-muted-foreground">Choose what you want introductions for. Leave all unchecked to pause introductions and get solo plans. You can change this later.</p> : null}
+        <LanePicker app={props.app} availableLanes={availableLanes} selected={selectedLanes ?? (props.app === "Ntwrk" ? [] : undefined)} minorOnly={minorOnly} liveAgeHint />
         <Field label="Home city" controlId="signup-home-city">
           <select name="homeCity" defaultValue={prefill?.homeCity ?? ""} required className={`${focusRing} h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground`}>
             <option value="" disabled>Choose your city</option>
@@ -89,9 +95,11 @@ export function AuthSignupView({
             <option value="miami">Miami</option>
           </select>
         </Field>
-        <Field label={requiresInvitation ? "Invitation link" : "Invitation link (optional)"} controlId="signup-invitation">
-          <Input name="invitation" type="text" autoComplete="off" spellCheck={false} required={requiresInvitation} />
-        </Field>
+        {props.app !== "Ntwrk" || !requiresInvitation ? (
+          <Field label={requiresInvitation ? "Invitation link" : "Invitation link (optional)"} controlId="signup-invitation">
+            <Input name="invitation" type="text" autoComplete="off" spellCheck={false} required={requiresInvitation} />
+          </Field>
+        ) : null}
         <div className="flex items-start gap-3">
           <input
             id="signup-sms-consent"

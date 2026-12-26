@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { publicAppId, HOUR, SimClock } from "@thenetwork/core";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
-import { groupAgeAllowed } from "../../core/src/generated/friendIntroAge.ts";
+import { groupAgeAllowed, teenReady } from "../../core/src/generated/friendIntroAge.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { fetchWithHost } from "../../core/src/runtime/fetch.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -458,14 +458,21 @@ test.skipIf(!pgAvailable)("verified direct site signup keeps an exact 18-year-ol
     const teenPerson = (await w.service.accounts.personFor(teen))!;
     const runtime = w.service.runtimeFor("friendship")!;
     const now = w.clock.now();
-    const snapshot = await runtime.scoped(tx => loadSnapshot(tx, now, { app: "friendship" }));
     const side = async (personId: string) => {
+      const snapshot = await runtime.scoped(tx => loadSnapshot(tx, now, { app: "friendship" }));
       const member = await w.service.people.getMembership(personId, "friendship");
       const row = snapshot.members.find(m => m.id === member?.memberId);
       if (!row) throw new Error("Missing joined Friendship member in the runtime age snapshot");
-      return { adult: canBeMatched(row.age), ready: row.birthExact === true && !row.ageConflict && !row.teenBarred, birthKey: row.birthKey ?? 0 };
+      return { adult: canBeMatched(row.age), ready: teenReady(row.birthExact === true, !!row.ageConflict, false, false, false,
+        !!row.teenBarred || !!row.teenHeld, !!row.ageCheckFailed, !!row.ageCheckPassed), birthKey: row.birthKey ?? 0 };
     };
     const firstDay = earliestDayKeyOf(now), lastDay = latestDayKeyOf(now);
+    const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friendship" as const }], via: "sso" as const };
+    for (const person of [teenPerson, peerPerson!]) {
+      expect(groupAgeAllowed(true, true, firstDay, lastDay, [await side(teenPerson.id), await side(peerPerson!.id)])).toBe(false);
+      const member = await w.service.people.getMembership(person.id, "friendship");
+      expect(await w.service.verify(staff, runtime, member!.memberId, "age", "pass", "confirmed by safety")).toEqual({ ok: true });
+    }
     const teenSide = await side(teenPerson.id);
     expect(groupAgeAllowed(true, true, firstDay, lastDay, [teenSide, await side(peerPerson!.id)])).toBe(true);
     expect(groupAgeAllowed(true, true, firstDay, lastDay, [teenSide, await side(olderPerson!.id)])).toBe(false);

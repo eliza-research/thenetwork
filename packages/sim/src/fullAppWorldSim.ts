@@ -943,8 +943,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       let cloudAuthOk = false;
 
       if (app === "ntwrk") {
-        // ntwrk is invite-only by design (APPS.ntwrk.joinMode === "invite"): issue the real staff
-        // invite BEFORE OTP sign-in so the session binds to the invited person (Quint SD-054).
+        // Issue a staff invite before OTP sign-in for ntwrk when testing invited sessions (Quint SD-054).
         await staffCall("/apps/ntwrk/invite", { token: ADMIN_TOKEN, body: { phone: actor.phone } });
       }
 

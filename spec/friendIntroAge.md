@@ -39,44 +39,51 @@ pure def birthKeysWithinTwoYears(firstKey: int, secondKey: int): bool =
 
 ### Only a teen-ready person enters a teen introduction
 
-A person is teen ready when the record has an exact birth date, the age readings do not conflict, no minor signal is open, no report says that the person is a minor or older than stated, and the phone has no teen-pool bar. No staff step is necessary: a person with an exact birth date and no doubt is teen ready. A person with only a typed age, or an unknown age, is never teen ready. An 18-year-old partner needs the same. A conflict bars the phone from the teen pool when the youngest reading gives an age of 18 or less on the latest day. Changed (owner decision 2026-11-22, answers A2 to A5): the staff age confirmation is removed, because the owner chose "On at launch, no extra checks"; every doubt still makes the person unready.
+Every participant in an introduction with a minor needs a current confirmed age pass on that app. This includes the host, each alternate and an 18-year-old partner. Apply this rule on friends.help and in the ntwrk Friend lane, from retrieval to every contact, booking, reveal, relay and delayed delivery. A pending, missing, expired or failed result makes the person unready. A liveness result cannot replace an age pass. An unresolved age failure on a linked account still excludes the person. Leaving one app cannot clear a linked failure. A subsequent pass for that person on the failing app clears only that failure. Full account erasure removes the restriction as described in [account privacy](accountPrivacy.md). The owner required an affirmative pass on 11 December 2026 after the Friends replay on seed 5. This supersedes the prior exemption from age verification.
+
+The person also needs an exact birth date, consistent age readings, no open minor signal, no report of being a minor or older than stated, and no teen-pool hold or bar. A conflict bars the phone from the teen pool when the youngest reading gives an age of 18 or less on the latest day.
 
 ```quint
+pure def teenAgeCheckClear(ageFailed: bool, agePassed: bool): bool = agePassed and not(ageFailed)
+
 pure def teenReady(birthExact: bool, ageConflict: bool, minorSignalOpen: bool, minorReported: bool,
-    olderReported: bool, barred: bool): bool =
-  birthExact and not(ageConflict) and not(minorSignalOpen) and not(minorReported) and not(olderReported) and not(barred)
+    olderReported: bool, barred: bool, ageFailed: bool, agePassed: bool): bool =
+  birthExact and not(ageConflict) and not(minorSignalOpen) and not(minorReported) and not(olderReported) and not(barred) and teenAgeCheckClear(ageFailed, agePassed)
 
 pure def teenBarOnConflict(conflict: bool, youngestMaxAge: int): bool = conflict and youngestMaxAge <= teenFriendMaxAge
 
-pure def lawTeenReadyNeedsExactBirthDate(ageConflict: bool, minorSignalOpen: bool, minorReported: bool, olderReported: bool, barred: bool): bool =
-  not(teenReady(false, ageConflict, minorSignalOpen, minorReported, olderReported, barred))
+pure def lawTeenReadyNeedsExactBirthDate(ageConflict: bool, minorSignalOpen: bool, minorReported: bool, olderReported: bool, barred: bool, ageFailed: bool, agePassed: bool): bool =
+  not(teenReady(false, ageConflict, minorSignalOpen, minorReported, olderReported, barred, ageFailed, agePassed))
 
-pure def lawTeenReadyWithoutStaffStep(birthExact: bool): bool =
-  birthExact implies teenReady(birthExact, false, false, false, false, false)
+pure def lawCleanRecordNeedsAgePass(agePassed: bool): bool =
+  teenReady(true, false, false, false, false, false, false, agePassed) == agePassed
 
-pure def lawAnyDoubtMakesUnready(birthExact: bool, ageConflict: bool, minorSignalOpen: bool, minorReported: bool, olderReported: bool, barred: bool): bool =
-  teenReady(birthExact, ageConflict, minorSignalOpen, minorReported, olderReported, barred)
-    implies not(ageConflict or minorSignalOpen or minorReported or olderReported or barred)
+pure def lawAnyDoubtMakesUnready(birthExact: bool, ageConflict: bool, minorSignalOpen: bool, minorReported: bool, olderReported: bool, barred: bool, ageFailed: bool, agePassed: bool): bool =
+  teenReady(birthExact, ageConflict, minorSignalOpen, minorReported, olderReported, barred, ageFailed, agePassed)
+    implies (agePassed and not(ageConflict or minorSignalOpen or minorReported or olderReported or barred or ageFailed))
 ```
 
-### A teen-ready person in a roster with a minor needs no staff verification on friends.help
+### Each member of a Friends roster with a minor needs a confirmed age pass
 
-On friends.help a roster without a minor requires current staff liveness and age passes for each member. In a roster with a minor that passes the teen rule, a teen-ready member does not need these staff checks. This includes an eligible 18-year-old partner. The whole-roster age rule still requires every member of a teen introduction to be teen ready. Discovered by simulation. The member-level check let an 18-year-old use teen readiness for an adult-only table after a staff check failed.
+On friends.help a roster without a minor requires current staff liveness and age passes for each member. A roster with a minor requires teen readiness and a current age pass for everyone. A missing liveness result alone does not prevent a teen introduction. No cached readiness or staff approval overrides the current age gate.
 
 ```quint
-pure def friendshipVerifyPasses(withMinor: bool, teenReady: bool, staffVerified: bool): bool =
-  staffVerified or (withMinor and teenReady)
+pure def friendshipVerifyPasses(withMinor: bool, teenReady: bool, staffVerified: bool, ageFailed: bool, agePassed: bool): bool =
+  if (withMinor) teenReady and teenAgeCheckClear(ageFailed, agePassed) else staffVerified and not(ageFailed)
 
-pure def lawTeenReadyNeedsNoStaffVerify(staffVerified: bool): bool = friendshipVerifyPasses(true, true, staffVerified)
+pure def lawTeenRosterChecksReadiness(ready: bool, staffVerified: bool, agePassed: bool): bool =
+  friendshipVerifyPasses(true, ready, staffVerified, false, agePassed) == (ready and agePassed)
 
-pure def lawUnreadyNeedsStaffVerify(withMinor: bool, staffVerified: bool): bool = friendshipVerifyPasses(withMinor, false, staffVerified) == staffVerified
+pure def lawAdultRosterNeedsStaffVerify(teenReady: bool, staffVerified: bool, agePassed: bool): bool =
+  friendshipVerifyPasses(false, teenReady, staffVerified, false, agePassed) == staffVerified
 
-pure def lawAdultRosterNeedsStaffVerify(teenReady: bool, staffVerified: bool): bool = friendshipVerifyPasses(false, teenReady, staffVerified) == staffVerified
+pure def lawFailedAgeCheckBlocksEvenStaleReadiness(ready: bool, staffVerified: bool, agePassed: bool): bool =
+  not(friendshipVerifyPasses(true, ready, staffVerified, true, agePassed))
 ```
 
 ### A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule
 
-Two adults pair as before. A pair in which one person is not an adult is allowed only when staff have not stopped teen introductions (`teenIntros`), the item is in a friendship lane, both people are teen ready, both are 13 to 18 on every day of the introduction, at least one of them is under 18 on the earliest day, and their birth dates are at most 2 years apart. So a 15-year-old can meet a 17-year-old and a 16-year-old can meet an 18-year-old, but nobody aged 19 or more meets a minor. While teen introductions are stopped, the rule is the adult rule. Changed (owner decision D1 of 2026-11-22, "On at launch, no extra checks"): `teenIntros` is now true unless one staff member stopped teen introductions; before, it was true only after two admins turned it on.
+Two adults pair as before. A pair in which one person is not an adult is allowed only when staff have not stopped teen introductions (`teenIntros`), the item is in a friendship lane, both people are teen ready, both are 13 to 18 on every day of the introduction, at least one of them is under 18 on the earliest day, and their birth dates are at most 2 years apart. So a 15-year-old can meet a 17-year-old and a 16-year-old can meet an 18-year-old, but nobody aged 19 or more meets a minor. While teen introductions are stopped, the rule is the adult rule. Changed (owner decision D1 of 2026-11-22 on the staff stop): `teenIntros` is now true unless one staff member stopped teen introductions; before, it was true only after two admins turned it on.
 
 ```quint
 type AgeSide = { adult: bool, ready: bool, birthKey: int }

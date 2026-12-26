@@ -1,3 +1,18 @@
+/**
+ * Wire contract between the Eliza side (gateway + shared agent + plugin-network) and the Network
+ * service (docs/design/eliza-conversation-layer.md). Dependency-free so the Cloud copy of this
+ * package and the service read the same file. Every request is signed with svc-auth.ts.
+ *
+ *   POST /internal/turn     Eliza → service   one inbound message on the shared line
+ *   POST /api/internal/network/deliver  service → Eliza Cloud  a message the service wants sent
+ *        (proactive, relay): delivered through the gateway and appended to the member's agent history
+ *   POST /internal/relay    Eliza → service   RELAY action: the member asks to pass something to a match
+ *
+ * eliza-research/thenetwork keeps a byte-for-byte copy of this file and svc-auth.ts in
+ * packages/core/src/svc/. contract-mirror.test.ts pins both files' hashes; see it before changing either.
+ */
+
+/** Standalone wire app IDs; mirrors the platform app owner without importing the host. */
 export const NETWORK_APP_IDS = ["ntwrk", "slop", "peon", "friends"] as const;
 export type NetworkAppId = (typeof NETWORK_APP_IDS)[number];
 export type NetworkTransport = "imessage" | "sms" | "rcs" | "unknown";
@@ -61,6 +76,8 @@ export interface TurnRequest {
   networkAuthority?: NetworkRouteAuthorityV1;
   /** The provider message id (Blooio msg_… / Twilio SM…). Idempotency key: a replay returns the stored result and runs nothing. */
   messageId: string;
+  /** Blooio ID of the message the sender answered. Used only to scope an inbound reply. */
+  replyToMessageId?: string;
   channel: "blooio" | "twilio";
   /** Sender, E.164. */
   from: string;

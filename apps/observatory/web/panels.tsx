@@ -330,12 +330,49 @@ function NeighborhoodPanel({ area }: { area: string }) {
   );
 }
 
+function MemberAgeCheck({ member, check, refresh }: {
+  member: ObsMember; check: NonNullable<MemberDetail["ageCheck"]>; refresh: (message: string) => void;
+}) {
+  const s = useStore();
+  const [choice, setChoice] = useState<"pass" | "fail">();
+  const [busy, setBusy] = useState(false);
+  const app = member.sourceApp ?? s.app;
+  const scope = detailScope(member.id, app);
+  const confirm = async () => {
+    if (!choice || busy || !s.canCheckAge(member) || scope !== detailScope(member.id, app)) return;
+    setBusy(true);
+    const answer = await s.recordAgeCheck(member, choice, check.version);
+    if (scope !== detailScope(member.id, app)) return;
+    setBusy(false);
+    setChoice(undefined);
+    refresh(answer.data?.ok === true ? "Age check recorded." : answer.status === 409
+      ? "This record changed. Check the latest result before trying again."
+      : "Could not confirm the update. Check the current result before trying again.");
+  };
+  return <InspectorSection title={`Staff age check · ${app}`}>
+    <StatusMark tone={check.result === "pass" ? "ok" : "warn"}
+      label={check.result === "pass" ? "Passed" : check.result === "fail" ? "Failed" : "No current pass"} showLabel />
+    <p className={quiet}>Everyone in a teen introduction needs a current pass on this app. Other safety checks still apply.</p>
+    {choice ? <>
+      <p>Record a {choice === "pass" ? "pass" : "failure"} for <strong>{member.name}</strong> on {app}?</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={confirm}>{busy ? "Saving…" : "Confirm result"}</Button>
+        <Button size="sm" disabled={busy} variant="outline" onClick={() => setChoice(undefined)}>Cancel</Button>
+      </div>
+    </> : <div className="flex flex-wrap gap-2">
+      {check.result !== "pass" && <Button size="sm" variant="outline" onClick={() => setChoice("pass")}>Record pass</Button>}
+      {check.result !== "fail" && <Button size="sm" variant="outline" onClick={() => setChoice("fail")}>Record failure</Button>}
+    </div>}
+  </InspectorSection>;
+}
+
 /** One member: the facts, the controls, what they want, open items, the timeline and the detail behind disclosures. */
 function MemberPanel({ id }: { id: string }) {
   const s = useStore();
   const m = s.members.get(id);
   const key = memberKey(id);
-  const res = useLive<MemberDetail>(() => store.member(id), key, () => detailScope(id, !!store.truth, store.revealFor(id)?.until));
+  const [checkReply, setCheckReply] = useState({ revision: 0, message: "" });
+  const res = useLive<MemberDetail>(() => store.member(id), key, () => detailScope(id, !!store.truth, store.revealFor(id)?.until, checkReply.revision));
   const tl = useLive<MemberTimeline>(() => store.timeline(id), key, () => detailScope(id, store.revealFor(id)?.until));
   const d = res?.data;
   if (!m) return <p className={quiet}>Member not found.</p>;
@@ -382,6 +419,10 @@ function MemberPanel({ id }: { id: string }) {
           meanEnj !== undefined && `${pct(meanEnj)} enjoyed`,
         ]} />
       </div>
+      {s.canCheckAge(m) && checkReply.message && <p role="status">{checkReply.message}</p>}
+      {d?.ageCheck && d.member.id === id && d.member.sourceApp === m.sourceApp && s.canCheckAge(m) &&
+        <MemberAgeCheck key={detailScope(id, m.sourceApp, d.ageCheck.version)} member={m} check={d.ageCheck}
+          refresh={message => setCheckReply(prev => ({ revision: prev.revision + 1, message }))} />}
       {game && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">

@@ -249,7 +249,7 @@ describe("Friendship generator roster and meeting availability", () => {
     const failedAdultCheck: EngineInput = {
       ...withFallback, now: verificationTime, teenIntros: true,
       members: withFallback.members.map(m => m.id === away
-        ? { ...m, age: 18, birthKey: 20080701, birthExact: true, teenReady: true }
+        ? { ...m, age: 18, birthKey: 20080701, birthExact: true, ageCheckPassed: true, teenReady: true }
         : m),
       facets: withFallback.facets.map(f => f.memberId === away
         ? { ...f, tags: f.tags.map(tag => tag === "verify:age:pass" ? "verify:age:fail" : tag) }
@@ -260,10 +260,12 @@ describe("Friendship generator roster and meeting availability", () => {
     const teenPair: EngineInput = {
       ...failedAdultCheck,
       members: failedAdultCheck.members.map(m => m.id === "p1"
-        ? { ...m, age: 17, birthKey: 20090501, birthExact: true, teenReady: true }
+        ? { ...m, age: 17, birthKey: 20090501, birthExact: true, ageCheckPassed: true, teenReady: true }
         : m),
     };
-    expect((await run(teenPair)).proposals).toContainEqual(expect.objectContaining({
+    expect((await run(teenPair)).proposals.some(p => p.participants.includes("p1") && p.participants.includes(away))).toBe(false);
+    const cleared = { ...teenPair, facets: withFallback.facets };
+    expect((await run(cleared)).proposals).toContainEqual(expect.objectContaining({
       generator: "activity_partner", participants: [away, "p1"],
     }));
     expect((await run(failedAdultCheck)).proposals).toEqual([

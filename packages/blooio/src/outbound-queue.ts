@@ -42,7 +42,7 @@ import { controlQuietHoursValid } from "../../core/src/generated/participationCo
 import {
   acceptanceEndsRow, acceptanceRecordsSend, gatewayReceiptApplies, gatewayReplyPhase, gatewayReplySendTime, keepAcceptedRecipientCount, returnsPersonSlot, step as stepReceipt, type FailureKind, type ReceiptPhase,
 } from "../../core/src/generated/outboundReceipt.ts";
-import { receiptAccepted, receiptFinal, receiptMessageStatus } from "../../core/src/generated/turnReceipt.ts";
+import { bindReplyParents, receiptAccepted, receiptFinal, receiptMessageStatus } from "../../core/src/generated/turnReceipt.ts";
 import { settleClaimedSend, type SendDisposition } from "../../core/src/vibe/outboundReceiptShell.js";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
@@ -151,6 +151,11 @@ export interface AppChecks {
   recipient?(row: QueueRow, agentInitiated: boolean): RecipientCheck | Promise<RecipientCheck>;
   /** The leak lists for this recipient (never their own facts). */
   leaks?(row: QueueRow): LeakSources | Promise<LeakSources>;
+  /**
+   * True ONLY when a compliance row's exact text matches a trusted, zero-member-data static template.
+   * Non-exact or modified compliance rows must return false so single-message AND thread leak checks apply.
+   */
+  trustedStaticCompliance?(row: Pick<QueueRow, "app" | "kind" | "text">): boolean;
   /** Close a blocked private payload without retaining its content for staff review. */
   privatePayload?(row: QueueRow): boolean;
   /** Take a slot of the person's daily cap of proactive messages. False: the cap refuses it. */
@@ -668,7 +673,13 @@ export class OutboundQueue {
     return guard;
   }
 
+  private isTrustedStaticCompliance(row: Pick<QueueRow, "app" | "kind" | "text">): boolean {
+    return row.kind === "compliance" && (this.o.checks.trustedStaticCompliance?.(row) ?? false);
+  }
+
   private async leakReasons(row: QueueRow, db: SQL = this.sql, contactAllow?: readonly string[]): Promise<string[]> {
+    const trustedStatic = this.isTrustedStaticCompliance(row);
+    if (trustedStatic) return [];
     let src: LeakSources = {};
     if (this.o.checks.leaks) {
       try { src = await this.o.checks.leaks(row); } catch { return ["leak_check_error"]; }
@@ -677,14 +688,14 @@ export class OutboundQueue {
     const guard = this.cachedLeakGuard(src);
     const reasons = guard.check(row.text, {
       exceptOwner: own,
-      contacts: row.kind !== "compliance",
+      contacts: !trustedStatic,
       contactAllow: [...(src.contactAllow ?? []), ...(contactAllow ?? [])],
     });
     // core-14: the new text together with the recent thread to this address (any app on the line), so a
     // value split across messages ("212 555" then "0102") is caught. The generic contact patterns run on
     // the new text alone (two ordinary messages joined can look like a number); another member's own
-    // values, facts and canaries run on the thread. A fixed compliance text is never held for its thread.
-    if (row.kind === "compliance") return reasons;
+    // values, facts and canaries run on the thread. Only exact trusted static compliance templates skip
+    // thread checks; non-exact compliance rows always run full thread checks.
     const recent = await this.threadOf(row, db);
     if (!recent.length) return reasons;
     const thread = guard.checkThread([...recent, row.text], { exceptOwner: own, contacts: false });
@@ -693,18 +704,30 @@ export class OutboundQueue {
 
   /** The texts that went to this address on this line in the last `threadWindowMs`, oldest first (at most `threadSize`). */
   private async threadOf(row: QueueRow, db: SQL = this.sql): Promise<string[]> {
-    const rows = await db`select body from platform.outbound where line = ${this.line} and to_address = ${row.to} and id <> ${row.id}
-      and body is not null and sent_at is not null and sent_at > ${new Date(this.now - this.opt("threadWindowMs", DAY))}
-      order by sent_at desc, id desc limit ${this.opt("threadSize", 4)}`;
-    return (rows as any[]).map(r => String(r.body)).reverse();
+    const size = this.opt("threadSize", 4);
+    const rows = await db<{ app_id: string; kind: MessageKind; body: string }[]>`
+      select app_id, kind, body from platform.outbound
+      where line = ${this.line} and to_address = ${row.to} and id <> ${row.id}
+        and body is not null and sent_at is not null
+        and sent_at > ${new Date(this.now - this.opt("threadWindowMs", DAY))}
+      order by sent_at desc, id desc limit ${Math.max(size * 3, size + 8)}`;
+    const kept: string[] = [];
+    for (const r of rows) {
+      const text = String(r.body);
+      if (r.kind === "compliance" && this.isTrustedStaticCompliance({ app: r.app_id, kind: r.kind, text })) {
+        continue;
+      }
+      kept.push(text);
+      if (kept.length >= size) break;
+    }
+    return kept.reverse();
   }
 
   private async send(row: QueueRow, isNew: boolean, reengagement: boolean, seenInbound: unknown): Promise<StatusChange | undefined> {
     // Admit only the current canonical member and immutable payload, after the async gates.
     // Erasure and admission share the person/member row fences. No remote I/O holds these locks.
     const admission = await this.sql.begin(async tx => {
-      await tx`select set_config('app.app_id',${this.app},true),
-        set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
+      await tx`select set_config('app.app_id',${this.app},true)`;
       if (await this.o.checks.lockAdmission?.(row, tx) === false) return "stale_view";
       let member: MemberDeliverySettings | undefined;
       if (row.memberId) {
@@ -728,6 +751,7 @@ export class OutboundQueue {
       // The consent ledger again, for every row (a direct text to a non-member too): a STOP that came during the gates wins.
       if (consentPolicy(row.kind==="compliance", await this.guarded(()=>this.o.checks.optedOut?.(row)??false,true))==="OptedOut") return "refused_opted_out";
       // Recheck eligibility after person/member fences; app state fences were acquired first, as in canonical erasure.
+      if (this.o.checks.admit) await tx`select set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null
@@ -1074,8 +1098,10 @@ export class OutboundQueue {
    * conversation's streak, as a send this queue made; the others end. A receipt after the collected deadline
    * finds the row failed_unknown (reconcileUnknown); a late final receipt still records or ends it.
    */
-  async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number): Promise<void> {
+  async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number, providerIds?: readonly string[]): Promise<void> {
     if (!ids.length) return;
+    // spec/turnReceipt.md, "Update the turn and the reply history together"
+    const parents = providerIds && bindReplyParents(outcome, ids.length, providerIds.length) ? [...providerIds] : null;
     const status = receiptMessageStatus(outcome);
     const rows = await tx<{ id: string; status: string; line: string; to_address: string; kind: MessageKind; created_at: Date; sent_at: Date | null }[]>`select
       id, status, line, to_address, kind, created_at, sent_at from platform.outbound
@@ -1084,6 +1110,7 @@ export class OutboundQueue {
       if (!gatewayReceiptApplies(r.status, outcome)) continue;
       const sentAt = receiptAccepted(outcome) ? r.sent_at ?? new Date(gatewayReplySendTime(r.status, r.created_at.getTime(), at)) : r.sent_at;
       const moved = await tx`update platform.outbound set status = ${status}, updated_at = ${new Date(this.now)}, sent_at = ${sentAt},
+        provider_message_ids = coalesce(${parents ? {ids: parents} : null}::jsonb->'ids', provider_message_ids),
         ended_at = case when ${receiptFinal(outcome)} then coalesce(ended_at, ${new Date(this.now)}) else null end
         where app_id = ${this.app} and id = ${r.id} and status = ${r.status} returning id`;
       if (moved.length && sentAt && r.to_address && receiptAccepted(outcome)) await this.countSend(tx, r.line, r.to_address, r.kind, false, sentAt);

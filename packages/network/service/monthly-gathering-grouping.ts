@@ -1,4 +1,4 @@
-import { publicAppId } from "../../core/src/types.ts";
+import { isAppId, isCity, publicAppId } from "../../core/src/types.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
 import { gatheringGroupingApprovalCurrent, gatheringGroupingCanSeat, gatheringGroupingReviewAllowed, gatheringGroupingSizeAllowed } from "@thenetwork/core/rules/monthlyGatheringGrouping";
@@ -166,7 +166,8 @@ async function reviewGrouping(tx: SQL, ctx: GroupingContext, key: GatheringRsvpK
 export async function handleMonthlyGatheringGrouping(req: Request, path: string, ctx: GroupingContext): Promise<Response | undefined> {
   const match = PATH.exec(path);
   if (!match) return;
-  if (!monthlyGatheringStaffAllowed(ctx.app.id === "ntwrk", ctx.city === "nyc", allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
+  const city = ctx.city || "nyc";
+  if (!monthlyGatheringStaffAllowed(isAppId(ctx.app.id), isCity(city), allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
   const id = match[1]!;
   if (!match[2]) {
     if (req.method !== "GET") return failure("method_not_allowed", 405);
