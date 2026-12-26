@@ -612,7 +612,12 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
       await h.service.vouching.grantSeedVoucher({
         personId: bob.person.id, allowance: 3, reason: "granted after call with Sam Example",
       });
-      await h.service.vouching.grantSeedVoucher({ personId: frank.person.id, allowance: 3 });
+      // A single-word caller reason is not a code (it can be a bare name), even
+      // though migration 0145 preserves internal single-word codes like `issued`;
+      // it collapses to the fallback, asserted in the seed_grant check below.
+      await h.service.vouching.grantSeedVoucher({
+        personId: frank.person.id, allowance: 3, reason: "approved",
+      });
       expect((await h.service.vouching.issueVouch({
         voucherPersonId: alice.person.id, target: { kind: "person", personId: bob.person.id },
       })).ok).toBe(true);
