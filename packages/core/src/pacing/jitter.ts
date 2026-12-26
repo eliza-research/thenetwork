@@ -12,7 +12,7 @@ export function fullJitterDelayMs(
   maxMs: number,
 ): number {
   const safeBase = Math.max(1, Math.floor(finiteOr(baseMs, 1)));
-  const safeMax = Math.max(safeBase, Math.floor(finiteOr(maxMs, safeBase)));
+  const safeMax = Math.max(1, Math.floor(finiteOr(maxMs, safeBase)));
   const safeAttempt = Math.max(1, Math.floor(finiteOr(attempt, 1)));
   const ceiling = Math.min(safeMax, safeBase * 2 ** Math.min(safeAttempt - 1, 20));
   const rng = new Rng(hash32("full-jitter", seed, safeAttempt));
@@ -26,8 +26,9 @@ export function decorrelatedJitterDelayMs(
   maxMs: number,
   step = 1,
 ): number {
-  const safeBase = Math.max(1, Math.floor(finiteOr(baseMs, 1)));
-  const safeMax = Math.max(safeBase, Math.floor(finiteOr(maxMs, safeBase)));
+  const requestedBase = Math.max(1, Math.floor(finiteOr(baseMs, 1)));
+  const safeMax = Math.max(1, Math.floor(finiteOr(maxMs, requestedBase)));
+  const safeBase = Math.min(requestedBase, safeMax);
   const safePrev = Math.max(safeBase, Math.floor(finiteOr(prevDelayMs, safeBase)));
   const high = Math.min(safeMax, safePrev * 3);
   const rng = new Rng(hash32("decorrelated-jitter", seed, safePrev, step));
