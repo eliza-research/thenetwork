@@ -4,7 +4,10 @@
 -- and member_vouch_ledger.reason. Scrub any stored non-code value to the fallback code for
 -- its row, then enforce the code shape with CHECK constraints so no writer can reintroduce
 -- free text. Code-shaped values (confirmed_harassment, voucher_abuse:confirmed_abuse,
--- clean_attendance:friendship, issued) are preserved unchanged.
+-- clean_attendance:friendship, issued) are preserved unchanged. This shape is
+-- deliberately broader than VouchingStore.reasonCode(): internal writers store
+-- fixed single-word codes (issued, expired), while caller-supplied reasons must
+-- contain an underscore in the first segment so a bare name cannot pass.
 -- Run as the schema owner with BYPASSRLS, like 0134: the tables use FORCE ROW LEVEL SECURITY.
 set local row_security = off;
 
