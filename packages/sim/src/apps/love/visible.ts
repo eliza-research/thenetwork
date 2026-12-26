@@ -35,6 +35,11 @@ export function probeFacts(first: ProbeProfile, partner: ProbeProfile) {
 }
 
 const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
+const ageRangeOf = (age: string | undefined): [number, number] | undefined => {
+  if (!age) return undefined;
+  const r = age.split("-").map(Number);
+  return r.length === 2 && r.every(Number.isFinite) ? (r as [number, number]) : undefined;
+};
 
 export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> {
   const byMember = new Map<MemberId, Facet[]>();
@@ -61,7 +66,7 @@ export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> 
       homeZip: zip, homeCity: (zipInfo.get(zip)?.city ?? m.homeCity) as LoveCity,
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       love: loveStatementOf(loveFactsOf(tags.map(x => x.t))),
-      ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
+      ageRange: ageRangeOf(age),
       scope, maxMiles: has("love:max_miles:")[0] ? Number(has("love:max_miles:")[0]) : undefined,
       goal: has("love:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("love:dealbreaker:") as Dealbreaker[],
