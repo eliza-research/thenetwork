@@ -54,11 +54,14 @@ export const LOVE_DEFAULT_OPTIONS: LovePackOptions = {
 };
 
 export function loveOptions(over: DeepPartial<LovePackOptions> = {}): LovePackOptions {
-  const merge = (b: any, o: any): any => {
+  const merge = (b: any, o: any, path = ""): any => {
     if (o === undefined) return b;
     if (Array.isArray(b) || typeof b !== "object" || b === null) return o;
     const out: any = { ...b };
-    for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
+    for (const k of Object.keys(o)) {
+      if (!Object.hasOwn(b, k)) throw new Error(`unknown love option: ${path}${k}`);
+      out[k] = merge(b[k], o[k], `${path}${k}.`);
+    }
     return out;
   };
   return merge(LOVE_DEFAULT_OPTIONS, over);
