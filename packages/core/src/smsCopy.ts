@@ -125,9 +125,12 @@ export function formatTopOneVenueSuggestion(
   if (opts.exhausted) {
     return "Looks like my picks aren't hitting the mark. Want to name a public spot you like nearby, or try again next week?";
   }
-  const v = cleanPhrase(venue);
+  const v = cleanPhrase(venue) || "a public spot";
   const a = cleanPhrase(area);
   const w = cleanPhrase(when);
+  const inArea = a ? ` in ${a}` : "";
+  const atWhen = w ? ` ${w}` : "";
+  const forWhen = w ? ` for ${w}` : "";
   const partner = opts.partner ? cleanPhrase(opts.partner) || undefined : undefined;
   const whyText = opts.why ? cleanPhrase(opts.why) : "";
   const why = whyText ? ` (${whyText})` : "";
@@ -138,20 +141,20 @@ export function formatTopOneVenueSuggestion(
   let text: string;
   if (pivot <= 0) {
     if (partner && (mode === undefined || mode === "love" || mode === "professional")) {
-      text = `You're both in: meet ${partner} ${w} at ${v} in ${a}${why}. Works for you, or want to swap the spot or vibe?`;
+      text = `You're both in: meet ${partner}${atWhen} at ${v}${inArea}${why}. Works for you, or want to swap the spot or vibe?`;
     } else if (mode === "group") {
-      text = `I picked ${v} in ${a} for ${w}${why}. Works for you, or want to swap the spot?`;
+      text = `I picked ${v}${inArea}${forWhen}${why}. Works for you, or want to swap the spot?`;
     } else if (mode === "professional") {
-      text = `Quiet spot for ${w}: ${v} in ${a}${why}. Works for you, or want to swap the spot?`;
+      text = `Quiet spot${forWhen}: ${v}${inArea}${why}. Works for you, or want to swap the spot?`;
     } else {
-      text = `Top pick for ${w}: ${v} in ${a}${why}. Works for you, or want to swap the spot?`;
+      text = `Top pick${forWhen}: ${v}${inArea}${why}. Works for you, or want to swap the spot?`;
     }
   } else if (pivot >= maxPivots - 1) {
-    text = `Got it. How about ${v} in ${a} for ${w}${why}, or want to name a public spot you prefer?`;
+    text = `Got it. How about ${v}${inArea}${forWhen}${why}, or want to name a public spot you prefer?`;
   } else {
-    text = `Fair call. How about ${v} in ${a} for ${w}${why} instead?`;
+    text = `Fair call. How about ${v}${inArea}${forWhen}${why} instead?`;
   }
-  return clampSms(text, `How about ${v} in ${a} for ${w}?`);
+  return clampSms(text, `How about ${v}${inArea}${forWhen}?`);
 }
 
 export function formatCrowdExpectation(
