@@ -66,6 +66,14 @@ decide() {
       last=""; continue
     fi
     last=""
+    # Wrangler (yargs) reads a short-option group as separate booleans: -yr is -y -r
+    # (--remote), which the exact-flag match below would miss. A group starting with
+    # -c/-e takes the rest as that flag's value instead, so -cr/-er stay local.
+    case "$a" in
+      -c*|-e*) ;;
+      -[a-z]*r[a-z]*=false) remote=0; continue ;;
+      -[a-z]*r[a-z]*) remote=1; continue ;;
+    esac
     local flag=""
     case "$a" in -*) flag="$(printf '%s' "${a%%=*}" | tr -d '_-' | tr '[:upper:]' '[:lower:]')" ;; esac
     case "$flag" in

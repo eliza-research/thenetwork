@@ -76,6 +76,14 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       expect(invoke(choice, ["dev", "--tunnel", "--no-tunnel"]).exitCode).toBe(0);
       expect(invoke(choice, ["dev", "--tunnel=false"]).exitCode).toBe(0);
       expect(invoke(choice, ["dev", "--tunnel", "false"]).exitCode).toBe(0);
+      // A short-option group is separate booleans to wrangler: -yr is -y plus -r
+      // (--remote), so it must not pass as a local dev server.
+      expect(invoke(choice, ["dev", "-yr"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "-ry"]).exitCode).toBe(3);
+      expect(invoke(choice, ["pages", "dev", "-yr"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "-yr"]).stdout.toString()).toBe("");
+      // -e takes the rest of its group as the env value: -er is env "r", still local.
+      expect(invoke(choice, ["dev", "-er"]).exitCode).toBe(0);
       expect(invoke(choice, ["--help", "deploy"]).exitCode).toBe(0);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
