@@ -129,8 +129,14 @@ export class MemoryHotCache implements HotCache {
     let delivered = 0;
     for (const sub of [...listeners]) {
       if (!listeners.has(sub)) continue;
-      sub.handler(message);
-      delivered += 1;
+      // One throwing subscriber must not starve the rest or break the publisher:
+      // pub/sub delivery is isolated per subscription, as unsubscribe already is.
+      try {
+        sub.handler(message);
+        delivered += 1;
+      } catch {
+        continue;
+      }
     }
     return delivered;
   }
