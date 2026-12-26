@@ -51,7 +51,7 @@ Imported from `quint/cloud_auth.qnt` at `30d950e`. See [model index](README.md) 
 //    endPreviousSession, recordPhoneSeen, findPersonId, createSession) can let a ban commit between the
 //    ban check and sessions.create; auth_edge owns that race (W3-128).
 //  - The OTP login is one action here: only its interplay with the per-app mode is in this model.
-//  - Two apps (slop, ntwrk), two phones (X, Y), two humans (alice, bob).
+//  - Two apps (love, ntwrk), two phones (X, Y), two humans (alice, bob).
 //  - A Cloud session never rotates: its expiry is at most the proof expiry (sessionDeadline with the
 //    identity expiry), and SessionService.authenticate rotates only after 24 h. The staging-local
 //    callback (parseCloudIdentity in api.ts) and the production parser (parseNetworkDelegation) both call
@@ -106,7 +106,7 @@ module cloud_auth {
   pure val SESSION_ROTATE = DAY
   pure val NONE = -1
 
-  pure val APPS = Set("slop", "ntwrk")
+  pure val APPS = Set("love", "ntwrk")
   pure val PHONES = Set("X", "Y")
   pure val HUMANS = Set("alice", "bob")
   pure val PROOF_KINDS = Set("staging-login", "production-delegation", "grant", "owner", "source", "withdrawal", "disconnect")
@@ -193,7 +193,7 @@ module cloud_auth {
 
   pure def cfgNamed(n: str): Cfg =
     if (n == "production") { name: n, prod: true, cloudApps: APPS }
-    else if (n == "staging-local") { name: n, prod: false, cloudApps: Set("slop") }
+    else if (n == "staging-local") { name: n, prod: false, cloudApps: Set("love") }
     else { name: "off", prod: false, cloudApps: Set() }
 
   pure def lookup(m: int -> int, k: int, d: int): int = if (m.keys().contains(k)) m.get(k) else d
@@ -653,10 +653,10 @@ module cloud_auth {
 
   // ------------------------------------------------------------------ run tests (concrete traces)
 
-  // Production: alice signs in with Cloud on slop; the next request asks Cloud (no cache) and is accepted.
+  // Production: alice signs in with Cloud on love; the next request asks Cloud (no cache) and is accepted.
   run cloudLoginTest =
     initWith("production")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(reqBegin(1, "auth"))
       .expect(flight.reqs.keys() == Set(1) and ghost.cacheAccepts == 0)
       .then(cloudAnswer(1, true))
@@ -666,7 +666,7 @@ module cloud_auth {
   // An unavailable validation ends the current cache round. A later round can refresh normally.
   run stagingCacheRoundOrderingTest =
     initWith("staging-local")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(tick(61))
       .then(reqBegin(1, "auth"))
       .then(cloudAnswer(1, true))
@@ -685,7 +685,7 @@ module cloud_auth {
   // Production has no such window: the same trace accepts nothing from the cache (api.ts).
   run w3_671ProductionTest =
     initWith("production")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(reqBegin(1, "auth"))
       .then(cloudAnswer(1, true))
       .then(cloudRevoke(1))
@@ -700,7 +700,7 @@ module cloud_auth {
   // to 60 s (by design); after the TTL the next request asks Cloud and the denial revokes the row.
   run w3_373CacheTtlTest =
     initWith("staging-local")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(cloudRevoke(1))
       .then(reqBegin(1, "auth"))
       .expect(ghost.cacheAccepts == 1 and ghost.revokedCacheAccept and safety)
@@ -710,13 +710,13 @@ module cloud_auth {
       .then(reqEnd(1))
       .expect(sess.rows.get(1).revoked and not(cache.keys().contains(1)) and safety)
 
-  // W3-125: staging-local makes only slop Cloud. ntwrk keeps OTP; slop refuses OTP; a restart into the
+  // W3-125: staging-local makes only love Cloud. ntwrk keeps OTP; love refuses OTP; a restart into the
   // production mode refuses the ntwrk OTP session (no identity cookie) and revokes it.
   run w3_125PerAppModeTest =
     initWith("staging-local")
       .then(otpLogin("alice", "X", "ntwrk"))
       .expect(sess.rows.keys() == Set(1))
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(reqBegin(1, "auth"))
       .expect(ghost.freshAccepts == 1 and safety)
       .then(restart("production"))
@@ -729,7 +729,7 @@ module cloud_auth {
   // W3-125: the guards. OTP verify answers 409 on a Cloud app, the Cloud callback 404 on an OTP app.
   run w3_125GuardsTest =
     initWith("staging-local")
-      .then(otpLogin("alice", "X", "slop"))
+      .then(otpLogin("alice", "X", "love"))
       .fail()
 
   run w3_125CloudGuardTest =
@@ -742,7 +742,7 @@ module cloud_auth {
   run w3_127AssumptionTest =
     initWith("production")
       .then(recycle("Y", "alice"))
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .fail()
 
   // W3-127 without the assumption (the model error, now an explicit assumption): Cloud keeps bob's
@@ -752,7 +752,7 @@ module cloud_auth {
     initWith("production")
       .then(recycleStale("Y", "alice"))
       .then(textJoin("Y"))
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .expect(ghost.staleLogin and ghost.foreignAct and not(cloudActsForHolder))
 
   // W3-126 (counterexample, neither assumption): bob gets a Cloud grant on Y while Y has no person
@@ -761,7 +761,7 @@ module cloud_auth {
   // alice's person. `cloudActsForHolder` fails: the invariant is not vacuous.
   run w3_126NullGrantTest =
     initWith("production")
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .then(reqBegin(1, "grant"))
       .then(cloudAnswer(1, true))
       .then(reqEnd(1))
@@ -777,7 +777,7 @@ module cloud_auth {
   // the grant is not valid.
   run w3_126AssumptionTest =
     initWith("production")
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .then(reqBegin(1, "grant"))
       .then(cloudAnswer(1, true))
       .then(reqEnd(1))
@@ -792,7 +792,7 @@ module cloud_auth {
   // give Y to alice while it is live; after the reassignment the grant is refused before any Cloud call.
   run w3_126AgedTest =
     initWith("production")
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .then(reqBegin(1, "grant"))
       .then(cloudAnswer(1, true))
       .then(reqEnd(1))
@@ -801,7 +801,7 @@ module cloud_auth {
 
   run w3_126AgedRefusedTest =
     initWith("production")
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .then(reqBegin(1, "grant"))
       .then(cloudAnswer(1, true))
       .then(reqEnd(1))
@@ -816,7 +816,7 @@ module cloud_auth {
   // acts for nobody.
   run ae3IntendedRevokesTest =
     initWith("production")
-      .then(cloudLogin("bob", "slop"))
+      .then(cloudLogin("bob", "love"))
       .then(reqBegin(1, "auth"))
       .then(cloudAnswer(1, true))
       .then(recycleUnaged("Y", "alice"))
@@ -828,7 +828,7 @@ module cloud_auth {
   // in flight when the ban commits can still answer valid (concurrent, like SD-013's remainder).
   run banGrantTest =
     initWith("production")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(reqBegin(1, "grant"))
       .then(cloudAnswer(1, true))
       .then(reqEnd(1))
@@ -844,7 +844,7 @@ module cloud_auth {
   // (api.ts), and the session answers "invalid" before any Cloud call (api.ts).
   run expiryTest =
     initWith("production")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(reqBegin(1, "grant"))
       .then(cloudAnswer(1, true))
       .then(reqEnd(1))
@@ -860,7 +860,7 @@ module cloud_auth {
   // the auth() path revokes the row.
   run sessionExpiryInFlightTest =
     initWith("production")
-      .then(cloudLogin("alice", "slop"))
+      .then(cloudLogin("alice", "love"))
       .then(reqBegin(1, "auth"))
       .then(cloudAnswer(1, true))
       .then(tick(HOUR))

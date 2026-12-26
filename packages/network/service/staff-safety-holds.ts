@@ -1,6 +1,6 @@
-import { isAppId, type AppId } from "../../platform/src/apps.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { carriedTrustHoldRecordAllowed, durableStaffHoldCoversApp, durableStaffHoldLiftAllowed } from "../../core/src/generated/staffSafetyService.ts";
+import { isAppId, type AppId } from "@thenetwork/platform/apps";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { carriedTrustHoldRecordAllowed, durableStaffHoldCoversApp, durableStaffHoldLiftAllowed } from "@thenetwork/core/rules/staffSafetyService";
 
 export class StaffHoldStateChanged extends Error {}
 
@@ -103,10 +103,10 @@ export async function checkStaffHoldProjection(tx: SQL, app: AppId, memberId: st
 }
 
 export async function liftStaffHold(tx: SQL, app: AppId, memberId: string, personId: string,
-  expected: StaffHoldDecision, allAppsAuthority: boolean): Promise<void> {
+  expected: StaffHoldDecision, allAppsAuthority: boolean, at = 0): Promise<void> {
   const normalizedPersonId = normalizeUuid(personId);
   const normalizedExpected = normalizeExpectedDecision(expected);
-  if (!normalizedPersonId || !normalizedExpected || typeof allAppsAuthority !== "boolean"
+  if (!normalizedPersonId || !normalizedExpected || typeof allAppsAuthority !== "boolean" || !validTimestamp(at)
     || !await lockStaffHoldOwner(tx, app, memberId, normalizedPersonId)) throw new StaffHoldStateChanged();
   const current = await currentStaffHold(tx, app, normalizedPersonId);
   if (current.local !== normalizedExpected.local || current.global !== normalizedExpected.global
@@ -120,4 +120,6 @@ export async function liftStaffHold(tx: SQL, app: AppId, memberId: string, perso
       where h.person_id=${normalizedPersonId}::uuid and h.app_id is null
         and not exists (select 1 from platform.apps a where not (a.id = any(h.released_apps)))`;
   }
+  await tx`update platform.person_safety_quarantine set active=false, cleared_at=${at}
+    where person_id=${normalizedPersonId} and active and (${allAppsAuthority} or origin_app=${app})`;
 }

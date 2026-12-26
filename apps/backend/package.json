@@ -1,0 +1,10 @@
+{
+  "name": "@thenetwork/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "pnpm -w run start:backend",
+    "dev": "pnpm -w run platform:dev"
+  }
+}

@@ -12,12 +12,12 @@ export const meta: ComponentMeta<DataTableProps> = {
     children: (
       <>
         <TableRow>
-          <DataCell>slop</DataCell>
+          <DataCell>love</DataCell>
           <DataCell numeric>412</DataCell>
           <DataCell numeric>12</DataCell>
         </TableRow>
         <TableRow>
-          <DataCell>friends</DataCell>
+          <DataCell>friendship</DataCell>
           <DataCell numeric>88</DataCell>
           <DataCell numeric>0</DataCell>
         </TableRow>

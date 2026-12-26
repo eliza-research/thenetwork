@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { canBeMatched } from "../../core/src/policy.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { PgOAuthStore } from "../src/pg-store.ts";
 import { MemoryOAuthStore } from "../src/store.ts";
 import { pkceS256 } from "../src/util.ts";
@@ -10,7 +10,7 @@ const ridOf = (html: string) => /name="rid" value="([^"]+)"/.exec(html)?.[1];
 const field = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1] ?? "";
 
 async function authorize(e: Env, domain: string, clientId: string, phone: string) {
-  const app = domain === "ntwrk.party" ? "ntwrk" : "friends";
+  const app = domain === "ntwrk.party" ? "ntwrk" : "friendship";
   const cookies = new Map<string, string>([[`sid_${app}`, (await e.sessions.create(app, phone, null)).token]]);
   const cookie = () => [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
   const keep = (response: Response) => {
@@ -99,7 +99,7 @@ test.skipIf(!pgAvailable)("signup outages show a message without exposing fields
     const html = await response.text();
     expect(html).toContain(title);
     expect(html).not.toMatch(/<form|>Try again<|name="(?:phone|code|birthdate)"/);
-    expect(await store.grantsFor(e.accounts.phoneHash(PHONE_A), "friends", e.clock.t)).toEqual([]);
+    expect(await store.grantsFor(e.accounts.phoneHash(PHONE_A), "friendship", e.clock.t)).toEqual([]);
   };
 
   session.mockRejectedValueOnce(new Error("test session outage"));
@@ -156,7 +156,7 @@ test("the same client's next authorization shows the approved draft once; the pe
   const joined = await first.join({ firstName: "Rae", birthdate: "1997-01-15", homeCity: "sf", smsConsent: "yes" });
   expect(await joined.text()).toContain("Signup confirmed.");
   const person = await e.accounts.personFor(PHONE_A);
-  expect((await e.people.getMembership(person!.id, "friends"))!.firstName).toBe("Rae");
+  expect((await e.people.getMembership(person!.id, "friendship"))!.firstName).toBe("Rae");
 });
 
 test("a draft with an explicit empty domain choice shows no lane checked", async () => {
@@ -164,8 +164,8 @@ test("a draft with an explicit empty domain choice shows no lane checked", async
   const page = await openSignup(e, "friends.help", clientId, PHONE_A);
   expect(shows(page.form, "Ari", "sf")).toBe(true);
   expect(laneChecked(page.form, "friendship")).toBe(false);
-  expect(laneChecked(page.form, "dating")).toBe(false);
-  expect(laneChecked(page.form, "business")).toBe(false);
+  expect(laneChecked(page.form, "love")).toBe(false);
+  expect(laneChecked(page.form, "career")).toBe(false);
 });
 
 test("another client, another app, another phone, an expired draft and a stale grant get an empty form and no error", async () => {
@@ -184,7 +184,7 @@ test("another client, another app, another phone, an expired draft and a stale g
   expect(blank((await openSignup(late, "friends.help", lateClient, PHONE_A)).form)).toBe(true);
 
   const revoked = setup(), revokedClient = await draftFor(revoked, "friends.help", PHONE_A);
-  const [grant] = await revoked.store.grantsFor(revoked.accounts.phoneHash(PHONE_A), "friends", revoked.clock.t);
+  const [grant] = await revoked.store.grantsFor(revoked.accounts.phoneHash(PHONE_A), "friendship", revoked.clock.t);
   await revoked.store.revokeGrant(grant!.id, revoked.clock.t);
   expect(blank((await openSignup(revoked, "friends.help", revokedClient, PHONE_A)).form)).toBe(true);
 });
@@ -292,10 +292,10 @@ test.skipIf(!pgAvailable)("on Postgres the draft shows on one form only, also wh
     const e = setup({ store }), clientId = await draftFor(e, "friends.help", PHONE_A);
     const key = e.accounts.phoneHash(PHONE_A);
     const other = (await register(e, "friends.help")).body.client_id as string;
-    expect(await store.useSignupPrefill({ clientId: other, app: "friends", phoneKey: key, personId: null, ageAllowed: true }, () => e.clock.t)).toBeUndefined();
-    expect(await store.useSignupPrefill({ clientId, app: "friends", phoneKey: key, personId: null, ageAllowed: false }, () => e.clock.t)).toBeUndefined();
+    expect(await store.useSignupPrefill({ clientId: other, app: "friendship", phoneKey: key, personId: null, ageAllowed: true }, () => e.clock.t)).toBeUndefined();
+    expect(await store.useSignupPrefill({ clientId, app: "friendship", phoneKey: key, personId: null, ageAllowed: false }, () => e.clock.t)).toBeUndefined();
     const restarted = new PgOAuthStore(store.sql);
-    const ask = { clientId, app: "friends" as const, phoneKey: key, personId: null, ageAllowed: true };
+    const ask = { clientId, app: "friendship" as const, phoneKey: key, personId: null, ageAllowed: true };
     const pair = await Promise.all([store.useSignupPrefill(ask, () => e.clock.t), restarted.useSignupPrefill(ask, () => e.clock.t)]);
     expect(pair.filter(Boolean)).toEqual([{ firstName: "Ari", homeCity: "sf" }]);
     expect((await store.sql`select grant_id from oauth.signup_drafts where phone_key=${key}`)).toEqual([]);
@@ -311,8 +311,8 @@ test.skipIf(!pgAvailable).each(["grant", "draft"] as const)("a %s at its expiry 
     const e = setup({ store });
     const clientId = await draftFor(e, "friends.help", PHONE_A);
     const phoneKey = e.accounts.phoneHash(PHONE_A);
-    const [grant] = await store.grantsFor(phoneKey, "friends", e.clock.t);
-    const owner = await e.sessions.create("friends", PHONE_A, null);
+    const [grant] = await store.grantsFor(phoneKey, "friendship", e.clock.t);
+    const owner = await e.sessions.create("friendship", PHONE_A, null);
     const authorization = await authorize(e, "friends.help", clientId, PHONE_A);
     const deadline = e.clock.t + 1_000;
     if (expiring === "grant") await store.sql`update oauth.grants set expires_at=${new Date(deadline)} where id=${grant.id}`;
@@ -320,7 +320,7 @@ test.skipIf(!pgAvailable).each(["grant", "draft"] as const)("a %s at its expiry 
 
     const removed = await e.fetch(new Request("https://friends.help/oauth/signup-draft", {
       method: "POST",
-      headers: { origin: "https://friends.help", cookie: `sid_friends=${owner.token}`, "content-type": "application/json" },
+      headers: { origin: "https://friends.help", cookie: `sid_friendship=${owner.token}`, "content-type": "application/json" },
       body: "{}",
     }));
     expect(removed.status).toBe(404);
@@ -332,7 +332,7 @@ test.skipIf(!pgAvailable).each(["grant", "draft"] as const)("a %s at its expiry 
     expect(blank(await prefill.text())).toBe(true);
     expect(await store.sql`select grant_id from oauth.signup_drafts where grant_id=${grant.id}`).toEqual([{ grant_id: grant.id }]);
 
-    const ask = { clientId, app: "friends" as const, phoneKey, personId: null, ageAllowed: true };
+    const ask = { clientId, app: "friendship" as const, phoneKey, personId: null, ageAllowed: true };
     expect(await store.useSignupPrefill(ask, () => deadline)).toBeUndefined();
     expect(await store.useSignupPrefill(ask, () => deadline - 1)).toEqual({ firstName: "Ari", homeCity: "sf" });
     expect(await store.sql`select grant_id from oauth.signup_drafts where grant_id=${grant.id}`).toEqual([]);

@@ -28,8 +28,14 @@ export function birthKeysWithinTwoYears(firstKey: number, secondKey: number): bo
 
 /** Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function teenReady(birthExact: boolean, ageConflict: boolean, minorSignalOpen: boolean, minorReported: boolean, olderReported: boolean, barred: boolean): boolean {
-  return birthExact && !ageConflict && !minorSignalOpen && !minorReported && !olderReported && !barred;
+export function teenAgeCheckClear(ageFailed: boolean, agePassed: boolean): boolean {
+  return agePassed && !ageFailed;
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction (spec/friendIntroAge.md) @throws {never} */
+//@ pure
+export function teenReady(birthExact: boolean, ageConflict: boolean, minorSignalOpen: boolean, minorReported: boolean, olderReported: boolean, barred: boolean, ageFailed: boolean, agePassed: boolean): boolean {
+  return birthExact && !ageConflict && !minorSignalOpen && !minorReported && !olderReported && !barred && teenAgeCheckClear(ageFailed, agePassed);
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction (spec/friendIntroAge.md) @throws {never} */
@@ -40,50 +46,50 @@ export function teenBarOnConflict(conflict: boolean, youngestMaxAge: number): bo
 
 /** Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function lawTeenReadyNeedsExactBirthDate(ageConflict: boolean, minorSignalOpen: boolean, minorReported: boolean, olderReported: boolean, barred: boolean): boolean {
+export function lawTeenReadyNeedsExactBirthDate(ageConflict: boolean, minorSignalOpen: boolean, minorReported: boolean, olderReported: boolean, barred: boolean, ageFailed: boolean, agePassed: boolean): boolean {
   //@ ensures \result === true
-  return !teenReady(false, ageConflict, minorSignalOpen, minorReported, olderReported, barred);
+  return !teenReady(false, ageConflict, minorSignalOpen, minorReported, olderReported, barred, ageFailed, agePassed);
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function lawTeenReadyWithoutStaffStep(birthExact: boolean): boolean {
+export function lawCleanRecordNeedsAgePass(agePassed: boolean): boolean {
   //@ ensures \result === true
-  return !birthExact || teenReady(birthExact, false, false, false, false, false);
+  return teenReady(true, false, false, false, false, false, false, agePassed) === agePassed;
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function lawAnyDoubtMakesUnready(birthExact: boolean, ageConflict: boolean, minorSignalOpen: boolean, minorReported: boolean, olderReported: boolean, barred: boolean): boolean {
+export function lawAnyDoubtMakesUnready(birthExact: boolean, ageConflict: boolean, minorSignalOpen: boolean, minorReported: boolean, olderReported: boolean, barred: boolean, ageFailed: boolean, agePassed: boolean): boolean {
   //@ ensures \result === true
-  return !teenReady(birthExact, ageConflict, minorSignalOpen, minorReported, olderReported, barred) || !(ageConflict || minorSignalOpen || minorReported || olderReported || barred);
+  return !teenReady(birthExact, ageConflict, minorSignalOpen, minorReported, olderReported, barred, ageFailed, agePassed) || (agePassed && !(ageConflict || minorSignalOpen || minorReported || olderReported || barred || ageFailed));
 }
 
-/** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
+/** Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function friendsVerifyPasses(withMinor: boolean, teenReady: boolean, staffVerified: boolean): boolean {
-  return staffVerified || (withMinor && teenReady);
+export function friendshipVerifyPasses(withMinor: boolean, teenReady: boolean, staffVerified: boolean, ageFailed: boolean, agePassed: boolean): boolean {
+  return withMinor ? teenReady && teenAgeCheckClear(ageFailed, agePassed) : staffVerified && !ageFailed;
 }
 
-/** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
+/** Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function lawTeenReadyNeedsNoStaffVerify(staffVerified: boolean): boolean {
+export function lawTeenRosterChecksReadiness(ready: boolean, staffVerified: boolean, agePassed: boolean): boolean {
   //@ ensures \result === true
-  return friendsVerifyPasses(true, true, staffVerified);
+  return friendshipVerifyPasses(true, ready, staffVerified, false, agePassed) === (ready && agePassed);
 }
 
-/** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
+/** Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function lawUnreadyNeedsStaffVerify(withMinor: boolean, staffVerified: boolean): boolean {
+export function lawAdultRosterNeedsStaffVerify(teenReady: boolean, staffVerified: boolean, agePassed: boolean): boolean {
   //@ ensures \result === true
-  return friendsVerifyPasses(withMinor, false, staffVerified) === staffVerified;
+  return friendshipVerifyPasses(false, teenReady, staffVerified, false, agePassed) === staffVerified;
 }
 
-/** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
+/** Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function lawAdultRosterNeedsStaffVerify(teenReady: boolean, staffVerified: boolean): boolean {
+export function lawFailedAgeCheckBlocksEvenStaleReadiness(ready: boolean, staffVerified: boolean, agePassed: boolean): boolean {
   //@ ensures \result === true
-  return friendsVerifyPasses(false, teenReady, staffVerified) === staffVerified;
+  return !friendshipVerifyPasses(true, ready, staffVerified, true, agePassed);
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule (spec/friendIntroAge.md) @throws {never} */

@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node --import tsx --env-file-if-exists=../../.env ../../sites/sites.ts",
+    "build": "node --import tsx --env-file-if-exists=../../.env sites.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@thenetwork/core": "workspace:*",
     "@thenetwork/design-system": "workspace:*",
+    "@thenetwork/notify": "workspace:*",
     "@thenetwork/ui": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"

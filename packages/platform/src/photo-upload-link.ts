@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { DAY } from "../../core/src/clock.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   initial as linkInitial, step as stepLink, uploadLinkBatchAllowed, uploadLinkDailyLimitReached, uploadLinkHolderAllowed, uploadLinkUsable,
   type PhotoUploadLink, type UploadLinkHolder,
-} from "../../core/src/generated/photoUploadLink.ts";
+} from "@thenetwork/core/rules/photoUploadLink";
 import type { AppId } from "./apps.ts";
-import { readCapped } from "./body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import { PgPeopleStore } from "./pg-store.ts";
 import { keyedHash } from "./phone.ts";
 import { privateJson } from "./photo-pages.ts";

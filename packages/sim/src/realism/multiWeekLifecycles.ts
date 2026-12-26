@@ -18,8 +18,8 @@ import {
   defaultExchangeTtlMs,
   parseExchangeCommand,
   requiresPrivateAddressVault,
-} from "../../../network/src/exchange.ts";
-import { detectGigScam } from "../../../network/src/gigs.ts";
+} from "@thenetwork/network/exchange";
+import { detectGigScam } from "@thenetwork/network/gigs";
 import { sampleAttendanceRealism } from "./calibratedWorld.ts";
 
 export interface MultiWeekGigCofounderOptions {

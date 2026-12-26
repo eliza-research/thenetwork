@@ -86,7 +86,7 @@ export interface EngineConfig {
     verdictGates: boolean;
     /**
      * Pass-2 input: "compact" = the scrubbed profile (judge-v2.1); "deep" = pass 3's context minus
-     * private context (judge-v3). See docs/results/2026-10-07-judge-v2.md.
+     * private context (judge-v3). See archived 2026-10-07 judge v2 report.
      */
     pass2Context: "compact" | "deep";
     /** Pass 1 (screen, judgeScreen.ts): a cheap look at more candidates; pass 2 then sees only survivors. */
@@ -128,7 +128,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   thresholds: {
     byState: { open: 0.22, normal: 0.3, quiet: 0.42, receiving: 0.3, paused: Infinity },
     byCategory: { romance: 0.35, help: 0.25, growth: 0.2 },
-    // Per-generator thresholds for the structural levers (match-failures research, 2026-10-07; summarized in docs/results/SUMMARY.md).
+    // Per-generator thresholds for the structural levers (match-failures research, 2026-10-07; summarized in archived results summary).
     byGenerator: { event_anchor: 0.4, group_composer: 0.4 },
     // On in v1.2: with events and shareable interests in the snapshot, event pairs and theme
     // groups at the state threshold ran at 29.7% precision (8 sim seeds); at 0.40, 38.2%.
@@ -149,7 +149,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   },
   retrieval: { lowExposureMax: 1, minSim: 0.2 },
   generators: Object.fromEntries(GENERATOR_NAMES.map(g => [g, true])) as Record<GeneratorName, boolean>,
-  // v1.2 defaults (docs/results/2026-10-07-engine-v1.2.md, 8 sim seeds, history fed). On: dispatch
+  // v1.2 defaults (archived 2026-10-07 engine v1.2 report, 8 sim seeds, history fed). On: dispatch
   // awareness (met + worthwhile +5.1 per seed on the v1.2 snapshot), personal growth as hobby
   // (recall +1.9 points, a bug fix), the romance preference gate (no cost when preferences are
   // stated; blind romance ran at 3-18% precision). Off (measured, no significant win): the
@@ -162,11 +162,11 @@ export const DEFAULT_CONFIG: EngineConfig = {
   maxPerIntent: 4,
   group: { minSize: 3, maxSize: 6 },
   exploration: { rate: 0.125, maxShare: 0.15 },
-  // Passes 1 and 3 are off by default (evaluated 2026-10-06: docs/results/SUMMARY.md, "Judge passes");
+  // Passes 1 and 3 are off by default (evaluated 2026-10-06: archived results summary, "Judge passes");
   // turning them on changes which candidates survive and adds LLM calls. Pass 2 reads pass 3's
   // context ("deep", judge-v3) since 2026-10-07: on the held-out test split it beat the compact
   // input by +8.6 pp accuracy with the hard gate (p < 0.001) and had lower Brier
-  // (docs/results/2026-10-07-judge-v2.md). Passes 1 and 3 keep their v2 prompts (v3 did not win on test).
+  // (archived 2026-10-07 judge v2 report). Passes 1 and 3 keep their v2 prompts (v3 did not win on test).
   judge: {
     enabled: true, topK: 10, groupTopK: 3, ttlMs: 7 * DAY, maxTokens: 2500, weight: 0.4, concurrency: 4, verdictGates: true, pass2Context: "deep",
     screen: { enabled: false, topK: 30, groupTopK: 6, maxTokens: 2500 },
@@ -199,7 +199,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
 
 
 // ------------------------------------------------------------------------------------------------
-// Attention budget (docs/design/2026-10-07-experience-design.md section 1, Phase 1; founder
+// Attention budget (archived 2026-10-07 experience design report section 1, Phase 1; founder
 // defaults D1-D18, with D2, D4 and D5 replaced by the founder's decisions of 2026-10-07: rolling
 // sends at a learned time, initial invites only on the cap, always probe first, availability capture). A send-time layer used by attention.ts; it is NOT part of EngineConfig, so
 // runEngine's behaviour and config hash are unchanged. It has its own hash (attentionConfigHash).
@@ -473,10 +473,10 @@ export function configHash(cfg: EngineConfig): string {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Plans (docs/design/2026-10-07-experience-design.md section 4, Phase 2; growth doc section 3: public
+// Plans (archived 2026-10-07 experience design report section 4, Phase 2; growth doc section 3: public
 // venues only, no home hosting, no money). Used by plans.ts, the planner that runs beside the
 // generators. NOT part of EngineConfig, so runEngine's behaviour and config hash are unchanged. It has
-// its own hash (plansConfigHash). Measured in docs/results/2026-10-08-plans.md.
+// its own hash (plansConfigHash). Measured in archived 2026-10-08 plans report.
 
 export interface PlansConfig {
   version: string;

@@ -7,7 +7,7 @@
 // under 18 to anyone (no random intros, and any proposal involving one is refused at dispatch);
 // minors get single-player value only: onboarding plus concierge answers and public suggestions.
 import { DAY, HOUR, MINUTE, type City, type MemberId, type Proposal, type ScoreComponents, type WorldSnapshot } from "@thenetwork/core";
-import { bookedCancellationPrefix } from "../../core/src/generated/outboundAdmission.ts";
+import { bookedCancellationPrefix } from "@thenetwork/core/rules/outboundAdmission";
 // Engine availability helpers (pure; their import chain does not reach the simulator, so no cycle).
 import { availabilityProb, candidateSlots, standingFromFacets, type AvailabilityEvidence } from "../../engine/src/attention.ts";
 import { parseYesNo } from "./agent/policy.ts";

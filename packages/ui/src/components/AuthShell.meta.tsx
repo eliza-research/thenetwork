@@ -3,7 +3,7 @@ import type { ComponentMeta } from "../lib/meta.ts";
 import type { AuthShellProps } from "./AuthShell.tsx";
 
 export const meta: ComponentMeta<AuthShellProps> = {
-  args: { app: "Slop", title: "Enter your code", children: <p>Sent to ••• 0100.</p> },
+  args: { app: "Love", title: "Enter your code", children: <p>Sent to ••• 0100.</p> },
   examples: { "Rendered by ntwrk.party": { siteOrigin: "https://slop.date" } },
   play: {
     Default: async ({ canvasElement }: { canvasElement: HTMLElement }) => {

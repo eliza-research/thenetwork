@@ -1,5 +1,5 @@
 // spec/oneStepPage.md, "The link stays in the fragment, and only the home-help link is kept across Cloud sign-in"
-import type { CloudReturn } from "../../../core/src/generated/oneStepPage.ts";
+import type { CloudReturn } from "@thenetwork/core/rules/oneStepPage";
 
 /** The one-step links that a page may keep across the Cloud sign-in. A photo upload link is never one of them. */
 export type KeptLinkKey = "home-help";

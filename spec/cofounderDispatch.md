@@ -1,6 +1,6 @@
 # Cofounder introduction authority
 
-[The lane table](matchLane.md) assigns Cofounder to The Network and Peon. General professional participation, employment, a connected source, or an assistant's inference cannot opt a person into this lane.
+[The lane table](matchLane.md) assigns Cofounder to The Network and Career. General professional participation, employment, a connected source, or an assistant's inference cannot opt a person into this lane.
 
 ## Story: Both peers still want a cofounder
 
@@ -16,7 +16,7 @@ import cofounderIntent as Intake from "./cofounderIntent"
 pure val cofounderConsentMarker = Intake::cofounderIntentDetails
 
 pure def cofounderIntentEligible(app: str, expectedApp: str, category: str, details: str, intentLive: bool): bool =
-  (expectedApp == "ntwrk" or expectedApp == "peon") and app == expectedApp and category == "professional"
+  (expectedApp == "ntwrk" or expectedApp == "career") and app == expectedApp and category == "professional"
     and details == cofounderConsentMarker and intentLive
 
 pure def lawCofounderIntentRejectsAnotherApp(app: str, expectedApp: str, category: str, details: str, intentLive: bool): bool =

@@ -10,7 +10,7 @@ const shows = (text: string) => async ({ canvasElement }: Context) => {
 };
 
 export const meta: ComponentMeta<DataCellProps> = {
-  args: { children: "slop" },
+  args: { children: "love" },
   examples: { Numeric: { numeric: true, children: "412" }, "Secondary value": { muted: true, children: "Nov 14, 3:20 PM" } },
   decorator: (story) => (
     <DataTable columns={[{ key: "value", label: "Value" }]}>
@@ -18,7 +18,7 @@ export const meta: ComponentMeta<DataCellProps> = {
     </DataTable>
   ),
   play: {
-    Default: shows("slop"),
+    Default: shows("love"),
     Numeric: shows("412"),
     "Secondary value": shows("Nov 14, 3:20 PM"),
   },

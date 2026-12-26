@@ -103,6 +103,23 @@ export function receiptAccepted(delivery) {
 }
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
+export function bindReplyParents(delivery, replyCount, providerCount) {
+    return receiptAccepted(delivery) && replyCount === 1 && providerCount > 0;
+}
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+//@ pure
+export function lawAmbiguousReceiptHasNoParent(delivery, replyCount, providerCount) {
+    //@ ensures \result === true
+    return !(!receiptAccepted(delivery) || replyCount !== 1 || providerCount <= 0) || !bindReplyParents(delivery, replyCount, providerCount);
+}
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+//@ pure
+export function lawAcceptedSingleReplyKeepsParent(providerCount) {
+    //@ ensures \result === true
+    return !(providerCount > 0) || bindReplyParents("accepted", 1, providerCount);
+}
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+//@ pure
 export function receiptFinal(delivery) {
     return receiptAccepted(delivery) || delivery === "rejected";
 }
