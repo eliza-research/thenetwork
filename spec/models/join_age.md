@@ -8,9 +8,11 @@ A person needs to join by text or web and have their lowest stated age apply acr
 
 Check membership creation, the age floor, under-13 erasure, and single-player access for minors. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
 
-The [shared-line enrollment spec](../textEnrollment.md) generates app routing, text join and other-app enrollment decisions. This standalone model retains the database, restart and age-propagation behavior around those decisions for three representative apps. It takes the parsed app choice as an input. The executable spec and signed turn journeys cover both the prepared Peon signup format and bare answers to a pending enrollment question.
+The [shared-line enrollment spec](../textEnrollment.md) generates app routing, text join and other-app enrollment decisions. This standalone model retains the database, restart and age-propagation behavior around those decisions for three representative apps. It takes the parsed app choice as an input. The executable spec and signed turn journeys cover both the prepared Career signup format and bare answers to a pending enrollment question.
 
-The person keeps age readings, and the join asks for the birthday ([member age](../memberAge.md), "Track age from a birth date"). The model abstracts a reading to the integer age it gives on the model's one day: `birthAge` is the age from the latest stated birth date (the youngest), and `ageHigh` and `floorHigh` are the highest stated ages of the person and of the phone floor (the lower bound of the readings). The readings agree when the youngest and the highest are the birth-date age. A member of friends.help or The Network aged 13 to 17 is a teen friend candidate only while staff have not stopped teen introductions and the readings agree ([friend introductions with a minor](../friendIntroAge.md) `teenReady`, `teenFriendCandidate`); readiness needs no staff step. `teenReadingsAgree` says that a teen candidate never stated an age that disagrees with the birth date. The pair and group rule `teenFriendAgeRule` is not in this model, because it has one person; the [candidate pool](candidate_pool.md), [engine rules](engine_rules.md) and [opportunity](opportunity.md) models check it. `minorNeverMatched` is the adult matching rule: a minor is never matchable in an adult lane. The stop has no invariant here, because `teenCandidate` reads the stop directly; `teenStopTest` shows that a stop makes the teen single-player and a resume makes the teen a candidate again. `minorFriendsOnly` states answer A5 for the looking-for answer: an enroll never makes a minor a member of slop.date (the model's apps have no peon.biz; the code refuses both through the generated `otherAppAllowed`). Delete everything clears the birth date. The one notice to an existing slop.date or peon.biz minor (`minorScopeNoticeDue`) is outside this model; `text-join-birthday.integration.test.ts` covers it. Changed (owner decision 2026-11-22, answers A1 to A5): the join asks for the birth date, and a minor of friends.help or The Network becomes a teen friend candidate with no staff step, because the owner chose "On at launch, no extra checks".
+The person keeps age readings, and the join asks for the birthday ([member age](../memberAge.md), "Track age from a birth date"). The model abstracts a reading to the integer age it gives on the model's one day: `birthAge` is the age from the latest stated birth date (the youngest), and `ageHigh` and `floorHigh` are the highest stated ages of the person and of the phone floor (the lower bound of the readings). The readings agree when the youngest and the highest are the birth-date age. On 11 December 2026 the owner required a current confirmed age pass for every member on the app that proposes a teen introduction. A pass on another app does not qualify this member. An unresolved failure on any linked membership blocks every app. An ordinary leave removes the pass with the member. A failure remains on the person, identified only by the originating app. Rejoining cannot clear it. Only a new pass for the current member on that app or erasure of the whole account clears it. The model treats an absent or expired pass as pending. The age result action represents the authorized verifier. A birthday statement, an app enrollment and a liveness check cannot grant a pass. The [friendship age rule](../friendIntroAge.md) also requires matching readings, an exact birthday and teen introductions enabled. A staff stop suspends eligibility without changing the result. Erasure clears the birthday and each result.
+
+`teenReadingsAgree` checks all readings of the single person in the model. `teenAgePassRequired` checks the current app and all linked failures. The [candidate pool](candidate_pool.md), [engine rules](engine_rules.md) and [opportunity](opportunity.md) models check the pair and group rules. `minorNeverMatched` excludes all adult lanes. `minorFriendshipOnly` prevents enrollment in slop.date. The code also refuses peon.biz through `otherAppAllowed`. The signed turn journey tests cover the one-time notice for a minor with an existing adult-app membership.
 
 The [near-birthday rule](../memberAge.md#a-near-birthday-gives-an-estimate-for-the-present-age) supplies the parser's age estimate. This model uses 17 as the minor representative for a near eighteenth birthday, and retains the same adult and minimum-age boundaries.
 
@@ -85,18 +87,18 @@ Imported from `quint/join_age.qnt` at `30d950e`. See [model index](README.md) fo
 // undo runs). The text parser (parseJoinText, lookingFor), the network classifier and the
 // presence check are oracles: a message carries their output as nondeterministic fields.
 //
-// Scope and abstractions: one phone, one person, three apps (ntwrk, slop, friends). Ages abstract to
+// Scope and abstractions: one phone, one person, three apps (ntwrk, love, friendship). Ages abstract to
 // {12, 15, 17, 25} on the text path and {0, 12, 15, 25} on the web path (the text path refuses 0;
 // the web path accepts it). Join modes are the production values (AGENTS.md 2026-10-09: ntwrk invite-only on the web,
-// slop and friends open). Every text turn is a signed gateway turn (AGENTS.md decision 2). One turn runs at
+// love and friendship open). Every text turn is a signed gateway turn (AGENTS.md decision 2). One turn runs at
 // a time: text and web joins share the `join:<phone>` lock, and the member path runs alone
-// here, so concurrent interleavings of two turns are not modelled. Stop, leave, holds, bans, photos and
+// here, so concurrent interleavings of two turns are not modelled. Stop, holds, bans, photos and
 // suppression are in other modules.
 module join_age {
   // ------------------------------------------------------------------ constants
   pure val NONE = -1
-  pure val APPS = Set("ntwrk", "slop", "friends")
-  pure val OTHER_APPS = Set("slop", "friends")
+  pure val APPS = Set("ntwrk", "love", "friendship")
+  pure val OTHER_APPS = Set("love", "friendship")
   // A membership that is a live member (not invited, not removed): the code's own filter.
   pure val LIVE = Set("onboarding", "active", "paused")
   pure val TEXT_AGES = Set(NONE, 12, 15, 17, 25)
@@ -105,14 +107,14 @@ module join_age {
   pure val MAX_FAILS = 1
 
   // platform.apps.min_join_age: 13 on every app (migration 0007_friends_platform_safety, AGENTS.md decision 1). Matching and
-  // dating stay 18+ (minMatchAge, the enroll filter).
+  // love stay 18+ (minMatchAge, the enroll filter).
   pure def minJoin(a: str): int = 13
-  // AGENTS.md founder decisions 2026-10-09 (1): slop, peon, friends open; ntwrk invite-only on the web.
+  // AGENTS.md founder decisions 2026-10-09 (1): love, career, friendship open; ntwrk invite-only on the web.
   pure def joinMode(a: str): str = if (a == "ntwrk") "invite" else "open"
 
   // ------------------------------------------------------------------ types
   type Net = {
-    exists: bool, mid: int, age: int, statedAge: int, minor: bool,
+    exists: bool, mid: int, age: int, statedAge: int, minor: bool, agePassed: bool,
     // stage, awaiting (only the interview kind matters here)
     stage: str, awaitInt: bool,
   }
@@ -123,7 +125,7 @@ module join_age {
     // person and of the phone floor, and the stored teen stop (the key teenStop is present).
     birthAge: int, ageHigh: int, floorHigh: int, teenStopped: bool,
     pendJoin: Pend, pendLF: bool,
-    mstate: str -> str, mid: str -> int, net: str -> Net,
+    mstate: str -> str, mid: str -> int, net: str -> Net, failedAgeApps: Set[str],
     noticeRow: bool, nextId: int,
   }
   type Vol = { app: str, age: int, explicit: bool, declined: bool }
@@ -154,7 +156,7 @@ module join_age {
     crashes: int, fails: int, texts: int,
   }
 
-  pure val NO_NET: Net = { exists: false, mid: 0, age: NONE, statedAge: NONE, minor: false, stage: "new", awaitInt: false }
+  pure val NO_NET: Net = { exists: false, mid: 0, age: NONE, statedAge: NONE, minor: false, agePassed: false, stage: "new", awaitInt: false }
   pure val NO_PEND: Pend = { has: false, app: "", age: NONE, name: false }
   pure val NO_MSG: Msg = { kw: "", age: NONE, name: false, wants: Set(), signal: false, long: false, explicit: false, badHome: false }
   pure val IDLE: Turn = {
@@ -210,14 +212,13 @@ module join_age {
   // spec/memberAge.md birthDateExact: a birth date, and every reading of the person and the floor agrees with it.
   pure def exactBirth(d: Db): bool =
     d.personExists and d.birthAge >= 0 and hi(d.ageHigh, d.floorHigh) == d.birthAge and effLowest(d) == d.birthAge
-  // spec/friendIntroAge.md teenReady (the age inputs) for a person aged 13 to 18: an exact birth date, no staff step.
-  pure def teenReadyAge(d: Db): bool =
+  pure def teenReadyAge(d: Db, a: str): bool =
     exactBirth(d) and d.birthAge >= 13 and d.birthAge <= 18
-  // spec/friendIntroAge.md teenFriendCandidate and spec/matchLane.md teenFriendApp: a member of friends.help or of
-  // The Network aged 13 to 17, while teen introductions are not stopped.
-  pure def teenCandidate(d: Db): bool =
-    not(d.teenStopped) and teenReadyAge(d) and d.birthAge < 18
-      and Set("friends", "ntwrk").exists(a => d.net.get(a).exists and d.mstate.get(a) == "active")
+      and d.net.get(a).agePassed and d.failedAgeApps == Set()
+  pure def teenCandidateOn(d: Db, a: str): bool =
+    Set("friendship", "ntwrk").contains(a) and d.net.get(a).exists and d.mstate.get(a) == "active"
+      and not(d.teenStopped) and teenReadyAge(d, a) and d.birthAge < 18
+  pure def teenCandidate(d: Db): bool = APPS.exists(a => teenCandidateOn(d, a))
 
   // A.declineUnderAge (SD-014, b6a1489): when the phone's lowest age is under 13, the phone's pending text
   // join is deleted (Q-join_age-3, this branch), and every membership of the person that is not removed
@@ -237,7 +238,7 @@ module join_age {
   // createMember: insert or update network.members by member id; the inbound turn's app and
   // member are overwritten. A different id inserts a second row: the old one stays active.
   pure def createMember(d: Db, a: str, age: int): Db = {
-    val n: Net = { exists: true, mid: d.mid.get(a), age: age, statedAge: NONE, minor: age < 18, stage: "new", awaitInt: false }
+    val n: Net = { exists: true, mid: d.mid.get(a), age: age, statedAge: NONE, minor: age < 18, agePassed: false, stage: "new", awaitInt: false }
     d.with("net", d.net.set(a, n))
   }
   pure def dupMember(d: Db, a: str): bool = d.net.get(a).exists and d.net.get(a).mid != d.mid.get(a)
@@ -339,7 +340,7 @@ module join_age {
     db' = {
       personExists: false, personLowest: NONE, floor: NONE, pendJoin: NO_PEND, pendLF: false,
       birthAge: NONE, ageHigh: NONE, floorHigh: NONE, teenStopped: false,
-      mstate: APPS.mapBy(a => "none"), mid: APPS.mapBy(a => 0), net: APPS.mapBy(a => NO_NET),
+      mstate: APPS.mapBy(a => "none"), mid: APPS.mapBy(a => 0), net: APPS.mapBy(a => NO_NET), failedAgeApps: Set(),
       noticeRow: false, nextId: 1,
     },
     vol' = Set(),
@@ -610,11 +611,11 @@ module join_age {
   }
 
   // ------------------------------------------------------------------ looking-for enroll
-  // the person, the ntwrk membership, the lowest age (after statedAge); slop only for 18+.
+  // the person, the ntwrk membership, the lowest age (after statedAge); love only for 18+.
   action enrollStart = {
     val ok = db.personExists and db.mstate.get("ntwrk") != "none"
     val lowest = effLowest(db)
-    val todo = wantsOf(turn.msg).filter(a => a != "slop" or lowest >= 18)
+    val todo = wantsOf(turn.msg).filter(a => a != "love" or lowest >= 18)
     all {
       turn.pc == "e_start",
       db' = db,
@@ -642,7 +643,7 @@ module join_age {
         turn' = turn.with("todo", turn.todo.exclude(Set(a))).with("joined", turn.joined.union(Set(a))).with("pc", "e_create").with("cur", a),
       },
       vol' = vol,
-      g' = if (not(isLive) and ageOk and a == "slop" and turn.lowest < 18) g.with("flags", flag("minorEnrolledSlop")) else g,
+      g' = if (not(isLive) and ageOk and a == "love" and turn.lowest < 18) g.with("flags", flag("minorEnrolledLove")) else g,
     }
   }
   // createMember names the new member in the turn.
@@ -817,6 +818,13 @@ module join_age {
     db' = db.with("pendJoin", NO_PEND).with("pendLF", false),
     vol' = vol, turn' = turn, g' = g.with("askOpen", false),
   }
+  action leaveApp(a: str): bool = all {
+    turn.pc == "idle", db.mstate.get(a) == "active", db.net.get(a).exists,
+    db' = db.with("net", db.net.set(a, NO_NET)).with("mstate", db.mstate.set(a, "removed"))
+      .with("pendLF", db.pendLF and a != "ntwrk"),
+    vol' = vol, turn' = turn, g' = g.with("askOpen", g.askOpen and a != "ntwrk").with("last", NO_LAST),
+  }
+
   // delete everything: the floor keeps the person's lowest age, every member is forgotten,
   // memberships and pending rows are deleted, the person becomes a tombstone.
   action deleteAll = all {
@@ -824,7 +832,7 @@ module join_age {
     db' = db.with("floor", lo(db.floor, db.personLowest)).with("personExists", false).with("personLowest", NONE)
       .with("net", APPS.mapBy(a => if (db.mstate.get(a) != "none" and db.mstate.get(a) != "removed") NO_NET else db.net.get(a)))
       .with("mstate", APPS.mapBy(a => "none")).with("pendJoin", NO_PEND).with("pendLF", false)
-      .with("floorHigh", hi(db.floorHigh, db.ageHigh)).with("birthAge", NONE).with("ageHigh", NONE),
+      .with("floorHigh", hi(db.floorHigh, db.ageHigh)).with("birthAge", NONE).with("ageHigh", NONE).with("failedAgeApps", Set()),
     vol' = vol, turn' = turn, g' = g.with("askOpen", false),
   }
 
@@ -835,6 +843,15 @@ module join_age {
     db' = recordBirth(db, age),
     vol' = vol, turn' = turn, g' = g.with("everStated", g.everStated.union(Set(age))),
   }
+  action ageResult(a: str, result: str): bool = all {
+    turn.pc == "idle", db.net.get(a).exists, db.mstate.get(a) == "active",
+    Set("pending", "pass", "fail").contains(result),
+    not(result == "pending" and db.failedAgeApps.contains(a)),
+    db' = db.with("net", db.net.set(a, db.net.get(a).with("agePassed", result == "pass")))
+      .with("failedAgeApps", if (result == "fail") db.failedAgeApps.union(Set(a)) else db.failedAgeApps.exclude(Set(a))),
+    vol' = vol, turn' = turn, g' = g,
+  }
+
   // spec/teenIntroSwitch.md: teen introductions are on from the start; one staff member stops them, one admin
   // turns them on again (the staff roles are in review_desk and opportunity).
   action teenStop = all {
@@ -849,8 +866,8 @@ module join_age {
   }
 
   pure val MSGS: Set[Msg] = {
-    val keywordMsgs = Set("slop", "friends").map(k => NO_MSG.with("kw", k).with("wants", if (k == "friends") Set("friends") else Set()))
-    val wantSets: Set[Set[str]] = Set(Set(), Set("slop"), Set("friends"))
+    val keywordMsgs = Set("love", "friendship").map(k => NO_MSG.with("kw", k).with("wants", if (k == "friendship") Set("friendship") else Set()))
+    val wantSets: Set[Set[str]] = Set(Set(), Set("love"), Set("friendship"))
     val free = tuples(TEXT_AGES, Set(false, true), wantSets, Set(false, true), Set(false, true), Set(false, true))
       .map(((age, name, wants, signal, long, explicit)) => { kw: "", age: age, name: name, wants: wants, signal: signal, long: long, explicit: explicit, badHome: false })
     val badHome = tuples(TEXT_AGES, Set(false, true)).map(((age, name)) => NO_MSG.with("age", age).with("name", name).with("explicit", age >= 0).with("badHome", true))
@@ -873,7 +890,9 @@ module join_age {
     { nondet a = oneOf(APPS) nondet age = oneOf(WEB_AGES) webJoin(a, age) },
     { nondet a = oneOf(OTHER_APPS) staffInvite(a) },
     crash, stepThrows, pendingExpire, deleteAll, recoverDecline,
+    { nondet a = oneOf(APPS) leaveApp(a) },
     { nondet age = oneOf(Set(15, 16, 25)) statesBirthday(age) },
+    { nondet a = oneOf(APPS) nondet result = oneOf(Set("pending", "pass", "fail")) ageResult(a, result) },
     teenStop, teenResume,
   }
 
@@ -898,11 +917,15 @@ module join_age {
   // lawLowerStatedAgeWins, lawConflictIsPermanent): a teen friend candidate never stated another minor age, at any
   // time and on any app (a lower or a higher one is a conflict), and the candidate is a minor of 13 or more. An
   // adult age is a reading only when the backend records it (an explicit statement); then exactBirth fails too.
+  val teenAgePassRequired = APPS.forall(a => teenCandidateOn(db, a) implies
+    (db.net.get(a).agePassed and db.failedAgeApps == Set()))
+  val agePassIsLocal = APPS.forall(a => db.net.get(a).agePassed implies
+    (db.net.get(a).exists and not(db.failedAgeApps.contains(a))))
   val teenReadingsAgree = idle implies (teenCandidate(db) implies
     (g.everStated.forall(a => a < 18 implies hi(a, 13) == db.birthAge) and db.birthAge >= 13 and db.birthAge < 18))
   // Owner decision 2026-11-22, answer A5 (spec/textEnrollment.md otherAppAllowed, lawMinorEnrollsOnlyInFriendApps):
-  // the looking-for answer of a minor enrolls friends only, never slop.date.
-  val minorFriendsOnly = not(g.flags.contains("minorEnrolledSlop"))
+  // the looking-for answer of a minor enrolls friendship only, never slop.date.
+  val minorFriendshipOnly = not(g.flags.contains("minorEnrolledLove"))
 
   // core/src/policy.ts and "under 13: cannot join, nothing is stored" (only the age floor):
   // no live membership, no network member and no pending join row for a phone whose lowest age is under 13.
@@ -979,7 +1002,7 @@ module join_age {
     and g.last.other and g.last.outcome != "declined" implies g.last.outcome == "open")
 
   val safety = and {
-    lowestWins, minorNeverMatched, teenReadingsAgree, minorFriendsOnly, under13StoresNothing, noOrphanMember, joinSuccessHasMember,
+    lowestWins, minorNeverMatched, teenReadingsAgree, teenAgePassRequired, agePassIsLocal, minorFriendshipOnly, under13StoresNothing, noOrphanMember, joinSuccessHasMember,
     oneMemberPerApp, minorNoAdultQuestion, noticeSpentImpliesDelivered, enrollAnswered, enrollTurnApp,
     enrollOnlyFromAnswer, lookingForAnswerEnrolls, inviteReplyJoinsInvitedApp, minorIsSinglePlayer,
     minorChatReachesAgent,
@@ -993,12 +1016,12 @@ module join_age {
     and APPS.forall(a => not(matchable(db, a))))
   // Under 13 is declined: only the floor is stored.
   val witness_under13Declined = not(idle and g.last.outcome == "under_age" and db.floor == 12 and not(db.personExists))
-  // The looking-for answer enrolls the person in friends.
-  val witness_enrolled = not(idle and g.last.kind == "enroll" and db.mstate.get("friends") == "active" and db.net.get("friends").exists)
+  // The looking-for answer enrolls the person in friendship.
+  val witness_enrolled = not(idle and g.last.kind == "enroll" and db.mstate.get("friendship") == "active" and db.net.get("friendship").exists)
   // The one-time notice goes out.
   val witness_noticeDelivered = not(g.noticeDelivered)
-  // A web join makes an active slop member.
-  val witness_webJoined = not(idle and db.mstate.get("slop") == "active" and db.net.get("slop").exists)
+  // A web join makes an active love member.
+  val witness_webJoined = not(idle and db.mstate.get("love") == "active" and db.net.get("love").exists)
   // An adult member is matchable.
   val witness_matchable = not(idle and APPS.exists(a => matchable(db, a)))
 
@@ -1008,9 +1031,9 @@ module join_age {
   pure val M_AGE15: Msg = NO_MSG.with("age", 15).with("explicit", true)
   pure val M_SAM25: Msg = NO_MSG.with("age", 25).with("name", true).with("explicit", true)
   pure val M_SAM15: Msg = NO_MSG.with("age", 15).with("name", true).with("explicit", true)
-  // "friends Sam 15": the first text names the app (routeChoices: an app word wins), as "slop Sam 25" in ja2BadHomeAgeKeptTest. With no
+  // "friendship Sam 15": the first text names the app (routeChoices: an app word wins), as "love Sam 25" in ja2BadHomeAgeKeptTest. With no
   // app word a first text of a person with no membership routes to The Network, so a plain "Sam 15" cannot join friends.help.
-  pure val M_FRIENDS15: Msg = M_SAM15.with("kw", "friends")
+  pure val M_FRIENDSHIP15: Msg = M_SAM15.with("kw", "friendship")
   pure val M_HI: Msg = NO_MSG
   pure val M_AGE25: Msg = NO_MSG.with("age", 25).with("explicit", true).with("long", true)
 
@@ -1025,15 +1048,15 @@ module join_age {
   // A member text that the Network reads (unit and statedAge), the turn completes (helper, not a test).
   run memberText(m: Msg, a: str): bool = receive(m, a).then(unitStep).then(flushStep).then(doneStep(true))
 
-  // An adult joins The Network with one text ("Sam, 25"), gets the looking-for question, answers "friends
-  // tonight, dating too" in words (no keyword) and is enrolled in friends and slop.
+  // An adult joins The Network with one text ("Sam, 25"), gets the looking-for question, answers "friendship
+  // tonight, love too" in words (no keyword) and is enrolled in friendship and love.
   run adultJoinAndEnrollTest =
     init.then(joinNtwrkByText(M_SAM25))
       .expect(db.mstate.get("ntwrk") == "active" and db.pendLF and g.askOpen and g.noticeDelivered and db.net.get("ntwrk").stage == "q1")
-      .then(receive(NO_MSG.with("wants", Set("friends", "slop")), "ntwrk")).then(unitStep).then(flushStep).then(enrollStart)
-      .then(enrollApp("friends")).then(enrollCreate).then(enrollApp("slop")).then(enrollCreate).then(enrollNext).then(enrollEnd)
+      .then(receive(NO_MSG.with("wants", Set("friendship", "love")), "ntwrk")).then(unitStep).then(flushStep).then(enrollStart)
+      .then(enrollApp("friendship")).then(enrollCreate).then(enrollApp("love")).then(enrollCreate).then(enrollNext).then(enrollEnd)
       .then(doneStep(true))
-      .expect(db.mstate.get("friends") == "active" and db.mstate.get("slop") == "active" and not(db.pendLF) and g.last.replied
+      .expect(db.mstate.get("friendship") == "active" and db.mstate.get("love") == "active" and not(db.pendLF) and g.last.replied
         and g.last.turnApp == "ntwrk" and safety)
 
   // SD-010, the intended rule (JA-1): "15" puts the age on the floor with the pending join; "Sam 25" then joins at 15.
@@ -1055,51 +1078,51 @@ module join_age {
   // SD-015 (8e083b4): createMember commits, welcomeJoined throws, the catch forgets the network member too.
   run sd015WebJoinOrphanTest =
     init
-      .then(webJoin("slop", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
+      .then(webJoin("love", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
       .then(webWelcome(true)).then(webCatch).then(doneStep(true))
-      .expect(db.mstate.get("slop") == "removed" and not(db.net.get("slop").exists) and noOrphanMember)
-      .then(webJoin("slop", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
+      .expect(db.mstate.get("love") == "removed" and not(db.net.get("love").exists) and noOrphanMember)
+      .then(webJoin("love", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
       .then(webWelcome(false)).then(doneStep(true))
-      .expect(db.mstate.get("slop") == "active" and db.net.get("slop").exists and oneMemberPerApp and safety)
+      .expect(db.mstate.get("love") == "active" and db.net.get("love").exists and oneMemberPerApp and safety)
 
-  // SD-014 (b6a1489): a friends member posts a slop join with age 12: under_age, every membership goes.
+  // SD-014 (b6a1489): a friendship member posts a love join with age 12: under_age, every membership goes.
   run sd014Under12RemovesMembershipsTest =
     init
-      .then(webJoin("friends", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
+      .then(webJoin("friendship", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
       .then(webWelcome(false)).then(doneStep(true))
-      .then(webJoin("slop", 12)).then(webCheck).then(doneStep(true))
-      .expect(g.last.outcome == "under_age" and db.mstate.get("friends") == "removed" and not(db.net.get("friends").exists)
+      .then(webJoin("love", 12)).then(webCheck).then(doneStep(true))
+      .expect(g.last.outcome == "under_age" and db.mstate.get("friendship") == "removed" and not(db.net.get("friendship").exists)
         and under13StoresNothing)
 
-  // SD-014 (b6a1489): the same by text: a friends member texts "slop" then "Sam 12".
+  // SD-014 (b6a1489): the same by text: a friendship member texts "love" then "Sam 12".
   run sd014Under12TextJoinTest =
     init
-      .then(receive(NO_MSG.with("kw", "friends"), "friends")).then(noticeStep).then(joinStep).then(doneStep(true))
-      .then(joinByText(M_SAM25, "friends"))
-      .expect(db.mstate.get("friends") == "active")
-      .then(receive(NO_MSG.with("kw", "slop"), "slop")).then(noticeStep).then(joinStep).then(doneStep(true))
-      .then(receive(NO_MSG.with("age", 12).with("name", true).with("explicit", true), "slop")).then(noticeStep).then(joinStep)
+      .then(receive(NO_MSG.with("kw", "friendship"), "friendship")).then(noticeStep).then(joinStep).then(doneStep(true))
+      .then(joinByText(M_SAM25, "friendship"))
+      .expect(db.mstate.get("friendship") == "active")
+      .then(receive(NO_MSG.with("kw", "love"), "love")).then(noticeStep).then(joinStep).then(doneStep(true))
+      .then(receive(NO_MSG.with("age", 12).with("name", true).with("explicit", true), "love")).then(noticeStep).then(joinStep)
       .then(underStep).then(underNoticeStep).then(doneStep(true))
-      .expect(g.last.outcome == "under_age" and db.mstate.get("friends") == "removed" and under13StoresNothing and safety)
+      .expect(g.last.outcome == "under_age" and db.mstate.get("friendship") == "removed" and under13StoresNothing and safety)
 
   // SD-383 (77dff0d, migration 0043): a web join with age 0 is under_age and the floor keeps 0; a later join
   // at 25 is refused.
   run sd383AgeZeroTest =
     init
-      .then(webJoin("friends", 0)).then(webCheck).then(doneStep(true))
+      .then(webJoin("friendship", 0)).then(webCheck).then(doneStep(true))
       .expect(g.last.outcome == "under_age" and db.floor == 0)
-      .then(webJoin("friends", 25)).then(webCheck).then(doneStep(true))
-      .expect(g.last.outcome == "under_age" and db.mstate.get("friends") == "none" and lowestWins and safety)
+      .then(webJoin("friendship", 25)).then(webCheck).then(doneStep(true))
+      .expect(g.last.outcome == "under_age" and db.mstate.get("friendship") == "none" and lowestWins and safety)
 
   // SD-011 (f1dc7c7): a 25-year-old member says "I'm 15"; the unit's save writes 15 to the person and the
-  // floor; the process dies before statedAge. The friends member is no longer matchable.
+  // floor; the process dies before statedAge. The friendship member is no longer matchable.
   run sd011CrashKeepsMinorAgeTest =
     init.then(joinNtwrkByText(M_SAM25))
-      .then(webJoin("friends", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
+      .then(webJoin("friendship", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(webCreate)
       .then(webWelcome(false)).then(doneStep(true))
-      .expect(matchable(db, "friends"))
+      .expect(matchable(db, "friendship"))
       .then(receive(M_AGE15, "ntwrk")).then(lfCloseStep).then(unitStep).then(crash)
-      .expect(db.net.get("ntwrk").minor and db.personLowest == 15 and db.floor == 15 and not(matchable(db, "friends"))
+      .expect(db.net.get("ntwrk").minor and db.personLowest == 15 and db.floor == 15 and not(matchable(db, "friendship"))
         and minorNeverMatched and lowestWins)
 
   // SD-011 (f1dc7c7): the same with recordAge throwing in statedAge after takeAges.
@@ -1108,55 +1131,55 @@ module join_age {
       .then(receive(M_AGE15, "ntwrk")).then(lfCloseStep).then(unitStep).then(stepThrows)
       .expect(db.personLowest == 15 and vol.size() == 0 and minorNeverMatched and lowestWins)
 
-  // SD-038 (b3f9868): the answer "dating, I'm 15" is read first: statedAge records 15, enroll leaves slop out.
+  // SD-038 (b3f9868): the answer "love, I'm 15" is read first: statedAge records 15, enroll leaves love out.
   run sd038EnrollReadsAgeTest =
     init.then(joinNtwrkByText(M_SAM25))
-      .then(receive(NO_MSG.with("wants", Set("slop")).with("age", 15).with("explicit", true), "ntwrk"))
+      .then(receive(NO_MSG.with("wants", Set("love")).with("age", 15).with("explicit", true), "ntwrk"))
       .then(unitStep).then(flushStep).then(enrollStart).then(enrollNext).then(enrollEnd).then(doneStep(true))
-      .expect(db.mstate.get("slop") == "none" and db.personLowest == 15 and not(db.pendLF) and g.last.replied
+      .expect(db.mstate.get("love") == "none" and db.personLowest == 15 and not(db.pendLF) and g.last.replied
         and lowestWins and minorNeverMatched and safety)
 
-  // SD-126 (not reproduced after b3f9868): a 15-year-old answers "dating": slop is left out, the question
+  // SD-126 (not reproduced after b3f9868): a 15-year-old answers "love": love is left out, the question
   // closes, and the turn is answered (here an open turn: the agent replies).
-  run sd126MinorDatingAnswerTest =
+  run sd126MinorLoveAnswerTest =
     init.then(joinNtwrkByText(M_SAM15))
-      .then(receive(NO_MSG.with("wants", Set("slop")), "ntwrk"))
+      .then(receive(NO_MSG.with("wants", Set("love")), "ntwrk"))
       .then(unitStep).then(flushStep).then(enrollStart).then(enrollNext).then(enrollEnd).then(doneStep(true))
-      .expect(not(db.pendLF) and db.mstate.get("slop") == "none" and g.last.outcome == "open" and enrollAnswered)
+      .expect(not(db.pendLF) and db.mstate.get("love") == "none" and g.last.outcome == "open" and enrollAnswered)
 
   // SD-125 (26b760a): the enroll turn stays The Network's turn.
   run sd125EnrollTurnAppTest =
     init.then(joinNtwrkByText(M_SAM25))
-      .then(receive(NO_MSG.with("wants", Set("friends")), "ntwrk")).then(unitStep).then(flushStep)
-      .then(enrollStart).then(enrollApp("friends")).then(enrollCreate)
-      .expect(turn.turnApp == "friends")
+      .then(receive(NO_MSG.with("wants", Set("friendship")), "ntwrk")).then(unitStep).then(flushStep)
+      .then(enrollStart).then(enrollApp("friendship")).then(enrollCreate)
+      .expect(turn.turnApp == "friendship")
       .then(enrollNext).then(enrollEnd).then(doneStep(true))
       .expect(g.last.turnApp == "ntwrk" and g.last.replied and enrollTurnApp)
 
-  // SD-179 (55941d0): "not sure yet" closes the question; a later "going out with friends tonight" is an
+  // SD-179 (55941d0): "not sure yet" closes the question; a later "going out with friendship tonight" is an
   // ordinary member message and enrolls nothing.
   run sd179ReplyClosesQuestionTest =
     init.then(joinNtwrkByText(M_SAM25))
       .then(receive(NO_MSG.with("long", true), "ntwrk")).then(lfCloseStep).then(unitStep).then(flushStep).then(doneStep(true))
       .expect(not(db.pendLF) and not(g.askOpen))
-      .then(memberText(NO_MSG.with("wants", Set("friends")).with("long", true), "ntwrk"))
-      .expect(db.mstate.get("friends") == "none" and g.last.kind == "member" and enrollOnlyFromAnswer and safety)
+      .then(memberText(NO_MSG.with("wants", Set("friendship")).with("long", true), "ntwrk"))
+      .expect(db.mstate.get("friendship") == "none" and g.last.kind == "member" and enrollOnlyFromAnswer and safety)
 
-  // Q-join_age-1 (bcd83b8): the bare answer "friends" stays on The Network and enrolls friends.
+  // Q-join_age-1 (bcd83b8): the bare answer "friendship" stays on The Network and enrolls friendship.
   run q1BareKeywordAnswerTest =
     init.then(joinNtwrkByText(M_SAM25))
-      .expect(routeChoices(db, NO_MSG.with("kw", "friends")) == Set("ntwrk"))
-      .then(receive(NO_MSG.with("kw", "friends"), "ntwrk")).then(unitStep).then(flushStep)
-      .then(enrollStart).then(enrollApp("friends")).then(enrollCreate).then(enrollNext).then(enrollEnd).then(doneStep(true))
-      .expect(g.last.kind == "enroll" and db.mstate.get("friends") == "active" and not(db.pendJoin.has) and not(db.pendLF)
+      .expect(routeChoices(db, NO_MSG.with("kw", "friendship")) == Set("ntwrk"))
+      .then(receive(NO_MSG.with("kw", "friendship"), "ntwrk")).then(unitStep).then(flushStep)
+      .then(enrollStart).then(enrollApp("friendship")).then(enrollCreate).then(enrollNext).then(enrollEnd).then(doneStep(true))
+      .expect(g.last.kind == "enroll" and db.mstate.get("friendship") == "active" and not(db.pendJoin.has) and not(db.pendLF)
         and lookingForAnswerEnrolls and safety)
 
-  // SD-488 (1a6ed45): staff invite to friends; the reply "Sam, 25" joins friends, not The Network.
+  // SD-488 (1a6ed45): staff invite to friendship; the reply "Sam, 25" joins friendship, not The Network.
   run sd488InviteReplyTest =
-    init.then(staffInvite("friends"))
-      .expect(routeChoices(db, M_SAM25) == Set("friends"))
-      .then(joinByText(M_SAM25, "friends"))
-      .expect(db.mstate.get("friends") == "active" and db.mstate.get("ntwrk") == "none" and db.net.get("friends").mid == db.mid.get("friends")
+    init.then(staffInvite("friendship"))
+      .expect(routeChoices(db, M_SAM25) == Set("friendship"))
+      .then(joinByText(M_SAM25, "friendship"))
+      .expect(db.mstate.get("friendship") == "active" and db.mstate.get("ntwrk") == "none" and db.net.get("friendship").mid == db.mid.get("friendship")
         and inviteReplyJoinsInvitedApp and safety)
 
   // SD-276: first contact "hi": the process dies with a collected reply. The next turn can still send the notice.
@@ -1171,7 +1194,7 @@ module join_age {
   // SD-315 (JA-7 fixed on 2026-11-21): a web join with age 12 leaves the floor 12; a text
   // "hi" is declined, with no pending join.
   run sd315FloorUnder13DeclinedTest =
-    init.then(webJoin("slop", 12)).then(webCheck).then(doneStep(true))
+    init.then(webJoin("love", 12)).then(webCheck).then(doneStep(true))
       .then(receive(M_HI, "ntwrk")).then(noticeStep).then(joinStep).then(doneStep(true))
       .expect(db.floor == 12 and not(db.pendJoin.has) and g.last.outcome == "under_age" and under13StoresNothing and safety)
 
@@ -1179,9 +1202,9 @@ module join_age {
   // pending join; "Sam 25, New York" then joins slop.date at 15, matchable nowhere.
   run ja2BadHomeAgeKeptTest =
     init
-      .then(receive(M_SAM15.with("badHome", true).with("kw", "slop"), "slop")).then(noticeStep).then(joinStep).then(doneStep(true))
+      .then(receive(M_SAM15.with("badHome", true).with("kw", "love"), "love")).then(noticeStep).then(joinStep).then(doneStep(true))
       .expect(g.last.outcome == "join_asked" and db.floor == 15 and not(db.pendJoin.has))
-      .then(joinByText(M_SAM25.with("kw", "slop"), "slop"))
+      .then(joinByText(M_SAM25.with("kw", "love"), "love"))
       .expect(lowestWins and minorNeverMatched and safety)
 
   // SD-213 (a4326bf): an adult at q1 sends a minor signal ("i have homework"); the interview stops.
@@ -1216,11 +1239,11 @@ module join_age {
   // Q-join_age-2 (29331d4): a web join stops after putMembership; the retry runs the join hook and makes the
   // network member; a further repeat makes no second member.
   run q2WebJoinRepairTest =
-    init.then(webJoin("friends", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(crash)
+    init.then(webJoin("friendship", 25)).then(webCheck).then(webPerson).then(webAge).then(webMember).then(crash)
       .expect(not(activeImpliesMember))
-      .then(webJoin("friends", 25)).then(webCheck).then(webCreate).then(webWelcome(false)).then(doneStep(true))
-      .expect(g.last.outcome == "joined" and db.net.get("friends").exists and activeImpliesMember)
-      .then(webJoin("friends", 25)).then(webCheck).then(doneStep(true))
+      .then(webJoin("friendship", 25)).then(webCheck).then(webCreate).then(webWelcome(false)).then(doneStep(true))
+      .expect(g.last.outcome == "joined" and db.net.get("friendship").exists and activeImpliesMember)
+      .then(webJoin("friendship", 25)).then(webCheck).then(doneStep(true))
       .expect(g.last.outcome == "member" and oneMemberPerApp and safety)
 
   // A web join of an app at age 15 (helper, not a test).
@@ -1232,35 +1255,35 @@ module join_age {
   // Q-join_age-3 (this branch, Accounts.declineUnderAge): a text join the phone started, then an under-13
   // web join: the pending join row goes with the decline.
   run q3WebDeclineDropsPendingJoinTest =
-    init.then(receive(NO_MSG.with("kw", "slop"), "slop")).then(noticeStep).then(joinStep).then(doneStep(true))
+    init.then(receive(NO_MSG.with("kw", "love"), "love")).then(noticeStep).then(joinStep).then(doneStep(true))
       .expect(db.pendJoin.has)
-      .then(webJoin("friends", 12)).then(webCheck).then(doneStep(true))
+      .then(webJoin("friendship", 12)).then(webCheck).then(doneStep(true))
       .expect(g.last.outcome == "under_age" and db.floor == 12 and not(db.pendJoin.has) and under13StoresNothing and safety)
 
-  // Q-join_age-3 (this branch, statedAge): a pending text join of friends, a web join of friends at 15, then
-  // "I am 12 years old" on friends: the Network declines; the memberships and the pending join go.
+  // Q-join_age-3 (this branch, statedAge): a pending text join of friendship, a web join of friendship at 15, then
+  // "I am 12 years old" on friendship: the Network declines; the memberships and the pending join go.
   run q3ChatDeclineDropsPendingJoinTest =
-    init.then(receive(NO_MSG.with("kw", "friends"), "friends")).then(noticeStep).then(joinStep).then(doneStep(true))
-      .then(webJoinOk("friends", 15))
-      .expect(db.pendJoin.has and db.mstate.get("friends") == "active")
-      .then(receive(M_AM12, "friends")).then(unitStep).then(flushStep).then(flushForgetStep).then(doneStep(true))
-      .expect(g.last.outcome == "declined" and not(db.pendJoin.has) and db.mstate.get("friends") == "removed"
+    init.then(receive(NO_MSG.with("kw", "friendship"), "friendship")).then(noticeStep).then(joinStep).then(doneStep(true))
+      .then(webJoinOk("friendship", 15))
+      .expect(db.pendJoin.has and db.mstate.get("friendship") == "active")
+      .then(receive(M_AM12, "friendship")).then(unitStep).then(flushStep).then(flushForgetStep).then(doneStep(true))
+      .expect(g.last.outcome == "declined" and not(db.pendJoin.has) and db.mstate.get("friendship") == "removed"
         and not(g.declineOpen) and under13StoresNothingStrict and safety)
 
   // A loose fractional age restricts matching without erasing the membership.
   // Age wording confirms the same age and permits refusal.
   run fractionalAgeRequiresExplicitWordingTest =
-    init.then(webJoinOk("friends", 17))
-      .then(receive(M_AM12.with("explicit", false), "friends")).then(unitStep).then(flushStep).then(doneStep(true))
-      .expect(db.floor == 13 and db.mstate.get("friends") == "active" and not(matchable(db, "friends")) and safety)
-      .then(receive(M_AM12, "friends")).then(unitStep).then(flushStep).then(flushForgetStep).then(doneStep(true))
-      .expect(db.floor == 12 and db.mstate.get("friends") == "removed" and under13StoresNothingStrict and safety)
+    init.then(webJoinOk("friendship", 17))
+      .then(receive(M_AM12.with("explicit", false), "friendship")).then(unitStep).then(flushStep).then(doneStep(true))
+      .expect(db.floor == 13 and db.mstate.get("friendship") == "active" and not(matchable(db, "friendship")) and safety)
+      .then(receive(M_AM12, "friendship")).then(unitStep).then(flushStep).then(flushForgetStep).then(doneStep(true))
+      .expect(db.floor == 12 and db.mstate.get("friendship") == "removed" and under13StoresNothingStrict and safety)
 
   // Q-join_age-4: the saved age survives the crash and the next recovery finishes both apps.
   run q4DeclineStepFailsTest =
-    init.then(webJoinOk("friends", 15)).then(webJoinOk("slop", 15))
-      .then(receive(M_AM12, "friends")).then(unitStep).then(stepThrows)
-      .expect(db.floor == 12 and not(db.net.get("friends").exists) and live(db, "slop") and db.net.get("slop").exists
+    init.then(webJoinOk("friendship", 15)).then(webJoinOk("love", 15))
+      .then(receive(M_AM12, "friendship")).then(unitStep).then(stepThrows)
+      .expect(db.floor == 12 and not(db.net.get("friendship").exists) and live(db, "love") and db.net.get("love").exists
         and g.declineOpen and not(under13StoresNothingStrict) and under13StoresNothing)
       .then(recoverDecline)
       .expect(db.floor == 12 and under13StoresNothingStrict and not(g.declineOpen) and safety)
@@ -1285,41 +1308,69 @@ module join_age {
     init.then(joinNtwrkByText(M_SAM15))
       .expect(db.net.get("ntwrk").minor and db.net.get("ntwrk").stage == "active" and APPS.forall(a => not(matchable(db, a))) and safety)
 
-  // Owner decision 2026-11-22, answers A2 to A5. A 15-year-old joins friends and states a birthday that agrees:
-  // a teen friend candidate with no staff step, still matchable in no adult lane.
+  run teenAppAgePassTest =
+    init.then(joinNtwrkByText(M_SAM15)).then(statesBirthday(15))
+      .then(receive(NO_MSG.with("wants", Set("friendship")), "ntwrk")).then(unitStep).then(flushStep)
+      .then(enrollStart).then(enrollApp("friendship")).then(enrollCreate)
+      .then(enrollNext).then(enrollEnd).then(doneStep(true))
+      .expect(not(teenCandidate(db)) and safety)
+      .then(ageResult("ntwrk", "pass"))
+      .expect(teenCandidateOn(db, "ntwrk") and not(teenCandidateOn(db, "friendship")) and safety)
+      .then(ageResult("friendship", "fail"))
+      .expect(not(teenCandidate(db)) and safety)
+      .then(ageResult("friendship", "pass"))
+      .expect(teenCandidateOn(db, "ntwrk") and teenCandidateOn(db, "friendship") and safety)
+      .then(ageResult("ntwrk", "pending"))
+      .expect(not(teenCandidateOn(db, "ntwrk")) and teenCandidateOn(db, "friendship") and safety)
+
+  run failedAgeSurvivesLeaveTest =
+    init.then(joinNtwrkByText(M_SAM15)).then(statesBirthday(15)).then(webJoinOk("friendship", 15))
+      .then(ageResult("ntwrk", "pass")).then(ageResult("friendship", "fail"))
+      .then(leaveApp("friendship")).then(ageResult("ntwrk", "pass"))
+      .expect(not(teenCandidate(db)) and db.failedAgeApps == Set("friendship") and safety)
+      .then(webJoinOk("friendship", 15))
+      .expect(not(teenCandidate(db)) and db.failedAgeApps == Set("friendship") and safety)
+      .then(ageResult("friendship", "pass"))
+      .expect(teenCandidateOn(db, "ntwrk") and teenCandidateOn(db, "friendship") and safety)
+      .then(leaveApp("friendship")).then(webJoinOk("friendship", 15))
+      .expect(teenCandidateOn(db, "ntwrk") and not(teenCandidateOn(db, "friendship")) and safety)
+      .then(ageResult("friendship", "fail")).then(leaveApp("friendship")).then(deleteAll)
+      .expect(db.failedAgeApps == Set() and safety)
   run teenReadyTest =
-    init.then(joinByText(M_FRIENDS15, "friends"))
+    init.then(joinByText(M_FRIENDSHIP15, "friendship"))
       .then(statesBirthday(15))
+      .expect(not(teenCandidate(db)) and safety)
+      .then(ageResult("friendship", "pass"))
       .expect(teenCandidate(db) and APPS.forall(a => not(matchable(db, a))) and safety)
       // "I'm 25 actually": an older claim is a conflict, and the candidate is single-player again.
-      .then(memberText(M_AGE25, "friends"))
+      .then(memberText(M_AGE25, "friendship"))
       .expect(not(teenCandidate(db)) and safety)
 
   // A 15-year-old member of The Network with an agreeing birthday is a teen candidate too (answer A2).
   run teenNtwrkReadyTest =
     init.then(joinNtwrkByText(M_SAM15))
-      .then(statesBirthday(15))
+      .then(statesBirthday(15)).then(ageResult("ntwrk", "pass"))
       .expect(teenCandidate(db) and APPS.forall(a => not(matchable(db, a))) and safety)
 
   // A birthday that disagrees with the stated age (16 after 15) is a conflict: not a teen candidate.
   run teenConflictTest =
-    init.then(joinByText(M_FRIENDS15, "friends"))
-      .then(statesBirthday(16))
+    init.then(joinByText(M_FRIENDSHIP15, "friendship"))
+      .then(statesBirthday(16)).then(ageResult("friendship", "pass"))
       .expect(not(teenCandidate(db)) and safety)
 
   // A stop makes the teen single-player; a resume makes the teen a candidate again.
   run teenStopTest =
-    init.then(joinByText(M_FRIENDS15, "friends"))
-      .then(statesBirthday(15)).then(teenStop)
+    init.then(joinByText(M_FRIENDSHIP15, "friendship"))
+      .then(statesBirthday(15)).then(ageResult("friendship", "pass")).then(teenStop)
       .expect(not(teenCandidate(db)) and safety)
       .then(teenResume)
       .expect(teenCandidate(db) and safety)
 
   // Delete everything clears the birth date: a returning teen is not a candidate until a new birthday.
   run teenEraseTest =
-    init.then(joinByText(M_FRIENDS15, "friends"))
-      .then(statesBirthday(15))
+    init.then(joinByText(M_FRIENDSHIP15, "friendship"))
+      .then(statesBirthday(15)).then(ageResult("friendship", "pass"))
       .then(deleteAll)
-      .expect(not(teenCandidate(db)) and db.birthAge == NONE and safety)
+      .expect(not(teenCandidate(db)) and db.birthAge == NONE and not(db.net.get("friendship").agePassed) and safety)
 }
 ```

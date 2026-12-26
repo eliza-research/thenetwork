@@ -126,6 +126,8 @@ export interface InboundMessage {
   id: string; memberId: MemberId; body: string; ts: number; channel: ChannelKind; keyword?: Keyword;
   /** The signed gateway's exact receive time, before normalization to the local clock. */
   signedReceivedAt?: number;
+  /** Accepted outbound ID in this conversation. Null means the supplied reference could not be resolved. */
+  replyToDeliveryId?: string | null;
   /** A tapback on an outbound message (SimMeta.reaction); `body` then carries the emoji. Never a keyword. */
   reaction?: Reaction;
   /**
@@ -136,6 +138,8 @@ export interface InboundMessage {
    */
   source?: "mcp";
   allowOnboardingReply?: boolean;
+  /** The verified text conversation is the member’s signup surface. */
+  textSignup?: boolean;
 }
 
 export interface MeetingReport {

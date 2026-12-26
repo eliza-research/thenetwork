@@ -13,7 +13,7 @@ async function bookWithSurvey(opts: {
   const sim = new Mini([
     { id: "r1", name: "Rachel Cho", age: 30, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
     { id: "r2", name: "Roman Diaz", age: 31, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
-  ], { app: "friends", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
+  ], { app: "friendship", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
 
   sim.verify("r1", "r2");
   await sim.onboard("r1", "r2");
@@ -49,7 +49,7 @@ async function bookWithSurvey(opts: {
   sim.net.importState(state);
 
   if (opts.deliverSurvey) {
-    receipts.set(interruptionFeedbackKey("friends", "r2", oppId), { kind: "accepted", at: surveySentAt });
+    receipts.set(interruptionFeedbackKey("friendship", "r2", oppId), { kind: "accepted", at: surveySentAt });
   }
   if (opts.deliverReschedule !== false) {
     receipts.set(rescheduleOfferKey(draft, "r2"), { kind: "accepted", at: offerDeliveredAt });
@@ -131,7 +131,7 @@ test("expired or undelivered survey without an open offer rejects bare YES and e
       ...scenario,
       deliverReschedule: false,
     });
-    const code = interruptionFeedbackCode("friends", "r2", oppId);
+    const code = interruptionFeedbackCode("friendship", "r2", oppId);
 
     const bareMark = sim.mark();
     await sim.say("r2", "YES");
@@ -139,7 +139,7 @@ test("expired or undelivered survey without an open offer rejects bare YES and e
     expect(sim.to("r2", bareMark).some(m => m.body === "Thanks for the feedback.")).toBe(false);
 
     const explicitMark = sim.mark();
-    await sim.say("r2", `WORTH YES FRIENDS ${code}`);
+    await sim.say("r2", `WORTH YES FRIENDSHIP ${code}`);
     expect(sim.log("interruption_feedback")).toEqual([]);
     expect(sim.to("r2", explicitMark).some(m => m.body === "Thanks for the feedback.")).toBe(false);
     expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeDefined();

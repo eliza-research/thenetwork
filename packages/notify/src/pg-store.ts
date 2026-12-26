@@ -1,8 +1,8 @@
 // NotifyStore on Postgres (db/schema.sql), with the Node PostgreSQL client like packages/platform.
 // Item ids are bigserial numbers stored as text ids "inb_<n>" in the API.
-import { fileAt } from "../../core/src/runtime/files.ts";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { digestItemSetCanBeRecorded, digestWithinWeeklyCap } from "../../core/src/generated/notificationDispatch.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { digestItemSetCanBeRecorded, digestWithinWeeklyCap } from "@thenetwork/core/rules/notificationDispatch";
 import { WEEK_MS, type DeliveryRecord, type NotifyStore } from "./store.ts";
 import type { SurfaceSignal } from "./surface.ts";
 import type { TaskToken } from "./tokens.ts";
@@ -61,8 +61,8 @@ export class PgNotifyStore implements NotifyStore {
     await this.sql.unsafe(await fileAt(new URL("../db/schema.sql", import.meta.url)).text());
   }
 
-  async addItem(input: InboxItemInput, now: number) {
-    return this.insertItem(this.sql, input, now, false);
+  async addItem(input: InboxItemInput, now: number, tx: SQL = this.sql) {
+    return this.insertItem(tx, input, now, false);
   }
 
   private async insertItem(db: SQL, input: InboxItemInput, now: number, lock: boolean) {

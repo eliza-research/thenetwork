@@ -1,8 +1,8 @@
 // spec/landingEntry.md, "The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links"
 import type { ComponentProps, MouseEvent, Ref } from "react";
-import type { Brand } from "../../../core/src/generated/brandIdentity.ts";
-import { type AgentId, type Landing, canPressCopy, landingShows } from "../../../core/src/generated/landingEntry.ts";
-import { footerOf } from "../../../core/src/generated/sitePages.ts";
+import type { Brand } from "@thenetwork/core/rules/brandIdentity";
+import { type AgentId, type Landing, canPressCopy, landingShows } from "@thenetwork/core/rules/landingEntry";
+import { footerOf } from "@thenetwork/core/rules/sitePages";
 import type { LandingLinks } from "../brand/landing.ts";
 import { cn } from "../lib/cn.ts";
 import { AgentRow } from "./AgentRow.tsx";
@@ -59,7 +59,7 @@ export function LandingView({ brand, links, state, promptRef, onCopy, onChooseAg
           />
         )}
         {landingShows("AgentRowItem") && <AgentRow className="mt-3.5" app={brand.app} links={links} mounted={state.mounted} device={state.device} onChoose={onChooseAgent} />}
-        {landingShows("MessagesItem") && (
+        {landingShows("MessagesItem") && links.messagesHref && (
           <div className="mt-7">
             <MessagesButton href={links.messagesHref} onClick={onChooseMessages} />
           </div>

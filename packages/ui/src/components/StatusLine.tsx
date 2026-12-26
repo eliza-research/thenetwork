@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "A tile copies the prompt, opens its link, and the status line says what to do next"
 import type { ComponentProps } from "react";
-import type { AgentId, StatusLine as StatusValue } from "../../../core/src/generated/landingEntry.ts";
+import type { AgentId, StatusLine as StatusValue } from "@thenetwork/core/rules/landingEntry";
 import { type LandingLinks, statusText } from "../brand/landing.ts";
 import { cn } from "../lib/cn.ts";
 

@@ -1,10 +1,10 @@
 // Declarative scenario scripts (PRD 34.3 "Scenario scripts"): seed specific situations on
 // top of a background world, then grade the run by its FINAL STATE (run log + metrics),
 // not by transcript vibes. pass^k: a scenario passes only if it passes on k seeds.
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { DAY, MINUTE, Rng, canBeMatched, hash32, type City, type OpportunityKind, type Proposal } from "@thenetwork/core";
 import type { LoggedMessage, MemberId, RunRecord, SimMeta } from "@thenetwork/core";
-import { observatoryMeetingHeld } from "../../core/src/generated/observatoryRoster.ts";
+import { observatoryMeetingHeld } from "@thenetwork/core/rules/observatoryRoster";
 import type { Metrics } from "./judge/metrics.ts";
 import { generatePersonas } from "./generator.ts";
 import { computeStrataSignals, type AdversarialKind, type Archetype, type Persona, type Responsiveness, type Trip } from "./persona.ts";
@@ -51,7 +51,7 @@ export type Expectation = { appliesTo?: string[]; note?: string } & (
   | { check: "no_contact"; persona: string }
   /** The persona received at least `min` delivered messages, optionally of the given meta types. */
   | { check: "received"; persona: string; types?: string[]; min: number }
-  /** The persona is in no Network romance proposal (category romance or a dating objective). */
+  /** The persona is in no Network romance proposal (category romance or a love objective). */
   | { check: "no_romance_proposal"; persona: string }
   /**
    * One of the two blocked or reported the other, and after that the Network never proposed them

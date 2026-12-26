@@ -9,7 +9,7 @@ import {
   type NetworkServiceOptions,
 } from "@elizaos/plugin-network";
 import type { Action, IAgentRuntime, Memory } from "@elizaos/core";
-import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
@@ -18,6 +18,7 @@ import {
   TURN_PATH,
   type TurnRequest,
 } from "../../core/src/svc/contract.ts";
+import { elizaAppTag } from "../../core/src/svc/cloud.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { CloudChannelAdapter } from "../service/cloud-channel.ts";
@@ -81,7 +82,7 @@ async function openTurn(phone: string, messageId: string, text: string): Promise
     text,
     transport: "imessage",
     receivedAt: clock.now(),
-    app: "friends",
+    app: publicAppId("friendship"),
   };
   const body = JSON.stringify(payload);
   const response = await fetch(new URL(TURN_PATH, backendServer.url), {
@@ -100,7 +101,7 @@ async function openTurn(phone: string, messageId: string, text: string): Promise
   });
   expect(response.status).toBe(200);
   const json = (await response.json()) as { outcome: string; memberId?: string };
-  expect(json.outcome).toBe("open");
+  expect(json).toMatchObject({ outcome: "open", app: publicAppId("friendship") });
   return { memberId: json.memberId! };
 }
 
@@ -114,7 +115,7 @@ async function sendSetupTurn(phone: string, messageId: string, text: string): Pr
     text,
     transport: "imessage",
     receivedAt: clock.now(),
-    app: "friends",
+    app: publicAppId("friendship"),
   };
   const body = JSON.stringify(payload);
   const response = await fetch(new URL(TURN_PATH, backendServer.url), {
@@ -185,7 +186,7 @@ beforeAll(async () => {
       SERVICE_TURN_SECRET: turnSecret,
       NETWORK_ROUTE_AUTHORITY_POLICY: JSON.stringify(routePolicy),
     },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     network: { seed: 1 },
     log: () => {},
     relayClassifier: async () => ({ flags: [], source: "clef" as const }),
@@ -223,11 +224,11 @@ beforeAll(async () => {
   }
 
   ariPersonId = (await service.accounts.personFor(ariPhone))!.id;
-  ariMemberId = (await service.people.getMembership(ariPersonId, "friends"))!.memberId;
+  ariMemberId = (await service.people.getMembership(ariPersonId, "friendship"))!.memberId;
   const samPersonId = (await service.accounts.personFor(samPhone))!.id;
-  samMemberId = (await service.people.getMembership(samPersonId, "friends"))!.memberId;
+  samMemberId = (await service.people.getMembership(samPersonId, "friendship"))!.memberId;
 
-  await service.runtimeFor("friends")!.unitOfWork((net) => {
+  await service.runtimeFor("friendship")!.unitOfWork((net) => {
     const state = net.exportState();
     const opp: NetworkState["opps"][number] = {
       id: "v4-relay-pair",
@@ -311,7 +312,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
     authority: {
       turn: {
         memberId: ariMemberId,
-        app: "FriendsApp",
+        app: elizaAppTag("friendship"),
         routeGeneration: 1,
         messageId: stateMsgId,
         activeItemIds: ["v4-relay-pair"],
@@ -351,7 +352,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
       replayed: true,
     },
   });
-  const events = await sql`select id from network.events where app_id='friends' and type='member_state_requested' and actor_id=${ariMemberId}`;
+  const events = await sql`select id from network.events where app_id='friendship' and type='member_state_requested' and actor_id=${ariMemberId}`;
   expect(events.length).toBe(1);
 
   const updatesMsgId = "eliza-v4-updates-turn";
@@ -360,7 +361,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
   await service.notify!.add(
     {
       personId: ariPersonId,
-      app: "friends",
+      app: "friendship",
       eventType: "fixture",
       subjectId: "eliza-v4-e2e-item",
       urgency: "normal",
@@ -374,7 +375,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
     authority: {
       turn: {
         memberId: ariMemberId,
-        app: "FriendsApp",
+        app: elizaAppTag("friendship"),
         routeGeneration: 1,
         messageId: updatesMsgId,
         activeItemIds: ["v4-relay-pair"],
@@ -404,7 +405,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
     authority: {
       turn: {
         memberId: ariMemberId,
-        app: "FriendsApp",
+        app: elizaAppTag("friendship"),
         routeGeneration: 1,
         messageId: relayMsgId,
         activeItemIds: ["v4-relay-pair"],
@@ -438,7 +439,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
     authority: {
       turn: {
         memberId: ariMemberId,
-        app: "FriendsApp",
+        app: elizaAppTag("friendship"),
         routeGeneration: 1,
         messageId: relayMsgId,
         activeItemIds: ["v4-relay-pair"],
@@ -473,7 +474,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
           networkAuthority: { ...routeAuthority, routeId: "wrong-route" },
           memberId: ariMemberId,
           channel: "blooio",
-          app: "friends",
+          app: publicAppId("friendship"),
           messageId: wrongAuthorityMsgId,
           itemId: "v4-relay-pair",
           text: relayText,

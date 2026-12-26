@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { readCapped, readCappedText } from "../src/body.ts";
+import { readCapped, readCappedText } from "@thenetwork/core/body";
 
 describe("readCapped guards", () => {
   test("fails closed with too_large when max is non-finite or negative", async () => {

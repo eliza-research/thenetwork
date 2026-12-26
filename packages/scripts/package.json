@@ -1,0 +1,8 @@
+{
+  "name": "@thenetwork/scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@thenetwork/core": "workspace:*"
+  }
+}

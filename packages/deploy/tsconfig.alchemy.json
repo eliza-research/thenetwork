@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "../../.cache/typecheck/alchemy.tsbuildinfo",
+    "types": ["node"],
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "alchemy.run.ts",
+    "../../apps/site/deploy/alchemy-sites.ts",
+    "../../apps/site/deploy/sites.alchemy.ts",
+    "../../apps/site/deploy/worker.test.ts",
+    "../../apps/site/deploy/vitest.config.ts",
+    "../../.vibestack/vibestack/alchemy.ts"
+  ]
+}

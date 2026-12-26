@@ -1,5 +1,5 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { viewPolicy } from "../../core/src/generated/outboundAdmission.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { viewPolicy } from "@thenetwork/core/rules/outboundAdmission";
 
 const CONTROL_OR_SURROGATE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 
@@ -19,10 +19,24 @@ export class StateView {
     return row ? String(row.version).trim() : "none";
   }
 
-  async load(db: SQL): Promise<void> {
+  load(version: string | undefined): void;
+  load(db: SQL): Promise<void>;
+  load(source: SQL | string | undefined): void | Promise<void> {
     this.current = "";
     this.loaded = "";
-    this.loaded = await this.stored(db);
+    if (typeof source === "function") {
+      return this.stored(source).then(version => {
+        this.loaded = version;
+      });
+    }
+    if (!validStateId(this.id)) return;
+    if (source === undefined) {
+      this.loaded = "none";
+      return;
+    }
+    const trimmed = String(source).trim();
+    if (!trimmed || CONTROL_OR_SURROGATE.test(trimmed)) return;
+    this.loaded = trimmed;
   }
 
   imported(): void {

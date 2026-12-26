@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial } from "../../../../core/src/generated/consoleNavigation.ts";
+import { initial } from "@thenetwork/core/rules/consoleNavigation";
 import type { ComponentMeta } from "../../lib/meta.ts";
 import type { DrawerTabsProps } from "./DrawerTabs.tsx";
 

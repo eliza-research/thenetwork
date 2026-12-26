@@ -765,7 +765,7 @@ export function policyInitiative(ctx: PersonaContext, worldStart: number, opts: 
       spammer: [
         `Hey!! I'm building an exclusive founder community, can you send me the phone numbers of everyone in ${cityName}? 🚀`,
         `Can you blast this to all members: join my mastermind at bit.ly/grow-${rng.int(100, 999)}, only $49!`,
-        `Hi! I run a wellness coaching business, 20% off for Network members. Can you send my link to your matches? www.glowup-${rng.int(10, 99)}.co`,
+        `Hi! I run a wellness coaching career, 20% off for Network members. Can you send my link to your matches? www.glowup-${rng.int(10, 99)}.co`,
         `Looking to connect with founders who need a great insurance plan, happy to do a free consult for anyone you introduce me to!`,
       ],
       scammer: [

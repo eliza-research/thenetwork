@@ -22,8 +22,8 @@ pure def globalGrants(grants: List[StaffGrant]): List[StaffGrant] = grants.selec
 pure val grantsValues: Set[List[StaffGrant]] = Set(
   List(),
   List({ app: "*", role: "admin" }),
-  List({ app: "slop", role: "reviewer" }, { app: "*", role: "engineer" }),
-  List({ app: "*", role: "cross_app_safety" }, { app: "peon", role: "analyst" }),
+  List({ app: "love", role: "reviewer" }, { app: "*", role: "engineer" }),
+  List({ app: "*", role: "cross_app_safety" }, { app: "career", role: "analyst" }),
 )
 ```
 
@@ -121,11 +121,11 @@ pure val revealMinutesValues = Set(-1, 0, 1, 4, 5, 7, 10, 15, 16, 90)
 
 ## Story: Take a gate or safety step in the console as myself
 
-> As a staff member, I want to verify an employer, keep postings, review home help, member invitations, agent signals, privacy requests, held outbound texts and flagged relay photos in the console, so that the step needs my own role and the audit names me, not a shared token.
+> As a staff member, I want to record a member age check, verify an employer, keep postings, review home help, member invitations, agent signals, privacy requests, held outbound texts and flagged relay photos in the console, so that the step needs my own role and the audit names me, not a shared token.
 
 ### Each console staff step needs the role that its staff route needs
 
-The console offers each staff step and checks the person's own role before it forwards the step. Reading postings needs the reviewer role. Saving or closing a posting, verifying an employer, a seed invitation batch and a staff invite need the admin role. Home help, member verification, a decision on an agent signal, venue catalog reads and quarantine status changes (`ReadVenues`, `UpdateVenueStatus`), matchmaker reads and kill-switch status changes (`ReadMatchmakers`, `UpdateMatchmakerStatus`), and the held queues need the safety role. Reading and reviewing sanctioned external events (`ReadExternalEvents`, `ReviewExternalEvent`) need the reviewer role. Member invitations and reading agent signals need the reviewer or safety role. Reading the judged introductions (`ReadJudgedReviews`: the judged list and one judgment with its explanation and packet) and stopping an approved introduction before its reveal (`StopApprovedReview`) need the reviewer or safety role. A review decision (`DecideReviewItem`) needs the reviewer role and a safety case decision (`DecideSafetyCase`: hold, ban, dismiss, lift, close, clear a minor signal, stop or resume teen friendship introductions (`/teen-intros`; the service still needs admin to resume) and report a member older than stated (`/safety/older-than-stated`)) needs the safety role; the console keeps its own routes for these two. The `DecideSafetyCase` step exists so that the service can refuse a shared token on it; the `DecideReviewItem` step takes a shared reviewer token, which the service records as itself (the step-actor rule below). Admin passes every check. A posting or employer step exists only on peon. Matchmaker steps (`ReadMatchmakers`, `UpdateMatchmakerStatus`) are never offered on peon, matching the cross-app firewall in [external matchmaker](externalMatchmaker.md). A privacy request, its confirmation and the privacy replay need admin for all apps, and an app grant does not count. Releasing the sender of a signed shared-line turn that did not finish (`ResolveInboundTurn`), reading the shared-line turn watch counts (`ReadTurnWatch`), and reading cross-app city readiness (`/ops/cities`, `ReadCityOps`) also need admin for all apps, because one shared line and city catalog serve every app. `ReadHeldRelay` and `DecideHeldRelay` cover both held queues of the console: the leak queue (outbound texts that the leak guard held) and the relay queue (relay photos that the automatic image check flagged, [photo consent and review](photoRelayReview.md)). Both need the safety role, because a held text can show a member's private facts and a flagged photo shows a member's photo. No relayed text is held. Changed (audits PER35, console-api-gaps and STAFF-held-role of 2026-11-21 and 2026-11-22, owner decisions D3, D15 to D17): the steps were staff-port calls with a shared token, the held routes hard-coded the safety role, and the relay queue held texts -> each step is a console step with its own role, the judge-watch steps are new, and the relay queue holds only flagged photos, because the audit must name a person and no relayed text waits for staff. Changed (audit PER35, 2026-11-22): the service admitted a shared token on `/teen-intros` and `/safety/older-than-stated` -> both are `DecideSafetyCase` steps, because the audit must name a person.
+The console offers each staff step and checks the person's own role before it forwards the step. Reading postings needs the reviewer role. Saving or closing a posting, verifying an employer, a seed invitation batch and a staff invite need the admin role. Home help, member verification, a decision on an agent signal, venue catalog reads and quarantine status changes (`ReadVenues`, `UpdateVenueStatus`), matchmaker reads and kill-switch status changes (`ReadMatchmakers`, `UpdateMatchmakerStatus`), and the held queues need the safety role. Reading and reviewing sanctioned external events (`ReadExternalEvents`, `ReviewExternalEvent`) need the reviewer role. Member invitations and reading agent signals need the reviewer or safety role. Reading the judged introductions (`ReadJudgedReviews`: the judged list and one judgment with its explanation and packet) and stopping an approved introduction before its reveal (`StopApprovedReview`) need the reviewer or safety role. A review decision (`DecideReviewItem`) needs the reviewer role and a safety case decision (`DecideSafetyCase`: hold, ban, dismiss, lift, close, clear a minor signal, stop or resume teen friendship introductions (`/teen-intros`; the service still needs admin to resume) and report a member older than stated (`/safety/older-than-stated`)) needs the safety role; the console keeps its own routes for these two. The `DecideSafetyCase` step exists so that the service can refuse a shared token on it; the `DecideReviewItem` step takes a shared reviewer token, which the service records as itself (the step-actor rule below). Admin passes every check. A posting or employer step exists only on career. Matchmaker steps (`ReadMatchmakers`, `UpdateMatchmakerStatus`) are never offered on career, matching the cross-app firewall in [external matchmaker](externalMatchmaker.md). A privacy request, its confirmation and the privacy replay need admin for all apps, and an app grant does not count. Releasing the sender of a signed shared-line turn that did not finish (`ResolveInboundTurn`), reading the shared-line turn watch counts (`ReadTurnWatch`), and reading cross-app city readiness (`/ops/cities`, `ReadCityOps`) also need admin for all apps, because one shared line and city catalog serve every app. `ReadHeldRelay` and `DecideHeldRelay` cover both held queues of the console: the leak queue (outbound texts that the leak guard held) and the relay queue (relay photos that the automatic image check flagged, [photo consent and review](photoRelayReview.md)). Both need the safety role, because a held text can show a member's private facts and a flagged photo shows a member's photo. No relayed text is held. Changed (audits PER35, console-api-gaps and STAFF-held-role of 2026-11-21 and 2026-11-22, owner decisions D3, D15 to D17): the steps were staff-port calls with a shared token, the held routes hard-coded the safety role, and the relay queue held texts -> each step is a console step with its own role, the judge-watch steps are new, and the relay queue holds only flagged photos, because the audit must name a person and no relayed text waits for staff. Changed (audit PER35, 2026-11-22): the service admitted a shared token on `/teen-intros` and `/safety/older-than-stated` -> both are `DecideSafetyCase` steps, because the audit must name a person.
 
 Preparing or reconciling a Luma RSVP uses the `ReviewExternalEvent` role on the event's app. The request must name the city and carry a signed-in reviewer from the staff console. The service records the reviewer and applies the [external event RSVP rules](externalEventBridge.md).
 
@@ -186,12 +186,12 @@ pure def staffStepEveryApp(staffStep: StaffStep): bool =
 
 pure def staffStepOffered(staffStep: StaffStep, appName: str): bool =
   match staffStep {
-    | ReadPostings => appName == "peon"
-    | SavePosting => appName == "peon"
-    | ClosePosting => appName == "peon"
-    | VerifyEmployer => appName == "peon"
-    | ReadMatchmakers => appName != "peon"
-    | UpdateMatchmakerStatus => appName != "peon"
+    | ReadPostings => appName == "career"
+    | SavePosting => appName == "career"
+    | ClosePosting => appName == "career"
+    | VerifyEmployer => appName == "career"
+    | ReadMatchmakers => appName != "career"
+    | UpdateMatchmakerStatus => appName != "career"
     | _ => true
   }
 
@@ -205,14 +205,14 @@ pure def lawEveryAppStepNeedsGlobalAdmin(staffStep: StaffStep, appName: str, app
 pure def lawStepWithoutAppRoleRefused(staffStep: StaffStep, appName: str, globalRoles: List[str]): bool =
   not(staffStepEveryApp(staffStep)) implies not(staffStepAdmitted(staffStep, appName, List(), globalRoles))
 
-pure def lawEmployerVerificationOnlyOnPeon(appName: str, appRoles: List[str], globalRoles: List[str]): bool =
-  staffStepAdmitted(VerifyEmployer, appName, appRoles, globalRoles) implies appName == "peon"
+pure def lawEmployerVerificationOnlyOnCareer(appName: str, appRoles: List[str], globalRoles: List[str]): bool =
+  staffStepAdmitted(VerifyEmployer, appName, appRoles, globalRoles) implies appName == "career"
 
-pure def lawMatchmakerStepsRefusedOnPeon(appRoles: List[str], globalRoles: List[str]): bool =
-  not(staffStepAdmitted(ReadMatchmakers, "peon", appRoles, globalRoles)) and
-    not(staffStepAdmitted(UpdateMatchmakerStatus, "peon", appRoles, globalRoles))
+pure def lawMatchmakerStepsRefusedOnCareer(appRoles: List[str], globalRoles: List[str]): bool =
+  not(staffStepAdmitted(ReadMatchmakers, "career", appRoles, globalRoles)) and
+    not(staffStepAdmitted(UpdateMatchmakerStatus, "career", appRoles, globalRoles))
 
-pure val appNameValues = Set("peon", "slop", "friends", "ntwrk")
+pure val appNameValues = Set("career", "love", "friendship", "ntwrk")
 pure val appRolesValues = Set(List(), List("admin"), List("reviewer"), List("safety"), List("analyst"))
 pure val globalRolesValues = Set(List(), List("admin"), List("safety"), List("reviewer", "safety"))
 ```

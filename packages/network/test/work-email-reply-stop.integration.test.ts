@@ -4,7 +4,7 @@ import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
 
@@ -15,7 +15,7 @@ async function replyToWarmEmail(name: string, replyText: string) {
   const url = await migratedDb(`work_email_reply_${name}`);
   const sql = new SQL(url);
   const clock = new SimClock(START);
-  const app = APPS.peon;
+  const app = APPS.career;
   const networkId = `${app.id}:nyc`;
   const people = [
     { name: "Sam", e164: "+12125550971", email: "sam@example.com" },

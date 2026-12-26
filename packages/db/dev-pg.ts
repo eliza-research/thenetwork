@@ -17,11 +17,11 @@ const REPO = resolve(import.meta.dirname, "../..");
 // CONTRIBUTING.md section 4 copies .env.example, whose optional values are empty lines
 // (OBSERVATORY_PG_PORT=, OBSERVATORY_PG_DIR=): an empty value means "leave the default", so only a
 // value with text overrides. ?? read "" as a value, and a copied .env broke `up` (mkdir of "" throws
-// ENOENT; Number("") is port 0, which the server refuses). deploy/backup/lib.ts already picks its
+// ENOENT; Number("") is port 0, which the server refuses). apps/backup/lib.ts already picks its
 // PG_BIN_DIR the same way (filter(Boolean)).
 export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "runs", "pg");
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";
-const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
+export const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
 const TEST_TEMPLATE_DB = "thenetwork_test_template";
 
@@ -36,7 +36,7 @@ function migrationFingerprint(): string {
   return cachedMigrationFingerprint;
 }
 
-function pgBin(name: string): string {
+export function findPgBin(name: string): string | null {
   const dirs = [
     process.env.PG_BIN_DIR?.trim(),
     ...["16", "17", "18"].map(v => `/opt/homebrew/opt/postgresql@${v}/bin`),
@@ -45,7 +45,11 @@ function pgBin(name: string): string {
     const p = `${dir}/${name}`;
     if (existsSync(p)) return p;
   }
-  const which = findExecutable(name);
+  return findExecutable(name);
+}
+
+function pgBin(name: string): string {
+  const which = findPgBin(name);
   if (!which) throw new Error(`${name} not found: install Postgres (brew install postgresql@16) or set PG_BIN_DIR`);
   return which;
 }
@@ -70,7 +74,7 @@ export async function devPgUp(): Promise<string> {
 }
 
 async function devPgUpUncached(): Promise<string> {
-  const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
+  const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER, "-d", "postgres"], true);
   if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
     if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
     return DEV_PG_URL;
