@@ -124,4 +124,11 @@ test("a relative shift combined with a named day applies to that day", () => {
     .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 11, 16) });
   expect(parseNaturalReschedule("can we push it back an hour", opts))
     .toEqual({ kind: "request", originalAt, proposedAt: originalAt + HOUR });
+  expect(parseNaturalReschedule("don't move it to Sunday, an hour later", opts)).toBeUndefined();
+  expect(parseNaturalReschedule("don't move it to Sunday an hour later", opts)).toBeUndefined();
+  const mondayShifted = { kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 12, 18) };
+  expect(parseNaturalReschedule("don't move it to Sunday, move it to Monday, an hour later", opts))
+    .toEqual(mondayShifted);
+  expect(parseNaturalReschedule("move it to Monday, an hour later, don't move it to Sunday", opts))
+    .toEqual(mondayShifted);
 });
