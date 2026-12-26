@@ -818,9 +818,20 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql.begin(tx => clearPhoneSuppression(tx, phoneHash));
   }
 
-  async putChallenge(c: Omit<OtpChallenge, "id">) {
+  async putChallenge(c: Omit<OtpChallenge, "id" | "createdAt" | "expiresAt">, stamp: () => Pick<OtpChallenge, "createdAt" | "expiresAt">) {
+    // verify() compares expires_at with the app clock, so the database clock only measures the
+    // time from the stamp to the insert; its absolute value never reaches the row.
+    const [clock] = await this.sql<{ at: Date }[]>`select clock_timestamp() as at`;
+    const recorded = stamp();
+    // No row can hold its own commit time, and the row is invisible until the WAL flush ends.
+    // With synchronous_commit off it is visible at once, so a slow flush takes no lifetime. A
+    // database crash in the next moments can lose the challenge: the person asks for a new code.
+    // Both functions are volatile, so Postgres runs this subquery once, after any lock wait.
     const [r] = await this.sql`insert into platform.otp_challenges (app_id, e164, provider, provider_ref, provider_chat_id, code_hash, attempts, created_at, expires_at, consumed_at)
-      values (${c.app}, ${c.e164}, ${c.provider}, ${c.providerRef}, ${c.providerChatId ?? null}, ${c.codeHash}, ${c.attempts}, ${ts(c.createdAt)}, ${ts(c.expiresAt)}, ${ts(c.consumedAt)}) returning id`;
+      select ${c.app}, ${c.e164}, ${c.provider}, ${c.providerRef}, ${c.providerChatId ?? null}, ${c.codeHash}, ${c.attempts}::int,
+        ${ts(recorded.createdAt)}::timestamptz + write.elapsed, ${ts(recorded.expiresAt)}::timestamptz + write.elapsed, ${ts(c.consumedAt)}::timestamptz
+      from (select clock_timestamp() - ${clock!.at}::timestamptz as elapsed, set_config('synchronous_commit', 'off', true)) as write
+      returning id`;
     return String(r!.id);
   }
   async latestChallenge(app: AppId, e164: string) {

@@ -10,6 +10,7 @@ import { createPublicApi } from "../src/api.ts";
 import { bootConfigProblems } from "../src/env.ts";
 import { BlooioOtpProvider, OtpService, otpProviderFromEnv, type OtpProvider } from "../src/otp.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
+import type { OtpChallenge } from "../src/store.ts";
 import { keyedHash } from "../src/phone.ts";
 import { loadConfig } from "../../../apps/backend/backend.ts";
 import { CostLedger, PgCostSink, costRatesFromEnv, type CostRow } from "../../network/service/cost.ts";
@@ -29,6 +30,13 @@ const provider = () => new BlooioOtpProvider(ENV, {
   // Only the deliberately delayed response should race a short deadline.
   ...(mode === "timeout" ? { timeoutMs: 50 } : {}),
 });
+// The app clock is frozen here, but the store adds the real time of its write to both stamps.
+const WRITE_MS = 5_000;
+const expectTenMinutesFromNow = (c: OtpChallenge | undefined) => {
+  expect(c!.expiresAt - c!.createdAt).toBe(600_000);
+  expect(c!.createdAt).toBeGreaterThanOrEqual(now);
+  expect(c!.createdAt).toBeLessThan(now + WRITE_MS);
+};
 const service = (p: OtpProvider) => new OtpService(store, p, { hashKey: KEY, now: () => now, log: line => logs.push(line) });
 
 describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
@@ -86,7 +94,8 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       expect(sent.code).toMatch(/^\d{6}$/); expect(sent.from).toBe(ENV.BLOOIO_FROM); expect(sent.to).toBe(p); expect(sent.key).toMatch(/^otp:/);
       expect(await start.text()).not.toContain(sent.code);
       const c = await store.latestChallenge("career", p);
-      expect(c).toMatchObject({ provider: "blooio", attempts: 0, expiresAt: now + 600000 });
+      expect(c).toMatchObject({ provider: "blooio", attempts: 0 });
+      expectTenMinutesFromNow(c);
       // Existing challenges use the public app name, even after a domain ID changes.
       expect(c!.codeHash).toBe(keyedHash(KEY, `peon:${p}:${sent.code}`));
       expect(JSON.stringify(c)).not.toContain(sent.code);
@@ -151,12 +160,13 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       const sent = requests.at(-1)!;
       expect(sent.to).toBe(p);
       expect(await start.text()).not.toContain(sent.code);
-      expect(await store.latestChallenge("friendship", p)).toMatchObject({
+      const recorded = await store.latestChallenge("friendship", p);
+      expect(recorded).toMatchObject({
         provider: "blooio",
         codeHash: keyedHash(KEY, `friends:${p}:${sent.code}`),
         attempts: 0,
-        expiresAt: now + 600000,
       });
+      expectTenMinutesFromNow(recorded);
       const count = requests.length;
       const limited = await call("friends.help", "/api/auth/otp/start", { phone: p, turnstileToken: "ok" });
       expect(limited.status).toBe(429);
@@ -246,12 +256,12 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
     p = phone(); await otp.start(APPS.career, p, p, false); code = requests.at(-1)!.code;
     const prior = requests.length;
     expect((await otp.start(APPS.career, p, p, false)).ok).toBe(false); expect(requests.length).toBe(prior);
-    now += 600001; expect(await otp.verify("career", p, code)).toBe(false);
+    now += 600_000 + WRITE_MS; expect(await otp.verify("career", p, code)).toBe(false);
     p = phone(); await otp.start(APPS.career, p, p, false); code = requests.at(-1)!.code;
     const wrong = code === "000000" ? "999999" : "000000";
     for (let i = 0; i < 5; i++) expect(await otp.verify("career", p, wrong, p)).toBe(false);
     expect(await otp.verify("career", p, code, p)).toBe(false);
-    p = phone(); await store.putChallenge({ app: "career", e164: p, provider: "twilio_verify", providerRef: "synthetic-verification", codeHash: null, attempts: 0, createdAt: now, expiresAt: now + 600000, consumedAt: null });
+    p = phone(); await store.putChallenge({ app: "career", e164: p, provider: "twilio_verify", providerRef: "synthetic-verification", codeHash: null, attempts: 0, consumedAt: null }, () => ({ createdAt: now, expiresAt: now + 600000 }));
     expect(await otp.verify("career", p, "123456", p)).toBe(false); expect((await store.latestChallenge("career", p))!.attempts).toBe(0);
     expect(await other.verify("career", p, "123456", p)).toBe(true);
   });
