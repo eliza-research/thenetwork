@@ -917,7 +917,8 @@ export class UnifiedSimCoordinator {
     this.riskDial = preset.riskDial;
     this.budgetCapCents = preset.monthlyBudgetCents;
 
-    const scale = clamp01(opts.populationScale ?? 1) || 1;
+    const rawScale = opts.populationScale ?? 1;
+    const scale = Number.isNaN(rawScale) ? 0 : clamp01(rawScale);
     const initialCount = Math.max(0, Math.round(preset.initialActiveMembers * scale));
     const latentCount = Math.max(40, Math.round(preset.latentProspects * scale));
     const seededVips = Math.max(4, Math.round(preset.seededVips * scale));
