@@ -313,7 +313,54 @@ const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['�
 const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
 const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
-const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
+const MONTH_NUMBER: Record<string, number> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5,
+  june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9,
+  october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12,
+};
+const MONTH_TOKEN = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.length).join("|");
+const CALENDAR_DATE_RX = new RegExp(
+  String.raw`\b(?:(?<monthA>${MONTH_TOKEN})\.?\s+(?<dayA>\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(?<yearA>\d{4}))?|(?<dayB>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?<monthB>${MONTH_TOKEN})\.?(?:,?\s+(?<yearB>\d{4}))?|(?<monthC>\d{1,2})\/(?<dayC>\d{1,2})(?:\/(?<yearC>\d{2,4}))?(?!\s*(?:hours?|hrs?|minutes?|mins?)\b)|the\s+(?<dayD>\d{1,2})(?:st|nd|rd|th))\b`,
+  "i",
+);
+const TARGET_AFTER_TO_RX = new RegExp(
+  String.raw`\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:${MONTH_TOKEN})\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTH_TOKEN})\.?|the\s+\d{1,2}(?:st|nd|rd|th)|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$`,
+  "i",
+);
+const MOVE_VERB = "(?:move|change|reschedule|re-schedule|shift|push|bump|delay|postpone)";
+const NEGATED_MOVE_RX = new RegExp(
+  String.raw`\b(?:no\s+need\s+to|don['’]?t|do\s+not|can['’]?t|cannot|can\s+not|could\s+not|won['’]?t|will\s+not|wouldn['’]?t|would\s+not|shouldn['’]?t|should\s+not|never|(?<!why\s)not)\s+(?:(?:want|need|have|be\s+able|going)\s+to\s+)?${MOVE_VERB}\b`,
+  "i",
+);
+const PAST_MOVE_QUESTION_RX = new RegExp(
+  String.raw`\b(?:(?:why|when|who|how\s+come)\s+did\s+(?:you|we|they|he|she)|did\s+(?:you|we))\s+${MOVE_VERB}\b`,
+  "i",
+);
+const REFUSED_MOVE_BOUNDARY_RX = /[,.;!?]|\b(?:but|instead|how about|what about|can we|could we|let'?s)\b/i;
+
+function clearRefusedMoveClauses(text: string): string {
+  let result = text;
+  for (;;) {
+    const negated = NEGATED_MOVE_RX.exec(result);
+    const pastQuestion = PAST_MOVE_QUESTION_RX.exec(result);
+    const match = !negated ? pastQuestion : !pastQuestion ? negated : negated.index <= pastQuestion.index ? negated : pastQuestion;
+    if (!match) return result;
+    const before = result.slice(0, match.index).trim();
+    const rest = result.slice(match.index + match[0].length);
+    const boundary = REFUSED_MOVE_BOUNDARY_RX.exec(rest);
+    const secondVerb = new RegExp(String.raw`\b${MOVE_VERB}\s+(?:it|our|the|this|my)\b`, "i").exec(rest);
+    const cuts: { index: number; after: string }[] = [];
+    if (boundary) {
+      const word = boundary[0].toLowerCase();
+      const keepWord = /^(?:how about|what about|can we|could we|let'?s)$/.test(word);
+      cuts.push({ index: boundary.index, after: keepWord ? rest.slice(boundary.index) : rest.slice(boundary.index + boundary[0].length) });
+    }
+    if (secondVerb) cuts.push({ index: secondVerb.index, after: rest.slice(secondVerb.index) });
+    cuts.sort((a, b) => a.index - b.index);
+    if (!cuts.length) return before;
+    result = `${before} ${cuts[0]!.after}`.trim().replace(/\s+/g, " ");
+  }
+}
 
 function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
@@ -361,6 +408,95 @@ function addLocalDays(anchorMs: number, deltaDays: number, hour: number, minute:
   return exactLocalStart(stamp, tz);
 }
 
+function resolveNamedDay(
+  token: string,
+  hour: number,
+  minute: number,
+  nowMs: number,
+  originalAt: number,
+  tz: string,
+  clockPresent: boolean,
+): number | undefined {
+  const nowLocal = localParts(nowMs, tz);
+  if (token === "today" || token === "tonight") return addLocalDays(nowMs, 0, hour, minute, tz);
+  if (token === "tomorrow" || token === "tmrw" || token === "tmr") return addLocalDays(nowMs, 1, hour, minute, tz);
+  const explicitNext = /^next\s+/.test(token);
+  const explicitThis = /^this\s+/.test(token);
+  const targetWd = DAY_TO_LOCAL_WEEKDAY[token.replace(/^(?:this|next)\s+/, "")];
+  if (targetWd === undefined) return undefined;
+  let delta = (targetWd - nowLocal.weekday + 7) % 7;
+  if (delta === 0) {
+    const today = addLocalDays(nowMs, 0, hour, minute, tz);
+    const allowToday = explicitThis || clockPresent;
+    if (explicitNext || !allowToday || today === undefined || today <= nowMs || today === originalAt) delta = 7;
+  } else if (explicitNext && delta < 4) delta += 7;
+  return addLocalDays(nowMs, delta, hour, minute, tz);
+}
+
+function parseRelativeShift(text: string): { deltaMs: number; index: number } | "partial" | undefined {
+  const rel = RELATIVE_SHIFT_RX.exec(text);
+  const relPrefix = rel ? null : RELATIVE_SHIFT_PREFIX_RX.exec(text);
+  if (!rel && !relPrefix) return undefined;
+  const shift = (rel ?? relPrefix)!;
+  const partial = rel ? PARTIAL_SHIFT_START_RX.test(text.slice(0, shift.index))
+    : PARTIAL_SHIFT_END_RX.test(text.slice(shift.index + shift[0].length));
+  if (partial) return "partial";
+  const halfToken = rel ? rel[3] : relPrefix![4];
+  const halfOffset = halfToken ? text.slice(shift.index).search(/\bhalf\b/i) : -1;
+  const beforeHalf = halfOffset >= 0 ? text.slice(0, shift.index + halfOffset) : "";
+  const halfTail = halfToken !== undefined && HALF_TAIL_RX.test(beforeHalf);
+  const negationText = rel ? text.slice(0, shift.index) : text.slice(0, shift.index + shift[0].length);
+  const refusedShift = NEGATED_SHIFT_RX.test(negationText)
+    || (rel !== null && /\b(?:not|never)\s+(?:an?\s+)?$/i.test(text.slice(0, shift.index)))
+    || /^\s*(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not)\s+(?:works?|good)\b/i.test(text.slice(shift.index + shift[0].length));
+  if (halfTail || refusedShift) return undefined;
+  const dirWord = ((rel ? rel[8] : relPrefix![1]) ?? "later").toLowerCase();
+  const quarterToken = rel ? rel[1] : relPrefix![2];
+  const hourToken = rel ? rel[5] : relPrefix![6];
+  const minToken = rel ? (rel[2] ?? rel[4] ?? rel[6] ?? rel[7]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![7] ?? relPrefix![8]);
+  const dir = dirWord === "earlier" || dirWord === "up" ? -1 : 1;
+  const hours = halfToken || quarterToken ? 0 : hourToken ? (wordShiftNumber(hourToken) ?? Number(hourToken)) : 0;
+  const mins = (halfToken ? 30 : 0) + (quarterToken ? (/^three/i.test(quarterToken) ? 45 : 15) : 0)
+    + (minToken ? (wordShiftNumber(minToken) ?? Number(minToken)) : 0)
+    + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
+  const deltaMs = dir * Math.round(hours * HOUR + mins * MINUTE);
+  return deltaMs === 0 ? undefined : { deltaMs, index: shift.index };
+}
+
+function resolveCalendarDate(
+  match: RegExpExecArray,
+  hour: number,
+  minute: number,
+  nowMs: number,
+  tz: string,
+): number | undefined {
+  const groups = match.groups!;
+  const monthName = groups.monthA ?? groups.monthB;
+  const month = monthName ? MONTH_NUMBER[monthName.toLowerCase()]
+    : groups.monthC ? Number(groups.monthC) : undefined;
+  const day = Number(groups.dayA ?? groups.dayB ?? groups.dayC ?? groups.dayD);
+  const yearToken = groups.yearA ?? groups.yearB ?? groups.yearC;
+  if (!day || day > 31 || (month !== undefined && (month < 1 || month > 12))) return undefined;
+  const nowLocal = localParts(nowMs, tz);
+  const explicitYear = yearToken ? (yearToken.length === 2 ? 2000 + Number(yearToken) : Number(yearToken)) : undefined;
+  const two = (n: number) => String(n).padStart(2, "0");
+  for (let offset = 0; offset <= (explicitYear === undefined ? 12 : 0); offset++) {
+    const monthIndex = month === undefined ? nowLocal.month - 1 + offset : month - 1;
+    const year = explicitYear ?? nowLocal.year + (month === undefined ? Math.floor(monthIndex / 12) : offset);
+    const candidateMonth = (monthIndex % 12) + 1;
+    if (day > new Date(Date.UTC(year, candidateMonth, 0)).getUTCDate()) {
+      if (month === 2 && day === 29 && explicitYear === undefined) continue;
+      if (month !== undefined) return undefined;
+      continue;
+    }
+    const stamp = `${year}-${two(candidateMonth)}-${two(day)} ${two(hour)}:${two(minute)}`;
+    const at = exactLocalStart(stamp, tz);
+    if (at !== undefined && at > nowMs) return at;
+    if (explicitYear !== undefined) return undefined;
+  }
+  return undefined;
+}
+
 function targetFollowsTo(before: string, originalAt: number, nowMs: number, tz: string): boolean {
   const from = /\bfrom\s+([^,.;!?]*)$/i.exec(before)?.[1];
   if (from !== undefined && (DAY_REF_RX.test(from) || parseClockTime(from) !== undefined)) return true;
@@ -399,50 +535,120 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     if (SIMPLE_VOTE_NO.test(text)) return { kind: "vote", ref: opts.openRef, accepted: false };
   }
 
-  const hasCue = !!strict || NATURAL_RESCHEDULE_CUE.test(text)
+  const effectiveText = clearRefusedMoveClauses(text);
+  const bareCorrection = effectiveText !== text && (
+    new RegExp(String.raw`^(?:to\s+)?(?:(?:this|next)\s+)?(?:${NATURAL_DAY_TOKEN})(?:\s+(?:at\s+)?${NATURAL_TIME_TOKEN})?\s*[.!?]*$`, "i").test(effectiveText)
+    || /^(?:to\s+|at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)\s*[.!?]*$/i.test(effectiveText)
+  );
+  const hasCue = !!strict || bareCorrection || NATURAL_RESCHEDULE_CUE.test(effectiveText)
     || (opts.originalAt !== undefined
-      && parseNaturalRescheduleRequest(text, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
+      && parseNaturalRescheduleRequest(effectiveText, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
+  const refuse = (): RescheduleCommand | undefined => strict ? { kind: "format" } : undefined;
+  const origLocal = localParts(opts.originalAt, tz);
 
-  const toTarget = TARGET_AFTER_TO_RX.exec(text);
-  const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;
+  const toTarget = TARGET_AFTER_TO_RX.exec(effectiveText);
+  const toTargetUsed = !!toTarget && targetFollowsTo(effectiveText.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz);
+  const targetText = toTargetUsed ? toTarget[0] : effectiveText;
+
+  const shift = parseRelativeShift(effectiveText);
+  if (shift === "partial") return refuse();
 
   const iso = ISO_PROPOSED_RX.exec(targetText);
   if (iso) {
+    if (shift) return refuse();
     const hh = iso[2]!.padStart(2, "0");
     const proposedAt = exactLocalStart(`${iso[1]!} ${hh}:${iso[3]!}`, tz);
     if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
       return { kind: "request", originalAt: opts.originalAt, proposedAt };
     }
+    return refuse();
   }
 
-  const rel = RELATIVE_SHIFT_RX.exec(text);
-  const relPrefix = rel ? null : RELATIVE_SHIFT_PREFIX_RX.exec(text);
-  if (rel || relPrefix) {
-    const shift = (rel ?? relPrefix)!;
-    const partial = rel ? PARTIAL_SHIFT_START_RX.test(text.slice(0, shift.index))
-      : PARTIAL_SHIFT_END_RX.test(text.slice(shift.index + shift[0].length));
-    if (partial) return strict ? { kind: "format" } : undefined;
-    const halfToken = rel ? rel[3] : relPrefix![4];
-    const halfOffset = halfToken ? text.slice(shift.index).search(/\bhalf\b/i) : -1;
-    const beforeHalf = halfOffset >= 0 ? text.slice(0, shift.index + halfOffset) : "";
-    const halfTail = halfToken !== undefined && HALF_TAIL_RX.test(beforeHalf);
-    const negationText = rel ? text.slice(0, shift.index) : text.slice(0, shift.index + shift[0].length);
-    const negatedShift = NEGATED_SHIFT_RX.test(negationText);
-    if (!halfTail && !negatedShift) {
-      const dirWord = ((rel ? rel[8] : relPrefix![1]) ?? "later").toLowerCase();
-      const quarterToken = rel ? rel[1] : relPrefix![2];
-      const hourToken = rel ? rel[5] : relPrefix![6];
-      const minToken = rel ? (rel[2] ?? rel[4] ?? rel[6] ?? rel[7]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![7] ?? relPrefix![8]);
-      const dir = dirWord === "earlier" || dirWord === "up" ? -1 : 1;
-      const hours = halfToken || quarterToken ? 0 : hourToken ? (wordShiftNumber(hourToken) ?? Number(hourToken)) : 0;
-      const mins = (halfToken ? 30 : 0) + (quarterToken ? (/^three/i.test(quarterToken) ? 45 : 15) : 0) + (minToken ? (wordShiftNumber(minToken) ?? Number(minToken)) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
-      const deltaMs = dir * Math.round(hours * HOUR + mins * MINUTE);
-      const proposedAt = opts.originalAt + deltaMs;
-      if (deltaMs !== 0 && proposedAt > opts.nowMs) {
+  const dates = [...targetText.matchAll(new RegExp(CALENDAR_DATE_RX.source, "gi"))];
+  const refusedDate = (date: RegExpExecArray) =>
+    REFUSED_DAY_BEFORE_RX.test(targetText.slice(0, date.index)) || REFUSED_DAY_AFTER_RX.test(targetText.slice(date.index + date[0].length));
+  const dateMatch = dates.find(date => !refusedDate(date));
+  if (dateMatch) {
+    const prefixWords = targetText.slice(0, dateMatch.index).toLowerCase()
+      .replace(/[^a-z0-9:.\s-]/g, " ").split(/\s+/).filter(Boolean);
+    const allowedPrefix = new Set([
+      "how", "about", "what", "can", "could", "we", "please", "let", "s", "do", "move", "change",
+      "reschedule", "re-schedule", "shift", "push", "bump", "delay", "postpone", "it", "our", "the",
+      "this", "my", "meeting", "meetup", "date", "plan", "time", "day", "to", "at", "on", "for",
+      "in", "different", "next", "today", "tonight", "tomorrow", "tmrw", "tmr", "am", "pm", "a", "m", "p",
+      "morning", "breakfast", "noon", "lunch", "midday", "afternoon", "evening", "dinner", "night",
+      ...Object.keys(DAY_TO_LOCAL_WEEKDAY),
+    ]);
+    const prefixOk = prefixWords.every(word => allowedPrefix.has(word) || /^\d{1,2}(?::[0-5]\d)?$/.test(word));
+    if (prefixOk) {
+      let clockSource = targetText;
+      const refusedBefore = dates.filter(date => refusedDate(date) && date.index < dateMatch.index).at(-1);
+      const refusedAfter = dates.find(date => refusedDate(date) && date.index > dateMatch.index);
+      if (refusedBefore) {
+        const tail = targetText.slice(refusedBefore.index + refusedBefore[0].length);
+        clockSource = tail.slice(REFUSED_CLAUSE_END_RX.exec(tail)?.index ?? REFUSED_DAY_AFTER_RX.exec(tail)?.[0].length ?? 0);
+      } else if (refusedAfter) {
+        clockSource = targetText.slice(0, refusedAfter.index);
+      }
+      const clock = parseClockHourMinute(clockSource.replace(dateMatch[0], " "), origLocal.hour >= 16);
+      if (shift && clock) return refuse();
+      const base = resolveCalendarDate(
+        dateMatch, clock?.hour ?? origLocal.hour, clock?.minute ?? origLocal.minute, opts.nowMs, tz,
+      );
+      if (base === undefined) return refuse();
+      const baseLocal = localParts(base, tz);
+      const dayRefs = [...targetText.matchAll(new RegExp(DAY_REF_RX.source, "gi"))]
+        .filter(day => day.index < dateMatch.index + dateMatch[0].length + 25
+          && !REFUSED_DAY_BEFORE_RX.test(targetText.slice(0, day.index))
+          && !REFUSED_DAY_AFTER_RX.test(targetText.slice(day.index + day[0].length)));
+      for (const day of dayRefs) {
+        const token = day[1]!.toLowerCase().replace(/^(?:this|next)\s+/, "");
+        if (token === "today" || token === "tonight" || token === "tomorrow" || token === "tmrw" || token === "tmr") {
+          const expected = localParts(addLocalDays(opts.nowMs, token === "today" || token === "tonight" ? 0 : 1, 12, 0, tz) ?? opts.nowMs, tz);
+          if (expected.year !== baseLocal.year || expected.month !== baseLocal.month || expected.day !== baseLocal.day) return refuse();
+        } else if (DAY_TO_LOCAL_WEEKDAY[token] !== baseLocal.weekday) {
+          return refuse();
+        }
+      }
+      const proposedAt = base + (shift ? shift.deltaMs : 0);
+      if (proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
         return { kind: "request", originalAt: opts.originalAt, proposedAt };
       }
+      return refuse();
+    }
+  }
+
+  if (shift) {
+    const targetDays = [...targetText.matchAll(new RegExp(DAY_REF_RX.source, "gi"))];
+    const refusedTargetDay = (day: RegExpExecArray) =>
+      REFUSED_DAY_BEFORE_RX.test(targetText.slice(0, day.index)) || REFUSED_DAY_AFTER_RX.test(targetText.slice(day.index + day[0].length));
+    let dayMatch = targetDays.find(day => !refusedTargetDay(day));
+    if (dayMatch && !toTargetUsed
+      && !/^(?:how about|what about|can we do|could we do|can we|could we|please|let'?s(?: do)?)?\s*$/i.test(effectiveText.slice(0, dayMatch.index))) {
+      dayMatch = undefined;
+    }
+    const targetStart = effectiveText.length - targetText.length;
+    const clockSegment = toTargetUsed
+      ? (shift.index >= targetStart ? effectiveText.slice(targetStart, shift.index) : targetText)
+      : /^(?:how about|what about|can we do|could we do)\b/i.test(effectiveText)
+        ? effectiveText.slice(0, shift.index)
+        : "";
+    if (parseClockHourMinute(clockSegment.replace(/[,.;!?]+\s*$/, ""), origLocal.hour >= 16)) return refuse();
+    if (dayMatch) {
+      const base = resolveNamedDay(
+        dayMatch[1]!.toLowerCase(), origLocal.hour, origLocal.minute, opts.nowMs, opts.originalAt, tz, true,
+      );
+      const proposedAt = base === undefined ? undefined : base + shift.deltaMs;
+      if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
+        return { kind: "request", originalAt: opts.originalAt, proposedAt };
+      }
+      return refuse();
+    }
+    const proposedAt = opts.originalAt + shift.deltaMs;
+    if (proposedAt > opts.nowMs) {
+      return { kind: "request", originalAt: opts.originalAt, proposedAt };
     }
   }
 
@@ -453,36 +659,15 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   const lastRefused = days.filter(day => refusedDay(day) && (!dayMatch || day.index < dayMatch.index)).at(-1);
   const refusedTail = lastRefused ? targetText.slice(lastRefused.index + lastRefused[0].length) : targetText;
   const clockText = lastRefused ? refusedTail.slice(REFUSED_CLAUSE_END_RX.exec(refusedTail)?.index ?? REFUSED_DAY_AFTER_RX.exec(refusedTail)?.[0].length ?? 0) : targetText;
-  const origLocal = localParts(opts.originalAt, tz);
   const clock = parseClockHourMinute(clockText, origLocal.hour >= 16);
-  if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
+  if (!dayMatch && !clock) return refuse();
 
-  const nowLocal = localParts(opts.nowMs, tz);
   const hour = clock?.hour ?? origLocal.hour;
   const minute = clock?.minute ?? origLocal.minute;
 
   let proposedAt: number | undefined;
   if (dayMatch) {
-    const token = dayMatch[1]!.toLowerCase();
-    if (token === "today" || token === "tonight") {
-      proposedAt = addLocalDays(opts.nowMs, 0, hour, minute, tz);
-    } else if (token === "tomorrow" || token === "tmrw" || token === "tmr") {
-      proposedAt = addLocalDays(opts.nowMs, 1, hour, minute, tz);
-    } else {
-      const explicitNext = /^next\s+/.test(token);
-      const explicitThis = /^this\s+/.test(token);
-      const wdName = token.replace(/^(?:this|next)\s+/, "");
-      const targetWd = DAY_TO_LOCAL_WEEKDAY[wdName];
-      if (targetWd !== undefined) {
-        let delta = (targetWd - nowLocal.weekday + 7) % 7;
-        if (delta === 0) {
-          const today = addLocalDays(opts.nowMs, 0, hour, minute, tz);
-          const allowToday = explicitThis || clock !== undefined;
-          if (explicitNext || !allowToday || today === undefined || today <= opts.nowMs || today === opts.originalAt) delta = 7;
-        } else if (explicitNext && delta < 4) delta += 7;
-        proposedAt = addLocalDays(opts.nowMs, delta, hour, minute, tz);
-      }
-    }
+    proposedAt = resolveNamedDay(dayMatch[1]!.toLowerCase(), hour, minute, opts.nowMs, opts.originalAt, tz, clock !== undefined);
   } else if (clock) {
     const sameDay = addLocalDays(opts.originalAt, 0, hour, minute, tz);
     proposedAt = sameDay !== undefined && sameDay <= opts.nowMs
@@ -493,7 +678,7 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
     return { kind: "request", originalAt: opts.originalAt, proposedAt };
   }
-  return strict ? { kind: "format" } : undefined;
+  return refuse();
 }
 
 export function rescheduleMemberRef(draft: RescheduleDraft, memberId: MemberId): string {
