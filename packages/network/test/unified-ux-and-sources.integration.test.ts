@@ -614,6 +614,61 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(state.byId.get(otherProposed)).toMatchObject({ status: "proposed", fact_id: null });
   });
 
+  test("web disconnect with null cloud_connection_id still purges, keeping accepted+retained facts", async () => {
+    const phone = "+12125550177";
+    const joined = await service.accounts.join(APPS.ntwrk, { e164: phone, personId: null }, {
+      firstName: "Noor",
+      age: 34,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.ntwrk.consent.text },
+    });
+    expect(joined.ok).toBe(true);
+    const person = (await service.accounts.personFor(phone))!;
+    const member = (await service.people.getMembership(person.id, "ntwrk"))!.memberId;
+    const now = clock.now();
+    const sourceId = randomUUID();
+    await sql`insert into platform.connected_sources
+      (id, person_id, provider, cloud_connection_id, scopes, sync_mode, status, created_at, updated_at)
+      values (${sourceId}::uuid, ${person.id}::uuid, 'google', null, ${sql.array(["google.gmail.triage"], "TEXT")}, 'continuous_proposals', 'pending', ${new Date(now)}, ${new Date(now)})`;
+    const owner = { userId: "cloud-user-2", organizationId: "cloud-org-2", personId: person.id, app: "ntwrk" as const, chatId: "shared-agent-chat-2" };
+    const store = new ProfileSuggestions(sql, async () => ({ issuedAt: now }));
+    const collect = async (retainOnDisconnect: boolean, value: string) => {
+      const batch = (await store.propose(owner, {
+        windowStart: now - 5 * HOUR, windowEnd: now, timezone: "America/New_York", expiresAt: now + HOUR,
+        retainOnDisconnect, allowedKinds: ["interest"],
+        suggestions: [{
+          connectionId: "33333333-4444-4555-8666-777777777777", source: "gmail" as const, observedAt: now - HOUR,
+          kind: "interest" as const, value, tags: ["running"], confidence: 0.9, scope: "matchable" as const,
+        }],
+      }, now))!;
+      expect(batch).not.toBeNull();
+      const saved = await store.decide(owner, {
+        batchId: batch.id, revision: batch.revision,
+        decisions: [{ suggestionId: batch.suggestions[0]!.id, action: "accept" }],
+      }, now);
+      expect(saved.kind).toBe("saved");
+      return batch;
+    };
+    const retained = await collect(true, "Marathon training on Sundays");
+    const unretained = await collect(false, "Kayaking on the Hudson");
+
+    expect(await service.connectedSources.disconnectSource(person.id, sourceId, true)).toBe(true);
+
+    const state = await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      const facets = await tx<{ id: string }[]>`select id from network.facets where member_id = ${member} and id like 'source-suggestion:%' order by id`;
+      const rows = await tx<{ id: string; status: string; fact_id: string | null }[]>`
+        select id, status, fact_id from platform.profile_suggestions
+        where batch_id in (${retained.id}::uuid, ${unretained.id}::uuid)`;
+      return { facetIds: facets.map(f => f.id), byId: new Map(rows.map(r => [r.id, r])) };
+    });
+    const retainedId = retained.suggestions[0]!.id;
+    const unretainedId = unretained.suggestions[0]!.id;
+    expect(state.facetIds).toEqual([`source-suggestion:${retainedId}`]);
+    expect(state.byId.get(retainedId)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${retainedId}` });
+    expect(state.byId.get(unretainedId)).toMatchObject({ status: "withdrawn", fact_id: null });
+  });
+
   test("0141_connected_sources + ConnectedSourcesService pass under real Postgres FORCE RLS as network_service", async () => {
     const roles = await sql<{ rolname: string }[]>`select rolname from pg_roles where rolname in ('network_service', 'platform_service')`;
     const roleNames = new Set(roles.map(r => r.rolname));

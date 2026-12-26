@@ -925,7 +925,11 @@ export class ConnectedSourcesService {
           returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
                     created_at, updated_at, last_synced_at, revoked_at`;
         if (row) target = this.mapRow(row);
-        if (target && purgeDerived && target.cloudConnectionId) {
+        if (target && purgeDerived) {
+          // A source with no cloud connection id (e.g. pending, never
+          // completed) cannot scope rows to one connection. Purge must not
+          // silently skip: fall back to the per-row cleanup over all of the
+          // person's rows, which still keeps accepted+retained facts.
           const connectionId = target.cloudConnectionId;
           await this.sql.begin(async tx => {
             for (const a of ["ntwrk", "friendship", "love", "career"] as const) {
@@ -937,7 +941,8 @@ export class ConnectedSourcesService {
               for (const b of batches) {
                 const rows = await tx<{ id: string; status: string; fact_id: string | null }[]>`
                   select id, status, fact_id from platform.profile_suggestions
-                  where batch_id = ${b.id}::uuid and app_id = ${a} and connection_id = ${connectionId}
+                  where batch_id = ${b.id}::uuid and app_id = ${a}
+                    and (${connectionId}::text is null or connection_id = ${connectionId})
                   order by id for update`;
                 let changed = false;
                 for (const s of rows) {
