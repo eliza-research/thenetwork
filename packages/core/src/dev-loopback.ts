@@ -220,7 +220,10 @@ export function resolveDevLoopbackUrl(
     const mockBase = devMockServicesBaseUrl(env);
     if (mockBase) {
       const cleanPath = mockPath.startsWith("/") ? mockPath : `/${mockPath}`;
-      return `${mockBase}${cleanPath}`.replace(/\/+$/, "");
+      const base = new URL(mockBase);
+      base.search = "";
+      base.hash = "";
+      return `${base.href.replace(/\/+$/, "")}${cleanPath}`.replace(/\/+$/, "");
     }
   }
   return defaultUrl;
