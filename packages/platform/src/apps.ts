@@ -4,7 +4,6 @@ import {
   isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type AppId, type DomainId,
 } from "../../core/src/types.ts";
-import { lookingForApps, type LookingForMention, type LookingForReading } from "@thenetwork/core/rules/lineRouting";
 import {
   defaultDomainsForJoin, domainAllowedForAge, selectedDomainsForJoin,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
@@ -78,12 +77,12 @@ export interface DomainCommand {
 }
 
 const DOMAIN_LIST_PATTERNS = [
-  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?domains$/,
-  /^(?:what|which)\s+domains\b/,
+  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?(?:domains|lanes)$/,
+  /^(?:what|which)\s+(?:domains|lanes)\b/,
 ];
 
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
-const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
+const DOMAIN_ENABLE_CUE = /\b(?:enable|re-?enable|turn\s+on|switch\s+on|add|join|re-?join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
 
 export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "love", re: /\b(?:love|dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
@@ -140,6 +139,8 @@ export interface AppBrand {
   inviteOnly: string;
   /** The one reply to a person who sent STOP and then texts again (at most once in 30 days): how to resume. */
   stoppedHint: string;
+  /** The one reply to a person who left ONLY this app (not global STOP) and texts it non-rejoin text. */
+  leftHint: string;
   /** The kind decline for a person under the join age. Says nothing more than needed. */
   underAge: string;
   underAgeEs?: string;
@@ -167,15 +168,17 @@ const CONSENT_VERSION = "2026-10-08";
 const consentText = (sender: string, what: string) =>
   `I agree to receive recurring text messages from ${sender} at this number: ${what}. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.`;
 
-function brand(name: string, domain: string, agentName: string, what: string, minJoinAge: number): AppBrand {
+function brand(id: AppId, name: string, domain: string, agentName: string, what: string, minJoinAge: number): AppBrand {
   const displayName = name === "The Network" ? name : domain;
+  const normieLane = id === "ntwrk" ? "network" : id === "friendship" ? "friends" : id === "love" ? "dating" : "work";
   return {
     agentName,
-    stop: `You're unsubscribed and won't get more messages from any app on this number. Reply START to resume ${name}.`,
-    start: `You're back on ${name}. Reply STOP anytime to stop all messages, HELP for help.`,
-    help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${domain}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
+    stop: `You're unsubscribed and won't get more messages from any app on this number. Reply start to resume ${name}.`,
+    start: `You're back on ${name}. Reply STOP anytime to stop all messages, or help for help.`,
+    help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${normieLane}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
     inviteOnly: `${name} is invite-only right now. If a member invites you, you can join then.`,
-    stoppedHint: `You're unsubscribed from ${name}, so I can't reply. Reply START to resume.`,
+    stoppedHint: `You're unsubscribed from ${name}, so I can't reply. Reply start to resume.`,
+    leftHint: `You left ${name}, so I can't reply here. Text "join ${normieLane}" anytime to turn it back on.`,
     underAge: `Thanks for your interest in ${displayName}. You need to be at least ${minJoinAge} to join, so we can't sign you up.`,
     underAgeEs: `Gracias por tu interés en ${displayName}. Necesitas tener al menos ${minJoinAge} años para unirte, así que no podemos registrarte. (You need to be at least ${minJoinAge} to join ${displayName}.)`,
   };
@@ -183,23 +186,23 @@ function brand(name: string, domain: string, agentName: string, what: string, mi
 
 export const APPS: Record<AppId, AppInfo> = {
   ntwrk: {
-    id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "invite", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
+    id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
+    brand: brand("ntwrk", "The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("The Network", "replies, introductions and plans I ask for, reminders, and occasional suggestions") },
   },
   love: {
     id: "love", name: "slop", domain: "slop.date", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("slop", "slop.date", "slop's matchmaker", "dating introductions you asked for, only with mutual opt-in.", MIN_MEMBER_AGE),
+    brand: brand("love", "slop", "slop.date", "slop's matchmaker", "dating introductions you asked for, only with mutual opt-in.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("slop.date", "questions from the matchmaker, introductions I agree to, date plans and reminders") },
   },
   career: {
     id: "career", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("peon", "peon.biz", "peon's recruiter", "job and hiring introductions you asked for.", MIN_MEMBER_AGE),
+    brand: brand("career", "peon", "peon.biz", "peon's recruiter", "job and hiring introductions you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("peon.biz", "questions about work or hiring, waitlist updates, introductions I agree to, and scheduling reminders") },
   },
   friendship: {
     id: "friendship", name: "friends", domain: "friends.help", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("friends", "friends.help", "friends.help's planner", "friends and plans in your city that you asked for.", MIN_MEMBER_AGE),
+    brand: brand("friendship", "friends", "friends.help", "friends.help's planner", "friends and plans in your city that you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("friends.help", "questions about what I like to do, invitations to plans, plan details and reminders") },
   },
 };
@@ -211,70 +214,66 @@ export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries
   APP_IDS.map(a => [a, [...new Set([publicAppId(a), a, APPS[a].domain, `www.${APPS[a].domain}`])]]),
 ) as unknown as Record<AppId, readonly string[]>;
 
+const JOIN_REF_TAG_RE = /(?:\s|^)(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))(?=\s|$)/gi;
+
 /** The app a whole message names (keyword routing on the shared line), or undefined. A word inside a sentence never counts. */
 export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS): AppId | undefined {
-  const t = text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const bare = t.replace(/^join /, "");
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ");
+  const t = withoutRef.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  const hasJoinPrefix = /^(?:join|rejoin|re join) /.test(t);
+  const bare = t.replace(/^(?:join|rejoin|re join) /, "");
   for (const a of Object.values(apps)) if (toAppId(bare) === a.id || bare === a.domain || bare === `www.${a.domain}`) return a.id;
+  if (hasJoinPrefix) {
+    if (bare === "dating" && "love" in apps) return "love";
+    if ((bare === "work" || bare === "business") && "career" in apps) return "career";
+  }
   // The Network by name ("the network", "network") joins ntwrk like its keyword.
   if ((bare === "the network" || bare === "network") && "ntwrk" in apps) return "ntwrk";
   return undefined;
 }
 
-export function lookingForReading(text: string): LookingForReading {
-  // "I work at a bank" describes the person, not what they want.
-  const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
-    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
-    .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
-  const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
-  const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
-  // Accept a domain label on its own or in a list, without treating "I love my friends" as a request.
-  const loveLabel = `(?<=(?:^|,| and| or| nor| not| no| (?:${negBut})| except| excluding| minus| without| apart from| aside from| break from| done with| tired of| sick of| just| only| want| seeking| need) )love(?= (?:$|, |and |or |only |please |too |thanks |right now |for now ))`;
-  const love = loveLabel + "|dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
-  const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|apart from|aside from|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
-  const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
-  const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
-  const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
-  const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
-  const list = `(?: , (?:or|nor)${clause})*`;
-  const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
-  const myThing = "(?:is|are) (?:really )?not (?:really )?my thing|(?:isn't|aren't) (?:really )?my thing|not (?:really )?my thing";
-  const lingers = "rn|right now|for now|forever|lol";
-  const contrast = "but|though";
-  const wants = "want|wanna|looking|look|need|would like|i'd like|hoping|hope|open to|into|seeking";
-  const quits = (words: string) => {
-    const others = [friendship, love, work].filter(w => w !== words).join("|");
-    const ends = `(?=(?:(?:${lingers}) )*(?:$|(?:,|and|or|${stops}|${others}) ))`;
-    const later = `(?!(?:\\S+ )*(?:,|${stops}|and (?:i |i'm |im )?(?:${wants})) (?:\\S+ )*(?:${words}) )`;
-    const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
-    return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
-  };
-  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
-  const mention = (words: string): LookingForMention =>
-    refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
-      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
-      ? "MentionRefused" : new RegExp(` (?:${words}) `).test(t) ? "MentionWanted" : "MentionAbsent";
-  return {
-    friendship: mention(friendship),
-    love: mention(love),
-    work: mention(work),
-    everything: namesAll && !refused(all),
-  };
-}
-
-export const lookingFor = (text: string): AppId[] => lookingForApps(lookingForReading(text)).filter(isAppId);
-
-export function lookingForDomains(text: string): DomainId[] {
-  const out: DomainId[] = [];
-  for (const app of lookingFor(text)) {
-    const domain = APP_TO_DOMAIN[app];
-    if (domain && !out.includes(domain)) out.push(domain);
+/**
+ * Matches a message explicitly prefixed with an app's full domain (e.g. "peon.biz hello" or
+ * "slop.date: hi"). Never matches ordinary words like "love" or "friends" inside a sentence.
+ */
+export function prefixedAppDomain(
+  text: string,
+  apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS,
+): { app: AppId; rest: string } | undefined {
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ").normalize("NFKC").trim();
+  const match = /^(?:www\.)?([a-z0-9-]+\.[a-z]{2,})(?:\s*[:,\-—–]\s*|\s+)(.+)$/is.exec(withoutRef);
+  if (!match) return undefined;
+  const domain = match[1]!.toLowerCase();
+  const rest = match[2]!.trim();
+  if (!rest) return undefined;
+  for (const a of Object.values(apps)) {
+    if (a.domain.toLowerCase() === domain) return { app: a.id, rest };
   }
-  return out;
+  return undefined;
 }
+
+const JOIN_DRAFT_PREFIX_RE = /^\s*(?:re-?)?join\s+(the\s+network|network|ntwrk\.party|www\.ntwrk\.party|ntwrk|friends\.help|www\.friends\.help|friends|friendship|slop\.date|www\.slop\.date|slop|love|dating|peon\.biz|www\.peon\.biz|peon|career|work)(?:\s*(?:\r?\n|:|—|–|-)\s*|\s+)(.+)$/is;
+
+/**
+ * Matches a 1-tap iMessage handoff starting with `join <door>` followed by a pasted profile draft
+ * (e.g. `join friends\nAlex in NYC, into bouldering...` or `join slop: ...`).
+ * Returns undefined for bare keywords (handled by `keywordApp`) or short non-draft sentences.
+ */
+export function parseJoinWithDraft(
+  text: string,
+  apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS,
+): { app: AppId; draft: string } | undefined {
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ").trim();
+  const match = JOIN_DRAFT_PREFIX_RE.exec(withoutRef);
+  if (!match) return undefined;
+  const app = keywordApp(`join ${match[1]!}`, apps);
+  if (!app) return undefined;
+  const draft = match[2]!.trim();
+  if (draft.length < 10) return undefined;
+  return { app, draft: draft.slice(0, 1200) };
+}
+
+export { enrollmentApps, enrollmentReading, lookingFor, lookingForDomains, lookingForReading } from "./looking-for.ts";
 
 /** The network id for an app and a city: network.network_state.id and platform.networks.id. */
 export const networkId = (app: AppId, city: string) => `${app}:${city}`;

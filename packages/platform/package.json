@@ -16,6 +16,7 @@
     "./age-assurance": "./src/age-assurance.ts",
     "./api": "./src/api.ts",
     "./apps": "./src/apps.ts",
+    "./attribution-tag": "./src/attribution-tag.ts",
     "./consent": "./src/consent.ts",
     "./env": "./src/env.ts",
     "./external-recs": "./src/external-recs/index.ts",

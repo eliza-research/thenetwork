@@ -1,4 +1,4 @@
-import { publicAppId } from "../../core/src/types.ts";
+import { isAppId, publicAppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 import {
   gatheringFollowupCanChoose, gatheringFollowupMayReplace, gatheringFollowupMutual, gatheringFollowupOpen,
@@ -43,9 +43,9 @@ const ATTENDANCE_RECEIPTS = { yes: "I recorded that you attended the gathering."
 
 async function followupContext(tx: SQL, app: AppInfo, key: GatheringRsvpKey, reference: boolean, receivedAt: number, now: number,
   write: boolean, state?: NetworkState): Promise<FollowupContext | undefined> {
-  if (app.id !== "ntwrk" || gatheringRsvpKey(key.id, String(key.revision))?.id !== key.id) return;
+  if (!isAppId(app.id) || gatheringRsvpKey(key.id, String(key.revision))?.id !== key.id) return;
   const [event] = await tx<{ city: string; revision: number; status: string; starts_at: Date; ends_at: Date }[]>`select city,revision,status,starts_at,ends_at
-    from network.monthly_gatherings where app_id=${app.id} and id=${key.id} and city='nyc' ${write ? tx`for update` : tx``}`;
+    from network.monthly_gatherings where app_id=${app.id} and id=${key.id} ${write ? tx`for update` : tx``}`;
   if (!event || !gatheringFollowupOpen(event.status === "approved", event.revision === key.revision, reference,
     event.starts_at.getTime(), event.ends_at.getTime(), receivedAt, now)) return;
   if (!state) {

@@ -4,6 +4,10 @@ The runtime commands below use the current project entrypoints. The [pre-migrati
 
 These dated decisions were recorded in the former repository instructions. The [product specification](../README.md) reconciles them with the PRD, MVP plan, and later decisions.
 
+## Product owner decision — 2026-12-11
+
+The owner chose “Require a confirmed age pass for every participant” after the simulation found contacts with failed and pending checks. This supersedes the November exemption from prior age confirmation. The rule applies to all introductions with a minor. It does not require a liveness pass for a teen roster. An unresolved failure excludes the person on friends.help and in the ntwrk Friend lane. This includes the other seats in the group and messages already waiting for delivery. The [age rule](../../friendIntroAge.md) and the [candidate pool model](../../models/candidate_pool.md) describe this change.
+
 ## Product owner decision — 2026-11-23: slop.date signup works in ChatGPT
 
 Question: "Should slop.date signup work in ChatGPT, as you decided before?" Answer, in the owner's exact words: "Yes, restore it".

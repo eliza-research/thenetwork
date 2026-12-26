@@ -690,13 +690,30 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       }),
     ).toBe("");
 
-    // Pricing for self-hosted open-weight models
+    // Pricing for self-hosted and Cerebras open-weight models
     expect(priceFor("qwen3-32b-open")).toEqual({ input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 });
+    expect(priceFor("qwen-3.8-27b")).toEqual({ input: 0.10, cachedInput: 0.02, cacheWrite: 0.10, output: 0.30 });
+    expect(endpointsFor("cerebras", { CEREBRAS_API_KEY: "csk-test-key" })).toEqual([
+      { baseUrl: "https://api.cerebras.ai/v1", apiKey: "csk-test-key" },
+    ]);
     expect(isFrontierProvider("surplus")).toBe(true);
     expect(isFrontierProvider("openai")).toBe(true);
+    expect(isFrontierProvider("cerebras")).toBe(false);
     expect(isFrontierProvider("self_hosted")).toBe(false);
     expect(isFrontierReviewModel("gpt-6-luna")).toBe(true);
     expect(isFrontierReviewModel("qwen3-32b-open")).toBe(false);
+    expect(isFrontierReviewModel("qwen-3.8-27b")).toBe(false);
+
+    // frontierJudgeLLM NEVER uses self_hosted, cerebras, or a non-frontier model
+    const lockedCerebras = frontierJudgeLLM({}, {
+      JUDGE_PROVIDER: "cerebras",
+      JUDGE_MODEL: "qwen-3.8-27b",
+      CEREBRAS_API_KEY: "csk-test-key",
+      SURPLUS_API_KEY: "surplus-key",
+    });
+    expect(lockedCerebras.cacheId).toContain(`"model":"${DEFAULT_MODEL}"`);
+    expect(lockedCerebras.cacheId).toContain(DEFAULT_SURPLUS_BASE_URL);
+    expect(lockedCerebras.cacheId).not.toContain("cerebras.ai");
 
     // frontierJudgeLLM NEVER uses self_hosted or a non-frontier model
     const locked = frontierJudgeLLM({}, {

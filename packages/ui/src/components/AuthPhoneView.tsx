@@ -35,6 +35,12 @@ export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteK
   const check = checkFor("PhoneView", turnstileSiteKey !== undefined);
   return (
     <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} {...props}>
+      {props.app === "Ntwrk" ? (
+        <div className="flex flex-col gap-2">
+          <p>Use your own phone number to sign in or finish signup.</p>
+          <p className="text-sm text-muted-foreground">Enter your code here only. Verification does not sign you up for recurring texts.</p>
+        </div>
+      ) : null}
       <form method="post" action="/oauth/authorize/phone" className="flex flex-col gap-4">
         <input type="hidden" name="rid" value={rid} />
         <Field label="Your phone number" controlId="phone" error={errorText[fieldError]}>

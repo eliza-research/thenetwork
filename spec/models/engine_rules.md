@@ -10,7 +10,7 @@ Check send budgets, cooldowns, adult mutual romance opt-in, and mutual travel ra
 
 The [matching budgets spec](../matchingBudgets.md) generates the engine's budget and cooldown predicates. The [dating radius spec](../loveRadius.md) generates the market and distance predicates. The [travel presence spec](../travelPresence.md#shared-areas-lower-cost-only-during-the-meeting-window) supplies the interval calculation for area evidence in a city-bucket market.
 
-The core pair prefix of `pairReason` asks `pairAgeAllowed` ([friend introductions with a minor](../friendIntroAge.md)): an adult pair passes, and a pair with a minor passes only in a friendship category (`teenFriendCategory`: `social` or `hobby` on friends.help, `social` in the Friend lane of The Network), while staff have not stopped teen introductions (`teenStopped`, false at the start), with both sides teen ready (no staff step), both aged 13 to 18, and birth dates at most 2 calendar years apart. The model has the categories `social` and `romance` only, so `social` stands for every friendship category and `romance` for every category that is not one. `teenFriendAgeRule` states the rule, and `teenSwitchOffNoMinor` states it for every proposal made while teen introductions were stopped. The generator and shape checks of a candidate with a minor (`teenGenerator`, `teenIntroShape`) come after `pairReason` in `candidateAgeReason`; [candidate_pool](candidate_pool.md) models them. Changed (owner decision 2026-11-22, answers A1 to A5): a pair with a minor may pass in a friendship category, because the owner allowed teen friendship introductions on friends.help and ntwrk.party.
+The core pair prefix of `pairReason` asks `pairAgeAllowed` ([friend introductions with a minor](../friendIntroAge.md)): an adult pair passes, and a pair with a minor passes only in a friendship category (`teenFriendCategory`: `social` or `hobby` on friends.help, `social` in the Friend lane of The Network), while staff have not stopped teen introductions (`teenStopped`, false at the start), with both sides teen ready and each holding a current age pass on the proposing app, both aged 13 to 18, and birth dates at most 2 calendar years apart. The model has the categories `social` and `romance` only, so `social` stands for every friendship category and `romance` for every category that is not one. `teenFriendAgeRule` states the rule, and `teenSwitchOffNoMinor` states it for every proposal made while teen introductions were stopped. The generator and shape checks of a candidate with a minor (`teenGenerator`, `teenIntroShape`) come after `pairReason` in `candidateAgeReason`; [candidate_pool](candidate_pool.md) models them. The 11 December 2026 decision requires a confirmed pass for each seat on this app and no unresolved failure on a linked membership. A missing, pending or expired pass is insufficient. An engine run can start with any combination of existing age checks on both apps. The explicit traces begin with all checks pending. Pair declines sample existing proposals in both orders. The model records both check outcomes when it writes the proposal. A later change to a result controls future proposals. The [opportunity model](opportunity.md) covers checks after proposal.
 
 Imported from `quint/engine_rules.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
@@ -45,7 +45,7 @@ Imported from `quint/engine_rules.qnt` at `30d950e`. See [model index](README.md
 //
 // BOUNDS
 //   Members A (30) and B (18) are adults and K (16) is a minor (isMinorAge is true). B and K have exact
-//   birth dates (teen ready, no staff step) at most 2 years apart; A is 30. One day key (DAY) for both age
+//   birth dates at most 2 years apart; A is 30. One day key (DAY) for both age
 //   tests. `friendshipApp` (fixed at init) says whether the pack is friends.help or the network pack; the
 //   friendship lane is social in both. `teenStopped` is the staff stop (default false). Categories social
 //   and romance.
@@ -93,11 +93,11 @@ module engine_rules {
   pure val MARGIN = 1
   pure val DAY = 20261122
   pure val BIRTH = Map("A" -> 19960101, "B" -> 20081122, "K" -> 20100315)
-  pure val READY = Map("A" -> false, "B" -> true, "K" -> true)
+  pure val EXACT = Map("A" -> false, "B" -> true, "K" -> true)
 
   type Send = { m: str, cat: str, day: int, n: int }
   type Decline = { m: str, cat: str, day: int, n: int }
-  type Proposal = { a: str, b: str, lane: str, day: int, n: int, teenOn: bool, friendship: bool }
+  type Proposal = { a: str, b: str, lane: str, day: int, n: int, teenOn: bool, friendship: bool, checkedA: bool, checkedB: bool }
   type PairDecline = { a: str, b: str, day: int, n: int }
 
   // ---------------------------------------------------------------- the predicates
@@ -162,6 +162,7 @@ module engine_rules {
   var limitOf: str -> int
   var friendshipApp: bool
   var teenStopped: bool
+  var ageChecks: (bool, str) -> str
 
   // ---------------------------------------------------------------- shell reads
   def recentSends(m: str): int = sends.filter(s => s.m == m and s.day > day - WINDOW).size()
@@ -182,9 +183,11 @@ module engine_rules {
   // spec/matchLane.md teenFriendCategory (social or hobby in friends.help, social in The Network; hobby is not in
   // CATS, social stands for it).
   pure def friendshipLane(lane: str): bool = lane == "social"
+  def checkedHere(m: str): bool =
+    ageChecks.get((friendshipApp, m)) == "pass" and ageChecks.get((not(friendshipApp), m)) != "fail"
   def pairAgeOk(a: str, b: str, lane: str): bool =
-    pairAgeAllowed(not(teenStopped), friendshipLane(lane), not(minor.get(a)), READY.get(a), BIRTH.get(a),
-                   not(minor.get(b)), READY.get(b), BIRTH.get(b))
+    pairAgeAllowed(not(teenStopped), friendshipLane(lane), not(minor.get(a)), EXACT.get(a) and checkedHere(a), BIRTH.get(a),
+                   not(minor.get(b)), EXACT.get(b) and checkedHere(b), BIRTH.get(b))
 
   // filters.ts pairReason for a proposal: the core prefix (duplicate, underage as pairAgeAllowed), the
   // pack pair rules (pair_cooldown, romance_incompatible), then the pack geo rule (love geo.ts pairReason,
@@ -198,13 +201,16 @@ module engine_rules {
   }
 
   // ---------------------------------------------------------------- actions
-  action initApp(app: bool, op: str -> bool, ad: (str, str) -> bool, p: str -> int, l: str -> int): bool = all {
+  action initSnapshot(app: bool, op: str -> bool, ad: (str, str) -> bool, p: str -> int, l: str -> int, checks: (bool, str) -> str): bool = all {
     day' = 0, n' = 0,
     sends' = Set(), declines' = Set(), proposals' = Set(), pairDeclines' = Set(),
     minor' = MEMBERS.mapBy(m => m == "K"),
     optIn' = op, admits' = ad, pos' = p, limitOf' = l,
     friendshipApp' = app, teenStopped' = false,
+    ageChecks' = checks,
   }
+  action initApp(app: bool, op: str -> bool, ad: (str, str) -> bool, p: str -> int, l: str -> int): bool =
+    initSnapshot(app, op, ad, p, l, tuples(Set(true, false), MEMBERS).mapBy(k => "pending"))
   action initWith(op: str -> bool, ad: (str, str) -> bool, p: str -> int, l: str -> int): bool = initApp(false, op, ad, p, l)
 
   action init = {
@@ -213,22 +219,32 @@ module engine_rules {
     nondet ad = tuples(MEMBERS, MEMBERS).setOfMaps(Set(true, false)).oneOf()
     nondet p = MEMBERS.setOfMaps(0.to(3)).oneOf()
     nondet l = MEMBERS.setOfMaps(1.to(4)).oneOf()
-    initApp(app, op, ad, p, l)
+    nondet checks = tuples(Set(true, false), MEMBERS).setOfMaps(Set("pending", "pass", "fail")).oneOf()
+    initSnapshot(app, op, ad, p, l, checks)
   }
 
   action keepFacts = all { minor' = minor, optIn' = optIn, admits' = admits, pos' = pos, limitOf' = limitOf,
-                           friendshipApp' = friendshipApp, teenStopped' = teenStopped }
+                           friendshipApp' = friendshipApp, teenStopped' = teenStopped, ageChecks' = ageChecks }
 
   // spec/teenIntroSwitch.md: teen introductions are on from the start; one staff member stops them and one admin
   // turns them on again (the staff roles are in review_desk and opportunity).
   action setTeenStop(v: bool): bool = all {
-    teenStopped != v, teenStopped' = v,
+    teenStopped != v, teenStopped' = v, ageChecks' = ageChecks,
     day' = day, n' = n,
     sends' = sends, declines' = declines, proposals' = proposals, pairDeclines' = pairDeclines,
     minor' = minor, optIn' = optIn, admits' = admits, pos' = pos, limitOf' = limitOf, friendshipApp' = friendshipApp,
   }
   action teenStop: bool = setTeenStop(true)
   action teenResume: bool = setTeenStop(false)
+
+  action ageResult(app: bool, m: str, result: str): bool = all {
+    Set("pass", "fail", "pending").contains(result),
+    not(result == "pending" and ageChecks.get((app, m)) == "fail"),
+    ageChecks' = ageChecks.set((app, m), result),
+    day' = day, n' = n, teenStopped' = teenStopped,
+    sends' = sends, declines' = declines, proposals' = proposals, pairDeclines' = pairDeclines,
+    minor' = minor, optIn' = optIn, admits' = admits, pos' = pos, limitOf' = limitOf, friendshipApp' = friendshipApp,
+  }
 
   action tick = all {
     day < MAX_DAY,
@@ -255,7 +271,7 @@ module engine_rules {
 
   action propose(a: str, b: str, lane: str): bool = all {
     pairOk(a, b, lane),
-    proposals' = proposals.union(Set({ a: a, b: b, lane: lane, day: day, n: n, teenOn: not(teenStopped), friendship: friendshipApp })),
+    proposals' = proposals.union(Set({ a: a, b: b, lane: lane, day: day, n: n, teenOn: not(teenStopped), friendship: friendshipApp, checkedA: checkedHere(a), checkedB: checkedHere(b) })),
     n' = n + 1, day' = day,
     sends' = sends, declines' = declines, pairDeclines' = pairDeclines,
     keepFacts,
@@ -279,7 +295,9 @@ module engine_rules {
     nondet m = MEMBERS.oneOf()
     nondet o = MEMBERS.oneOf()
     nondet c = CATS.oneOf()
-    any { tick, send(m, c), decline(m, c), propose(m, o, c), declinePair(m, o), teenStop, teenResume, idle }
+    any { tick, send(m, c), decline(m, c), propose(m, o, c), teenStop, teenResume, idle,
+          { nondet p = proposals.oneOf() any { declinePair(p.a, p.b), declinePair(p.b, p.a) } },
+          { nondet app = Set(true, false).oneOf() nondet result = Set("pass", "fail", "pending").oneOf() ageResult(app, m, result) } }
   }
 
   // ---------------------------------------------------------------- invariants
@@ -301,13 +319,14 @@ module engine_rules {
   // Owner decision 2026-11-22: the core prefix of filters.ts pairReason refuses duplicate members, and a
   // proposal with a minor holds only under pairAgeAllowed with the switch and the app of that moment.
   val teenFriendAgeRule = proposals.forall(p =>
-    pairAgeAllowed(p.teenOn, friendshipLane(p.lane), not(minor.get(p.a)), READY.get(p.a), BIRTH.get(p.a),
-                   not(minor.get(p.b)), READY.get(p.b), BIRTH.get(p.b)))
+    pairAgeAllowed(p.teenOn, friendshipLane(p.lane), not(minor.get(p.a)), EXACT.get(p.a) and p.checkedA, BIRTH.get(p.a),
+                   not(minor.get(p.b)), EXACT.get(p.b) and p.checkedB, BIRTH.get(p.b)))
   // While teen introductions are stopped the old invariant holds: no minor in any proposal, in every lane.
   val teenSwitchOffNoMinor = proposals.forall(p => not(p.teenOn) implies (not(minor.get(p.a)) and not(minor.get(p.b))))
   // A minor is never in a romance proposal, and never with a person of 19 or more.
   val teenNeverRomanceOrNineteen = proposals.forall(p => (minor.get(p.a) or minor.get(p.b)) implies
     (p.lane == "social" and ageOnDay(BIRTH.get(p.a), DAY) <= 18 and ageOnDay(BIRTH.get(p.b), DAY) <= 18))
+  val everyTeenSeatChecked = proposals.forall(p => (minor.get(p.a) or minor.get(p.b)) implies (p.checkedA and p.checkedB))
   val pairDistinct = proposals.forall(p => p.a != p.b)
 
   // packs/network/rules.ts romance_incompatible: both opted in and each admits the other (romanceCompatible).
@@ -324,7 +343,7 @@ module engine_rules {
   val pairDecisionSymmetric = MEMBERS.forall(a => MEMBERS.forall(b => CATS.forall(c => pairOk(a, b, c) == pairOk(b, a, c))))
 
   val safety = and {
-    budgetHeld, categoryCooldownHeld, pairCooldownHeld, teenFriendAgeRule, teenSwitchOffNoMinor, teenNeverRomanceOrNineteen,
+    budgetHeld, categoryCooldownHeld, pairCooldownHeld, teenFriendAgeRule, teenSwitchOffNoMinor, teenNeverRomanceOrNineteen, everyTeenSeatChecked,
     pairDistinct, romanceMutual, radiusMutual,
     pairDecisionSymmetric,
   }
@@ -391,19 +410,29 @@ module engine_rules {
 
   // Stopped in friends.help: K (16) and B (18) are refused, as before the owner decision.
   run teenSwitchOffTest = initApp(true, NONE_IN, ALL_ADMIT, NEAR, WIDE)
+    .then(ageResult(true, "K", "pass")).then(ageResult(true, "B", "pass"))
     .then(teenStop)
     .expect(not(pairOk("K", "B", "social")) and not(pairOk("B", "K", "social")))
     .then(idle).expect(safety)
 
-  // On from the start in friends.help: K and B pass in social; romance and A (30) still refuse.
   run teenPairTest = initApp(true, NONE_IN, ALL_ADMIT, NEAR, WIDE)
+    .expect(not(pairOk("K", "B", "social")))
+    .then(ageResult(true, "K", "pass")).then(ageResult(false, "B", "pass"))
+    .expect(not(pairOk("K", "B", "social")))
+    .then(ageResult(true, "B", "pass"))
     .expect(not(pairOk("K", "B", "romance")) and not(pairOk("A", "K", "social")))
     .then(propose("K", "B", "social"))
     .expect(safety and proposals.size() == 1)
   // Answer A2: the network pack's Friend lane (social) passes the same pair; its romance lane refuses it.
   run teenNetworkPackTest = initWith(NONE_IN, ALL_ADMIT, NEAR, WIDE)
+    .then(ageResult(false, "K", "pass")).then(ageResult(false, "B", "pass"))
+    .then(ageResult(true, "K", "fail"))
+    .expect(not(pairOk("B", "K", "social")) and safety)
+    .then(ageResult(true, "K", "pass"))
     .expect(not(pairOk("K", "B", "romance")) and not(pairOk("A", "K", "social")))
     .then(propose("K", "B", "social"))
     .expect(safety and proposals.size() == 1)
+    .then(ageResult(false, "K", "pending"))
+    .expect(not(pairOk("B", "K", "social")) and safety)
 }
 ```

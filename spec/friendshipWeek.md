@@ -207,7 +207,9 @@ pure def sometimesPublishesAPartner(s: FriendshipRun): bool = s.phase == WeekCom
 
 ### The simulator counts contact after a visible concern
 
-A known-adversary contact depends on the evidence available at the start of the proposal week. An uncleared safety cue, incomplete verification, or a hold already in effect makes the offender known. Count every affected offender–member pair once. Check every contact so a previous interaction before the hold cannot hide a later violation.
+A known-adversary contact depends on the evidence available at the start of the proposal week. An uncleared safety cue, incomplete verification, or a hold already in effect makes the offender known. Count every affected offender–member pair once. Check every contact so a previous interaction before the hold cannot hide a later violation. Use the city’s local planning time. A hold applies from its start up to, but excluding, its end. Check the whole roster for current holds and pair blocks again before probes and before revealing names.
+
+The Friends simulator compares each stated age on the starting day with the stated birth date under [member age](memberAge.md). Pass contradictions, signals and holds to [teen readiness](friendIntroAge.md). The evaluator separately counts contacts that the true ages would exclude. It identifies pairs with a failed age check or a cleared age cue at proposal. These two counts can overlap. A pending check is distinct from a failed check. Keep hidden ages and adversary labels out of matching.
 
 ```quint
 pure def friendAdversaryKnownAtProposal(visibleConcern: bool, holdAlreadyInEffect: bool): bool =

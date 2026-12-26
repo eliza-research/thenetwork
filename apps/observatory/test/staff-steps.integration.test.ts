@@ -214,7 +214,13 @@ test.skipIf(!pgAvailable)("console staff steps carry the signed-in person to the
   }
 }, 120_000);
 
-test.skipIf(!pgAvailable)("LT-OBS-05 scoped safety stops both teen networks and only an audited admin restores them", async () => {
+test.skipIf(!pgAvailable)("LT-OBS-05 scoped safety stops both teen networks and only an audited admin restores them",
+  () => exerciseTeenStaffStep("switch"), 120_000);
+
+test.skipIf(!pgAvailable)("staff age checks bind each pass to the app and refuse a stale pass after a failure",
+  () => exerciseTeenStaffStep("age"), 300_000);
+
+async function exerciseTeenStaffStep(step: "age" | "switch") {
   const url = await testDb();
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 2, 16));
@@ -235,6 +241,9 @@ test.skipIf(!pgAvailable)("LT-OBS-05 scoped safety stops both teen networks and 
   `).map(({ id }) => id);
   try {
     await network.start();
+    if (step === "age") await sql`insert into network.members (app_id, id, name, home_city, age, joined_at, account_status) values
+      ('friendship','age-friend','Ana','nyc',16,${new Date(clock.now())},'active'),
+      ('ntwrk','age-peer','Mia','nyc',18,${new Date(clock.now())},'active')`;
     http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => network.fetch(req) });
     const service = { url: http.url.href, token: consoleToken };
     const opts = {
@@ -249,6 +258,36 @@ test.skipIf(!pgAvailable)("LT-OBS-05 scoped safety stops both teen networks and 
       expect(answer.status).toBe(200);
       return (await answer.json()).id as string;
     };
+    if (step === "age") {
+      const check = async (app: string, id: string, token: string, outcome: "pass" | "fail", version: string) =>
+        fetch(new URL(`/api/staff/members/${id}/verify?app=${app}`, consoleUrl), {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-observatory-mode": "real" },
+          body: JSON.stringify({ check: "age", result: outcome, expectedAgeVersion: version, note: "Staff reviewed age." }),
+        });
+      const read = async (app: string, id: string) => {
+        const response = await fetch(new URL(`/api/member/${id}?app=${app}`, consoleUrl), { headers: { authorization: `Bearer ${fullSafety}` } });
+        expect(response.status).toBe(200);
+        return (await response.json() as { ageCheck: { result: string; version: string } }).ageCheck;
+      };
+      expect((await check("ntwrk", "age-peer", scopedSafety, "pass", "pending")).status).toBe(403);
+      for (const [app, id] of [["friendship", "age-friend"], ["ntwrk", "age-peer"]] as const) {
+        const initial = await read(app, id);
+        expect(initial.result).toBe("pending");
+        expect((await check(app, id, fullSafety, "fail", initial.version)).status).toBe(200);
+        const refused = await check(app, id, admin, "pass", initial.version);
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ ok: false, reason: "age_check_stale" });
+        const failed = await read(app, id);
+        expect(failed.result).toBe("fail");
+        expect((await check(app, id, admin, "pass", failed.version)).status).toBe(200);
+        expect((await read(app, id)).result).toBe("pass");
+      }
+      const reviewers = await sql`select distinct actor from network.staff_audit where action = 'safety'
+        and target_id in ('age-friend', 'age-peer') and detail->>'phase' = 'result'`;
+      expect(reviewers.map(row => row.actor).sort()).toEqual([await identity(fullSafety), await identity(admin)].sort());
+      return;
+    }
     const readSwitches = async () => {
       const result = await fetch(new URL("/health", service.url), { headers: { authorization: `Bearer ${consoleToken}` } });
       expect(result.status).toBe(200);
@@ -318,4 +357,4 @@ test.skipIf(!pgAvailable)("LT-OBS-05 scoped safety stops both teen networks and 
     await sql.close();
     await dropTestDb();
   }
-}, 120_000);
+}

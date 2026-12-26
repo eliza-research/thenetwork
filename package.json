@@ -45,6 +45,7 @@
     "typecheck:sites": "tsc --noEmit -p apps/site/tsconfig.tools.json",
     "typecheck:observatory": "tsc --noEmit -p apps/observatory/tsconfig.json",
     "typecheck:observatory-deploy": "tsc --noEmit -p apps/observatory/deploy",
+    "typecheck:backend-deploy": "tsc --noEmit -p apps/backend/deploy",
     "typecheck:alchemy": "tsc --noEmit -p packages/deploy/tsconfig.alchemy.json",
     "mocks:dev": "node --import tsx node_modules/@vibestack/thenetwork/cli.ts",
     "observatory": "corepack pnpm@10.24.0 run design:build && node --import tsx --env-file-if-exists=.env apps/observatory/src/server.ts",

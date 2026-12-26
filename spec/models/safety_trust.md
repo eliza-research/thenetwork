@@ -41,7 +41,7 @@ The trust rules (`packages/network/src/trust.ts` `add`, `block`, `report`, `lift
 - Blocks and minor signals ([safety cases](../safetyCase.md), "A block or a report about a person closes every open opportunity of the pair" and "A minor signal on one app holds the person on every app until a later clear"). `ConsentNetwork.tick` closes, after the member sync, every open item whose participants include a blocked pair, with the booked-cancellation copy to every participant and no actor named. `minorReported` and a minor signal without an age call `onMinorSignal`; the runtime writes `platform.person_minor_signals`, `snapshot.ts` carries it as `minorSignalAt`, and `syncRecord` makes each member of the person a minor until staff clear the member after the signal time (`personMinorSignalOpen`, `minorClearedAt`). `NetworkService.clearMinor` deletes the person row when every live membership has a clear at or after the signal time (`personMinorSignalEndsEverywhere`). The model applies the signal to every live member at once and to a later join (`join`, `inherited`); the code applies it at the next unit, which runs before any match, review decision or send. `minorSignalFollowsPerson` is not in `safety`: staff with safety on one app clear only that app, so the rule fails after a one-app clear by design. A minor report also carries through an ordinary leave as an exact report restriction (`minorReportedF`, `retainOpenReports`, generated `carryReportOnAppLeave` with `reportedMinor`). A dismissal of the report ends that restriction; neither a dismissal nor a trust-hold lift ends the person minor signal (`minorReportDuringLeaveFollowsRejoinTest`).
 - The attended slot (`slotFromMeeting`). The attended slot comes from the booked meeting's local day and hour in the venue time zone recorded at booking ([meeting settlement](../meetingSettlement.md) `completedMeetingSlot`). Abstraction: the model stores the local day and hour directly (`slotFromLocalParts`).
 
-The teen pool part (`s.teen`) has the teen pools of friends.help and The Network ([friend introductions with a minor](../friendIntroAge.md), [safety cases](../safetyCase.md)). The love and career apps above have no teen pool, and their actions do not read it. A teen is ready when the person has an exact birth date and no stored doubt (a minor signal, a minor report or an age conflict), no `older_than_stated` or `lying` report, no bar and no teen pool hold. Every member who was a minor before the decision has a stored doubt (`tad`, Q21). `teenDoubtClear` is the teen branch of `NetworkService.clearMinor` with `teenDoubtClearResult`: a `safety` or `admin` staff member clears the doubt of a person with an exact teen birth date, never a bar or an older-than-stated report. `teenPoolHold` and `teenPoolHoldEnds` are `platform.teen_pool_holds`: an open report, report hold or trust hold on one app makes the person unready in every teen pool while it lasts (Q23). `teenProbe` writes `platform.teen_pair_avoid` when a teen pair reaches a probe, so the pair is never proposed on the other app. Each step that ends readiness runs the teen sweep, which closes every open teen pair with that person (`teenSweepT`). `teenOpenPairsReady`, `teenPoolHoldEveryApp` and `teenPairOnOneApp` state the rules. Outside the model: the age arithmetic (every birth date here is a teen birth date on the model day) and the `adult_after_teen_contact` cases (the [opportunity](opportunity.md) model and `teen-friend-intro.integration.test.ts`). Changed (owner decision 2026-11-22, answers A2 to A5): the teen pools are new, because the owner allowed teen friendship introductions on friends.help and ntwrk.party.
+The teen pool part (`s.teen`) has the teen pools of friends.help and The Network ([friend introductions with a minor](../friendIntroAge.md), [safety cases](../safetyCase.md)). The love and career apps above have no teen pool, and their actions do not read it. Each participant needs a current staff pass on the same app, no unresolved failed age check on any app, an exact birth date and no stored doubt (a minor signal, a minor report or an age conflict), no `older_than_stated` or `lying` report, no bar and no teen pool hold. Every member who was a minor before the decision has a stored doubt (`tad`, Q21). `teenDoubtClear` is the teen branch of `NetworkService.clearMinor` with `teenDoubtClearResult`: a `safety` or `admin` staff member clears the doubt of a person with an exact teen birth date, never a bar or an older-than-stated report. `teenPoolHold` and `teenPoolHoldEnds` are `platform.teen_pool_holds`: an open report, report hold or trust hold on one app makes the person unready in every teen pool while it lasts (Q23). `teenProbe` writes `platform.teen_pair_avoid` when a teen pair reaches a probe, so the pair is never proposed on the other app. Each step that ends readiness runs the teen sweep, which closes every open teen pair with that person (`teenSweepT`). `teenOpenPairsReady`, `teenPoolHoldEveryApp` and `teenPairOnOneApp` state the rules. Outside the model: the age arithmetic (every birth date here is a teen birth date on the model day) and the `adult_after_teen_contact` cases (the [opportunity](opportunity.md) model and `teen-friend-intro.integration.test.ts`). Changed (owner decision 2026-11-22, answers A2 to A5): the teen pools are new, because the owner allowed teen friendship introductions on friends.help and ntwrk.party.
 
 Known drift (the model keeps the rule; another area owns the code or a decision is open):
 
@@ -134,7 +134,7 @@ module safety_trust {
   // teen birth date; doubt: a stored minor signal, minor report or age conflict; older: an older_than_stated or
   // lying report; barred: platform.teen_pool_bars; holds: platform.teen_pool_holds (person, app); avoid:
   // platform.teen_pair_avoid; open: the open teen pairs (app, pair).
-  type TeenPool = { birth: Set[str], doubt: Set[str], older: Set[str], barred: Set[str],
+  type TeenPool = { passed: Set[(str, str)], failed: Set[(str, str)], birth: Set[str], doubt: Set[str], older: Set[str], barred: Set[str],
                     holds: Set[(str, str)], avoid: Set[Set[str]], open: Set[(str, Set[str])] }
   type State = {
     now: int,
@@ -214,7 +214,8 @@ module safety_trust {
   pure val TEEN_PERSONS = Set("tia", "tom", "tex", "tad")
   pure val TEEN_STAFF = Set("admin1", "safety1", "reviewer1", "")
   pure val TEEN_CLEARERS = Set("admin1", "safety1")
-  pure val TEEN_POOL0: TeenPool = { birth: TEEN_PERSONS, doubt: Set("tad"), older: Set(), barred: Set(),
+  pure val TEEN_POOL0: TeenPool = { passed: Set(("tia", "friendship"), ("tom", "friendship"), ("tad", "friendship"),
+                                              ("tia", "ntwrk"), ("tom", "ntwrk"), ("tex", "ntwrk")), failed: Set(), birth: TEEN_PERSONS, doubt: Set("tad"), older: Set(), barred: Set(),
                                     holds: Set(), avoid: Set(), open: Set() }
   pure val WATCH = 3
   pure val HOLD = 6
@@ -1121,19 +1122,27 @@ module safety_trust {
   // ------------------------------------------------------------------ teen pools (owner decision 2026-11-22)
   // spec/friendIntroAge.md teenReady with the cross-app teen pool hold (rosterSideOf, teen-roster.ts: barred is
   // teenBarred or teenHeld).
-  pure def teenReadyT(t: TeenPool, p: str): bool =
-    t.birth.contains(p) and not(t.doubt.contains(p)) and not(t.older.contains(p)) and not(t.barred.contains(p))
+  pure def teenReadyT(t: TeenPool, app: str, p: str): bool =
+    t.passed.contains((p, app)) and not(t.failed.exists(f => f._1 == p)) and t.birth.contains(p) and not(t.doubt.contains(p)) and not(t.older.contains(p)) and not(t.barred.contains(p))
       and not(t.holds.exists(h => h._1 == p))
   // network.ts teenSweep: every open teen pair with a member who is not ready closes as a whole.
-  pure def teenSweepT(t: TeenPool): TeenPool = { ...t, open: t.open.filter(x => x._2.forall(p => teenReadyT(t, p))) }
+  pure def teenSweepT(t: TeenPool): TeenPool = { ...t, open: t.open.filter(x => x._2.forall(p => teenReadyT(t, x._1, p))) }
   // spec/safetyCase.md teenDoubtClearResult, in order: an actor, a known member, a doubt, an exact teen birth
   // date, no bar (teen_barred), no older-than-stated or lying report (teen_older_reported).
   pure def teenDoubtClearOk(t: TeenPool, actor: str, p: str): bool =
     actor != "" and TEEN_PERSONS.contains(p) and t.doubt.contains(p) and t.birth.contains(p)
       and not(t.barred.contains(p)) and not(t.older.contains(p))
+  action teenAgeCheck(actor: str, app: str, p: str, passed: bool): bool = all {
+    TEEN_CLEARERS.contains(actor), TEEN_APPS.contains(app), TEEN_PERSONS.contains(p),
+    val key = Set((p, app))
+    val checkedPool = { ...s.teen,
+      passed: if (passed) s.teen.passed.union(key) else s.teen.passed.exclude(key),
+      failed: if (passed) s.teen.failed.exclude(key) else s.teen.failed.union(key) }
+    s' = { ...s, teen: teenSweepT(checkedPool), lastAction: "teenAgeCheck" },
+  }
   // A teen pair reaches a probe on one app: both are ready, the pair has no avoid row, and the probe writes one.
   action teenProbe(app: str, a: str, b: str): bool = all {
-    TEEN_APPS.contains(app), a != b, teenReadyT(s.teen, a), teenReadyT(s.teen, b), not(s.teen.avoid.contains(Set(a, b))),
+    TEEN_APPS.contains(app), a != b, teenReadyT(s.teen, app, a), teenReadyT(s.teen, app, b), not(s.teen.avoid.contains(Set(a, b))),
     s' = { ...s, teen: { ...s.teen, open: s.teen.open.union(Set((app, Set(a, b)))), avoid: s.teen.avoid.union(Set(Set(a, b))) },
            lastAction: "teenProbe" },
   }
@@ -1394,7 +1403,7 @@ module safety_trust {
       tick(d),
       // The teen pools are one branch, so that they do not change the weight of the other actions.
       any { teenProbe(tApp, tp, tq), teenPoolHold(tApp, tp), teenPoolHoldEnds(tApp, tp), teenDoubt(tp),
-            teenOlderReport(tp), teenBar(tp), teenDoubtClear(tActor, tp) },
+            teenOlderReport(tp), teenBar(tp), teenDoubtClear(tActor, tp), teenAgeCheck(tActor, tApp, tp, true), teenAgeCheck(tActor, tApp, tp, false) },
     }
   }
 
@@ -1583,7 +1592,7 @@ module safety_trust {
   // Owner decision 2026-11-22, answers A2 to A5 (spec/friendIntroAge.md teenReady, Q21 and Q23): every open teen pair
   // has only ready members; a teen pool hold on one app keeps the person out of the open pairs of every app; a
   // teen pair is open on one app at most (teen_pair_avoid).
-  val teenOpenPairsReady = s.teen.open.forall(x => x._2.forall(p => teenReadyT(s.teen, p)))
+  val teenOpenPairsReady = s.teen.open.forall(x => x._2.forall(p => teenReadyT(s.teen, x._1, p)))
   val teenPoolHoldEveryApp = s.teen.holds.forall(h => s.teen.open.forall(x => not(x._2.contains(h._1))))
   val teenPairOnOneApp = s.teen.open.forall(x => s.teen.open.forall(y => x._2 == y._2 implies x._1 == y._1))
 
@@ -2549,6 +2558,21 @@ module safety_trust {
 
   // Owner decision 2026-11-22, answers A2 to A5. A member who was a minor before the decision has a stored doubt:
   // no teen pair until staff clear it; then the pair is open.
+  run teenAgePassIsLocalTest = init.then(teenProbe("friendship", "tia", "tex")).fail()
+  run teenAgePassNeedsSafetyTest = init.then(teenAgeCheck("reviewer1", "friendship", "tex", true)).fail()
+  run teenAgeFailureSweepsBothTest =
+    init.then(teenProbe("ntwrk", "tia", "tex")).then(teenProbe("friendship", "tia", "tom"))
+      .then(teenAgeCheck("safety1", "friendship", "tia", false))
+      .expect(s.teen.open == Set() and safety)
+      .then(teenAgeCheck("admin1", "ntwrk", "tia", true))
+      .expect(not(teenReadyT(s.teen, "ntwrk", "tia")) and safety)
+  run teenAgePassDoesNotClearDoubtTest =
+    init.then(teenAgeCheck("safety1", "ntwrk", "tad", true)).then(teenProbe("ntwrk", "tad", "tia")).fail()
+  run teenDoubtClearDoesNotSupplyPassTest =
+    init.then(teenDoubtClear("safety1", "tad")).then(teenProbe("ntwrk", "tad", "tia")).fail()
+  run teenSeparatePassAndClearTest =
+    init.then(teenDoubtClear("safety1", "tad")).then(teenAgeCheck("safety1", "ntwrk", "tad", true))
+      .then(teenProbe("ntwrk", "tad", "tia")).expect(safety)
   run teenLegacyDoubtTest = init.then(teenProbe("friendship", "tad", "tia")).fail()
   run teenDoubtClearTest =
     init.then(teenDoubtClear("safety1", "tad")).then(teenProbe("friendship", "tad", "tia"))

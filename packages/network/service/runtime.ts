@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
@@ -56,6 +56,7 @@ import { appTagFacet } from "../src/apphooks.ts";
 import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
+import { scrubTagFromAbout } from "./profile-about-scrub.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
 import { PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
 import type { AppId, AppInfo } from "@thenetwork/platform/apps";
@@ -78,7 +79,7 @@ import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
 import { groupAgeAllowed, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
 import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
 import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
-import { recordedChatAge } from "@thenetwork/core/rules/memberAge";
+import { minMemberAge, recordedChatAge } from "@thenetwork/core/rules/memberAge";
 import { profileAgeCounts } from "@thenetwork/core/rules/siteEnrollment";
 import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "@thenetwork/platform/postgres";
 import { atomicMemberReplyMatches, collectedReplyMayLeave } from "@thenetwork/core/rules/signedInbox";
@@ -103,6 +104,8 @@ import {
 } from "./meetup-store.ts";
 import type { CompositeVenueProvider } from "@thenetwork/platform/venue-provider";
 import type { ExternalVenueProvider } from "../src/venue-manager.ts";
+import type { MemberVouchAccess } from "../src/vouching-modes.ts";
+import type { VouchingStore } from "./vouching-store.ts";
 import type {
   VideoMeetingDispatchRequest,
   VideoMeetingTransport,
@@ -172,13 +175,14 @@ export type StagedMemberInvitation =
 
 const gatheringPrivateBody = { gathering_rsvp: "Private gathering RSVP", gathering_followup: "Private gathering follow-up" };
 const gatheringMessage = (type?: string): type is keyof typeof gatheringPrivateBody => !!type && Object.hasOwn(gatheringPrivateBody, type);
-const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "career_candidate_search" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
+const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "career_candidate_search" || type === "member_vouch" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
 const privateAtomicRequests: Partial<Record<AtomicReplyReason, string>> = {
   profile_fact_edit: "Private profile fact request.",
   calendar_invite: "Private calendar invite request.",
   career_candidate_search: "Private job search request.",
   gathering_rsvp: `${gatheringPrivateBody.gathering_rsvp}.`,
   gathering_followup: `${gatheringPrivateBody.gathering_followup}.`,
+  member_vouch: "Private vouch request.",
 };
 
 interface BookingMember {
@@ -247,6 +251,7 @@ const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], block
 export interface RuntimeHost {
   sql: SQL;
   meetup?: PgMeetupStore;
+  vouching?: VouchingStore;
   venueProvider?: CompositeVenueProvider;
   workEmailTransport?: WorkEmailTransport;
   videoMeetingTransport?: VideoMeetingTransport;
@@ -278,6 +283,8 @@ export interface RuntimeHost {
   notificationCurrent?(id: string): Promise<boolean>;
   notificationHandoffUrl?(id: string, body: string): Promise<string | undefined>;
   notificationClaimCurrent?(tx: SQL, row: QueueRow): Promise<boolean>;
+  /** True when any mounted lane runtime (friendship/love/career) has matching live in `city` (or any city). */
+  anyLaneMatchingLive?(city?: string): boolean;
   /** After a tick that ran on this instance (the review SLA alerts, the weekly bias monitor). Errors are logged; the tick still counts. */
   afterTick?(rt: NetworkRuntime): Promise<void>;
 }
@@ -317,11 +324,13 @@ export class NetworkRuntime {
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   private readonly calendarViews = new AsyncLocalStorage<ReadonlyMap<MemberId, CalendarSchedulingObservation>>();
   private snap?: WorldSnapshot;
+  private vouchAccess = new Map<MemberId, MemberVouchAccess>();
   private activeVenues: VenueRecord[] = [];
   private memberVenueHistory = new Map<MemberId, MemberVenueHistory>();
   private concurrentHeadcounts: Record<string, number> = {};
   private snapCache?: {
     snap: WorldSnapshot;
+    vouchAccess: Map<MemberId, MemberVouchAccess>;
     joinedInviteeNames: Map<string, string>;
     addrToMember: Map<string, MemberId>;
     memberToAddr: Map<MemberId, string>;
@@ -382,7 +391,16 @@ export class NetworkRuntime {
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
     this.store = this.serviceStore();
-    this.wiring = appWiring(o.app.id, isCity(o.city) ? o.city : "nyc", { venues: () => this.activeVenues });
+    const activeVouchingMode = host.vouching?.activeMode();
+    this.wiring = appWiring(o.app.id, isCity(o.city) ? o.city : "nyc", {
+      venues: () => this.activeVenues,
+      ...(activeVouchingMode ? {
+        vouching: {
+          mode: activeVouchingMode,
+          accessOf: id => this.vouchAccess.get(id),
+        },
+      } : {}),
+    });
     this.calendarScheduling = o.network?.calendarFreeBusy ? undefined : o.calendarScheduling;
     const w = this.wiring;
     const engineCities = o.cities.filter((c): c is City => c === o.city && isCity(c));
@@ -558,7 +576,7 @@ export class NetworkRuntime {
     const read = async (t: SQL) => {
       const rows = await t`select m.id,m.person_id,m.account_status,m.opted_out,(authority.staff_held or authority.report_held) as safety_held,authority.minor_signal_at,
         (select p.e164 from platform.phone_identities p where p.person_id=m.person_id order by p.e164 limit 1) as e164,
-        authority.teen_pool_held as teen_held
+        authority.teen_pool_held as teen_held, authority.age_check_failed, authority.age_check_passed
         from network.members m left join platform.matching_ages authority on authority.app_id=m.app_id and authority.member_id=m.id
         where m.app_id=${this.app.id} and m.id in ${t(ids)}`;
       const states = stored ?? (await t<{ state: NetworkState | string }[]>`select state from network.network_state where id=${this.pg.id}`)
@@ -584,7 +602,7 @@ export class NetworkRuntime {
           const doubt = record.ageConflict || sm.ageConflict === true || sm.ageUnknown === true;
           adult = canBeMatched(await accounts.lowestAge(e164, binding.person)) && sm.minor !== true && !signalOpen && !doubt && sm.minorReported !== true;
           teen = record.birthKey !== undefined
-            && teenReady(record.birthExact, doubt, signalOpen, sm.minorReported === true, sm.olderReported === true, record.teenBarred || r.teen_held === true)
+            && teenReady(record.birthExact, doubt, signalOpen, sm.minorReported === true, sm.olderReported === true, record.teenBarred || r.teen_held === true, r.age_check_failed === true, r.age_check_passed === true)
             && teenPartnerAge(record.birthKey, earliestDayKeyOf(now), latestDayKeyOf(now));
         }
       }
@@ -1104,9 +1122,9 @@ export class NetworkRuntime {
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
         this.net.setGatheringRepeatSources([]);
-        if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
+        if (state?.matchingEnabled && this.matchingAllowed && !this.net.quietProactiveEnabled() && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
-          const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state));
+          const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state, this.city));
           this.net.setGatheringRepeatSources(sources);
         }
         await this.refreshInitialInviteReceipts(state);
@@ -1411,7 +1429,7 @@ export class NetworkRuntime {
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;
       if (f.validFrom !== undefined && f.validFrom > now && f.validFrom < until) until = f.validFrom;
-      if (f.validTo !== undefined && f.validTo > now && f.validTo < until) until = f.validTo;
+      if (f.validTo !== undefined && f.validTo >= now && f.validTo < until) until = f.validTo + 1;
     }
     for (let i = 0; i < snapshot.presence.length; i++) {
       const p = snapshot.presence[i]!;
@@ -1435,6 +1453,7 @@ export class NetworkRuntime {
       const cached = this.snapCache;
       if (!this.snapDirty && cached && probe && probe.xid === null && probe.snap === cached.pgSnapshot && now >= cached.clockNow && now < cached.validUntil) {
         this.snap = cached.snap.now === now ? cached.snap : { ...cached.snap, now };
+        this.vouchAccess = cached.vouchAccess;
         this.joinedInviteeNames = cached.joinedInviteeNames;
         this.addrToMember = cached.addrToMember;
         this.memberToAddr = cached.memberToAddr;
@@ -1482,7 +1501,27 @@ export class NetworkRuntime {
         const email = String(r.address ?? "").trim().toLowerCase();
         if (email && !memberToEmail.has(r.member_id)) memberToEmail.set(r.member_id, email);
       }
+      let vouchAccess = new Map<MemberId, MemberVouchAccess>();
+      if (this.host.vouching?.isEnabled()) {
+        const evaluated = await this.host.vouching.evaluateSnapshotAccess(tx, app, snapshot);
+        if (evaluated) {
+          vouchAccess = evaluated.accessByMember;
+          if (evaluated.vouchedForEdges.length) {
+            const existingKeys = new Set(
+              snapshot.edges.filter(e => e.type === "vouched_for").map(e => `${e.from}|${e.to}`),
+            );
+            for (const edge of evaluated.vouchedForEdges) {
+              const key = `${edge.from}|${edge.to}`;
+              if (!existingKeys.has(key)) {
+                existingKeys.add(key);
+                snapshot.edges.push(edge);
+              }
+            }
+          }
+        }
+      }
       this.snap = snapshot;
+      this.vouchAccess = vouchAccess;
       this.joinedInviteeNames = joinedInviteeNames;
       this.addrToMember = addrToMember;
       this.memberToAddr = memberToAddr;
@@ -1491,6 +1530,7 @@ export class NetworkRuntime {
       if (probe && probe.xid === null) {
         this.snapCache = {
           snap: snapshot,
+          vouchAccess,
           joinedInviteeNames,
           addrToMember,
           memberToAddr,
@@ -1540,6 +1580,17 @@ export class NetworkRuntime {
   memberOf = (address: string): MemberId | undefined => this.addrToMember.get(normalizeAddress(address));
   addressOf = (id: MemberId): string | undefined => this.memberToAddr.get(id);
   emailOf = (id: MemberId): string | undefined => this.memberToEmail.get(id);
+  /** Cached live vouching access decision for a member from the last snapshot refresh (undefined when vouching is off). */
+  vouchAccessOf = (id: MemberId): MemberVouchAccess | undefined => this.vouchAccess.get(id);
+  /** Refresh snapshot under lock and return this member's live vouching access decision. */
+  async evaluateVouchAccess(id: MemberId): Promise<MemberVouchAccess | undefined> {
+    if (!this.host.vouching?.isEnabled()) return undefined;
+    return this.store.withLock(async () => {
+      this.invalidateSnapshotCache();
+      await this.refresh();
+      return this.vouchAccess.get(id);
+    });
+  }
 
   signedMemberTurn(memberId: MemberId, messageId?: string): boolean {
     const turn = this.host.inboundTurn?.();
@@ -1783,13 +1834,30 @@ export class NetworkRuntime {
           where app_id=${app} and member_id=${memberId} and id=${facet.id}`;
       }
     }
-    const [membership] = await tx<{ interests: unknown }[]>`select profile->'interests' as interests from platform.memberships
+    const [membership] = await tx<{ interests: unknown; about: unknown }[]>`select profile->'interests' as interests, profile->>'about' as about from platform.memberships
       where app_id=${app} and member_id=${memberId} for update`;
+    const profilePatch: Record<string, unknown> = {};
+    let clearAbout = false;
     if (Array.isArray(membership?.interests)) {
       const interests = membership.interests.filter(interest => typeof interest !== "string"
         || (canonicalizeTagInput(interest)?.tagId !== tagId && canonicalizeLegacyTag(interest) !== tagId));
       if (interests.length !== membership.interests.length) {
-        await tx`update platform.memberships set profile=profile || ${{ interests: [...new Set(interests)] }}::jsonb
+        profilePatch.interests = [...new Set(interests)];
+      }
+    }
+    if (typeof membership?.about === "string" && membership.about.trim()) {
+      const scrubbed = scrubTagFromAbout(membership.about, tagId);
+      if (scrubbed !== membership.about) {
+        if (scrubbed) profilePatch.about = scrubbed;
+        else clearAbout = true;
+      }
+    }
+    if (Object.keys(profilePatch).length > 0 || clearAbout) {
+      if (clearAbout) {
+        await tx`update platform.memberships set profile=(profile - 'about') || ${profilePatch}::jsonb
+          where app_id=${app} and member_id=${memberId}`;
+      } else {
+        await tx`update platform.memberships set profile=profile || ${profilePatch}::jsonb
           where app_id=${app} and member_id=${memberId}`;
       }
     }
@@ -1903,14 +1971,33 @@ export class NetworkRuntime {
         continue;
       }
       const saved = await accounts.getMemberReliability(change.personId);
-      const current: ReliabilityEvidence = { ...saved, noShows: 0, completedSinceLastNoShow: saved?.cleanStreak ?? 0 };
+      const current: ReliabilityEvidence = {
+        ...saved,
+        noShows: 0,
+        completedSinceLastNoShow: saved?.cleanStreak ?? 0,
+        ...(saved?.updatedAt !== undefined ? { updatedAt: saved.updatedAt, lastStrikeAt: saved.updatedAt } : {}),
+      };
       const legacy = projection.has(change.memberId) ? undefined : change.legacy;
-      const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current))
+      const now = this.clock.now();
+      const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current, now))
         ? { ...current, ...legacy, strikes: legacy.strikes } : current;
-      const next = recordReliabilityChange(before, change.kind);
+      const next = recordReliabilityChange(before, change.kind, now);
+      if (change.kind === "clean_attendance" && this.host.vouching) {
+        await this.host.vouching.recordCleanMeetup({
+          personId: change.personId,
+          count: 1,
+          reason: `clean_attendance:${this.app.id}`,
+          at: now,
+        }, tx).catch(err => {
+          this.host.log(`[vouching] clean meetup credit skipped (${this.id}): ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
       if (!saved && next.strikes === 0) continue;
+      const at = change.kind === "clean_attendance"
+        ? (saved?.updatedAt ?? before.lastStrikeAt ?? now)
+        : (next.lastStrikeAt ?? next.updatedAt ?? now);
       await accounts.upsertMemberReliability({ ...next, personId: change.personId, phoneHash: owner.phone_hash,
-        strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow });
+        strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow, at });
       if (legacy) projection.set(change.memberId, true);
     }
     if (projection.size) {
@@ -2316,7 +2403,16 @@ export class NetworkRuntime {
       await tx`update network.matching_runs set summary = jsonb_set(summary, '{top}', coalesce((select jsonb_agg(t order by n) from jsonb_array_elements(summary->'top') with ordinality as x(t, n)
           where not coalesce(t->'participants', '[]'::jsonb) @> to_jsonb(${id}::text)), '[]'::jsonb))
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
-      await tx`delete from network.facets where app_id = ${app} and member_id = ${id}`;
+      await tx`with removed as (
+          delete from network.facets where app_id = ${app} and member_id = ${id}
+          returning source, status, tags
+        )
+        insert into platform.age_check_carryovers (person_id, app_id)
+        select p.id, ${app} from platform.people p
+        where p.id = ${personIds.get(id) ?? null}::uuid and p.deleted_at is null
+          and (p.lowest_age is null or p.lowest_age >= ${minMemberAge})
+          and exists (select 1 from removed where source='staff' and status='confirmed' and 'verify:age:fail'=any(tags))
+        on conflict do nothing`;
       await tx`delete from network.entity_tags where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.career_gig_drafts where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.career_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;
@@ -2862,7 +2958,7 @@ export class NetworkRuntime {
       });
       if (ready.phase !== "ContextReady") return null;
       const present = presentInCity(snapshot, member.id, isCity(this.city) ? this.city : "nyc", snapshot.now, snapshot.now + 6 * DAY);
-      const matchingOpen = present && (this.matchingAllowed || this.city === "nyc");
+      const matchingOpen = present && (this.matchingAllowed || this.city === "nyc" || (this.app.id === "ntwrk" && !!this.host.anyLaneMatchingLive?.(this.city)));
       const ageEligible = canBeMatched(await accounts.lowestAge(e164, binding.person));
       await this.importStored();
       const storedState = this.net.exportState();

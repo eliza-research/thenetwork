@@ -136,7 +136,7 @@ describe("config", () => {
       staffTokenShort: [{ NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)},reviewer@love:${"r".repeat(31)}` }, /every NETWORK_SERVICE_TOKENS token/],
       publicEventsLoginMissing: [{ NETWORK_PUBLIC_EVENTS_DATABASE_URL: undefined }, /NETWORK_PUBLIC_EVENTS_DATABASE_URL/],
       turnSecretReused: [{ SERVICE_TURN_SECRET: "a".repeat(40) }, /not also a NETWORK_SERVICE_TOKENS token/],
-      modelProviderMissing: [{ SURPLUS_API_KEY: undefined, OPENAI_API_KEY: undefined }, /JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key \(SURPLUS_API_KEY or OPENAI_API_KEY\)/],
+      modelProviderMissing: [{ SURPLUS_API_KEY: undefined, OPENAI_API_KEY: undefined }, /JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key \(SURPLUS_API_KEY, OPENAI_API_KEY, or CEREBRAS_API_KEY\)/],
       devSwitchSet: [{ PLATFORM_DEV_CONSOLE_OTP: "1" }, /unset PLATFORM_DEV_CONSOLE_OTP \(dev only\)/],
     };
     for (const environment of ["staging", "production"]) {
@@ -679,6 +679,15 @@ describe("routing", () => {
     expect((await b.publicFetch(new Request("http://x/ops/metrics", { headers: { authorization: token } }))).status).toBe(401);
     expect((await b.publicFetch(new Request("http://x/ops/metrics", { headers: { authorization: `Basic ${token}` } }))).status).toBe(401);
     expect((await b.publicFetch(new Request("http://x/ops/metrics", { headers: { authorization: `Bearer ${token}` } }))).status).toBe(200);
+  });
+
+  test("/ops/unmet-asks forwards GET to staff service and rejects non-GET with 405", async () => {
+    const { svc, calls } = fakeService();
+    const b = createBackend({ svc, config: cfg(), log: silent, ping: async () => true });
+    expect((await b.publicFetch(new Request("http://x/ops/unmet-asks?days=14", { method: "POST" }))).status).toBe(405);
+    const r = await b.publicFetch(new Request("http://x/ops/unmet-asks?days=14", { headers: { authorization: "Bearer adm" } }));
+    expect(r.status).toBe(200);
+    expect(calls.at(-1)).toMatchObject({ kind: "staff", path: "/ops/unmet-asks" });
   });
 
   test("serveHttp does not kill an active in-flight async handler past idleTimeout", async () => {
@@ -1374,7 +1383,7 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = resolve(dir, entry.name);
         if (entry.isDirectory()) {
-          if (["test", "tests", "fixtures", "node_modules", "dist"].includes(entry.name)) continue;
+          if (["test", "tests", "fixtures", "node_modules", "dist", "deploy"].includes(entry.name)) continue;
           walk(full);
           continue;
         }

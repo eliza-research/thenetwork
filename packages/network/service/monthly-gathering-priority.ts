@@ -1,3 +1,4 @@
+import { isAppId, isCity } from "@thenetwork/core";
 import { gatheringRsvpWindow } from "@thenetwork/core/rules/monthlyGatheringRsvp";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { Accounts } from "@thenetwork/platform/accounts";
@@ -30,8 +31,8 @@ interface GatheringRow {
 
 interface MemberPhones { id: string; phones: string[] }
 export async function eligibleGatheringInvitees(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
-  app: AppInfo, key: GatheringRsvpKey, ranked: readonly string[], capacity: number, now: number): Promise<string[]> {
-  if (app.id !== "ntwrk" || !validKey(key) || !Number.isSafeInteger(capacity) || capacity <= 0 || !validTimestamp(now) || !ranked.length) return [];
+  app: AppInfo, key: GatheringRsvpKey, ranked: readonly string[], capacity: number, now: number, city = "nyc"): Promise<string[]> {
+  if (!isAppId(app.id) || !isCity(city) || !validKey(key) || !Number.isSafeInteger(capacity) || capacity <= 0 || !validTimestamp(now) || !ranked.length) return [];
   const uniqueRanked: string[] = [];
   const seen = new Set<string>();
   for (const id of ranked) {
@@ -41,7 +42,6 @@ export async function eligibleGatheringInvitees(tx: SQL, accounts: Pick<Accounts
     }
   }
   if (!uniqueRanked.length) return [];
-  const city = "nyc";
   const members = await tx<MemberPhones[]>`select m.id,array_agg(p.e164 order by p.e164) as phones
     from network.members m join platform.phone_identities p on p.person_id=m.person_id and p.hold is null
     where m.app_id=${app.id} and m.home_city=${city} and m.account_status='active' and not m.opted_out
@@ -63,8 +63,9 @@ export async function eligibleGatheringInvitees(tx: SQL, accounts: Pick<Accounts
 }
 export async function readGatheringInvitees(rt: NetworkRuntime, accountsFor: (tx: SQL) => Pick<Accounts, "activeMembership" | "lowestAge">,
   key: GatheringRsvpKey, now: () => number): Promise<string[] | undefined> {
-  const { app, city } = rt;
-  if (app.id !== "ntwrk" || city !== "nyc" || !validKey(key)) return;
+  const { app } = rt;
+  const city = rt.city || "nyc";
+  if (!isAppId(app.id) || !isCity(city) || !validKey(key)) return;
   const currentEvent = async (tx: SQL, at: number) => {
     const [event] = await tx<GatheringRow[]>`select status,revision,capacity,reviewed_at,starts_at,ends_at
       from network.monthly_gatherings where app_id=${app.id} and city=${city} and id=${key.id}`;
@@ -86,7 +87,7 @@ export async function readGatheringInvitees(rt: NetworkRuntime, accountsFor: (tx
     if (!validTimestamp(checkedAt) || checkedAt < rankedAt) return;
     const event = await currentEvent(tx, checkedAt);
     if (!event) return;
-    const result = await eligibleGatheringInvitees(tx, accountsFor(tx), app, key, ranked, event.capacity, checkedAt);
+    const result = await eligibleGatheringInvitees(tx, accountsFor(tx), app, key, ranked, event.capacity, checkedAt, city);
     const completedAt = now();
     return validTimestamp(completedAt) && completedAt >= checkedAt && completedAt < event.starts_at.getTime() ? result : undefined;
   });

@@ -172,7 +172,7 @@ const calendarDateOf = (text: string): CalendarDate => {
 /** Runs the browser join flow: each API answer becomes one event of the generated machine, and nothing here decides what the machine decides. */
 export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now, today: serverToday }: JoinOptions): JoinController {
   const defaultDomains = defaultLanesForApp(app);
-  const blankValues: ProfileValues = { firstName: "", birthdate: "", domains: defaultDomains, consent: false };
+  const blankValues: ProfileValues = { firstName: "", birthdate: "", about: "", domains: defaultDomains, consent: false };
   const start: JoinData = {
     page: initial,
     values: blankValues,
@@ -320,6 +320,7 @@ export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = 
         const chosen = values.domains ?? defaultDomains;
         const age = birthdateAccepted(birthday, today) ? ageOnDate(birthday, today) : undefined;
         const domains = age !== undefined && age >= 13 && age < 18 ? filterLanesForAge(chosen, age) : chosen;
+        const about = values.about?.trim() ?? "";
         const attribution = readJoinAttribution();
         const answer = await joinApp({
           ...(view ? { signupView: view } : {}),
@@ -327,6 +328,7 @@ export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = 
           ...(attribution ? { attribution } : {}),
           firstName,
           birthdate,
+          ...(about ? { about } : {}),
           domains,
           consent: { sms: true, wording: consentWording },
         });

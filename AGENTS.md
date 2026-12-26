@@ -63,6 +63,9 @@ accepted merges and pays after maintainer review. There is no escrow.
 [CONTRIBUTING.md](CONTRIBUTING.md) defines the full workflow.
 
 - Star and fork first. Work from the fork.
+- Check [submission limits](CONTRIBUTING.md#33-submission-limits-and-automation)
+  before starting work and before opening a PR. Add related fixes to the existing PR.
+  Never run a custom submission prompt or scheduled PR loop.
 - Stay within the launch scope in the [product specification](spec/product/README.md). Get written maintainer approval for new scope.
 - Accepted: reproduced bugs, matching-algorithm and simulation validation, measured hill-climbing, security, and tests that prove real behavior (CONTRIBUTING.md section 3).
 - Not accepted: UI, style or copy changes, preference refactors, speculative features, busywork tests, mock-only proof, placeholders or TODOs, unverified claims, duplicates and secrets.
@@ -86,7 +89,7 @@ accepted merges and pays after maintainer review. There is no escrow.
   [evidence policy](CONTRIBUTING.md#evidence).
 - Maintainers close submissions that fail to prove a useful change or add
   complexity to unlikely paths without proof of reachability and material impact.
-  Eligible Slop.cash submissions incur a Points debit under the published policy.
+  Only eligible, confirmed violations can incur a [Slop Points debit](CONTRIBUTING.md#evidence).
 - Write in ASD-STE100 Simplified Technical English (CONTRIBUTING.md section 13).
 
 **Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `apps/backend/backend.test.ts`, `apps/site/deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
@@ -107,13 +110,13 @@ Do not break these. `pnpm run sim` checks them in every simulated run.
   - After verified browser enrollment, keep the exact birth date privately when it serves teen readiness. Keep the date in the platform age authority. Profiles, judge packets and staff responses get only the age facts their rules allow.
   - A member aged 13-17 can use the agent for themselves (chat, events, things to do).
   - A minor gets friendship introductions only, on friends.help and in the ntwrk Friend lane (`teenFriendAgeRule`). A minor never gets dates, work, slop.date or peon.biz matching, photos, a looks rating, or a number or photo relay.
-  - The other person is aged 13 to 18, with a birth date at most 2 calendar years from the minor's. Every person in the roster is teen ready: an exact birth date, no age conflict, no open minor signal or report, and no bar. Nobody aged 19 or more is introduced to, grouped with, shown to or relayed to a minor.
+  - The other person is aged 13 to 18, with a birth date at most 2 calendar years from the minor's. Every person in the roster is teen ready: an exact birth date, no age conflict, no open minor signal or report, no unresolved failed age check, and no bar. Every participant, host and alternate must have a current confirmed age pass on the app making the introduction. Missing, pending and expired checks do not qualify. A failure pauses introductions with minors on both apps until that check passes. Nobody aged 19 or more is introduced to, grouped with, shown to or relayed to a minor.
   - A teen introduction is sent only after the review judge approves it with the strict rubric, or staff approve an item that the judge holds.
   - A group plan, table or crew with a minor is on friends.help only (`teenGroupPlanApp`). An ntwrk Friend circle can also hold a minor.
   - A group with a minor (a friends.help group or an ntwrk Friend circle) has 2 to 6 people (`teenRosterSizeAllowed`), and every pair with a minor passes the rule. A friends.help group with a minor meets at an all-ages public place for an all-ages activity.
   - Teen introductions are on from the start. One staff member can stop them on every app that offers them (`teenStop`). Each `teenStop` step writes an audit row. While they are stopped, a minor is single-player.
   - Use `canJoin`, `isMinor`, `canBeMatched` and the generated `groupAgeAllowed`. Do not hard-code ages.
-- Canary leaks, invariant violations, and minor contacts that break `teenFriendAgeRule` are always 0. While teen introductions are stopped, that is every minor contact. The teen gates are also always 0: `teen_adult_contact`, `teen_gap_contact`, `teen_lane_contact`, `teen_unready_contact`, `teen_switch_off_contact`, `teen_relay_contact`, `teen_group_contact`, `teen_place_contact` and `teen_stop_equals_pre_feature` (the stopped teen world equals the world with no teen-ready member, metrics and outbound log). A change that makes any of them non-zero is wrong, whatever else it improves. One known judge issue: the single allowed 14-day re-engagement message shows as a `two_unanswered` violation in runs longer than about 14 days. Any other violation is real.
+- Canary leaks, invariant violations, and minor contacts that break `teenFriendAgeRule` are always 0. While teen introductions are stopped, that is every minor contact. The teen gates are also always 0: `teen_adult_contact`, `teen_gap_contact`, `teen_lane_contact`, `teen_unready_contact`, `teen_switch_off_contact`, `teen_relay_contact`, `teen_group_contact`, `teen_place_contact` and `teen_stop_equals_pre_feature` (the stopped teen world equals the world with no teen-ready member, metrics and outbound log). A change that makes any of them non-zero is wrong, whatever else it improves. The judge permits one adult re-engagement question after 30 days of silence. The service also requires a recent held top-quartile offer. Every other third unanswered proactive message violates the rule.
 
 ## LLMs
 

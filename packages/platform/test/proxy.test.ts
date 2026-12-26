@@ -66,10 +66,12 @@ describe("a site router in front of the backend", () => {
     routeSiteRequest(new Request(`https://${site}${path}`, { ...init, headers: { "cf-connecting-ip": init.ip, ...(init.headers ?? {}) } }), env(site));
 
   test("the router forwards /api, /mcp, /oauth and /.well-known/oauth-* and serves the rest as assets", async () => {
-    const retiredJoin = await visit("slop.date", "/join", { ip: "198.51.100.1" });
-    expect(retiredJoin.status).toBe(302);
-    expect(retiredJoin.headers.get("location")).toBe("/");
-    expect(retiredJoin.headers.get("cache-control")).toBe("no-store");
+    const join = await visit("slop.date", "/join", { ip: "198.51.100.1" });
+    expect(join.status).toBe(200);
+    expect(await join.text()).toBe("asset /join");
+    const retiredSettings = await visit("slop.date", "/settings", { ip: "198.51.100.1" });
+    expect(retiredSettings.status).toBe(404);
+    expect(retiredSettings.headers.get("cache-control")).toBe("no-store");
     expect(await (await visit("slop.date", "/SKILL.md", { ip: "198.51.100.1" })).text()).toBe("asset /SKILL.md");
     expect(await (await visit("slop.date", "/.well-known/agent-skills/index.json", { ip: "198.51.100.1" })).text()).toBe("asset /.well-known/agent-skills/index.json");
     expect(await (await visit("slop.date", "/api/app", { ip: "198.51.100.1" })).json()).toMatchObject({ id: "love" });
