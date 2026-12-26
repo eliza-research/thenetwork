@@ -272,8 +272,13 @@ export function parseJoinWithDraft(
   if (!app) return undefined;
   const draft = match[2]!.trim();
   if (draft.length < 10) return undefined;
-  // F30: uncertainty or a retraction where the profile draft should be is not a join.
-  if (/^(?:i'?m\s+(?:still\s+)?not\s+sure|not\s+sure|actually\s+no|never\s?mind|maybe\b|unsure\b)/i.test(draft.replace(/[‘’]/g, "'"))) return undefined;
+  // F30: uncertainty or a retraction where the profile draft should be is not
+  // a join, whether it opens the draft or retracts it at the end ("Alex in
+  // NYC, into bouldering. Actually never mind"). A profile that merely
+  // mentions uncertainty mid-draft and does not retract still parses.
+  const draftNorm = draft.replace(/[‘’]/g, "'");
+  if (/^(?:i'?m\s+(?:still\s+)?not\s+sure|not\s+sure|not\s+certain|uncertain\b|actually,?\s+no|never[-\s]?mind|maybe\b|perhaps\b|unsure\b|don'?t\s+know|do\s+not\s+know|no\s+thank(?:s|\s+you))/i.test(draftNorm)) return undefined;
+  if (/(?:^|[.!?\n]\s*|\s+)(?:actually,?\s+)?(?:never[-\s]?mind|actually,?\s+no|i'?m\s+(?:still\s+)?not\s+sure|no\s+thank(?:s|\s+you))\s*[.!?]*\s*$/i.test(draftNorm)) return undefined;
   return { app, draft: draft.slice(0, 1200) };
 }
 
