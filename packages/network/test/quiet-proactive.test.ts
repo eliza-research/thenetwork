@@ -136,6 +136,46 @@ describe("quietProactive match-only outbound lockdown (ConsentNetwork)", () => {
     expect(internal.deferred).toHaveLength(0);
   });
 
+  // The strip must not eat a legitimate offer: with quiet mode off, growth on, and a member who
+  // can invite, the same deferred none_yet body passes through unchanged and arms growth reply.
+  test("a fulfilable deferred none_yet growth offer passes through unchanged", async () => {
+    const w = new Mini(
+      [
+        { id: "a", name: "Alex Park", age: 29, area: "Williamsburg", interests: ["climbing", "coffee"] },
+        { id: "b", name: "Blake Chen", age: 30, area: "Greenpoint", interests: ["climbing", "coffee"] },
+      ],
+      {
+        quietProactive: false,
+        growth: true,
+        matchingEnabled: false,
+      },
+    );
+    w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
+    await w.onboard("a", "b");
+
+    const internal = w.net as unknown as {
+      requests: Array<Record<string, unknown>>;
+      deferred: Array<{ memberId: string; body: string; meta: Record<string, unknown>; kind: string; o: Record<string, unknown>; timing?: string }>;
+    };
+    internal.requests.push({
+      id: "req-none-yet", memberId: "a", at: w.clock.now(), kind: "people",
+      category: "hobby", tags: ["climbing"], outcome: "none", toldNone: true,
+    });
+    const body = `${copy.requestNoneYet("a climbing partner", true)} Meanwhile, Central Rock is a good public spot for it.`;
+    internal.deferred.push({
+      memberId: "a", body, meta: { type: "info" }, kind: "info",
+      o: { hook: { t: "none_yet", requestId: "req-none-yet", growth: true } }, timing: "logistics",
+    });
+
+    const mark = w.mark();
+    await w.run(HOUR);
+    const delivered = w.to("a", mark).filter(m => /couldn't find someone/.test(m.body));
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.body.endsWith(body)).toBe(true);
+    expect(w.net.memberList().find(m => m.id === "a")?.awaiting?.kind).toBe("growth");
+    expect(internal.deferred).toHaveLength(0);
+  });
+
   test("keeps invite_notice quiet until the inviter texts, while preserving direct replies and real match intros", async () => {
     const w = new Mini(
       [
