@@ -630,6 +630,15 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         receivedAt: clock.now(),
       };
       const signed = await signTurn(reqPayload);
+      const shownCount = async (): Promise<number> => {
+        const shown = await sql<{ n: number }[]>`
+          select count(*)::int as n from network.external_rec_feedback
+          where app_id = 'friendship' and member_id = ${joined.membership.memberId} and action = 'shown'
+        `;
+        return shown[0]!.n;
+      };
+
+      // Live side: the direct request itself must not spend fallback quota.
       const first = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
         method: "POST",
         headers: signed.headers,
@@ -639,7 +648,10 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const firstJson = (await first.json()) as { replies: string[] };
       expect(firstJson.replies).toHaveLength(1);
       expect(firstJson.replies[0]).not.toContain("Found outside The Network");
+      expect(await shownCount()).toBe(0);
 
+      // Replay side: the identical signed request must stay held too, so the
+      // live and replay gates cannot diverge on the same input.
       clock.advance(5_000);
       const replay = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
         method: "POST",
@@ -649,12 +661,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       expect(replay.status).toBe(200);
       const replayJson = (await replay.json()) as { replies: string[] };
       expect(replayJson.replies).toEqual(firstJson.replies);
-
-      const shown = await sql<{ n: number }[]>`
-        select count(*)::int as n from network.external_rec_feedback
-        where app_id = 'friendship' and member_id = ${joined.membership.memberId} and action = 'shown'
-      `;
-      expect(shown[0]!.n).toBe(0);
+      expect(replayJson.replies[0]).not.toContain("Found outside The Network");
+      expect(await shownCount()).toBe(0);
     } finally {
       await svc.close();
     }
