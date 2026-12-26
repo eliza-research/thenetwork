@@ -13,8 +13,8 @@ describe("OtpService code lifetime", () => {
     const store = new MemoryPeopleStore();
     const hitAll = store.hitAll.bind(store);
     let delayed = false;
-    store.hitAll = async (...args: Parameters<typeof hitAll>) => {
-      const value = await hitAll(...args);
+    store.hitAll = async (buckets, at, decide) => {
+      const value = await hitAll(buckets, at, decide);
       if (!delayed) { delayed = true; t += 4_000; }
       return value;
     };
