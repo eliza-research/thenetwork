@@ -878,6 +878,10 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       expect((await h.service.accounts.memberDomains(lanePerson.id, lanePhone)).enabledDomains).toEqual(["career"]);
       expect(await h.service.people.getMembership(lanePerson.id, "love")).toBeUndefined();
       expect(await h.service.people.getMembership(lanePerson.id, "friendship")).toBeUndefined();
+      // The harm in the bug report is fabricated consent, so pin its absence
+      // in the lane-consent branch too, not only in the rejoin branch below.
+      expect(await h.service.accounts.optedIn("love", lanePhone)).toBe(false);
+      expect(await h.service.accounts.optedIn("friendship", lanePhone)).toBe(false);
 
       const phone = "+14155552776";
       await h.sendSms(phone, "join network");
@@ -907,6 +911,25 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       expect(await h.service.people.getMembership(person.id, "friendship")).toBeUndefined();
       expect(await h.service.accounts.optedIn("love", phone)).toBe(false);
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
+
+      // Multi-lane member: lanes enabled before leaving stay exactly as they
+      // were across a Network leave/rejoin; only the rejoined app's own lane
+      // (none, for The Network) may be re-enabled.
+      const multiPhone = "+14155552775";
+      await h.sendSms(multiPhone, "join network");
+      await h.sendSms(multiPhone, "Robin, 1989, 10012");
+      await h.sendSms(multiPhone, "work");
+      const multiPerson = (await h.service.accounts.personFor(multiPhone))!;
+      await h.service.people.setMemberDomain({
+        personId: multiPerson.id, domain: "friendship", enabled: true,
+        originBrand: "ntwrk", source: "test_seed", at: Date.now(),
+      });
+      const lanesBefore = [...(await h.service.accounts.memberDomains(multiPerson.id, multiPhone)).enabledDomains].sort();
+      expect(lanesBefore).toEqual(["career", "friendship"]);
+      expect((await h.sendSms(multiPhone, "leave network")).result).toBe("left");
+      expect((await h.sendSms(multiPhone, "join network")).result).toBe("joined");
+      expect([...(await h.service.accounts.memberDomains(multiPerson.id, multiPhone)).enabledDomains].sort()).toEqual(lanesBefore);
+      expect(await h.service.accounts.optedIn("love", multiPhone)).toBe(false);
     } finally {
       await h.close();
     }

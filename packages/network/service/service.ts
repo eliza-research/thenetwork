@@ -160,7 +160,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, DOMAIN_IDS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, ownLaneDomainsForBrand, DOMAIN_IDS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { ZIPS } from "../../engine/src/packs/love/zips.ts";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
@@ -7320,7 +7320,7 @@ export class NetworkService implements RuntimeHost {
             // Rejoining one app re-enables only that app's own lane. The Network
             // has no lane of its own, so its members keep the lanes they chose;
             // brand defaults must not flip never-selected lanes on.
-            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp).filter(d => d === APP_TO_DOMAIN[app.id])) {
+            for (const domain of ownLaneDomainsForBrand(app.id, effectiveForApp)) {
               await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_rejoin", at: t });
             }
             if (laneDraft) {
@@ -7423,7 +7423,7 @@ export class NetworkService implements RuntimeHost {
               runtime: rt,
               age: effectiveForApp,
             }, sharedBase);
-            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp).filter(d => d === APP_TO_DOMAIN[app.id])) {
+            for (const domain of ownLaneDomainsForBrand(app.id, effectiveForApp)) {
               await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_lane_consent", at: t });
             }
             if (laneDraft) {
