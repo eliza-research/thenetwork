@@ -813,13 +813,21 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async putChallenge(c: Omit<OtpChallenge, "id">, stamp?: () => { createdAt: number; expiresAt: number }) {
-    const [r] = await this.sql`insert into platform.otp_challenges (app_id, e164, provider, provider_ref, provider_chat_id, code_hash, attempts, created_at, expires_at, consumed_at)
-      values (${c.app}, ${c.e164}, ${c.provider}, ${c.providerRef}, ${c.providerChatId ?? null}, ${c.codeHash}, ${c.attempts}, ${ts(c.createdAt)}, ${ts(c.expiresAt)}, ${ts(c.consumedAt)}) returning id`;
-    if (stamp) {
+    const insert = async (db: SQL, createdAt: number, expiresAt: number) => {
+      const [r] = await db`insert into platform.otp_challenges (app_id, e164, provider, provider_ref, provider_chat_id, code_hash, attempts, created_at, expires_at, consumed_at)
+        values (${c.app}, ${c.e164}, ${c.provider}, ${c.providerRef}, ${c.providerChatId ?? null}, ${c.codeHash}, ${c.attempts}, ${ts(createdAt)}, ${ts(expiresAt)}, ${ts(c.consumedAt)}) returning id`;
+      return String(r!.id);
+    };
+    if (!stamp) return insert(this.sql, c.createdAt, c.expiresAt);
+    // One transaction: the row is invisible to other connections until the restamp
+    // commits, so no reader sees the pre-send stamps, and a failed restamp rolls
+    // the insert back instead of leaving a challenge with a shortened expiry.
+    return this.sql.begin(async tx => {
+      const id = await insert(tx, c.createdAt, c.expiresAt);
       const recorded = stamp();
-      await this.sql`update platform.otp_challenges set created_at = ${ts(recorded.createdAt)}, expires_at = ${ts(recorded.expiresAt)} where id = ${r!.id}`;
-    }
-    return String(r!.id);
+      await tx`update platform.otp_challenges set created_at = ${ts(recorded.createdAt)}, expires_at = ${ts(recorded.expiresAt)} where id = ${id}`;
+      return id;
+    });
   }
   async latestChallenge(app: AppId, e164: string) {
     const [r] = await this.sql`select * from platform.otp_challenges where app_id = ${app} and e164 = ${e164} order by created_at desc, id desc limit 1`;
