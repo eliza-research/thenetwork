@@ -429,6 +429,68 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
 });
 
+test("inviteVouchEvidence reads negated and duration phrasing as no strong depth", () => {
+  // Consolidated guard table: negated close/well/best-friends forms read as
+  // somewhat, duration phrasing that borrows a depth word ("well over",
+  // "as well", "close to 2 years", "a little over") states no depth, and
+  // the positive forms beside them still read as well/somewhat/met_once.
+  const somewhat = (durationMonths: number) => ({ durationMonths, depth: "somewhat" as const });
+  const well = (durationMonths: number) => ({ durationMonths, depth: "well" as const });
+  const metOnce = (durationMonths: number) => ({ durationMonths, depth: "met_once" as const });
+  const S = somewhat, W = well, M = metOnce;
+  const cases = [
+// 7631,7600 call
+["5 months, wouldn't call us best friends",S(5)],["5 months, wouldn't call her my best friend",S(5)],["5 months, I call us best friends",W(5)],
+["5 months, wouldn't call us close",S(5)],["5 months, wouldn't call her a close friend",S(5)],["5 months, I call us close",W(5)],
+// 7304,7248 think
+["5 months, I don't think we're best friends",S(5)],["5 months, I do not think that she's my best friend",S(5)],["5 months, I don't think we are besties",S(5)],
+["5 months, I don't think we're close",S(5)],["5 months, I don't think we are that close",S(5)],["5 months, I do not think that we're very close",S(5)],
+// 6919,6872
+["known her 2 years, I wouldn't say we're really close",S(24)],["known her 2 years, I wouldn't say we're very close",S(24)],["known her 2 years, I wouldn't say really close",S(24)],["known her 2 years, I would say we're really close",W(24)],
+["known her 2 years, we aren't particularly close",S(24)],["known her 2 years, we aren't especially close",S(24)],["known her 2 years, she isn't particularly close",S(24)],["known her 2 years, we are particularly close",W(24)],
+// 6376,6341
+["known her 2 years, I don't know her that well",S(24)],["known her 2 years, I don't know them that well",S(24)],["known her 2 years, my close friend",W(24)],
+["known her 2 years, not my close friend",S(24)],["known her 2 years, she isn't my close friend",S(24)],
+// 6045,6032 can't
+["5 months, I can't say we're best friends",S(5)],["5 months, I cannot say we are best friends",S(5)],["5 months, I can't really say she's my best friend",S(5)],
+["5 months, I can't say we're close",S(5)],["5 months, I cannot say we are very close",S(5)],["5 months, I can't really say we're that close",S(5)],
+// 5641,5419
+["5 months, we've never been close",S(5)],["5 months, we have never been very close",S(5)],["5 months, we haven't been close",S(5)],
+["4 months, we're no longer close",S(4)],["4 months, not at all close",S(4)],["5 months, we aren't well",S(5)],
+// 5260
+["We are not acquaintances. I know her well and have known her for two years.",W(24)],
+["We are acquaintances. I have known her for two years.",S(24)],
+["I know her well and have known her for two years, but we have never met once.",W(24)],
+["I have known her for two years and we met once.",M(24)],
+// duration family
+["I know her well and have known her somewhat over two years.",W(24)],
+["known her well, going on 2 years",W(23)],["going on two years, known her somewhat",S(23)],["what's going on, known her well for 2 years",W(24)],
+["known her close to 2 years",undefined],["known her close to two years",undefined],["known her well, close to 2 years",W(23)],["we are close, known her close to 2 years",W(23)],["close to her for 2 years",W(24)],
+["I've known her well over two years",undefined],["well over two years, I know her somewhat",S(24)],["I know her well, over two years",W(24)],
+["a little over 2 years",undefined],["known her a little bit over 2 years, well",W(24)],["known her a little more than 2 years, well",W(24)],["known her a little under 2 years, well",W(23)],["known her a little less than 2 years, well",W(23)],
+["know her a little, 2 years",S(24)],["know her a little bit, 2 years",S(24)],
+["known her 2 years as well",undefined],["known her 2 years, she is well-known",undefined],["known her 2 years, well, as well",W(24)],["known her 2 years, somewhat, she is well-known",S(24)],
+// positive controls / existing live behaviour spot checks
+["5 years, we're best friends",W(60)],["5 months, wouldn't say we're best friends",S(5)],["4 months, not close friends yet",S(4)],
+["6 months, acquaintances from climbing, get along well",S(6)],["2 years, we don't know each other well",S(24)],
+["8 months, not met once, we work together well",W(8)],["8 months, not just met once, we're close",W(8)],
+["Well, I've known him for 6 months",undefined],["known her 2 years, we are close",W(24)],["known her 2 years, I know her well",W(24)],
+["known her 2 years, somewhat",S(24)],["2 years, met once a week back in college, close friends",M(24)],
+// review: even / a close friend / spaced well known / never even met once
+["known her 2 years, not even close",S(24)],["known her 2 years, she is not a close friend",S(24)],["known her 2 years, she is well known",undefined],["known her 2 years, we have never even met once",undefined],
+["known her 2 years, not even a close friend",S(24)],["known her 2 years, she isn't even close",S(24)],["known her 2 years, she isn't a close friend",S(24)],["known her 2 years, she is a close friend",W(24)],
+["known her 2 years, well known, I know her well",W(24)],["known her 2 years, we haven't even met once, we work together well",W(24)],["known her 2 years, not even best friends",S(24)],
+// review: wasn't / hardly/barely/didn't/never know forms, with positive controls
+["known her 2 years, she wasn't close",S(24)],["known her 2 years, he wasn't my close friend",S(24)],["known her 2 years, she wasn't a close friend",S(24)],["known her 2 years, he wasn't well",S(24)],
+["known her 2 years, I hardly know her well",S(24)],["known her 2 years, I barely know her well",S(24)],["known her 2 years, I didn't know her well",S(24)],["known her 2 years, I never knew her well",S(24)],
+["known her 2 years, she was close",W(24)],["known her 2 years, she was my close friend",W(24)],["known her 2 years, I did know her well",W(24)],["known her 2 years, I knew her well",W(24)],
+  ] as const;
+  for (const [input, expected] of cases) {
+    if (expected === undefined) expect(inviteVouchEvidence(input)).toBeUndefined();
+    else expect(inviteVouchEvidence(input)).toEqual(expected);
+  }
+});
+
 test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
   expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });
