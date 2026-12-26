@@ -212,10 +212,10 @@ export interface PeopleStore {
   /** A fresh opt-in by the person (a new join) lifts the suppression. */
   unsuppress(phoneHash: string): Promise<void>;
 
-  /** Record a challenge. When `stamp` is given, the store calls it as the write
-   * completes and records its createdAt/expiresAt, so a slow write does not
-   * shorten the code lifetime. */
-  putChallenge(c: Omit<OtpChallenge, "id">, stamp?: () => { createdAt: number; expiresAt: number }): Promise<string>;
+  /** Record a challenge with the times from `stamp`, moved forward by the time the write takes after
+   * that call, so a slow write does not shorten the code lifetime. Readers see the final times or no
+   * challenge. */
+  putChallenge(c: Omit<OtpChallenge, "id" | "createdAt" | "expiresAt">, stamp: () => Pick<OtpChallenge, "createdAt" | "expiresAt">): Promise<string>;
   latestChallenge(app: AppId, e164: string): Promise<OtpChallenge | undefined>;
   /** Take one attempt on a live challenge. False when it is used up, consumed or expired. */
   claimAttempt(id: string, max: number, at: number): Promise<boolean>;
@@ -609,7 +609,7 @@ export class MemoryPeopleStore implements PeopleStore {
   async isSuppressed(phoneHash: string) { return this.suppression.has(phoneHash); }
   async unsuppress(phoneHash: string) { this.suppression.delete(phoneHash); }
 
-  async putChallenge(c: Omit<OtpChallenge, "id">, stamp?: () => { createdAt: number; expiresAt: number }) { const id = String(++this.seq); this.challenges.set(id, { ...c, ...stamp?.(), id }); return id; }
+  async putChallenge(c: Omit<OtpChallenge, "id" | "createdAt" | "expiresAt">, stamp: () => Pick<OtpChallenge, "createdAt" | "expiresAt">) { const id = String(++this.seq); this.challenges.set(id, { ...c, ...stamp(), id }); return id; }
   async latestChallenge(app: AppId, e164: string) {
     let best: OtpChallenge | undefined;
     for (const c of this.challenges.values()) if (c.app === app && c.e164 === e164 && (!best || c.createdAt >= best.createdAt)) best = c;
