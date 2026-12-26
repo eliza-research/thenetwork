@@ -13,8 +13,10 @@ import { signProxyHeaders } from "@thenetwork/platform/proxy";
 import {
   handleGtmBridgeRequest,
   isBridgeDigestSuppressed,
+  queryGtmSupplyDeficits,
   recordBridgeSuppressionDigest,
 } from "../service/gtm-bridge.ts";
+import { consoleRows, type NetworkState } from "../src/index.ts";
 import { createBackend, loadConfig, type ServiceLike } from "../../../apps/backend/backend.ts";
 
 const BASE_PG_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || `${DEV_PG_SERVER}/network`;
@@ -358,6 +360,46 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
     // Supply gap signals also enforce k>=5 (NYC 9 emitted, SF 3 omitted)
     expect(body.supplyGapSignals).toHaveLength(1);
     expect(body.supplyGapSignals[0]).toMatchObject({ city: "nyc", distinctAdults: 9 });
+  });
+
+  test("supply deficits do not count a member with a recent accepted, booked, attended, or no-show plan as waiting", async () => {
+    const hour = 3_600_000;
+    const members = Array.from({ length: 10 }, (_, i) => `waiting_${i + 1}`);
+    const pairs = [0, 2, 4, 6, 8].map(i => [members[i]!, members[i + 1]!]);
+    const seed = async (stage?: "probing" | "scheduled" | "done", opts: { told?: boolean; mark?: "Attended" | "Absent"; answer?: string } = {}) => {
+      await sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friendship', true), set_config('app.current_app', 'friendship', true)`;
+        await tx`delete from network.opportunities where app_id = 'friendship' and id like 'waiting-opp-%'`;
+        await tx`delete from network.members where app_id = 'friendship' and id = any(${tx.array(members, "TEXT")})`;
+        for (const id of members) {
+          await tx`insert into network.members (app_id, id, name, home_city, account_status, opted_out, age)
+            values ('friendship', ${id}, ${id}, 'sf', 'active', false, 30)`;
+        }
+        if (!stage) return;
+        const opps = pairs.map((ids, i) => ({
+          id: `waiting-opp-${i}`, participants: ids, alternates: [],
+          status: ids.map(id => [id, opts.answer ?? "yes"]), stage, kind: "pair", origin: "engine",
+          category: "coffee", objective: "friendship", score: 0.9, components: {}, explanations: {}, exploration: false,
+          meetingAt: stage === "done" ? nowMs - 24 * hour : nowMs + 24 * hour, createdAt: nowMs - 48 * hour,
+          bookedTold: opts.told ? ids : [], finalized: stage === "done",
+          settledAttendance: opts.mark ? Object.fromEntries(ids.map(id => [id, opts.mark])) : undefined,
+        }));
+        const rows = consoleRows({ opps, requests: [], savedAt: nowMs - hour } as unknown as NetworkState);
+        for (const o of rows.opportunities) await tx`insert into network.opportunities ${tx({ ...JSON.parse(JSON.stringify(o)), generator: "g", app_id: "friendship" })}`;
+        for (const p of rows.participations) await tx`insert into network.participations ${tx({ ...p, app_id: "friendship" })}`;
+      });
+      const { deficits } = await queryGtmSupplyDeficits(sql, { app: "friendship", city: "sf", nowMs });
+      expect(deficits).toHaveLength(1);
+      return deficits[0]!.waitingAdults;
+    };
+
+    expect(await seed()).toBe(10);
+    expect(await seed("probing")).toBe(0);
+    expect(await seed("scheduled", { told: true })).toBe(0);
+    expect(await seed("scheduled")).toBe(0);
+    expect(await seed("done", { told: true, mark: "Attended" })).toBe(0);
+    expect(await seed("done", { told: true, mark: "Absent" })).toBe(0);
+    expect(await seed("probing", { answer: "no" })).toBe(10);
   });
 
   test("bi-directional GET/POST /internal/gtm/suppressions syncs STOP digests without leaking raw PII or PLATFORM_HASH_KEY", async () => {

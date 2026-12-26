@@ -213,6 +213,12 @@ export async function queryGtmSupplyDeficits(
 
   const deficits: GtmSupplyDeficitEntry[] = [];
 
+  // Definition note: has_recent_match counts the statuses the production writer
+  // actually emits (accepted/confirmed/attended/no_show, plus pending on a
+  // SCHEDULED opportunity). The earlier invited/booked/completed list was never
+  // produced, so waiting counts from before this change are not comparable with
+  // counts after it; a drop in waitingAdults at this boundary is the definition
+  // correction, not organic growth in matched supply.
   for (const appId of targetApps) {
     await withAppScope(sql, appId, async tx => {
       const memberRows = await tx<{
@@ -231,7 +237,7 @@ export async function queryGtmSupplyDeficits(
             join network.opportunities o on o.id = p.opportunity_id and o.app_id = p.app_id
             where p.app_id = m.app_id
               and p.member_id = m.id
-              and p.status in ('invited', 'accepted', 'booked', 'completed')
+              and (p.status in ('accepted', 'confirmed', 'attended', 'no_show') or (p.status = 'pending' and o.state = 'SCHEDULED'))
               and o.updated_at >= ${waitingCutoff}
           ) as has_recent_match
         from network.members m
