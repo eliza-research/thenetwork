@@ -186,4 +186,4 @@ pure def lawLateFinalReceiptEndsAnExpiredReply(delivery: str): bool =
 pure def lawExpiredGatewayReplyKeepsSlot(pastLimit: bool): bool = not(returnsPersonSlot(gatewayReplyPhase(pastLimit)))
 ```
 
-Conformance. test/fixtures/outboundReceiptWorker.ts queues one compliance text for each key, each on its own line and clock. The provider holds each send until an event decides it, so Sending is the row that the queue claimed and leased. Receipts come through the status and receipt-lookup paths of the queue. A receipt event for a phase that has no provider delivery status sends nothing.
+Conformance. packages/test/fixtures/outboundReceiptWorker.ts queues one compliance text for each key, each on its own line and clock. The provider holds each send until an event decides it, so Sending is the row that the queue claimed and leased. Receipts come through the status and receipt-lookup paths of the queue. A receipt event for a phase that has no provider delivery status sends nothing.

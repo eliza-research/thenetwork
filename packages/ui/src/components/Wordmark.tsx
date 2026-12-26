@@ -1,6 +1,6 @@
 // spec/brandIdentity.md, "Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline"
 import type { ComponentProps, ReactNode } from "react";
-import type { Brand } from "../../../core/src/generated/brandIdentity.ts";
+import type { Brand } from "@thenetwork/core/rules/brandIdentity";
 import { cn, focusRing } from "../lib/cn.ts";
 import { BrandMark } from "./BrandMark.tsx";
 

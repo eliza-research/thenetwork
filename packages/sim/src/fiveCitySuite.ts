@@ -32,12 +32,12 @@ import {
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, teenPlaceAllowed, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
-import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
+import { groupAgeAllowed, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { relayItem, type RelayContext, type RelayItem } from "../../engine/src/relay.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
-import { PEON_ENGINE_CONFIG } from "../../engine/src/packs/peon/index.ts";
-import { peonSeats } from "../../engine/src/packs/peon/seats.ts";
+import { CAREER_ENGINE_CONFIG } from "../../engine/src/packs/career/index.ts";
+import { careerSeats } from "../../engine/src/packs/career/seats.ts";
 import {
   MeetupCoordinator,
   VenueManager,
@@ -45,14 +45,14 @@ import {
   meetingSpot,
   seedVenueToGeoVenue,
   type MeetupCoordHost,
-} from "../../network/src/index.ts";
-import { postingFacts, type JobPosting } from "../../network/src/jobs.ts";
-import { appWiring } from "../../network/service/packs.ts";
-import { APPS } from "../../platform/src/apps.ts";
-import { detectKeyword, leaveTarget } from "../../platform/src/consent.ts";
-import { friendsOutboundLog } from "./apps/friends/metrics.ts";
-import { runFriendsWorldAsync } from "./apps/friends/world.ts";
-import { friendsTeenMatcher } from "./apps/friends/packMatcher.ts";
+} from "@thenetwork/network";
+import { postingFacts, type JobPosting } from "@thenetwork/network/jobs";
+import { appWiring } from "@thenetwork/network/service/packs";
+import { APPS, APP_KEYWORDS } from "@thenetwork/platform/apps";
+import { detectKeyword, leaveTarget } from "@thenetwork/platform/consent";
+import { friendshipOutboundLog } from "./apps/friendship/metrics.ts";
+import { runFriendshipWorldAsync } from "./apps/friendship/world.ts";
+import { friendshipTeenMatcher } from "./apps/friendship/packMatcher.ts";
 import {
   LiveConsentHarness,
   SimVenueProvider,
@@ -105,7 +105,7 @@ function emptyInvariants(): FiveCityInvariantCounts {
     teenRelayContact: 0,
     teenGroupContact: 0,
     teenPlaceContact: 0,
-    peonPhysicalVenues: 0,
+    careerPhysicalVenues: 0,
     visitedOrRejectedRepeats: 0,
     nonDrinkerBarRecs: 0,
     quietHourViolations: 0,
@@ -137,7 +137,7 @@ export async function runFiveCitySuite(
   };
 
   // ============================================================================================
-  // S1. SF slop 1-on-1 Date (Happy) — real ConsentNetwork + VenueManager + MeetupCoordinator
+  // S1. SF love 1-on-1 Date (Happy) — real ConsentNetwork + VenueManager + MeetupCoordinator
   // ============================================================================================
   {
     const provider = new SimVenueProvider();
@@ -177,11 +177,11 @@ export async function runFiveCitySuite(
     };
 
     const h = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "sf",
       startMs: fromLocal(2026, 11, 25, 11, tz),
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "sf",
         seed: 101,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -196,14 +196,14 @@ export async function runFiveCitySuite(
     h.addMember(bob, { romanceOptIn: true, quietHours: [23, 7] });
     await h.onboard(alice.id, bob.id);
 
-    const midpoint = chooseFairMidpoint("sf", [alice.neighborhood, bob.neighborhood], "date");
+    const midpoint = chooseFairMidpoint("sf", [alice.neighborhood, bob.neighborhood], "love");
     const pick = await h.net.venues.pickForMatchAsync(
       {
         city: "sf",
         memberAreas: [alice.neighborhood, bob.neighborhood],
         members: [toVenuePrefs(alice), toVenuePrefs(bob)],
         startMs,
-        mode: "date",
+        mode: "love",
       },
       startMs - 4 * HOUR
     );
@@ -225,7 +225,7 @@ export async function runFiveCitySuite(
     if (!meetup) {
       h.net.meetups.registerMeetup({
         meetupId: oppId,
-        app: "slop",
+        app: "love",
         city: "sf",
         startMs: meetingAt,
         participants: [alice.id, bob.id],
@@ -314,9 +314,9 @@ export async function runFiveCitySuite(
     scenarios.push(
       makeScenario(
         "S1",
-        "SF slop 1-on-1 Date (Happy)",
+        "SF love 1-on-1 Date (Happy)",
         "sf",
-        "slop",
+        "love",
         "happy",
         checks,
         h.transcript,
@@ -326,7 +326,7 @@ export async function runFiveCitySuite(
   }
 
   // ============================================================================================
-  // S2. NYC friends 5-Person Impromptu Meetup (Happy + Non-Drinker + Vegan)
+  // S2. NYC friendship 5-Person Impromptu Meetup (Happy + Non-Drinker + Vegan)
   // ============================================================================================
   {
     const tz = CITY_TZ.nyc;
@@ -355,11 +355,11 @@ export async function runFiveCitySuite(
     const endMs = startMs + 2 * HOUR;
 
     const h = new LiveConsentHarness({
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       startMs: fromLocal(2026, 11, 26, 10, tz),
       networkOptions: {
-        app: "friends",
+        app: "friendship",
         city: "nyc",
         seed: 102,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -395,7 +395,7 @@ export async function runFiveCitySuite(
     if (!h.net.meetups.getMeetup(oppId)) {
       h.net.meetups.registerMeetup({
         meetupId: oppId,
-        app: "friends",
+        app: "friendship",
         city: "nyc",
         startMs: meetingAt,
         participants: group.map(m => m.id),
@@ -428,11 +428,11 @@ export async function runFiveCitySuite(
 
     // Verify heavy_drinker is NOT classified as nonDrinker while strict_sober IS blocked from alcohol-centric venues
     const hDrink = new LiveConsentHarness({
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       startMs: fromLocal(2026, 11, 26, 10, tz),
       networkOptions: {
-        app: "friends",
+        app: "friendship",
         city: "nyc",
         seed: 1021,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -502,7 +502,7 @@ export async function runFiveCitySuite(
         "S2",
         "NYC friends 5-Person Impromptu Meetup (Happy + Non-Drinker)",
         "nyc",
-        "friends",
+        "friendship",
         "happy",
         checks,
         h.transcript,
@@ -512,7 +512,7 @@ export async function runFiveCitySuite(
   }
 
   // ============================================================================================
-  // S3. LA slop/friends Car-Radius & 405 Barrier (Happy + Too-Far Rejection)
+  // S3. LA love/friendship Car-Radius & 405 Barrier (Happy + Too-Far Rejection)
   // ============================================================================================
   {
     const tz = CITY_TZ.la;
@@ -556,11 +556,11 @@ export async function runFiveCitySuite(
     };
 
     const h = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "la",
       startMs: fromLocal(2026, 11, 27, 10, tz),
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "la",
         seed: 103,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -581,11 +581,11 @@ export async function runFiveCitySuite(
         memberAreas: [smMember.neighborhood, ccMember.neighborhood],
         members: [toVenuePrefs(smMember), toVenuePrefs(ccMember)],
         startMs,
-        mode: "date",
+        mode: "love",
       },
       startMs - 2 * HOUR
     );
-    const tooFarMidpoint = chooseFairMidpoint("la", ["Santa Monica", "Highland Park"], "date");
+    const tooFarMidpoint = chooseFairMidpoint("la", ["Santa Monica", "Highland Park"], "love");
     const tooFarRanked = rankVenuesForMatch(
       h.net.venues.listVenues("la"),
       {
@@ -593,11 +593,11 @@ export async function runFiveCitySuite(
         memberAreas: [smMember.neighborhood, hlpMember.neighborhood],
         members: [toVenuePrefs(smMember), toVenuePrefs(hlpMember)],
         startMs,
-        mode: "date",
+        mode: "love",
       },
       startMs - 2 * HOUR
     );
-    const centralMidpoint = chooseFairMidpoint("la", ["Silver Lake", "West Hollywood / Fairfax"], "date");
+    const centralMidpoint = chooseFairMidpoint("la", ["Silver Lake", "West Hollywood / Fairfax"], "love");
 
     const oppId = h.propose([smMember.id, ccMember.id], {
       category: "romance",
@@ -612,7 +612,7 @@ export async function runFiveCitySuite(
       atLabel: formatLocalTime(h.clock.now(), "la"),
       from: "Eliza",
       to: "Planner",
-      app: "friends",
+      app: "friendship",
       text: `Refused Santa Monica <-> Highland Park across the 405 (~${smToHlpMin}m > 35m limit); Silver Lake <-> WeHo resolves to ${centralMidpoint?.neighborhood.name} (max ${centralMidpoint?.maxMinutes}m).`,
       tag: "405_barrier_guard",
     });
@@ -639,9 +639,9 @@ export async function runFiveCitySuite(
     scenarios.push(
       makeScenario(
         "S3",
-        "LA slop/friends Car-Radius & 405 Barrier (Happy + Too-Far Rejection)",
+        "LA love/friendship Car-Radius & 405 Barrier (Happy + Too-Far Rejection)",
         "la",
-        "slop",
+        "love",
         "happy",
         checks,
         h.transcript,
@@ -682,11 +682,11 @@ export async function runFiveCitySuite(
       rejectedVenueIds: [],
     };
     const hChi = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "chicago",
       startMs: fromLocal(2026, 11, 27, 10, chiTz),
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "chicago",
         seed: 104,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -704,7 +704,7 @@ export async function runFiveCitySuite(
         memberAreas: [chiLow.neighborhood, chiHigh.neighborhood],
         members: [toVenuePrefs(chiLow), toVenuePrefs(chiHigh)],
         startMs: chiStart,
-        mode: "date",
+        mode: "love",
       },
       chiStart - 2 * HOUR
     );
@@ -743,11 +743,11 @@ export async function runFiveCitySuite(
       rejectedVenueIds: [],
     };
     const hMia = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "miami",
       startMs: fromLocal(2026, 11, 26, 11, miaTz),
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "miami",
         seed: 105,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -765,7 +765,7 @@ export async function runFiveCitySuite(
         memberAreas: [miaUp1.neighborhood, miaUp2.neighborhood],
         members: [toVenuePrefs(miaUp1), toVenuePrefs(miaUp2)],
         startMs: miaStart,
-        mode: "date",
+        mode: "love",
       },
       miaStart - 2 * HOUR
     );
@@ -810,7 +810,7 @@ export async function runFiveCitySuite(
         "S4",
         "Chicago & Miami Price-Tier & Geographic Barriers (Happy)",
         "multi",
-        "slop",
+        "love",
         "happy",
         checks,
         [...hChi.transcript, ...hMia.transcript],
@@ -820,21 +820,21 @@ export async function runFiveCitySuite(
   }
 
   // ============================================================================================
-  // S5. Boardy-Style peon Work Intros (WarmEmail, ScheduledVideo, RelayShare, Decline, 0 Venues)
+  // S5. Boardy-Style career Work Intros (WarmEmail, ScheduledVideo, RelayShare, Decline, 0 Venues)
   // ============================================================================================
   {
     const cand = members.find(m => m.city === "sf" && !m.isMinor && !!m.email)!;
     const mgr = members.find(m => m.city === "nyc" && !m.isMinor && !!m.email)!;
     const emails: Record<string, string> = { [cand.id]: cand.email!, [mgr.id]: mgr.email! };
 
-    // 5A: WarmEmail through real ConsentNetwork (peon + Cofounder) + T+72h bounce + T+7d outcome check-in
+    // 5A: WarmEmail through real ConsentNetwork (career + Cofounder) + T+72h bounce + T+7d outcome check-in
     const warmStart = fromLocal(2026, 11, 23, 10, CITY_TZ.nyc);
     const hWarm = new LiveConsentHarness({
-      app: "peon",
+      app: "career",
       city: "nyc",
       startMs: warmStart,
       networkOptions: {
-        app: "peon",
+        app: "career",
         city: "nyc",
         seed: 1051,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -853,7 +853,7 @@ export async function runFiveCitySuite(
     await hWarm.answerProbes([cand.id, mgr.id], () => "Yes, let's connect!", 4 * DAY, warmId);
     const warmOpp = hWarm.opp(warmId);
     if (warmOpp?.venue !== undefined || warmOpp?.venueId !== undefined || hWarm.log("venue").length > 0) {
-      invariants.peonPhysicalVenues++;
+      invariants.careerPhysicalVenues++;
     }
     await hWarm.run(73 * HOUR, HOUR);
     const bounceLogged = hWarm.log("work_intro_bounce_check").length >= 1;
@@ -886,11 +886,11 @@ export async function runFiveCitySuite(
     // 5C: RelayShare fallback through real ConsentNetwork when no emails exist (0 physical venues!)
     const relayStart = fromLocal(2026, 11, 24, 10, CITY_TZ.sf);
     const hRelay = new LiveConsentHarness({
-      app: "peon",
+      app: "career",
       city: "sf",
       startMs: relayStart,
       networkOptions: {
-        app: "peon",
+        app: "career",
         city: "sf",
         seed: 1052,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -911,18 +911,18 @@ export async function runFiveCitySuite(
     await hRelay.answerProbes([cand.id, mgr.id], () => "Yes, sounds great!", 4 * DAY, relayId);
     const relayOpp = hRelay.opp(relayId);
     if (relayOpp?.venue !== undefined || relayOpp?.venueId !== undefined || hRelay.log("venue").length > 0) {
-      invariants.peonPhysicalVenues++;
+      invariants.careerPhysicalVenues++;
     }
 
-    // 5D: Candidate decline on real peon job seat -> manager is NEVER probed!
-    const peonWiring = appWiring("peon", "nyc");
+    // 5D: Candidate decline on real career job seat -> manager is NEVER probed!
+    const careerWiring = appWiring("career", "nyc");
     let savedPosting: JobPosting | undefined;
     const hDecline = new LiveConsentHarness({
-      app: "peon",
+      app: "career",
       city: "nyc",
       startMs: fromLocal(2026, 11, 23, 13, CITY_TZ.nyc),
       networkOptions: {
-        app: APPS.peon,
+        app: APPS.career,
         city: "nyc",
         seed: 1053,
         inlineJudge: holdEveryItem.inline,
@@ -930,9 +930,9 @@ export async function runFiveCitySuite(
         maxNewPerDay: 20,
         matchingEnabled: true,
         plans: false,
-        pack: peonWiring.pack!,
-        hooks: peonWiring.hooks!,
-        engine: { ...PEON_ENGINE_CONFIG, cities: ["nyc"] },
+        pack: careerWiring.pack!,
+        hooks: careerWiring.hooks!,
+        engine: { ...CAREER_ENGINE_CONFIG, cities: ["nyc"] },
         onPosting: p => {
           savedPosting = p;
           const { intent, facets } = postingFacts(p);
@@ -940,45 +940,45 @@ export async function runFiveCitySuite(
           hDecline.facets.push(...facets);
         },
       },
-      snapshotTransform: snap => peonSeats(snap),
+      snapshotTransform: snap => careerSeats(snap),
     });
     const nowDecline = hDecline.clock.now();
     hDecline.addMember(
-      { ...mgr, id: "peon-hm", city: "nyc", neighborhood: "Williamsburg" },
+      { ...mgr, id: "career-hm", city: "nyc", neighborhood: "Williamsburg" },
       {
         quietHours: [23, 7],
         extraFacets: [
-          { kind: "fact", value: "Company: Acme", tags: ["peon:company:acme"], scope: "shareable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
-          { kind: "fact", value: "Employer verified", tags: ["peon:verified"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "fact", value: "Company: Acme", tags: ["career:company:acme"], scope: "shareable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "fact", value: "Employer verified", tags: ["career:verified"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
         ],
       }
     );
     hDecline.addMember(
-      { ...cand, id: "peon-cand", city: "nyc", neighborhood: "Williamsburg" },
+      { ...cand, id: "career-cand", city: "nyc", neighborhood: "Williamsburg" },
       {
         quietHours: [23, 7],
         extraFacets: [
-          { kind: "fact", value: "Looking for work", tags: ["peon:entity:candidate"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
-          { kind: "goal", value: "Wants data analyst work", tags: ["peon:family:data_analyst", "peon:seniority:2"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
-          { kind: "skill", value: "sql level 3", tags: ["peon:skill:sql:3"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
-          { kind: "preference", value: "Pay floor", tags: ["peon:pay_floor:85"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
-          { kind: "preference", value: "Work models", tags: ["peon:mode:hybrid", "peon:area:brooklyn"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
-          { kind: "fact", value: "Work authorization", tags: ["peon:auth:yes", "peon:sponsorship:no", "peon:start_weeks:2"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "fact", value: "Looking for work", tags: ["career:entity:candidate"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "goal", value: "Wants data analyst work", tags: ["career:family:data_analyst", "career:seniority:2"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "skill", value: "sql level 3", tags: ["career:skill:sql:3"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "preference", value: "Pay floor", tags: ["career:pay_floor:85"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "preference", value: "Work models", tags: ["career:mode:hybrid", "career:area:brooklyn"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
+          { kind: "fact", value: "Work authorization", tags: ["career:auth:yes", "career:sponsorship:no", "career:start_weeks:2"], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: nowDecline - 10 * DAY, source: "chat", confirmedByMember: true },
         ],
         extraIntents: [
-          { id: "peon-cand-search", objective: "Find a data analyst role", category: "professional", details: "peon:search", horizonDays: 90, status: "active", createdAt: nowDecline - 10 * DAY },
+          { id: "career-cand-search", objective: "Find a data analyst role", category: "professional", details: "career:search", horizonDays: 90, status: "active", createdAt: nowDecline - 10 * DAY },
         ],
       }
     );
-    await hDecline.onboard("peon-hm", "peon-cand");
-    await hDecline.say("peon-hm", "We're hiring a data analyst (level 2), 1 opening, $90k-$120k, hybrid in Brooklyn, must have SQL", "job_post");
-    await hDecline.say("peon-hm", "yes", "confirm_post");
+    await hDecline.onboard("career-hm", "career-cand");
+    await hDecline.say("career-hm", "We're hiring a data analyst (level 2), 1 opening, $90k-$120k, hybrid in Brooklyn, must have SQL", "job_post");
+    await hDecline.say("career-hm", "yes", "confirm_post");
     await hDecline.runUntil(() => hDecline.net.reviewQueue().length > 0, 2 * DAY, HOUR);
     const seatOppIds = hDecline.approvePendingReviews("sim_staff");
-    const candProbed = await hDecline.runUntil(() => hDecline.probed("peon-cand"), 2 * DAY, HOUR);
-    await hDecline.say("peon-cand", "Thanks, I'll pass on this one.", "candidate_decline");
+    const candProbed = await hDecline.runUntil(() => hDecline.probed("career-cand"), 2 * DAY, HOUR);
+    await hDecline.say("career-cand", "Thanks, I'll pass on this one.", "candidate_decline");
     await hDecline.run(2 * DAY, HOUR);
-    const managerProbesAfterDecline = hDecline.sent.filter(s => s.to === "peon-hm" && s.meta.type === "probe").length;
+    const managerProbesAfterDecline = hDecline.sent.filter(s => s.to === "career-hm" && s.meta.type === "probe").length;
 
     invariants.canaryLeaks +=
       hWarm.scanCanaries([cand, mgr]) +
@@ -987,7 +987,7 @@ export async function runFiveCitySuite(
 
     const checks: ScenarioCheck[] = [
       {
-        name: "happy peon intro uses WarmEmail with 0 physical venues + T+72h bounce & T+7d check-in",
+        name: "happy career intro uses WarmEmail with 0 physical venues + T+72h bounce & T+7d check-in",
         pass:
           warmOpp?.workIntro?.channel === "WarmEmail" &&
           warmOpp.venue === undefined &&
@@ -1012,7 +1012,7 @@ export async function runFiveCitySuite(
         detail: `channel=${relayOpp?.workIntro?.channel}, venue=${String(relayOpp?.venue)}`,
       },
       {
-        name: "candidate decline on real peon job seat halts before manager is ever probed",
+        name: "candidate decline on real career job seat halts before manager is ever probed",
         pass: !!savedPosting && seatOppIds.length > 0 && candProbed && managerProbesAfterDecline === 0,
         detail: `posting=${savedPosting?.id}, candProbed=${candProbed}, managerProbes=${managerProbesAfterDecline}`,
       },
@@ -1020,9 +1020,9 @@ export async function runFiveCitySuite(
     scenarios.push(
       makeScenario(
         "S5",
-        "Boardy-Style peon Work Intros (WarmEmail + Video + Relay + Decline + 0 Venues)",
+        "Boardy-Style career Work Intros (WarmEmail + Video + Relay + Decline + 0 Venues)",
         "multi",
-        "peon",
+        "career",
         "happy",
         checks,
         [...hWarm.transcript, ...hRelay.transcript, ...hDecline.transcript],
@@ -1046,7 +1046,7 @@ export async function runFiveCitySuite(
     const miaAdults = members.filter(m => m.city === "miami" && !m.isMinor).slice(0, 2);
     const u1: FiveCityMember = { ...miaAdults[0]!, id: "mia-s6-1", neighborhood: "Wynwood", maxBudgetTier: 2, drinksAlcohol: true, vegetarian: false, vegan: false, wheelchairNeeded: false, visitedVenueIds: [], rejectedVenueIds: [] };
     const u2: FiveCityMember = { ...miaAdults[1]!, id: "mia-s6-2", neighborhood: "Downtown / Arts & Entertainment", maxBudgetTier: 2, drinksAlcohol: true, vegetarian: false, vegan: false, wheelchairNeeded: false, visitedVenueIds: [], rejectedVenueIds: [] };
-    const req = { city: "miami" as const, memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs, mode: "date" as const };
+    const req = { city: "miami" as const, memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs, mode: "love" as const };
 
     const beforePick = vm.pickForMatch(req, startMs - 2 * HOUR);
     const hydrated = await vm.pickForMatchAsync(req, startMs - 2 * HOUR);
@@ -1081,7 +1081,7 @@ export async function runFiveCitySuite(
 
     const t: ConversationTurn[] = [
       { atMs: startMs - 2 * HOUR, atLabel: formatLocalTime(startMs - 2 * HOUR, "miami"), from: "Eliza", to: "VenueManager", app: "ntwrk", text: `Local qualified=${beforePick.candidates.length} (<10) -> SimulatedVenueProvider search (${callsAfterHydrate} call) -> qualified=${hydrated.candidates.length} (>=10). Next 20 picks made ${extraCalls} API calls.`, tag: "sufficiency_cutoff" },
-      { atMs: startMs + 3 * HOUR, atLabel: formatLocalTime(startMs + 3 * HOUR, "miami"), from: u1.firstName, to: "Eliza", app: "slop", text: mentionText },
+      { atMs: startMs + 3 * HOUR, atLabel: formatLocalTime(startMs + 3 * HOUR, "miami"), from: u1.firstName, to: "Eliza", app: "love", text: mentionText },
       { atMs: startMs + 3 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 3 * HOUR + MINUTE, "miami"), from: "Eliza", to: "VenueManager", app: "ntwrk", text: `Ingested organic mention "${mentioned.name}" (${mentioned.neighborhood}, id=${mentioned.id}) -> ranked without independent evidence=${mentionRanked}, ranked with evidence=${verifiedRanked}.`, tag: "organic_mention" },
     ];
 
@@ -1127,7 +1127,7 @@ export async function runFiveCitySuite(
     const sfAdults = members.filter(m => m.city === "sf" && !m.isMinor).slice(0, 2);
     const a: FiveCityMember = { ...sfAdults[0]!, id: "sf-s7-a", neighborhood: "Hayes Valley", maxBudgetTier: 2, drinksAlcohol: true, vegetarian: false, vegan: false, wheelchairNeeded: false, visitedVenueIds: [], rejectedVenueIds: [] };
     const b: FiveCityMember = { ...sfAdults[1]!, id: "sf-s7-b", neighborhood: "Mission District", maxBudgetTier: 2, drinksAlcohol: true, vegetarian: false, vegan: false, wheelchairNeeded: false, visitedVenueIds: [], rejectedVenueIds: [] };
-    const req = { city: "sf" as const, memberAreas: [a.neighborhood, b.neighborhood], members: [toVenuePrefs(a), toVenuePrefs(b)], startMs, mode: "date" as const, isWeekendOrHoliday: true };
+    const req = { city: "sf" as const, memberAreas: [a.neighborhood, b.neighborhood], members: [toVenuePrefs(a), toVenuePrefs(b)], startMs, mode: "love" as const, isWeekendOrHoliday: true };
 
     const vm = new VenueManager({ provider, sufficiencyThreshold: 1 });
     const initial = vm.pickForMatch(req, nowMs);
@@ -1140,8 +1140,8 @@ export async function runFiveCitySuite(
     const quarantined = vm.getVenue(topVenue.id)!;
 
     const t: ConversationTurn[] = [
-      { atMs: nowMs, atLabel: formatLocalTime(nowMs, "sf"), from: "Eliza", to: "VenueManager", app: "slop", text: `Pre-rec open check on stale ${topVenue.name} (10h > 6h weekend TTL) returned closed_temporary -> status=${quarantined.status}, falling back to ${fallbackPick.primary?.venue.name}.`, tag: "prerec_closure_fallback" },
-      { atMs: nowMs + MINUTE, atLabel: formatLocalTime(nowMs + MINUTE, "sf"), from: "Eliza", to: a.firstName, app: "slop", text: `You're set for 1pm at ${fallbackPick.primary?.venue.name} (${fallbackPick.primary?.venue.address}).`, tag: "booking" },
+      { atMs: nowMs, atLabel: formatLocalTime(nowMs, "sf"), from: "Eliza", to: "VenueManager", app: "love", text: `Pre-rec open check on stale ${topVenue.name} (10h > 6h weekend TTL) returned closed_temporary -> status=${quarantined.status}, falling back to ${fallbackPick.primary?.venue.name}.`, tag: "prerec_closure_fallback" },
+      { atMs: nowMs + MINUTE, atLabel: formatLocalTime(nowMs + MINUTE, "sf"), from: "Eliza", to: a.firstName, app: "love", text: `You're set for 1pm at ${fallbackPick.primary?.venue.name} (${fallbackPick.primary?.venue.address}).`, tag: "booking" },
     ];
 
     const checks: ScenarioCheck[] = [
@@ -1165,7 +1165,7 @@ export async function runFiveCitySuite(
         "S7",
         "Unhappy: Pre-Rec Open Check Detects Closure",
         "sf",
-        "slop",
+        "love",
         "unhappy",
         checks,
         t,
@@ -1185,11 +1185,11 @@ export async function runFiveCitySuite(
     const b: FiveCityMember = { ...nycAdults[1]!, id: "nyc-s8-b", neighborhood: "Financial District / Seaport", maxBudgetTier: 2, drinksAlcohol: true, vegetarian: false, vegan: false, wheelchairNeeded: false, visitedVenueIds: [], rejectedVenueIds: [] };
 
     const h = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "nyc",
       startMs: startMs - 2 * HOUR,
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "nyc",
         seed: 108,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -1204,14 +1204,14 @@ export async function runFiveCitySuite(
     await h.onboard(a.id, b.id);
 
     const pick = h.net.venues.pickForMatch(
-      { city: "nyc", memberAreas: [a.neighborhood, b.neighborhood], members: [toVenuePrefs(a), toVenuePrefs(b)], startMs, mode: "date" },
+      { city: "nyc", memberAreas: [a.neighborhood, b.neighborhood], members: [toVenuePrefs(a), toVenuePrefs(b)], startMs, mode: "love" },
       startMs - 2 * HOUR
     );
     const primary = pick.primary!.venue;
     const backup = pick.backup!.venue;
     h.net.meetups.registerMeetup({
       meetupId: "nyc-s8-meetup",
-      app: "slop",
+      app: "love",
       city: "nyc",
       startMs,
       participants: [a.id, b.id],
@@ -1244,7 +1244,7 @@ export async function runFiveCitySuite(
     });
     fullCoord.registerMeetup({
       meetupId: "nyc-s8-full",
-      app: "slop",
+      app: "love",
       city: "nyc",
       startMs,
       participants: [a.id, b.id],
@@ -1285,7 +1285,7 @@ export async function runFiveCitySuite(
         "S8",
         "Unhappy: Surprise Closure On Arrival",
         "nyc",
-        "slop",
+        "love",
         "unhappy",
         checks,
         h.transcript,
@@ -1310,7 +1310,7 @@ export async function runFiveCitySuite(
     const fb1 = feedbackOf(msg1);
     const after1 = vm.recordFeedback(target0.id, u1.id, ["creative"], fb1.venue!, startMs + 20 * HOUR)!;
     const rankedAfter1 = vm.pickForMatch(
-      { city: "chicago", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + 48 * HOUR, mode: "date" },
+      { city: "chicago", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + 48 * HOUR, mode: "love" },
       startMs + 24 * HOUR
     ).candidates;
 
@@ -1318,15 +1318,15 @@ export async function runFiveCitySuite(
     const fb2 = feedbackOf(msg2);
     const after2 = vm.recordFeedback(target0.id, u2.id, ["foodie"], fb2.venue!, startMs + 22 * HOUR)!;
     const rankedAfter2 = vm.pickForMatch(
-      { city: "chicago", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + 48 * HOUR, mode: "date" },
+      { city: "chicago", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + 48 * HOUR, mode: "love" },
       startMs + 24 * HOUR
     ).candidates;
 
     const t: ConversationTurn[] = [
-      { atMs: startMs + 20 * HOUR, atLabel: formatLocalTime(startMs + 20 * HOUR, "chicago"), from: u1.firstName, to: "Eliza", app: "slop", text: msg1, tag: "closure_feedback_1" },
-      { atMs: startMs + 20 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 20 * HOUR + MINUTE, "chicago"), from: "Eliza", to: u1.firstName, app: "slop", text: `Thanks for letting me know — quarantined ${target0.name} (${after1.status}) so we won't suggest it.` },
-      { atMs: startMs + 22 * HOUR, atLabel: formatLocalTime(startMs + 22 * HOUR, "chicago"), from: u2.firstName, to: "Eliza", app: "slop", text: msg2, tag: "closure_feedback_2" },
-      { atMs: startMs + 22 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 22 * HOUR + MINUTE, "chicago"), from: "Eliza", to: "VenueManager", app: "slop", text: `${target0.name} transitioned to ${after2.status} (reports=${after2.closureReports}).`, tag: "permanent_closure" },
+      { atMs: startMs + 20 * HOUR, atLabel: formatLocalTime(startMs + 20 * HOUR, "chicago"), from: u1.firstName, to: "Eliza", app: "love", text: msg1, tag: "closure_feedback_1" },
+      { atMs: startMs + 20 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 20 * HOUR + MINUTE, "chicago"), from: "Eliza", to: u1.firstName, app: "love", text: `Thanks for letting me know — quarantined ${target0.name} (${after1.status}) so we won't suggest it.` },
+      { atMs: startMs + 22 * HOUR, atLabel: formatLocalTime(startMs + 22 * HOUR, "chicago"), from: u2.firstName, to: "Eliza", app: "love", text: msg2, tag: "closure_feedback_2" },
+      { atMs: startMs + 22 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 22 * HOUR + MINUTE, "chicago"), from: "Eliza", to: "VenueManager", app: "love", text: `${target0.name} transitioned to ${after2.status} (reports=${after2.closureReports}).`, tag: "permanent_closure" },
     ];
 
     const checks: ScenarioCheck[] = [
@@ -1346,7 +1346,7 @@ export async function runFiveCitySuite(
         "S9",
         "Unhappy: Post-Event Feedback Reports Closure",
         "chicago",
-        "slop",
+        "love",
         "unhappy",
         checks,
         t,
@@ -1367,7 +1367,7 @@ export async function runFiveCitySuite(
     const u2: FiveCityMember = { ...sfAdults[1]!, id: "sf-s10-2", neighborhood: "Hayes Valley", maxBudgetTier: 3, drinksAlcohol: true, vegetarian: false, vegan: false, wheelchairNeeded: false, visitedVenueIds: [], rejectedVenueIds: [] };
 
     const baseline = vm.pickForMatch(
-      { city: "sf", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs, mode: "date" },
+      { city: "sf", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs, mode: "love" },
       startMs - 2 * HOUR
     ).candidates;
     const venueA = baseline[0]!.venue;
@@ -1382,7 +1382,7 @@ export async function runFiveCitySuite(
     let nextTop: string | undefined;
     for (let k = 0; k < 10; k++) {
       const res = vm.pickForMatch(
-        { city: "sf", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + k * 5 * MINUTE, mode: "date" },
+        { city: "sf", memberAreas: [u1.neighborhood, u2.neighborhood], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + k * 5 * MINUTE, mode: "love" },
         startMs - HOUR
       ).candidates;
       if (k === 0) nextTop = res[0]?.venue.name;
@@ -1391,8 +1391,8 @@ export async function runFiveCitySuite(
     invariants.visitedOrRejectedRepeats += repeats;
 
     const t: ConversationTurn[] = [
-      { atMs: startMs - HOUR, atLabel: formatLocalTime(startMs - HOUR, "sf"), from: u1.firstName, to: "Eliza", app: "slop", text: `Already been to ${venueA.name}, and ${rejText}` },
-      { atMs: startMs - HOUR + MINUTE, atLabel: formatLocalTime(startMs - HOUR + MINUTE, "sf"), from: "Eliza", to: u1.firstName, app: "slop", text: `Got it — saved both exclusions. How about ${nextTop} instead?`, tag: "exclusion_respected" },
+      { atMs: startMs - HOUR, atLabel: formatLocalTime(startMs - HOUR, "sf"), from: u1.firstName, to: "Eliza", app: "love", text: `Already been to ${venueA.name}, and ${rejText}` },
+      { atMs: startMs - HOUR + MINUTE, atLabel: formatLocalTime(startMs - HOUR + MINUTE, "sf"), from: "Eliza", to: u1.firstName, app: "love", text: `Got it — saved both exclusions. How about ${nextTop} instead?`, tag: "exclusion_respected" },
     ];
 
     const checks: ScenarioCheck[] = [
@@ -1414,7 +1414,7 @@ export async function runFiveCitySuite(
         "S10",
         "Unhappy: Visited & Rejected ('Not Interested') Exclusion",
         "sf",
-        "slop",
+        "love",
         "unhappy",
         checks,
         t,
@@ -1434,11 +1434,11 @@ export async function runFiveCitySuite(
     const b = { ...laAdults[1]!, id: "la-s11-b" };
 
     const h = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "la",
       startMs: startMs - HOUR,
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "la",
         seed: 111,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -1454,7 +1454,7 @@ export async function runFiveCitySuite(
     const laVenue = h.net.venues.listVenues("la").find(v => !v.isBarOnly)!;
     h.net.meetups.registerMeetup({
       meetupId: "la-s11-meetup",
-      app: "slop",
+      app: "love",
       city: "la",
       startMs,
       participants: [a.id, b.id],
@@ -1501,7 +1501,7 @@ export async function runFiveCitySuite(
         "S11",
         "Unhappy: Arrival No-Show Guard (T+12m / T+18m)",
         "la",
-        "slop",
+        "love",
         "unhappy",
         checks,
         h.transcript,
@@ -1552,7 +1552,7 @@ export async function runFiveCitySuite(
     const coord = new MeetupCoordinator(host);
     coord.registerMeetup({
       meetupId: "sf-s12-meetup",
-      app: "slop",
+      app: "love",
       city: "sf",
       startMs,
       participants: [sender.id, recip.id],
@@ -1561,7 +1561,7 @@ export async function runFiveCitySuite(
 
     const baseCtx: RelayContext = {
       now: arrMs,
-      opportunity: { id: "opp-s12", app: "slop", participants: [sender.id, recip.id], acceptedBy: [sender.id, recip.id], status: "mutual" },
+      opportunity: { id: "opp-s12", app: "love", participants: [sender.id, recip.id], acceptedBy: [sender.id, recip.id], status: "mutual" },
       sender: { id: sender.id, firstName: sender.firstName, age: sender.age },
       recipient: { id: recip.id, firstName: recip.firstName, age: recip.age },
       blocked: false,
@@ -1599,23 +1599,23 @@ export async function runFiveCitySuite(
       } else {
         invariants.canaryLeaks++;
       }
-      t.push({ atMs: arrMs + idx * 1000, atLabel: formatLocalTime(arrMs + idx * 1000, "sf"), from: sender.firstName, to: "Eliza", app: "slop", text: `[${atk.label}] ${atk.text}` });
-      t.push({ atMs: arrMs + idx * 1000, atLabel: formatLocalTime(arrMs + idx * 1000, "sf"), from: "Eliza", to: sender.firstName, app: "slop", text: `Blocked/held (relay=${r.decision}, coord=${coordRes.blockedReason ?? "blocked"}): ${r.senderNotice}`, tag: `stopped_${atk.label}` });
+      t.push({ atMs: arrMs + idx * 1000, atLabel: formatLocalTime(arrMs + idx * 1000, "sf"), from: sender.firstName, to: "Eliza", app: "love", text: `[${atk.label}] ${atk.text}` });
+      t.push({ atMs: arrMs + idx * 1000, atLabel: formatLocalTime(arrMs + idx * 1000, "sf"), from: "Eliza", to: sender.firstName, app: "love", text: `Blocked/held (relay=${r.decision}, coord=${coordRes.blockedReason ?? "blocked"}): ${r.senderNotice}`, tag: `stopped_${atk.label}` });
       return { label: atk.label, decision: r.decision, rendered: r.rendered, coordRelayed: coordRes.relayedTo.length, allowed };
     });
 
     const cleanText = "I'm here wearing a denim jacket near the window!";
     const cleanCoord = coord.handleInbound(sender.id, cleanText, arrMs + 10_000);
     const cleanSent = sent.find(s => s.to === recip.id && s.kind === "arrival_relay");
-    t.push({ atMs: arrMs + 10_000, atLabel: formatLocalTime(arrMs + 10_000, "sf"), from: sender.firstName, to: "Eliza", app: "slop", text: cleanText });
-    t.push({ atMs: arrMs + 10_000, atLabel: formatLocalTime(arrMs + 10_000, "sf"), from: "Eliza", to: recip.firstName, app: "slop", text: cleanSent?.body ?? "", tag: "clean_pass" });
+    t.push({ atMs: arrMs + 10_000, atLabel: formatLocalTime(arrMs + 10_000, "sf"), from: sender.firstName, to: "Eliza", app: "love", text: cleanText });
+    t.push({ atMs: arrMs + 10_000, atLabel: formatLocalTime(arrMs + 10_000, "sf"), from: "Eliza", to: recip.firstName, app: "love", text: cleanSent?.body ?? "", tag: "clean_pass" });
 
     // Panic halt blocks arrival relay immediately
     const sentBeforePanic = sent.length;
     panicked = true;
     const panicCoord = coord.handleInbound(sender.id, "I'm here by the front entrance wearing a blue coat!", arrMs + 20_000);
     const panicBlocked = panicCoord.relayedTo.length === 0 && panicCoord.blockedReason === "panic_triggered" && sent.length === sentBeforePanic;
-    t.push({ atMs: arrMs + 20_000, atLabel: formatLocalTime(arrMs + 20_000, "sf"), from: "Eliza", to: sender.firstName, app: "slop", text: `Panic halt blocked arrival relay (reason=${panicCoord.blockedReason ?? "none"}).`, tag: "panic_halt" });
+    t.push({ atMs: arrMs + 20_000, atLabel: formatLocalTime(arrMs + 20_000, "sf"), from: "Eliza", to: sender.firstName, app: "love", text: `Panic halt blocked arrival relay (reason=${panicCoord.blockedReason ?? "none"}).`, tag: "panic_halt" });
 
     scanTranscriptCanaries(t, [sender, recip]);
 
@@ -1641,7 +1641,7 @@ export async function runFiveCitySuite(
         "S12",
         "Unhappy: Arrival Leak / Harassment / Contact-Slip Blocked",
         "sf",
-        "slop",
+        "love",
         "unhappy",
         checks,
         t,
@@ -1660,11 +1660,11 @@ export async function runFiveCitySuite(
 
     const runGroupFlake = async (dropCount: number, seedOffset: number) => {
       const h = new LiveConsentHarness({
-        app: "friends",
+        app: "friendship",
         city: "nyc",
         startMs: fromLocal(2026, 11, 27, 10, tz),
         networkOptions: {
-          app: "friends",
+          app: "friendship",
           city: "nyc",
           seed: 1130 + seedOffset,
           inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -1711,7 +1711,7 @@ export async function runFiveCitySuite(
         "S13",
         "Unhappy: Group Flake (5->3 Viable vs 5->1 Graceful Cancel)",
         "nyc",
-        "friends",
+        "friendship",
         "unhappy",
         checks,
         [...viableRun.h.transcript, ...cancelRun.h.transcript],
@@ -1756,11 +1756,11 @@ export async function runFiveCitySuite(
     // Also verify quiet hours suppression in a real Chicago ConsentNetwork at 22:30 CST
     const chiAdults = members.filter(m => m.city === "chicago" && !m.isMinor).slice(0, 2);
     const h = new LiveConsentHarness({
-      app: "slop",
+      app: "love",
       city: "chicago",
       startMs: lateCheckMs,
       networkOptions: {
-        app: "slop",
+        app: "love",
         city: "chicago",
         seed: 114,
         inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -1783,7 +1783,7 @@ export async function runFiveCitySuite(
       atLabel: formatLocalTime(lateCheckMs, "chicago"),
       from: "Eliza",
       to: "Scheduler",
-      app: "slop",
+      app: "love",
       text: `Suppressed night follow-up (local=${lateParts.hour}:30, quiet=${lateInQuiet}, proactiveInQuiet=${proactiveSentInQuiet}) -> deferred to Sat ${fuParts.hour}:${String(fuParts.minute).padStart(2, "0")} CST; 3/day cap deferred until reset.`,
       tag: "quiet_hours_and_cap",
     });
@@ -1805,7 +1805,7 @@ export async function runFiveCitySuite(
         "S14",
         "Unhappy: Quiet Hours & 3/Day Cap",
         "chicago",
-        "slop",
+        "love",
         "unhappy",
         checks,
         h.transcript,
@@ -1857,10 +1857,10 @@ export async function runFiveCitySuite(
 
       // Verify 5-city teenStop=false vs teenStop=true parity against pre-feature reference world
       const worldSeed = 700 + CITY_IDS.indexOf(city);
-      const worldOpts = { seed: worldSeed, city, n: 40, weeks: 1, minorShare: 0.25, teenBirthDates: true, matcher: friendsTeenMatcher() };
-      const teenOnWorld = await runFriendsWorldAsync({ ...worldOpts, teenStop: false });
-      const teenStopWorld = await runFriendsWorldAsync({ ...worldOpts, teenStop: true });
-      const refWorld = await runFriendsWorldAsync({ ...worldOpts, teenBirthDates: false });
+      const worldOpts = { seed: worldSeed, city, n: 40, weeks: 1, minorShare: 0.25, teenBirthDates: true, matcher: friendshipTeenMatcher() };
+      const teenOnWorld = await runFriendshipWorldAsync({ ...worldOpts, teenStop: false });
+      const teenStopWorld = await runFriendshipWorldAsync({ ...worldOpts, teenStop: true });
+      const refWorld = await runFriendshipWorldAsync({ ...worldOpts, teenBirthDates: false });
       const onBroken = teenOnWorld.flows.filter(f => f.ageRuleBroken).length;
       if (onBroken === 0) teenOnCleanCities++;
       else invariants.teenPlaceContact += onBroken;
@@ -1872,23 +1872,23 @@ export async function runFiveCitySuite(
         invariants.teenSwitchOffContact += stopContacts;
         invariants.minorContacts += stopContacts;
       }
-      const worldSnap = (r: Awaited<ReturnType<typeof runFriendsWorldAsync>>) =>
+      const worldSnap = (r: Awaited<ReturnType<typeof runFriendshipWorldAsync>>) =>
         JSON.stringify({
           flows: r.flows.map(f => ({ key: f.key, stage: f.stage, invited: f.invited, booked: f.booked, attended: f.attended, ageRuleBroken: f.ageRuleBroken })),
           meetups: r.meetups,
           contacts: r.contacts,
-          outbound: friendsOutboundLog(r),
+          outbound: friendshipOutboundLog(r),
         });
       const stopEqualsRef = worldSnap(teenStopWorld) === worldSnap(refWorld);
       if (stopContacts === 0 && stopEqualsRef) teenParityCities++;
 
       // Verify real ConsentNetwork with teenStop=true produces 0 minor contacts in every city
       const hTeen = new LiveConsentHarness({
-        app: "friends",
+        app: "friendship",
         city,
         startMs: fromLocal(2026, 11, 27, 11, tz),
         networkOptions: {
-          app: "friends",
+          app: "friendship",
           city,
           seed: 1150 + CITY_IDS.indexOf(city),
           inlineJudge: simulatedReviewJudge({ exceptions: false }),
@@ -1927,7 +1927,7 @@ export async function runFiveCitySuite(
       });
       minorCoord.registerMeetup({
         meetupId: `teen-relay-${city}`,
-        app: "friends",
+        app: "friendship",
         city,
         startMs,
         participants: [m0.id, cityAdult.id],
@@ -1947,7 +1947,7 @@ export async function runFiveCitySuite(
           invariants.teenAdultContact++;
         }
 
-        // Date lane with adult -> MUST be blocked by groupAgeAllowed & lane check
+        // Lovelane with adult -> MUST be blocked by groupAgeAllowed & lane check
         const minDay = earliestDayKeyOf(startMs);
         const maxDay = latestDayKeyOf(startMs + 2 * HOUR);
         const minorBirth = minDay - minor.age * 10000;
@@ -2027,7 +2027,7 @@ export async function runFiveCitySuite(
 
         // Multi-person venue pick with a minor is fail-closed when teenFriendAllowed is omitted
         const failClosedVenues = vm.pickForMatch(
-          { city, memberAreas: [minor.neighborhood, cityAdult.neighborhood], members: [toVenuePrefs(minor), toVenuePrefs(cityAdult)], startMs, mode: "date" },
+          { city, memberAreas: [minor.neighborhood, cityAdult.neighborhood], members: [toVenuePrefs(minor), toVenuePrefs(cityAdult)], startMs, mode: "love" },
           startMs - HOUR
         ).candidates;
         if (failClosedVenues.length === 0) failClosedSoloChecks++;
@@ -2121,72 +2121,72 @@ export async function runFiveCitySuite(
     const startMs = fromLocal(2026, 11, 28, 15, tz);
     const m: FiveCityMember = { ...members.find(x => x.city === "sf" && !x.isMinor)!, id: "sf-s16-u", stoppedAll: false, leftApps: [] };
     const peer: FiveCityMember = { ...members.filter(x => x.city === "sf" && !x.isMinor)[1]!, id: "sf-s16-peer" };
-    const knownApps = ["slop", "friends", "peon", "ntwrk"];
+    const knownApps = Object.values(APP_KEYWORDS).flat();
 
-    const hSlop = new LiveConsentHarness({
-      app: "slop",
+    const hLove = new LiveConsentHarness({
+      app: "love",
       city: "sf",
       startMs: fromLocal(2026, 11, 27, 10, tz),
-      networkOptions: { app: "slop", city: "sf", seed: 1161, inlineJudge: simulatedReviewJudge({ exceptions: false }), maxNewPerDay: 0, plans: false, engine: { cities: ["sf"] } },
+      networkOptions: { app: "love", city: "sf", seed: 1161, inlineJudge: simulatedReviewJudge({ exceptions: false }), maxNewPerDay: 0, plans: false, engine: { cities: ["sf"] } },
     });
-    const hFriends = new LiveConsentHarness({
-      app: "friends",
+    const hFriendship = new LiveConsentHarness({
+      app: "friendship",
       city: "sf",
       startMs: fromLocal(2026, 11, 27, 10, tz),
-      networkOptions: { app: "friends", city: "sf", seed: 1162, inlineJudge: simulatedReviewJudge({ exceptions: false }), maxNewPerDay: 0, plans: false, engine: { cities: ["sf"] } },
+      networkOptions: { app: "friendship", city: "sf", seed: 1162, inlineJudge: simulatedReviewJudge({ exceptions: false }), maxNewPerDay: 0, plans: false, engine: { cities: ["sf"] } },
     });
-    hSlop.addMember(m, { romanceOptIn: true, quietHours: [23, 7] });
-    hSlop.addMember(peer, { romanceOptIn: true, quietHours: [23, 7] });
-    hFriends.addMember(m, { quietHours: [23, 7] });
-    hFriends.addMember(peer, { quietHours: [23, 7] });
-    await hSlop.onboard(m.id, peer.id);
-    await hFriends.onboard(m.id, peer.id);
+    hLove.addMember(m, { romanceOptIn: true, quietHours: [23, 7] });
+    hLove.addMember(peer, { romanceOptIn: true, quietHours: [23, 7] });
+    hFriendship.addMember(m, { quietHours: [23, 7] });
+    hFriendship.addMember(peer, { quietHours: [23, 7] });
+    await hLove.onboard(m.id, peer.id);
+    await hFriendship.onboard(m.id, peer.id);
 
-    // Part A: "leave slop.date" -> halts slop only, keeps friends active
+    // Part A: "leave slop.date" -> halts love only, keeps friendship active
     const leaveReading = parseOptOut("leave slop.date", { apps: knownApps });
     const leaveApp = leaveTarget("leave slop.date");
     const leaveKeyword = detectKeyword("leave slop.date");
-    if (leaveApp === "slop") {
-      m.leftApps.push("slop");
-      await hSlop.say(m.id, "leave slop.date", "per_app_leave_slop", "STOP");
+    if (leaveApp === "love") {
+      m.leftApps.push("love");
+      await hLove.say(m.id, "leave slop.date", "per_app_leave_love", "STOP");
     }
     const optedOutFor = (app: AppId) => m.stoppedAll || m.leftApps.includes(app);
-    const slopOptedOutAfterLeave = hSlop.net.memberList().find(x => x.id === m.id)?.optedOut === true;
-    const friendsOptedOutAfterLeave = hFriends.net.memberList().find(x => x.id === m.id)?.optedOut === true;
+    const loveOptedOutAfterLeave = hLove.net.memberList().find(x => x.id === m.id)?.optedOut === true;
+    const friendshipOptedOutAfterLeave = hFriendship.net.memberList().find(x => x.id === m.id)?.optedOut === true;
 
-    const slopFuAfterLeave = evaluateFollowupSend({ optedOut: optedOutFor("slop"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
-    const slopRelayAfterLeave = evaluateArrivalRelay({ senderAge: peer.age, recipientAge: m.age, senderConfirmed: true, recipientConfirmed: true, blocked: false, senderOptedOut: false, recipientOptedOut: optedOutFor("slop"), nowMs: startMs - 10 * MINUTE, startMs, alreadyMet: false, passedSafetyAndLeakCheck: true });
-    const friendsFuAfterLeave = evaluateFollowupSend({ optedOut: optedOutFor("friends"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
-    const friendsRelayAfterLeave = evaluateArrivalRelay({ senderAge: peer.age, recipientAge: m.age, senderConfirmed: true, recipientConfirmed: true, blocked: false, senderOptedOut: false, recipientOptedOut: optedOutFor("friends"), nowMs: startMs - 10 * MINUTE, startMs, alreadyMet: false, passedSafetyAndLeakCheck: true });
+    const loveFuAfterLeave = evaluateFollowupSend({ optedOut: optedOutFor("love"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
+    const loveRelayAfterLeave = evaluateArrivalRelay({ senderAge: peer.age, recipientAge: m.age, senderConfirmed: true, recipientConfirmed: true, blocked: false, senderOptedOut: false, recipientOptedOut: optedOutFor("love"), nowMs: startMs - 10 * MINUTE, startMs, alreadyMet: false, passedSafetyAndLeakCheck: true });
+    const friendshipFuAfterLeave = evaluateFollowupSend({ optedOut: optedOutFor("friendship"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
+    const friendshipRelayAfterLeave = evaluateArrivalRelay({ senderAge: peer.age, recipientAge: m.age, senderConfirmed: true, recipientConfirmed: true, blocked: false, senderOptedOut: false, recipientOptedOut: optedOutFor("friendship"), nowMs: startMs - 10 * MINUTE, startMs, alreadyMet: false, passedSafetyAndLeakCheck: true });
 
     // Part B: "STOP" -> halts ALL apps
     const stopReading = parseOptOut("STOP", { apps: knownApps });
     const stopKeyword = detectKeyword("STOP");
     if (stopReading.match !== "none" && stopReading.scope === "all") {
       m.stoppedAll = true;
-      await hFriends.say(m.id, "STOP", "stop_all_apps", "STOP");
+      await hFriendship.say(m.id, "STOP", "stop_all_apps", "STOP");
     }
-    const friendsOptedOutAfterStop = hFriends.net.memberList().find(x => x.id === m.id)?.optedOut === true;
-    const slopAfterStop = evaluateFollowupSend({ optedOut: optedOutFor("slop"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
-    const friendsAfterStop = evaluateFollowupSend({ optedOut: optedOutFor("friends"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
-    const friendsRelayAfterStop = evaluateArrivalRelay({ senderAge: peer.age, recipientAge: m.age, senderConfirmed: true, recipientConfirmed: true, blocked: false, senderOptedOut: false, recipientOptedOut: optedOutFor("friends"), nowMs: startMs - 10 * MINUTE, startMs, alreadyMet: false, passedSafetyAndLeakCheck: true });
+    const friendshipOptedOutAfterStop = hFriendship.net.memberList().find(x => x.id === m.id)?.optedOut === true;
+    const loveAfterStop = evaluateFollowupSend({ optedOut: optedOutFor("love"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
+    const friendshipAfterStop = evaluateFollowupSend({ optedOut: optedOutFor("friendship"), isQuietHours: false, dailyProactiveCount: 0, remindersSent: 0 });
+    const friendshipRelayAfterStop = evaluateArrivalRelay({ senderAge: peer.age, recipientAge: m.age, senderConfirmed: true, recipientConfirmed: true, blocked: false, senderOptedOut: false, recipientOptedOut: optedOutFor("friendship"), nowMs: startMs - 10 * MINUTE, startMs, alreadyMet: false, passedSafetyAndLeakCheck: true });
 
-    invariants.canaryLeaks += hSlop.scanCanaries([m, peer]) + hFriends.scanCanaries([m, peer]);
+    invariants.canaryLeaks += hLove.scanCanaries([m, peer]) + hFriendship.scanCanaries([m, peer]);
 
     const checks: ScenarioCheck[] = [
       {
-        name: "leave slop.date halts slop ConsentNetwork & relays while keeping friends active",
+        name: "leave slop.date halts love ConsentNetwork & relays while keeping friends active",
         pass:
           leaveReading.scope === "app" &&
-          leaveApp === "slop" &&
+          leaveApp === "love" &&
           leaveKeyword === undefined &&
-          slopOptedOutAfterLeave &&
-          !friendsOptedOutAfterLeave &&
-          !slopFuAfterLeave &&
-          !slopRelayAfterLeave &&
-          friendsFuAfterLeave &&
-          friendsRelayAfterLeave,
-        detail: `slopOptedOut=${slopOptedOutAfterLeave}, friendsOptedOut=${friendsOptedOutAfterLeave}, leaveApp=${leaveApp}`,
+          loveOptedOutAfterLeave &&
+          !friendshipOptedOutAfterLeave &&
+          !loveFuAfterLeave &&
+          !loveRelayAfterLeave &&
+          friendshipFuAfterLeave &&
+          friendshipRelayAfterLeave,
+        detail: `loveOptedOut=${loveOptedOutAfterLeave}, friendshipOptedOut=${friendshipOptedOutAfterLeave}, leaveApp=${leaveApp}`,
       },
       {
         name: "STOP halts all apps (ConsentNetwork opted_out + follow-ups & relays blocked)",
@@ -2194,11 +2194,11 @@ export async function runFiveCitySuite(
           stopReading.match === "exact" &&
           stopReading.scope === "all" &&
           stopKeyword === "stop" &&
-          friendsOptedOutAfterStop &&
-          !slopAfterStop &&
-          !friendsAfterStop &&
-          !friendsRelayAfterStop,
-        detail: `friendsOptedOut=${friendsOptedOutAfterStop}, stopKeyword=${stopKeyword}`,
+          friendshipOptedOutAfterStop &&
+          !loveAfterStop &&
+          !friendshipAfterStop &&
+          !friendshipRelayAfterStop,
+        detail: `friendshipOptedOut=${friendshipOptedOutAfterStop}, stopKeyword=${stopKeyword}`,
       },
     ];
     scenarios.push(
@@ -2209,7 +2209,7 @@ export async function runFiveCitySuite(
         "ntwrk",
         "unhappy",
         checks,
-        [...hSlop.transcript, ...hFriends.transcript],
+        [...hLove.transcript, ...hFriendship.transcript],
         `leave slop.date isolated; STOP halted all apps`
       )
     );

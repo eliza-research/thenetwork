@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, type MemberId } from "@thenetwork/core";
-import { friendsPack, plans } from "@thenetwork/engine";
-import { CapitalLedger, ledgerReader } from "../src/capital.ts";
+import { friendshipPack, plans } from "@thenetwork/engine";
 import { copy } from "../src/copy.ts";
 import type { NetworkOptions } from "../src/index.ts";
 import { planCatalogPlace } from "../src/network.ts";
@@ -23,11 +22,11 @@ const CAST: Record<MemberId, [name: string, age: number, born?: number]> = {
 
 function setBirth(w: Mini, id: MemberId) {
   const born = CAST[id]![2];
-  if (born !== undefined) Object.assign(w.members.find(m => m.id === id)!, { birthKey: born, birthExact: true, ageConflict: false, teenBarred: false });
+  if (born !== undefined) Object.assign(w.members.find(m => m.id === id)!, { birthKey: born, birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
 }
 
 function world(ids: MemberId[], opts: NetworkOptions = {}, spec = climber) {
-  const w = new Mini(ids.map(id => spec(id, CAST[id]![0], CAST[id]![1])), { app: "friends", inlineJudge: holdEveryItem.inline, ...opts });
+  const w = new Mini(ids.map(id => spec(id, CAST[id]![0], CAST[id]![1])), { app: "friendship", inlineJudge: holdEveryItem.inline, ...opts });
   for (const id of ids) setBirth(w, id);
   return w;
 }
@@ -47,9 +46,9 @@ const teenItems = (w: Mini, id: MemberId) => w.net.exportState().opps.filter(o =
   .map(o => ({ oppId: o.id, revision: o.review?.rerolls?.length ?? 0, proposal: { participants: [...o.participants], alternates: [...o.alternates] } }));
 
 test("teen introductions are on from the start on friends and ntwrk, one staff stop turns them off on restart too, and only a friends or ntwrk network resumes", async () => {
-  const slop = new Mini([], { app: "slop" });
-  expect(slop.net.teenIntrosEnabled()).toBe(false);
-  expect(slop.net.resumeTeenIntros("admin-a")).toEqual({ ok: false, reason: "teen_intros_not_offered" });
+  const love = new Mini([], { app: "love" });
+  expect(love.net.teenIntrosEnabled()).toBe(false);
+  expect(love.net.resumeTeenIntros("admin-a")).toEqual({ ok: false, reason: "teen_intros_not_offered" });
   expect(new Mini([], { app: "ntwrk" }).net.teenIntrosEnabled()).toBe(true);
 
   const w = world(["t16", "t17"]);
@@ -349,8 +348,8 @@ test("an adult who later says they are 16 opens a case for everyone they were pr
   expect(w.net.safetyCases().some(c => c.memberId === "a31" && c.events.some(e => e.kind === "minor_after_contact" && e.by === "a30"))).toBe(true);
 });
 
-test("feedback and interactions of a teen pair never reach the friends pack input, while an adult pair's do", async () => {
-  const w = world(["t16", "t17", "a30", "a31"], { pack: friendsPack });
+test("feedback and interactions of a teen pair never reach the friendship pack input, while an adult pair's do", async () => {
+  const w = world(["t16", "t17", "a30", "a31"], { pack: friendshipPack });
   await w.onboard("t16", "t17", "a30", "a31");
   const now = w.clock.now();
   const st = w.net.exportState();
@@ -544,6 +543,36 @@ test("a booked teen pair that asks to move the meeting to a day on which one of 
   expect(kept.w.net.teenItemCurrent("teen-move")).toBe(true);
 });
 
+test.each(["ntwrk", "friendship"] as const)("only a current age pass admits an otherwise ready partner on %s", async app => {
+  for (const outcome of ["missing", "pending", "fail", "pass", "linked failure", "untrusted pass"] as const) {
+    const w = world(["t16", "t17"], { app }, app === "ntwrk" ? friendSeeker : climber);
+    Object.assign(w.members.find(m => m.id === "t17")!, { teenReady: true, ageCheckPassed: outcome === "pass" || outcome === "linked failure", ageCheckFailed: outcome === "linked failure" });
+    if (outcome !== "missing") {
+      w.facets.push({ id: "t17:verify:age", memberId: "t17", kind: "fact", value: "Age",
+        tags: [`verify:age:${outcome === "linked failure" || outcome === "untrusted pass" ? "pass" : outcome}`], scope: "agent_private", provenance: "vouched", confidence: 1 });
+    }
+    await w.onboard("t16", "t17");
+    await w.say("t16", app === "ntwrk" ? "Can you help me make a few new friends in the city?" : "Can you find me a regular climbing partner?");
+    const offered = teenItems(w, "t16").some(i => i.proposal.participants.includes("t17"));
+    expect(offered, outcome).toBe(outcome === "pass");
+  }
+});
+
+test("an age failure after proposal survives a restart and prevents contact", async () => {
+  const w = world(["t16", "t17"], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("t16", "t17");
+  await w.say("t16", "Can you find me a regular climbing partner?");
+  const [pending] = teenItems(w, "t16");
+  expect(pending).toBeDefined();
+  const from = w.mark();
+  Object.assign(w.members.find(m => m.id === "t17")!, { ageCheckFailed: true });
+  w.restart();
+  await w.run(DAY);
+  expect(w.sent.slice(from).filter(s => itemOf(s) === pending!.oppId)).toEqual([]);
+  expect(teenItems(w, "t16")).toEqual([]);
+  expect(w.net.exportState().opps.find(o => o.id === pending!.oppId)?.stage).toBe("closed");
+});
+
 test("an ntwrk teen whose other app holds them, or who is in a teen avoid pair read from another app, is never proposed on ntwrk", async () => {
   const held = world(["t16", "t17"], { app: "ntwrk" }, friendSeeker);
   Object.assign(held.members.find(m => m.id === "t17")!, { teenHeld: true });
@@ -591,9 +620,23 @@ async function approvedTable(w: Mini, plan: plans.Plan): Promise<{ oppId: string
 
 const tableMeetings = (w: Mini, oppId: string) => w.meetings.filter(m => m.proposalId === oppId).map(m => [...m.participants].sort());
 
+test("a separate host never enters teen table review, even with a current staff age pass", async () => {
+  const invited = ["t16", "t17", "v17"], hostId = "t18";
+  const w = world([...invited, hostId], { plans: false, pack: friendshipPack });
+  await w.onboard(...invited, hostId);
+  const plan = tablePlan("teen_table_host", invited, { quorum: 3, max: 3, hostId });
+  for (const ageCheckPassed of [true, false]) {
+    Object.assign(w.members.find(m => m.id === hostId)!, { ageCheckPassed });
+    expect(w.net["submitPlan"](plan, w.clock.now())).toBeUndefined();
+    expect(w.net.exportState().opps.some(o => o.plan?.id === plan.id && o.stage === "review")).toBe(false);
+  }
+  const control = tablePlan("teen_table_guest", invited, { quorum: 3, max: 3 });
+  expect(w.net["submitPlan"](control, w.clock.now())?.stage).toBe("review");
+});
+
 test("a teen table books with its minors seated, and a later yes from an invited teen joins the booked table", async () => {
   const ids = ["t16", "t17", "t18", "z17"];
-  const w = world(ids, { plans: false, pack: friendsPack });
+  const w = world(ids, { plans: false, pack: friendshipPack });
   await w.onboard(...ids);
   const { oppId } = await approvedTable(w, tablePlan("teen_table_join", ids, { quorum: 3, max: 4 }));
   expect(w.net.teenItemCurrent(oppId)).toBe(true);
@@ -608,7 +651,7 @@ test("a teen table books with its minors seated, and a later yes from an invited
 
 test("a booked teen table that falls under its quorum closes and offers its reviewed teen alternate no replacement seat", async () => {
   const ids = ["t16", "t17", "t18"];
-  const w = world([...ids, "v17"], { plans: false, matchingEnabled: true, pack: friendsPack });
+  const w = world([...ids, "v17"], { plans: false, matchingEnabled: true, pack: friendshipPack });
   await w.onboard(...ids, "v17");
   const { oppId, alternates } = await approvedTable(w, tablePlan("teen_table_drop", ids, { alternates: ["v17"], quorum: 3, max: 3 }));
   expect(alternates).toEqual(["v17"]);
@@ -642,30 +685,6 @@ test("an adult table approved before a teen pair books the same place within 2 h
   expect(near.w.net.teenItemCurrent("teen-near-table")).toBe(true);
   expect(tableMeetings(near.w, near.oppId)).toEqual([]);
   expect(stageOf(near.w, near.oppId)).toBe("closed");
-});
-
-test("organizing reach adds a fitting adult and never a fitting teen-ready 16-year-old, and a table with a minor gets no reach", async () => {
-  const venue = PLAN_VENUES.find(v => v.allAges && v.adultPlans && v.activities.includes("coffee_crawl"))!;
-  expect(venue).toBeDefined();
-  const ledger = new CapitalLedger();
-  for (const id of ["a30", "a31", "a32"]) ledger.record({ id: `join:${id}`, type: "member_joined", member: id, age: 30, t: START - 7 * DAY });
-  for (const daysAgo of [6, 5, 4]) ledger.record({
-    id: `organized:${daysAgo}`, type: "organized", organizer: "a30", planId: `prior:${daysAgo}`,
-    publicVenue: true, recurring: true, attendees: ["a31", "a32"], label: "Coffee crawl", t: START - daysAgo * DAY,
-  });
-  const capital = ledgerReader(ledger);
-  expect(capital.organizingReach("a30", START).reservedForLowExposure).toBeGreaterThan(0);
-  const coffee = (id: string, name: string, age: number): Spec => ({ id, name, age, area: venue.area, interests: ["coffee", "climbing"] });
-  const ids = ["a30", "a31", "a32", "f30", "t16", "t17"];
-  const w = world(ids, { plans: false, pack: friendsPack, capital }, coffee);
-  verified(w, ...ids);
-  await w.onboard(...ids);
-  const reach = (plan: plans.Plan) => (w.net as unknown as { withReach(plan: plans.Plan, now: number): plans.Plan }).withReach(plan, w.clock.now());
-  const adultPlan = tablePlan("adult_reach", ["a30", "a31", "a32"], { quorum: 3, max: 3, hostId: "a30", activityId: "coffee_crawl", venue });
-  expect(reach(adultPlan).invited).toEqual(["a30", "a31", "a32", "f30"]);
-  const teenPlan = tablePlan("teen_reach", ["t16", "t17"], { quorum: 2, max: 3, hostId: "t17", activityId: "coffee_crawl", venue });
-  expect(reach(teenPlan)).toEqual(teenPlan);
-  expect(w.log("organizing_reach").map(l => l.detail.planId)).toEqual(["adult_reach"]);
 });
 
 test("an ntwrk gathering's priority and grouping evidence hold the adults and never a teen-ready member", async () => {

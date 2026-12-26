@@ -11,7 +11,7 @@ TypeScript published under `packages/core/src/generated/`.
 
 The rest of this reference describes the standalone Vibestack layout.
 Paths starting with `packages/vibestack/` refer to the pinned upstream checkout
-under [`tools/vibestack/`](tools/vibestack/). Read [AGENTS.md](AGENTS.md)
+installed in `.vibestack/` by [the setup script](packages/scripts/setup-vibestack.ts). Read [AGENTS.md](AGENTS.md)
 and the [sync skill](.agents/skills/sync/SKILL.md) before changing a rule.
 
 ## Stages of `pnpm check`

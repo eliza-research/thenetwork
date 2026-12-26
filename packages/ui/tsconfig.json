@@ -1,5 +1,5 @@
 {
-  "extends": "../../tools/vibestack/tsconfig.base.json",
+  "extends": "../../.vibestack/tsconfig.base.json",
   "compilerOptions": {
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,

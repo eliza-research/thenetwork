@@ -2,7 +2,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import {afterAll,beforeAll,expect} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import {SimClock,MINUTE,DAY,HOUR} from "@thenetwork/core";
+import { publicAppId, SimClock, MINUTE, DAY, HOUR } from "@thenetwork/core";
 import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH,RELAY_PATH,type RelaySendRequest,type TurnRequest} from "../../core/src/svc/contract.ts";
@@ -21,12 +21,12 @@ export let sql:SQL,service:NetworkService,server:HttpServer,ari:string,bo:string
 export const start=async()=>{
   service=new NetworkService({url,clock,photoStorage:null,instance:"relay-integration",tokens:"safety:saf-tok,reviewer:rev-tok",
     env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},relayClassifier:simulatedRelayClassifier,
-    networks:[{id:"friends:nyc",matchingEnabled:false}],network:{seed:1},log:line=>{logs.push(line);},adapter:()=>new DryRunAdapter(()=>{})});
+    networks:[{id:"friendship:nyc",matchingEnabled:false}],network:{seed:1},log:line=>{logs.push(line);},adapter:()=>new DryRunAdapter(()=>{})});
   await service.start();server=await serveHttp({hostname:"127.0.0.1",port:0,fetch:req=>service.fetch(req)});
 };
 export const signed=async(path:string,id:string,raw:string)=>fetch(new URL(path,server.url),{method:"POST",body:raw,
   headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path,id,body:raw,nowS:Math.floor(clock.now()/1000)})}});
-export const turn=(from:string,messageId:string,text:string):TurnRequest=>({messageId,channel:"blooio",from,to:null,text,transport:"imessage",receivedAt:clock.now(),app:"friends"});
+export const turn=(from:string,messageId:string,text:string):TurnRequest=>({messageId,channel:"blooio",from,to:null,text,transport:"imessage",receivedAt:clock.now(),app:publicAppId("friendship")});
 export const open=async(from:string,messageId:string,text="Tell me something about the weather")=>{
   clock.advance(MINUTE);
   const r=await signed(TURN_PATH,messageId,JSON.stringify(turn(from,messageId,text)));expect(r.status).toBe(200);
@@ -34,7 +34,7 @@ export const open=async(from:string,messageId:string,text="Tell me something abo
 };
 /** One open turn whose own message is the relay request, and Cloud's RelaySendRequest for it. */
 export const ask=async(who:"ari"|"bo",messageId:string,text:string):Promise<RelaySendRequest>=>{
-  const memberId=await open(phones[who],messageId,text);return {channel:"blooio",messageId,app:"friends",memberId,itemId:null,text};
+  const memberId=await open(phones[who],messageId,text);return {channel:"blooio",messageId,app:publicAppId("friendship"),memberId,itemId:null,text};
 };
 export const post=async(body:RelaySendRequest)=>signed(RELAY_PATH,`${body.messageId}:relay`,JSON.stringify(body));
 export const staff=(path:string,token:string,method="GET",b?:object)=>service.fetch(new Request(`http://127.0.0.1${path}`,{method,headers:{authorization:`Bearer ${token}`,...(b?{"content-type":"application/json"}:{})},...(b?{body:JSON.stringify(b)}:{})}));
@@ -48,12 +48,12 @@ export async function enrollRelayMember(phone: string, nameAndAge: string, prefi
   }
 }
 
-export const sharesQueued = async () => (await sql`select id from network.messages where app_id='friends'
+export const sharesQueued = async () => (await sql`select id from network.messages where app_id='friendship'
   and direction='outbound' and body like '%asked me to send you%'`).length;
-export const pendingNumberSwaps = () => service.runtimeFor("friends")!.unitOfWork(net => net.exportState().relay?.swaps ?? []);
+export const pendingNumberSwaps = () => service.runtimeFor("friendship")!.unitOfWork(net => net.exportState().relay?.swaps ?? []);
 
 export async function resetSwapMatch(id: string) {
-  await service.runtimeFor("friends")!.unitOfWork(net => {
+  await service.runtimeFor("friendship")!.unitOfWork(net => {
     const state = net.exportState();
     // Keep at least one day between cases and start each one during New York daytime.
     const earliest = clock.now() + DAY;
@@ -254,7 +254,7 @@ export function useRelayFixture() {
     ari=await open(phones.ari,"ari-open");bo=await open(phones.bo,"bo-open");
     // A plan both said yes to (the matching path itself is covered elsewhere): the relay opens on it.
     const now=clock.now();
-    await service.runtimeFor("friends")!.unitOfWork(net=>{
+    await service.runtimeFor("friendship")!.unitOfWork(net=>{
       const st=net.exportState();
       st.opps.push({id:"relay-op",origin:"engine",kind:"intro",category:"hobby",objective:"a hike",detail:"",participants:[ari,bo],alternates:[],primed:[],
         status:[[ari,"yes"],[bo,"yes"]],explanations:{},stage:"scheduled",deadline:now+DAY,createdAt:now,score:0.5,
@@ -262,7 +262,7 @@ export function useRelayFixture() {
         generator:"fixture",exploration:false,sameDay:false,contacted:[ari,bo],reminded:[],tags:[],replacements:0,feedbackFrom:[],meetingAt:now+DAY} as any);
       net.importState(st);
     });
-    swapMatchTemplate=Object.freeze(await service.runtimeFor("friends")!.unitOfWork(net=>net.exportState().opps.find(opp=>opp.id==="relay-op")!));
+    swapMatchTemplate=Object.freeze(await service.runtimeFor("friendship")!.unitOfWork(net=>net.exportState().opps.find(opp=>opp.id==="relay-op")!));
   },120_000);
   afterAll(async()=>{await server?.stop(true);await service?.close();await sql?.close();const admin=new SQL({url:`postgres://${encodeURIComponent(process.env.USER?.trim()||"postgres")}@localhost:${DEV_PG_PORT}/postgres`,max:1});await admin.unsafe(`drop database if exists ${db} with (force)`);await admin.close();});
 }

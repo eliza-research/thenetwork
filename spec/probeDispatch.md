@@ -74,26 +74,26 @@ pure def markUnavailable(participant: ParticipantProbe): ParticipantProbe = { ..
 
 ### A reply or an expired deadline settles the probe
 
-Treat a yes as availability and a no as unavailability when the participant's probe is open. A yes without any acceptable offered time can get one replacement set. If that time question goes unanswered, keep the yes. Other unanswered turns become unavailable at the response deadline, or at the send deadline if still unsent. Use the sent timestamp for the response deadline and the turn timestamp for the send deadline. A legacy unsent turn without its own timestamp uses its opportunity creation time. A Slop probe and a time question each have a sent window of 24 hours; every other regular or plan probe has a sent window of 48 hours. A sent probe is open for its whole window and expires when the window ends. Changed (audit OPP57): every probe had a 26-hour window -> a Slop probe and a time question have 24 hours and other probes 48 hours, because the approved story F11 says so.
+Treat a yes as availability and a no as unavailability when the participant's probe is open. A yes without any acceptable offered time can get one replacement set. If that time question goes unanswered, keep the yes. Other unanswered turns become unavailable at the response deadline, or at the send deadline if still unsent. Use the sent timestamp for the response deadline and the turn timestamp for the send deadline. A legacy unsent turn without its own timestamp uses its opportunity creation time. A Love probe and a time question each have a sent window of 24 hours; every other regular or plan probe has a sent window of 48 hours. A sent probe is open for its whole window and expires when the window ends. Changed (audit OPP57): every probe had a 26-hour window -> a Love probe and a time question have 24 hours and other probes 48 hours, because the approved story F11 says so.
 
 ```quint
 pure val genericProbeResponseMs: int = 48 * 3600000
 pure val shortProbeResponseMs: int = 24 * 3600000
 
-pure def probeResponseMs(slop: bool, timeQuestion: bool): int =
-  if (slop or timeQuestion) shortProbeResponseMs else genericProbeResponseMs
+pure def probeResponseMs(love: bool, timeQuestion: bool): int =
+  if (love or timeQuestion) shortProbeResponseMs else genericProbeResponseMs
 
-pure def lawASentProbeIsOpenForItsWholeWindow(slop: bool, timeQuestion: bool, sentAt: int, asOf: int, sendDeadline: int): bool =
-  (asOf < sentAt + probeResponseMs(slop, timeQuestion))
-    implies not(probeExpired(asOf, probeExpiryDeadline(true, sentAt + probeResponseMs(slop, timeQuestion), sendDeadline)))
+pure def lawASentProbeIsOpenForItsWholeWindow(love: bool, timeQuestion: bool, sentAt: int, asOf: int, sendDeadline: int): bool =
+  (asOf < sentAt + probeResponseMs(love, timeQuestion))
+    implies not(probeExpired(asOf, probeExpiryDeadline(true, sentAt + probeResponseMs(love, timeQuestion), sendDeadline)))
 
 pure def lawAGenericProbeIsStillOpenAfterOneDay(sentAt: int, sendDeadline: int): bool =
   not(probeExpired(sentAt + 24 * 3600000, probeExpiryDeadline(true, sentAt + probeResponseMs(false, false), sendDeadline)))
     and probeExpired(sentAt + 48 * 3600000, probeExpiryDeadline(true, sentAt + probeResponseMs(false, false), sendDeadline))
 
-pure def lawASlopProbeOrTimeQuestionEndsAfterOneDay(slop: bool, timeQuestion: bool, sentAt: int, sendDeadline: int): bool =
-  (slop or timeQuestion)
-    implies probeExpired(sentAt + 24 * 3600000, probeExpiryDeadline(true, sentAt + probeResponseMs(slop, timeQuestion), sendDeadline))
+pure def lawALoveProbeOrTimeQuestionEndsAfterOneDay(love: bool, timeQuestion: bool, sentAt: int, sendDeadline: int): bool =
+  (love or timeQuestion)
+    implies probeExpired(sentAt + 24 * 3600000, probeExpiryDeadline(true, sentAt + probeResponseMs(love, timeQuestion), sendDeadline))
 
 pure def canRecordReply(participant: ParticipantProbe): bool = participant.phase == AwaitingReply
 pure def recordReply(participant: ParticipantProbe, agreed: bool): ParticipantProbe =
@@ -124,16 +124,31 @@ pure def sometimesAgreed(participant: ParticipantProbe): bool = participant.phas
 pure def sometimesSettledNo(participant: ParticipantProbe): bool = participant.phase == Unavailable
 ```
 
-### A Slop answer follows acceptance of the exact question
+### A threaded reply stays with the invitation it answers
 
-A reviewed Slop probe or its replacement time question can receive an answer only after the transport accepted that exact app, opportunity, and recipient's question. A pending queue row and an unresolved collected reply grant no authority to accept an answer. A direct response received before acceptance cannot settle the probe if it reaches the service later. The local simulator may record its own accepted delivery.
+A reply that names an earlier message may answer or clarify the open probe only when its verified parent is that probe or its current clarification. A reference that cannot be verified does not count. A plain message without a reference follows the existing receipt, time and consent checks.
 
 ```quint
-pure def slopProbeReplyCurrent(direct: bool, transportAccepted: bool, receivedAt: int, acceptedAt: int): bool =
+pure def probeThreadCurrent(hasReference: bool, matchesProbe: bool, matchesClarification: bool): bool =
+  not(hasReference) or matchesProbe or matchesClarification
+
+pure def lawThreadedReplyNeedsCurrentQuestion(matchesProbe: bool, matchesClarification: bool): bool =
+  probeThreadCurrent(true, matchesProbe, matchesClarification) == (matchesProbe or matchesClarification)
+
+pure def lawPlainReplyKeepsExistingChecks(matchesProbe: bool, matchesClarification: bool): bool =
+  probeThreadCurrent(false, matchesProbe, matchesClarification)
+```
+
+### A Love answer follows acceptance of the exact question
+
+A reviewed Love probe or its replacement time question can receive an answer only after the transport accepted that exact app, opportunity, and recipient's question. A pending queue row and an unresolved collected reply grant no authority to accept an answer. A direct response received before acceptance cannot settle the probe if it reaches the service later. The local simulator may record its own accepted delivery.
+
+```quint
+pure def loveProbeReplyCurrent(direct: bool, transportAccepted: bool, receivedAt: int, acceptedAt: int): bool =
   direct and transportAccepted and receivedAt >= acceptedAt
 
-pure def lawSlopProbeNeedsAcceptance(direct: bool, receivedAt: int, acceptedAt: int): bool =
-  not(slopProbeReplyCurrent(direct, false, receivedAt, acceptedAt))
+pure def lawLoveProbeNeedsAcceptance(direct: bool, receivedAt: int, acceptedAt: int): bool =
+  not(loveProbeReplyCurrent(direct, false, receivedAt, acceptedAt))
 ```
 
 ### A replacement keeps the requester or hiring manager and all eligible group members

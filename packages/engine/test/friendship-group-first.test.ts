@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
-import { friendsPack } from "../src/packs/friendship/index.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
 import { attendedGroup } from "../src/packs/friendship/rules.ts";
 import { baseMember, emptyInput } from "../src/testkit.ts";
 import type { InteractionRecord } from "../src/types.ts";
@@ -17,7 +17,7 @@ function worldWith(interactions: InteractionRecord[]): World {
     input.members.push(baseMember(id, { homeCity: "nyc" }));
   }
   input.interactions = interactions;
-  return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
+  return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
 }
 
 const record = (

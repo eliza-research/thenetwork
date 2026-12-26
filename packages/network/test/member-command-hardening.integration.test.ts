@@ -5,7 +5,7 @@ import { Accounts } from "../../platform/src/accounts.ts";
 import { APPS, type AppId, type AppInfo } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import type { Membership, Person } from "../../platform/src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { memberCommandOwner } from "../service/member-command.ts";
 import { participationCommand, saveParticipationControl } from "../service/participation-controls.ts";
 

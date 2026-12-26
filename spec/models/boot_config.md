@@ -29,13 +29,13 @@ Imported from `quint/boot_config.qnt` at `30d950e`. See [model index](README.md)
 //     devAllowed, deployedReady, bootProblems; each is a pure def here with the same decision). Then
 // main.ts reads the database URL with `||` (W3-458, fixed), and outside dev main.ts
 //     refuses a superuser, BYPASSRLS or owner login (Q-boot_config-W4-3, fixed).
-// - server.ts (deploy/backend/server.ts; the production entry: Dockerfile CMD, railway.toml). It
+// - server.ts (apps/backend/server.ts; the production entry: Dockerfile CMD, railway.toml). It
 //     runs backend.ts loadConfig, whose spec/bootPolicy.md backendBoot refuses all that the bootProblems
 //     gate of main.ts refuses, and then its own checks (Q-boot_config-W4-1, fixed; W3-448). Then
 // server.ts moves platform.settings.environment from 'dev' to PLATFORM_ENV once
 // (PLATFORM_DB_ENVIRONMENT_INIT=1, deployed only), and server.ts refuses a superuser,
 //     BYPASSRLS or owner login (deployed only).
-//   - scripts/platform-dev.ts: no gate. In main() it refuses isProduction, then WRITES process.env
+//   - apps/backend/dev.ts: no gate. In main() it refuses isProduction, then WRITES process.env
 //     (PLATFORM_ENV ??= "dev", PLATFORM_PROXY_SECRET ||= 32 random bytes) before it builds
 //     the service. `snap` is the environment the callers read after these writes (W3-452).
 // - packages/mcp/src/dev-server.ts: devShortcutsAllowed only, memory stores, no service.
@@ -533,7 +533,7 @@ module boot_config {
     }
   }
 
-  // scripts/platform-dev.ts: refuse isProduction, then PLATFORM_ENV ??= "dev",
+  // apps/backend/dev.ts: refuse isProduction, then PLATFORM_ENV ??= "dev",
   // refuse anything but dev, then PLATFORM_PROXY_SECRET ||= 32 random bytes. No boot gate.
   action bootPlatformDev = {
     val written = { ...cfg,
@@ -1064,7 +1064,7 @@ module boot_config {
       .then(check(stage == "down" and lastRefusal == "db_env" and refused == 0 and failures == 1))
 
   // Q-boot_config-W4-1 (fixed): server.ts refuses PLATFORM_ENV=dev with NODE_ENV=production at the gate
-  // (deploy/backend/boot-config-w4.integration.test.ts). main.ts, platform-dev.ts and the MCP dev server
+  // (apps/backend/boot-config-w4.integration.test.ts). main.ts, platform-dev.ts and the MCP dev server
   // refuse the same configuration.
   pure val DEV_PRODUCTION: Config = { ...EMPTY, platformEnv: "dev", nodeEnv: "production", db: true, hashLen: 32,
                                       turnstile: true, otpOk: true, svcLoginOk: false }

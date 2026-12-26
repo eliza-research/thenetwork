@@ -1,10 +1,11 @@
-import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, networkCollectionDeadline } from "../../core/src/svc/learning-collection-command.ts";
+import { cloudJson, parseCloudJson } from "@thenetwork/core/svc/cloud";
+import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, networkCollectionDeadline } from "@thenetwork/core/svc/learning-collection-command";
 import { createHash } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import { ledgerOptedOut } from "./consent-ledger-read.ts";
-import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
-import { LEARNING_CONSENT_CONTEXT_PATH, parseLearningConsentContextRequest, type LearningConsentContextProof, NETWORK_LEARNING_ENTRY_SELECTION_SHA256, learningSelectionMatchesStoredCommand } from "../../core/src/svc/learning-consent-context.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { readCapped } from "@thenetwork/core/body";
+import { ledgerOptedOut } from "@thenetwork/platform/postgres";
+import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
+import { LEARNING_CONSENT_CONTEXT_PATH, parseLearningConsentContextRequest, type LearningConsentContextProof, NETWORK_LEARNING_ENTRY_SELECTION_SHA256, learningSelectionMatchesStoredCommand } from "@thenetwork/core/svc/learning-consent-context";
 import { routeEnvelopeAllowed, type NetworkRoutePolicy } from "./route-authority.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgesOf } from "./snapshot.ts";
@@ -26,7 +27,7 @@ export async function learningConsentContextEndpoint(d: { sql: SQL; now: () => n
   const auth = await svcVerify(d.secret, { method: "POST", path: LEARNING_CONSENT_CONTEXT_PATH, headers: req.headers, body: raw, nowS: Math.floor(now / 1000) });
   if (!auth.ok) return json({ error: auth.reason }, auth.reason === "no_secret" ? 503 : 401);
   let request;
-  try { request = parseLearningConsentContextRequest(JSON.parse(raw)); } catch { request = undefined; }
+  try { request = parseLearningConsentContextRequest(parseCloudJson(raw)); } catch { request = undefined; }
   if (!request) return json({ error: "invalid_request" }, 400);
   const review = request.review, policy = d.routePolicy;
   const id = `${review.messageId}:learning-consent:${review.requestNonce}`;
@@ -83,7 +84,7 @@ export async function learningConsentContextEndpoint(d: { sql: SQL; now: () => n
         requestNonce: review.requestNonce, channel: review.channel, messageId: review.messageId, commandSha256: review.commandSha256,
         networkAuthority: review.networkAuthority, personId: candidate.id, app: review.app, memberId: review.memberId,
         selectionSha256: request.selectionSha256, collectionExpiresAt, issuedAt, expiresAt };
-      const body = JSON.stringify(proof);
+      const body = cloudJson(proof);
       const headers = await svcSign(d.secret!, { method: 'POST', path: LEARNING_CONSENT_CONTEXT_PATH, id: `${id}:proof`, body, nowS: Math.floor(d.now() / 1000) });
       if (await optedOut() || !current() || d.now() >= expiresAt) return json({ error: 'turn_scope_invalid' }, 403);
       return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });

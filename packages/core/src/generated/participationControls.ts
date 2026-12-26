@@ -63,7 +63,7 @@ export function controlRomanceOptIn(priorOptIn: boolean, category: string, enabl
 
 /** Story: Change when and about what Eliza can contact me / A category changes only on an explicit request (spec/participationControls.md) @throws {never} */
 //@ pure
-export function lawNonDatingCategoryLeavesDatingPermission(priorOptIn: boolean, category: string, enable: boolean): boolean {
+export function lawNonLoveCategoryLeavesLovePermission(priorOptIn: boolean, category: string, enable: boolean): boolean {
   //@ ensures \result === true
   return !(category !== "romance") || controlRomanceOptIn(priorOptIn, category, enable) === priorOptIn;
 }

@@ -5,7 +5,7 @@
 export interface DetailGate { lastTicket: number; closedThrough: number }
 /** Story: Read details for the current subject / The timeline shows recorded delivery and leak evidence for the exact message (spec/consoleMemberView.md) */
 export type ConsoleDeliveryGuard = "DeliveryGuardUnrecorded" | "DeliveryGuardBlocked" | "DeliveryGuardReleased" | "DeliveryGuardChecked";
-/** Story: Open Slop photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) */
+/** Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) */
 export type StaffPhotoView = "HidePhotos" | "ShowPhotoForm" | "ShowGallery";
 
 /** One variant per transition in the spec. */
@@ -21,6 +21,32 @@ export const initial: DetailGate = { lastTicket: 0, closedThrough: 0 };
 //@ pure
 export function inv(current: DetailGate): boolean {
   return alwaysTicketBounds(current);
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function staffAgeCheckOffered(realMode: boolean, teenApp: boolean, canVerify: boolean, canAct: boolean, joined: boolean): boolean {
+  return realMode && teenApp && canVerify && canAct && joined;
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function staffAgeCheckCurrent(expectedVersion: string, currentVersion: string): boolean {
+  return expectedVersion === currentVersion;
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function lawStaffAgeCheckRequiresAuthority(realMode: boolean, teenApp: boolean, canAct: boolean, joined: boolean): boolean {
+  //@ ensures \result === true
+  return !staffAgeCheckOffered(realMode, teenApp, false, canAct, joined);
+}
+
+/** Story: Record a staff age check / Record a result only on the current member and version (spec/consoleMemberView.md) @throws {never} */
+//@ pure
+export function lawStaffAgeCheckCannotReplaceNewer(expectedVersion: string, currentVersion: string): boolean {
+  //@ ensures \result === true
+  return !(expectedVersion !== currentVersion) || !staffAgeCheckCurrent(expectedVersion, currentVersion);
 }
 
 /** Story: Read details for the current subject / Only an outstanding read in the current view can publish (spec/consoleMemberView.md) @throws {never} */
@@ -155,25 +181,25 @@ export function lawUnreceivedBookingHasNoClock(exactBooking: boolean, recipientO
   return !consoleBookingReceiptCurrent(exactBooking, recipientOnRoster, false, receivedAt, asOf);
 }
 
-/** Story: Open Slop photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
+/** Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
 //@ pure
 export function staffPhotoAllowed(rulePermitsRead: boolean, canSafety: boolean, liveAdult: boolean): boolean {
   return rulePermitsRead && canSafety && liveAdult;
 }
 
-/** Story: Open Slop photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
+/** Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
 //@ pure
 export function staffPhotoView(allowedRead: boolean, loaded: boolean): StaffPhotoView {
   return !allowedRead ? "HidePhotos" : (loaded ? "ShowGallery" : "ShowPhotoForm");
 }
 
-/** Story: Open Slop photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
+/** Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
 //@ pure
 export function staffPhotoReasonReady(lengthOfReason: number): boolean {
   return lengthOfReason >= 5;
 }
 
-/** Story: Open Slop photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
+/** Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission (spec/consoleMemberView.md) @throws {never} */
 //@ pure
 export function lawGalleryNeedsPermission(allowedRead: boolean, loaded: boolean): boolean {
   //@ ensures \result === true

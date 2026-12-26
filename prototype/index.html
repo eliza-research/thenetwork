@@ -239,7 +239,7 @@
       }
 
       function promptText() {
-        return `Read https://${state.brand.domain}/SKILL.md and follow it.`;
+        return `Read https://${state.brand.domain}/SKILL.md and ${state.brand.app === "ntwrk" ? "write my profile." : "follow it."}`;
       }
 
       function joinMessage() {
@@ -395,6 +395,7 @@
           </header>
           <main id="main" class="landing-wrap landing-main">
             <h1 class="landing-headline" data-proto-id="landing-headline">${P.escapeHtml(b.headlineLead)}<mark>${P.escapeHtml(b.headlineMark)}</mark>${P.escapeHtml(b.headlineTail)}</h1>
+
             <div class="prompt-box" data-proto-id="prompt-copy-box">
               <code class="prompt-code" data-proto-id="prompt-text">${P.escapeHtml(q)}</code>
               ${mounted ? `<button type="button" class="btn btn-primary prompt-copy-btn" data-copy-prompt data-proto-id="copy-prompt-btn">${P.escapeHtml(copyLabel())}</button>` : ""}
@@ -403,10 +404,10 @@
               ${tiles}
             </div>
             <div class="messages-wrap">
-              <a class="btn btn-inverse messages-btn" href="sms:${b.smsNumber}?body=${encodeURIComponent(joinMessage())}" data-messages-btn data-proto-id="messages-cta">
+              ${b.id === "network" ? '<p class="muted">Web signup is by invitation. Introductions are paused.</p>' : `<a class="btn btn-inverse messages-btn" href="sms:${b.smsNumber}?body=${encodeURIComponent(joinMessage())}" data-messages-btn data-proto-id="messages-cta">
                 ${P.imessageSvg()}
                 <span>Use in iMessage</span>
-              </a>
+              </a>`}
             </div>
             <p class="status-line" role="status" aria-live="polite" data-proto-id="status-line">${P.escapeHtml(statusText())}</p>
           </main>
@@ -456,16 +457,16 @@
       function renderTerms() {
         const b = state.brand;
         // spec/sitePages.md: peon.biz names join page + text; other 3 sites name agent skill + text
-        const optInCopy = b.id === "peon"
+        const optInCopy = b.id === "career"
           ? `You opt in by completing the browser join page on ${b.domain}/join or by texting “join ${b.keyword}” to ${b.phoneDisplay}.`
           : `You opt in by connecting through the ${b.domain} agent skill or by texting “join ${b.keyword}” to ${b.phoneDisplay}.`;
-        const teenRuleCopy = b.id === "friends" || b.id === "network"
+        const teenRuleCopy = b.id === "friendship" || b.id === "network"
           ? "Members aged 13 to 17 receive friendship introductions only, with people aged 13 to 18 born at most 2 years apart, after an automated review judge (gpt-6-luna) approves each one. Staff review only held exceptions."
           : "Every proposed introduction is checked by an automated review judge (gpt-6-luna) before anyone is contacted, and staff review only held exceptions.";
         const inner = `<article class="prose" data-proto-id="terms-doc">
           <h1>Terms of Service</h1>
           <p class="muted">Effective November 22, 2026.</p>
-          <p>Use of ${P.escapeHtml(b.name)} requires age 13 or older. Dating and work introductions are strictly 18+ only. ${P.escapeHtml(teenRuleCopy)}</p>
+          <p>Use of ${P.escapeHtml(b.name)} requires age 13 or older. Love and work introductions are strictly 18+ only. ${P.escapeHtml(teenRuleCopy)}</p>
           <section id="sms" class="sms-box" data-proto-id="sms-terms-section">
             <h2 style="margin-top:0">SMS &amp; Text Messaging Terms (#sms)</h2>
             <ul>
