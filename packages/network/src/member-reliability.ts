@@ -139,6 +139,7 @@ export function recordReliabilityChange(
     : priorNoShowStrikes(before) >= firstNoShowStrikes;
   switch (kind) {
     case "provisional_no_show":
+      if (before.provisionalNoShow) return before;
       return {
         ...before,
         strikes: adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes),
