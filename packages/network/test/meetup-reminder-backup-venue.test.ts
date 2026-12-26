@@ -85,7 +85,7 @@ function directBrief(opts: {
   });
   coord.registerMeetup({
     meetupId: "m1",
-    app: "friends",
+    app: "ntwrk",
     city: "nyc",
     startMs: START_MS,
     participants: ["a", "b"],
