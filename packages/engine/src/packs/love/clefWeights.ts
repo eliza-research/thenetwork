@@ -63,7 +63,7 @@ export const DEFAULT_CLEF_WEIGHTS: ClefWeights = {
 export function validateClefWeights(w: ClefWeights): ClefWeights {
   for (const d of ["face", "body", "overall"] as const) {
     const h = w.heads?.[d], c = w.calibration?.[d];
-    if (!h || typeof h.b !== "number" || !h.w || Object.values(h.w).some(x => !Number.isFinite(x))) throw new Error(`clef weights: bad head ${d}`);
+    if (!h || !Number.isFinite(h.b) || !h.w || Object.values(h.w).some(x => !Number.isFinite(x))) throw new Error(`clef weights: bad head ${d}`);
     if (!c || !Number.isFinite(c.mean) || !(c.sd > 0)) throw new Error(`clef weights: bad calibration ${d}`);
   }
   if (!w.version) throw new Error("clef weights: version required");
