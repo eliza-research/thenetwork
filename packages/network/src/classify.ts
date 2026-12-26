@@ -1702,7 +1702,9 @@ const WORK_REFUSAL_TIME = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|
 const PREFER_NOT_REFUSAL = new RegExp(String.raw`\b(?:i'?d |i would |i )?prefer not\b(?!(?: to)?${AVOIDED_PLACE})`);
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
-  /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
+  // A reported no ("that's a no from him") relays someone else's answer; it does not refuse
+  // for the speaker. "From me"/"from us" keep refusing.
+  /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b(?!\s+from\s+(?!me\b|us\b)[a-z])/,
   /\bnope\b|\bnah+\b|\bnay\b|\bnel\b|\bno can do\b/,
   /\b(?:i'?ll|i will|gonna|going to|i'?m going to|i'?m gonna|i have to|i'?ve got to|i gotta|will have to|i'?d|i would|i think i'?ll|i shall|i must)\s+(?:have to\s+)?(?:pass|skip|decline)\b/,
   /\b(?:hard |gonna |i )?pass\b(?!\s+(?:the|it|along|by|me|on (?:the|my)|through))/,
