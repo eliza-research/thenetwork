@@ -58,7 +58,8 @@ export const cityBucketGeo: GeoModel = {
       return false;
     }
     if (!market || uniqueIds.length < 2) return false;
-    const areasOf = (id: MemberId) => new Set((w.get(id)?.presence ?? []).filter(p => p.city === market).flatMap(p => p.areas));
+    const areasOf = (id: MemberId) => new Set((w.get(id)?.presence ?? []).filter(p => p.city === market)
+      .flatMap(p => p.areas.map(area => area.trim()).filter(area => area !== "")));
     const areaSets = uniqueIds.map(areasOf);
     return [...areaSets[0]!].some(a => areaSets.every(s => s.has(a)));
   },
@@ -89,7 +90,10 @@ function areasDuring(presence: readonly Presence[], market: City, requested: Pre
   const areas = new Map<string, Interval[]>(), dated: Presence[] = [];
   for (const row of presence) {
     if (row.type === "temporary" || row.from !== undefined || row.to !== undefined) dated.push(row);
-    else if (row.city === market) for (const area of row.areas) areas.set(area, [[requested.from, requested.to]]);
+    else if (row.city === market) for (const area of row.areas) {
+      const key = area.trim();
+      if (key) areas.set(key, [[requested.from, requested.to]]);
+    }
   }
   for (const row of dated) {
     const available = row.type === "temporary" ? temporaryPresenceWindow(row) : { from: row.from ?? requested.from, to: row.to ?? requested.to };
@@ -97,7 +101,10 @@ function areasDuring(presence: readonly Presence[], market: City, requested: Pre
     const active = meetingAreaInterval(available, requested);
     const interval: Interval = [active.from, active.to];
     for (const [area, intervals] of areas) areas.set(area, subtract(intervals, interval));
-    if (row.city === market) for (const area of row.areas) areas.set(area, union([...(areas.get(area) ?? []), interval]));
+    if (row.city === market) for (const area of row.areas) {
+      const key = area.trim();
+      if (key) areas.set(key, union([...(areas.get(key) ?? []), interval]));
+    }
   }
   return areas;
 }
