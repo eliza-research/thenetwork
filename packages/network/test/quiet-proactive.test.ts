@@ -299,6 +299,7 @@ describe.skipIf(!pgAvailable)("quietProactive persisted outbound queue (restart)
     const adapter = makeAdapter();
     const service = makeService(adapter);
     let quietService: NetworkService | undefined;
+    let liftedService: NetworkService | undefined;
     try {
       await service.start();
       const members = [];
@@ -343,7 +344,28 @@ describe.skipIf(!pgAvailable)("quietProactive persisted outbound queue (restart)
         expect(stored?.status, JSON.stringify(stored)).toBe("suppressed_ineligible");
       }
       expect(calls).toEqual([]);
+
+      // The suppression is the retained terminal outcome (spec/product/policies.md), not a hold:
+      // restarting with quiet mode lifted must not flush these stale background rows.
+      await quietService.close();
+      quietService = undefined;
+      const liftedAdapter = makeAdapter();
+      liftedService = makeService(liftedAdapter);
+      await liftedService.start();
+      const liftedRt = liftedService.runtimeFor(app.id)!;
+      expect(liftedRt.net.quietProactiveEnabled()).toBe(false);
+      await liftedAdapter.queue.setLineSafety(undefined);
+      clock.advance(2 * HOUR);
+      calls.length = 0;
+      await liftedRt.deliver();
+      await liftedRt.deliver();
+      for (const row of queued) {
+        const [stored] = await sql`select status from platform.outbound where id=${row.id}`;
+        expect(stored?.status, JSON.stringify(stored)).toBe("suppressed_ineligible");
+      }
+      expect(calls).toEqual([]);
     } finally {
+      await liftedService?.close().catch(() => {});
       await quietService?.close().catch(() => {});
       await service.close().catch(() => {});
       await sql.close();
