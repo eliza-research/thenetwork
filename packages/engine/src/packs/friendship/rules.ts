@@ -177,8 +177,9 @@ export const FRIENDSHIP_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
   { id: "romance_excluded", check: (_w, c) => (c.category === "romance" ? "romance_excluded" : null) },
   {
     id: "group_size", check: (_w, c) => {
-      if (c.kind === "group" && (c.participants.length < 3 || c.participants.length > 6)) return "group_size";
-      if ((c.kind === "intro" || c.kind === "second_encounter") && c.participants.length !== 2) return "group_size";
+      const unique = new Set(c.participants).size;
+      if (c.kind === "group" && (unique !== c.participants.length || unique < 3 || unique > 6)) return "group_size";
+      if ((c.kind === "intro" || c.kind === "second_encounter") && unique !== 2) return "group_size";
       return null;
     },
   },
