@@ -1,7 +1,7 @@
 import { DAY } from "@thenetwork/core";
 import { describe, expect, test } from "vitest";
 import { ConsentNetwork } from "../src/index.ts";
-import { recordReliabilityChange } from "../src/member-reliability.ts";
+import { recordReliabilityChange, reliabilityRecoveryInfo } from "../src/member-reliability.ts";
 import { Mini } from "./mini.ts";
 
 describe("reversing a no-show preserves non-no-show strikes and matches persisted state", () => {
@@ -148,6 +148,48 @@ describe("reversing a no-show preserves non-no-show strikes and matches persiste
     expect(dbAfter.strikes).toBe(2);
     expect(afterMember.lastStrikeAt).toBe(T0);
     if (result.ok) expect(result.after.rawStrikes).toBe(2);
+  });
+
+  test("clearReliability(reverse_no_show) adopts the selected ledger decay anchor over an older local timestamp", async () => {
+    const world = new Mini([{ id: "d", name: "Dee Park", age: 30 }]);
+    await world.onboard("d");
+    const now = world.clock.now();
+    const state = world.net.exportState();
+    const member = state.members.find(x => x.id === "d")!;
+    member.noShows = 1;
+    member.strikes = 2;
+    member.lastStrikeAt = now - 31 * DAY;
+    member.reliabilityProjected = true;
+
+    const stored = {
+      noShows: 0,
+      strikes: 6,
+      lateCancels4h: 2,
+      completedSinceLastNoShow: 0,
+      lastStrikeAt: now - DAY,
+    };
+    const baseCtx = world.ctx();
+    const net = new ConsentNetwork({ seed: 1, maxNewPerDay: 0, engine: { cities: ["nyc"] } });
+    net.init({
+      ...baseCtx,
+      snapshot: () => ({ ...baseCtx.snapshot(), reliability: { d: stored } }),
+    });
+    net.importState(state);
+
+    const result = net.clearReliability("d", {
+      mode: "reverse_no_show",
+      actor: "staff",
+      note: "reviewed dispute",
+    });
+
+    const afterMember = net.exportState().members.find(x => x.id === "d")!;
+    const ledger = reliabilityRecoveryInfo(recordReliabilityChange(stored, "reverse_confirmed_no_show", now), now);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(ledger.effectiveStrikes).toBe(4);
+    expect(result.after.effectiveStrikes).toBe(4);
+    expect(result.after.lastStrikeAt).toBe(ledger.lastStrikeAt);
+    expect(afterMember.lastStrikeAt).toBe(stored.lastStrikeAt);
   });
 
   test("reverse_confirmed_no_show with mixed no-show and late-cancel strikes removes only the no-show charge", () => {

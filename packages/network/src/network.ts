@@ -10784,8 +10784,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.provisionalNoShow = next.provisionalNoShow === true;
       if (reliabilityRawStrikes(next) === 0) {
         m.lastStrikeAt = undefined;
-      } else if (m.lastStrikeAt === undefined && beforeEvidence.lastStrikeAt !== undefined) {
-        m.lastStrikeAt = beforeEvidence.lastStrikeAt;
+      } else if (before.lastStrikeAt !== null) {
+        m.lastStrikeAt = before.lastStrikeAt;
       }
     } else {
       const delta = Math.max(1, Math.floor(opts.reduceBy ?? 1));
