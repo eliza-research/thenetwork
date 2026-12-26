@@ -673,6 +673,13 @@ export function readPostingText(body: string, ctx: {
   return { draft: unchanged ? { ...merged, asks: (merged.asks ?? 0) + 1 } : merged, text: POSTING_COPY.readBack(merged), ready: true };
 }
 
+/** One entry per skill: the highest stated level wins. */
+export function uniqueSkills(skills: JobPosting["must"]): JobPosting["must"] {
+  const levels = new Map<string, number>();
+  for (const { skill, level } of skills) levels.set(skill, Math.max(level, levels.get(skill) ?? level));
+  return [...levels].map(([skill, level]) => ({ skill, level }));
+}
+
 /** The posting a confirmed draft saves (an update keeps what the draft does not change). A closed post is final: undefined. */
 export function postingFromDraft(d: PostingDraft, managerId: MemberId, now: number, prev?: JobPosting): JobPosting | undefined {
   if (!d.id || (prev && prev.status !== "active")) return undefined;
@@ -691,7 +698,7 @@ export function postingFromDraft(d: PostingDraft, managerId: MemberId, now: numb
     id: d.id, managerId, title, family: d.family ?? prev?.family ?? slug(title), seniority: d.seniority ?? prev?.seniority ?? 3,
     ...(jobType ? { jobType } : {}), ...(timezone ? { timezone } : {}),
     openings: d.openings ?? prev?.openings ?? 1, payMin, payMax, mode, ...(area ? { area } : {}), ...(d.city ?? prev?.city ? { city: d.city ?? prev?.city } : {}),
-    must: d.must ?? prev?.must ?? [], nice: d.nice ?? prev?.nice ?? [], ...((d.sponsors ?? prev?.sponsors) !== undefined ? { sponsors: (d.sponsors ?? prev?.sponsors)! } : {}),
+    must: uniqueSkills(d.must ?? prev?.must ?? []), nice: [...new Set(d.nice ?? prev?.nice ?? [])], ...((d.sponsors ?? prev?.sponsors) !== undefined ? { sponsors: (d.sponsors ?? prev?.sponsors)! } : {}),
     status: "active", createdAt: prev?.createdAt ?? now, updatedAt: now,
   };
 }
@@ -706,7 +713,7 @@ export function postingProblem(p: JobPosting): string | undefined {
   if (!postingJobTypeAllowed(p.jobType !== undefined, p.jobType ?? "")) return "invalid_job_type";
   if (!postingTimezoneAllowed(p.timezone !== undefined, p.timezone ?? "")) return "invalid_timezone";
   if (postingNeedsArea(p.status !== "active", p.mode === "remote", AREA_IDS.has(p.area ?? ""))) return "missing_area";
-  if (p.must.length > 12 || p.nice.length > 12 || p.must.some(m => !m.skill || !Number.isInteger(m.level) || m.level < 0 || m.level > 5)) return "invalid_skills";
+  if (new Set(p.must.map(m => m.skill)).size > 12 || new Set(p.nice).size > 12 || p.must.some(m => !m.skill || !Number.isInteger(m.level) || m.level < 0 || m.level > 5)) return "invalid_skills";
   return undefined;
 }
 
@@ -720,9 +727,6 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
   const f = (suffix: string, kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"] = "shareable"): Facet => ({
     id: `${p.id}-${suffix}`, memberId: p.managerId, kind, value, tags: [...tags, tag], scope, provenance: "said", confidence: 0.9, validFrom: p.createdAt, source: "chat", confirmedByMember: true,
   });
-  // One row per skill (the facet id is unique): the highest stated level wins.
-  const mustLevels = new Map<string, number>();
-  for (const { skill, level } of p.must) mustLevels.set(skill, Math.max(level, mustLevels.get(skill) ?? level));
   // The posted headcount stays on a closed row; the seat projection (engine careerSeats) gives a closed posting no openings.
   const market: City = p.city ?? "nyc";
   const facets: Facet[] = [
@@ -742,7 +746,7 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
       ...(p.area ? [`${T.area}${p.area}`] : []),
       ...(p.timezone ? [`${T.timezone}${p.timezone}`] : []),
     ]),
-    ...[...mustLevels].map(([skill, level]) => f(`must-${skill}`, "skill", `Must have ${human(skill)}`, [`${T.must}${skill}:${level}`])),
+    ...uniqueSkills(p.must).map(({ skill, level }) => f(`must-${skill}`, "skill", `Must have ${human(skill)}`, [`${T.must}${skill}:${level}`])),
     ...[...new Set(p.nice)].map(n => f(`nice-${n}`, "skill", `Nice to have ${human(n)}`, [`${T.nice}${n}`])),
     f("open", "fact", "Openings", [`${T.openings}${p.openings}`, `${T.urgency}2`, `${T.sponsors}${p.sponsors ? "yes" : "no"}`], "matchable"),
   ];

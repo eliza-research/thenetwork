@@ -20,7 +20,7 @@ import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { isCareerDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { GIG_INTENT, careerCompanyKey, type CareerJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/career/schema.ts";
 import { gigFacts, gigFromFacts, gigProblem, type GigPosting } from "../src/gigs.ts";
-import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
+import { postingFacts, postingFromFacts, postingProblem, uniqueSkills, type JobPosting } from "../src/jobs.ts";
 import type { AuditEntry, StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
 import { readCappedText } from "@thenetwork/core/body";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -150,14 +150,15 @@ async function readJson(req: Request): Promise<Record<string, any> | undefined> 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : undefined);
 const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > 12) return undefined;
+  if (!Array.isArray(v)) return undefined;
   const out: { skill: string; level: number }[] = [];
   for (const x of v) {
     const skill = typeof x === "string" ? x : x?.skill, level = typeof x === "string" ? 2 : x?.level ?? 2;
     if (typeof skill !== "string" || !/^[a-z0-9_]{1,40}$/.test(skill) || !Number.isInteger(level)) return undefined;
     out.push({ skill, level });
   }
-  return out;
+  const unique = uniqueSkills(out);
+  return unique.length > 12 ? undefined : unique;
 };
 
 /**
