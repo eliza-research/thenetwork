@@ -8,6 +8,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
+import { ProfileSuggestions } from "../service/profile-suggestions.ts";
 import { NetworkService } from "../service/service.ts";
 
 describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub pool dedup, calendar unblock & /connect sources", () => {
@@ -495,6 +496,156 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
       && c.body.phoneNumber === phone
       && c.body.cloudConnectionId === callbackConnId,
     )).toBe(true);
+  });
+
+  // spec/profileSuggestionSource.md: "Disconnect scrubs a row unless it is accepted and
+  // explicitly retained" and rows are scoped to the authorized owner and connection.
+  test("web disconnect keeps accepted facts explicitly retained for that connection and scrubs only that connection's other rows", async () => {
+    const phone = "+12125550176";
+    const host = "ntwrk.party";
+    googleScanBehavior = "empty";
+    const apiReq = (method: "POST" | "DELETE", path: string, body?: Record<string, unknown>, cookie?: string) =>
+      service.publicApi.fetch(new Request(`https://${host}${path}`, {
+        method,
+        headers: {
+          host,
+          origin: `https://${host}`,
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...(cookie ? { cookie } : {}),
+        },
+        ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+      }));
+    expect((await apiReq("POST", "/api/auth/otp/start", { phone }))!.status).toBe(200);
+    const verify = (await apiReq("POST", "/api/auth/otp/verify", { phone, code: "654321" }))!;
+    const sid = verify.headers.getSetCookie()[0]!.split(";")[0]!;
+    expect((await apiReq("POST", "/api/join", {
+      firstName: "Devon",
+      birthdate: "1992-04-10",
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.ntwrk.consent.text },
+    }, sid))!.status).toBe(200);
+    const started = await (await apiReq("POST", "/api/sources/google/start", {}, sid))!.json() as { source: { id: string } };
+    const completed = await (await apiReq("POST", "/api/sources/google/complete", { connectionId: callbackConnId }, sid))!.json() as { status: string };
+    expect(completed.status).toBe("connected");
+    const person = (await service.accounts.personFor(phone))!;
+    const member = (await service.people.getMembership(person.id, "ntwrk"))!.memberId;
+
+    // Chat collection can set retainOnDisconnect; /connect batches use false.
+    const now = clock.now();
+    const owner = { userId: "cloud-user-1", organizationId: "cloud-org-1", personId: person.id, app: "ntwrk" as const, chatId: "shared-agent-chat-1" };
+    const store = new ProfileSuggestions(sql, async () => ({ issuedAt: now }));
+    const collect = async (retainOnDisconnect: boolean, items: Array<{ connectionId: string; value: string }>) => {
+      const batch = (await store.propose(owner, {
+        windowStart: now - 5 * HOUR, windowEnd: now, timezone: "America/New_York", expiresAt: now + HOUR,
+        retainOnDisconnect, allowedKinds: ["interest"],
+        suggestions: items.map(item => ({
+          connectionId: item.connectionId, source: "gmail" as const, observedAt: now - HOUR, kind: "interest" as const,
+          value: item.value, tags: ["running"], confidence: 0.9, scope: "matchable" as const,
+        })),
+      }, now))!;
+      expect(batch).not.toBeNull();
+      return batch;
+    };
+    const acceptFirst = async (batch: Awaited<ReturnType<typeof collect>>) => {
+      const saved = await store.decide(owner, {
+        batchId: batch.id, revision: batch.revision,
+        decisions: [{ suggestionId: batch.suggestions[0]!.id, action: "accept" }],
+      }, now);
+      expect(saved.kind).toBe("saved");
+    };
+    const retained = await collect(true, [
+      { connectionId: callbackConnId, value: "Trail running on weekends" },
+      { connectionId: callbackConnId, value: "Bouldering on weekday evenings" },
+    ]);
+    await acceptFirst(retained);
+    const unretained = await collect(false, [{ connectionId: callbackConnId, value: "Open water swimming in summer" }]);
+    await acceptFirst(unretained);
+    const otherConnection = await collect(false, [
+      { connectionId: "22222222-3333-4444-8555-666666666666", value: "Sourdough baking on Sundays" },
+      { connectionId: "22222222-3333-4444-8555-666666666666", value: "Birdwatching at dawn" },
+    ]);
+    await acceptFirst(otherConnection);
+
+    expect((await apiReq("DELETE", `/api/sources/${started.source.id}`, undefined, sid))!.status).toBe(200);
+
+    const state = await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      const facets = await tx<{ id: string }[]>`select id from network.facets where member_id = ${member} and id like 'source-suggestion:%' order by id`;
+      const rows = await tx<{ id: string; status: string; fact_id: string | null }[]>`
+        select id, status, fact_id from platform.profile_suggestions
+        where batch_id in (${retained.id}::uuid, ${unretained.id}::uuid, ${otherConnection.id}::uuid)`;
+      return { facetIds: facets.map(f => f.id), byId: new Map(rows.map(r => [r.id, r])) };
+    });
+    const retainedAccepted = retained.suggestions[0]!.id;
+    const retainedProposed = retained.suggestions[1]!.id;
+    const unretainedAccepted = unretained.suggestions[0]!.id;
+    const otherAccepted = otherConnection.suggestions[0]!.id;
+    const otherProposed = otherConnection.suggestions[1]!.id;
+    expect(state.facetIds).toEqual([`source-suggestion:${otherAccepted}`, `source-suggestion:${retainedAccepted}`].sort());
+    expect(state.byId.get(retainedAccepted)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${retainedAccepted}` });
+    expect(state.byId.get(retainedProposed)).toMatchObject({ status: "withdrawn", fact_id: null });
+    expect(state.byId.get(unretainedAccepted)).toMatchObject({ status: "withdrawn", fact_id: null });
+    expect(state.byId.get(otherAccepted)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${otherAccepted}` });
+    expect(state.byId.get(otherProposed)).toMatchObject({ status: "proposed", fact_id: null });
+  });
+
+  test("web disconnect with null cloud_connection_id scrubs no rows, so another connection's proposed and unretained rows survive", async () => {
+    const phone = "+12125550177";
+    const joined = await service.accounts.join(APPS.ntwrk, { e164: phone, personId: null }, {
+      firstName: "Noor",
+      age: 34,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.ntwrk.consent.text },
+    });
+    expect(joined.ok).toBe(true);
+    const person = (await service.accounts.personFor(phone))!;
+    const member = (await service.people.getMembership(person.id, "ntwrk"))!.memberId;
+    const now = clock.now();
+    const sourceId = randomUUID();
+    await sql`insert into platform.connected_sources
+      (id, person_id, provider, cloud_connection_id, scopes, sync_mode, status, created_at, updated_at)
+      values (${sourceId}::uuid, ${person.id}::uuid, 'google', null, ${sql.array(["google.gmail.triage"], "TEXT")}, 'continuous_proposals', 'pending', ${new Date(now)}, ${new Date(now)})`;
+    const owner = { userId: "cloud-user-2", organizationId: "cloud-org-2", personId: person.id, app: "ntwrk" as const, chatId: "shared-agent-chat-2" };
+    const store = new ProfileSuggestions(sql, async () => ({ issuedAt: now }));
+    const collect = async (retainOnDisconnect: boolean, values: string[], acceptFirst: boolean) => {
+      const batch = (await store.propose(owner, {
+        windowStart: now - 5 * HOUR, windowEnd: now, timezone: "America/New_York", expiresAt: now + HOUR,
+        retainOnDisconnect, allowedKinds: ["interest"],
+        suggestions: values.map(value => ({
+          connectionId: "33333333-4444-4555-8666-777777777777", source: "gmail" as const, observedAt: now - HOUR,
+          kind: "interest" as const, value, tags: ["running"], confidence: 0.9, scope: "matchable" as const,
+        })),
+      }, now))!;
+      expect(batch).not.toBeNull();
+      if (acceptFirst) {
+        const saved = await store.decide(owner, {
+          batchId: batch.id, revision: batch.revision,
+          decisions: [{ suggestionId: batch.suggestions[0]!.id, action: "accept" }],
+        }, now);
+        expect(saved.kind).toBe("saved");
+      }
+      return batch;
+    };
+    const retained = await collect(true, ["Marathon training on Sundays"], true);
+    const unretained = await collect(false, ["Kayaking on the Hudson", "Rowing on the East River"], true);
+
+    expect(await service.connectedSources.disconnectSource(person.id, sourceId, true)).toBe(true);
+
+    const state = await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      const facets = await tx<{ id: string }[]>`select id from network.facets where member_id = ${member} and id like 'source-suggestion:%' order by id`;
+      const rows = await tx<{ id: string; status: string; fact_id: string | null }[]>`
+        select id, status, fact_id from platform.profile_suggestions
+        where batch_id in (${retained.id}::uuid, ${unretained.id}::uuid)`;
+      return { facetIds: facets.map(f => f.id), byId: new Map(rows.map(r => [r.id, r])) };
+    });
+    const retainedId = retained.suggestions[0]!.id;
+    const unretainedId = unretained.suggestions[0]!.id;
+    const proposedId = unretained.suggestions[1]!.id;
+    expect(state.facetIds).toEqual([`source-suggestion:${retainedId}`, `source-suggestion:${unretainedId}`].sort());
+    expect(state.byId.get(retainedId)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${retainedId}` });
+    expect(state.byId.get(unretainedId)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${unretainedId}` });
+    expect(state.byId.get(proposedId)).toMatchObject({ status: "proposed", fact_id: null });
   });
 
   test("0141_connected_sources + ConnectedSourcesService pass under real Postgres FORCE RLS as network_service", async () => {
