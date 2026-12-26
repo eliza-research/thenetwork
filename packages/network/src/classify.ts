@@ -1695,7 +1695,7 @@ export interface Consent { answer: YesNo; why: ConsentWhy }
 /** A time word right after a refusal makes it a refusal of that time, not of the offer ("can't do Thursday"). */
 const TIME_AHEAD = /^\s*(?:(?:do|make|on|at|for|the|that|this|until|till|before|after)\s+)*(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b|first\b|second\b|third\b|last one\b|1st\b|2nd\b|3rd\b|option\b|\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b|mornings?\b|afternoons?\b|evenings?\b|nights?\b|weekends?\b|weekdays?\b|[abc]\b(?!\s+\w{3,}))/;
 /** "No" as a refusal: alone, before punctuation, or before these words. "No heavy networking" is not a refusal. */
-const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo|me|por ahora|esta vez|hoy";
+const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo(?:\\s+que\\s+(?:pueda|vaya|llegue|asista|quiera|alcance|me de tiempo|sea posible|este(?=\\s*(?:$|[.!?,;]|ahi|alli|presente|libre|disponible|(?:el|la)\\s+(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)))))?(?!\\s+que\\b)|me|por ahora|esta vez|hoy";
 const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a|an|that|this|any) )?(?:\w+ )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
 const DIRECT_WORK_REFUSAL = /\b(?:doesn'?t|does not|didn'?t|did not|isn'?t|is not|not gonna|not going to) work(?: for (?:me|us))?\b/;
 const WORK_REFUSAL_TIME = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat|today|tonight|tomorrow|morning|afternoon|evening|night|weekend|weekday|first|second|third|last|option)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/;
@@ -1704,7 +1704,7 @@ const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
   /\bnope\b|\bnah+\b|\bnay\b|\bnel\b|\bno can do\b/,
-  /\b(?:i'?ll|i will|gonna|going to|i'?m going to|i'?m gonna|i have to|i'?ve got to|i gotta|will have to|i'?d|i would|i think i'?ll|i shall|i must)\s+(?:have to\s+)?(?:pass|skip|decline)\b/,
+  /\b(?:i'?ll|i will|gonna|going to|i'?m going to|i'?m gonna|i have to|i'?ve got to|i gotta|will have to|i'?d|i would|i think i'?ll|i shall|i must)\s+(?:have to\s+)?(?:pass(?!\s+(?:by|through|along)\b)|skip|decline)\b/,
   /\b(?:hard |gonna |i )?pass\b(?!\s+(?:the|it|along|by|me|on (?:the|my)|through))/,
   /\bno time\b(?! pressure)/,
   /\bnot (?:interested|down|for me|this (?:time|week|weekend|one)|right now|now|today|tonight|really(?!\s+(?:sure|certain)\b)|up for (?:it|that|this)|feeling it|my (?:thing|scene|vibe|cup of tea)|a fan|happening|gonna happen|going to happen|keen|into (?:it|that|this)|a good (?:time|week|fit)|available|possible|able to|the right time|at the moment|anytime soon|in the mood)\b/,
@@ -1723,7 +1723,10 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:not gonna|won'?t|can'?t|cannot|couldn'?t|not going to) make it\b/,
   /(?<!not )\btoo (?:busy|swamped|slammed|far|tired)\b/,
   /\b(?:maybe|perhaps|some|next) (?:other |another )?time\b(?!s)|^\s*(?:another|other) time\s*$/,
-  /\b(?:no gracias|para nada|de ninguna manera|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\b/,
+  // "paso" with a motion complement ("paso por tu casa", "paso a recogerte") is "stop by", not
+  // the pass idiom, and "no creo que" before a reassurance ("no creo que falte") is not "don't
+  // think so": both are scoped like core's SHARED_STRONG_NO_SRC so the readers stay in parity.
+  /\b(?:no gracias|para nada|de ninguna manera|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo(?:\s+que\s+(?:pueda|vaya|llegue|asista|quiera|alcance|me de tiempo|sea posible|este(?=\s*(?:$|[.!?,;]|ahi|alli|presente|libre|disponible|(?:el|la)\s+(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)))))?(?!\s+que\b)|esta vez no|no podr(?:e|ia)|imposible|(?<!que )(?<!el )(?<!un )(?<!este )(?<!ese )(?<!primer )(?<!a )paso(?!\s+(?:por|a|en(?! serio\b))\b))\b/,
   /👎|🙅|❌/,
 ];
 /** "Can't", "won't" and "busy" refuse the offer unless a time follows (then they refuse that time). "Can't wait" is a yes. */
