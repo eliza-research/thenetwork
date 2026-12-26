@@ -52,7 +52,7 @@ Imported from `quint/profile_read.qnt` at `30d950e`. See [model index](README.md
 //   person (a wrong or a forged binding), and a turn can come from another chat.
 //
 // BOUNDS
-//   People 1 and 2. Apps SLOP and PEON (NONE is no app). Time 0..MAX_T. One batch at a time. Each
+//   People 1 and 2. Apps LOVE and CAREER (NONE is no app). Time 0..MAX_T. One batch at a time. Each
 //   suggestion row is three values: valid (id, text, a known source and a known kind), calendar (the
 //   source is google_calendar: its observedAt can be in the future, SD-240) and observedAt. A batch has
 //   one representative row and a count. The owner is (person, app, chat); the user and organization
@@ -77,7 +77,7 @@ Imported from `quint/profile_read.qnt` at `30d950e`. See [model index](README.md
 //   - The store transaction of decide (profile_learning.qnt has it).
 //   - The member unit answers a read only when the text is not a carrier keyword and does not come from
 //     the assistant (MCP source); otherwise the text goes to onInbound. Such texts are ROpen here.
-//   - In memberUnit, other commands (peon search, gathering RSVP, calendar, participation controls,
+//   - In memberUnit, other commands (career search, gathering RSVP, calendar, participation controls,
 //     fact commands, invite delivery, standing intents) are checked before the read. A text that one
 //     of them takes is ROpen here: it never shows a profile.
 //   - A text from a number with no member unit in the routed app: inbound returns "handled" with no
@@ -86,9 +86,9 @@ Imported from `quint/profile_read.qnt` at `30d950e`. See [model index](README.md
 module profile_read {
 
   // ---------------------------------------------------------------- constants
-  type App = SLOP | PEON | NONE
+  type App = LOVE | CAREER | NONE
   pure val PEOPLE = Set(1, 2)
-  pure val APPS = Set(SLOP, PEON)
+  pure val APPS = Set(LOVE, CAREER)
   pure val MAX_T = 6
   pure val MAX_SUGGESTIONS = 10
 
@@ -200,7 +200,7 @@ module profile_read {
     nondet memberOf = PEOPLE.oneOf()
     nondet lineApp = APPS.oneOf()
     nondet dedicated = Set(true, false).oneOf()
-    nondet asked = Set(SLOP, PEON, NONE).oneOf()
+    nondet asked = Set(LOVE, CAREER, NONE).oneOf()
     nondet readForm = Set(true, false).oneOf()
     nondet namesProfile = Set(true, false).oneOf()
     nondet asksChange = Set(true, false).oneOf()
@@ -312,7 +312,7 @@ module profile_read {
 
   action init = all {
     clock' = 0,
-    members' = Set((1, SLOP), (2, SLOP)),
+    members' = Set((1, LOVE), (2, LOVE)),
     optedOut' = Set(),
     reads' = Set(),
     batch' = NO_BATCH,
@@ -408,45 +408,45 @@ module profile_read {
   }
 
   action makeBatch(person: int, chat: int, ttl: int): bool = all {
-    batch' = { status: Pending, owner: { person: person, app: SLOP, chat: chat }, idOk: true, expiresAt: clock + ttl,
+    batch' = { status: Pending, owner: { person: person, app: LOVE, chat: chat }, idOk: true, expiresAt: clock + ttl,
                revision: 1, count: 1, distinctIds: 1, rows: Set({ valid: true, calendar: false, observedAt: clock }) },
     hasBatch' = true,
     clock' = clock, members' = members, optedOut' = optedOut, reads' = reads, batchLog' = batchLog,
   }
 
-  // "show my profile" from person 1 shows person 1's own slop profile.
-  run ownReadTest = init.then(textOf(OWN_READ, 1, 1, NONE, SLOP))
-    .then(all { assert(reads.exists(r => r.reply == RShow and r.profileOf == 1 and r.profileApp == SLOP)), stutter })
+  // "show my profile" from person 1 shows person 1's own love profile.
+  run ownReadTest = init.then(textOf(OWN_READ, 1, 1, NONE, LOVE))
+    .then(all { assert(reads.exists(r => r.reply == RShow and r.profileOf == 1 and r.profileApp == LOVE)), stutter })
 
   // "show her profile" is refused; "show my profile and edit it" goes to the conversation.
-  run otherAndEditTest = init.then(textOf({ ...OWN_READ, own: false }, 1, 1, NONE, SLOP))
-    .then(textOf({ ...OWN_READ, asksChange: true }, 1, 1, NONE, SLOP))
+  run otherAndEditTest = init.then(textOf({ ...OWN_READ, own: false }, 1, 1, NONE, LOVE))
+    .then(textOf({ ...OWN_READ, asksChange: true }, 1, 1, NONE, LOVE))
     .then(all { assert(reads.exists(r => r.reply == RRefused) and reads.exists(r => r.reply == ROpen)
                        and not(reads.exists(r => r.reply == RShow))), stutter })
 
   // A member id that belongs to person 2 on a text from person 1: no reply at all.
-  run forgedMemberTest = init.then(textOf(OWN_READ, 1, 2, NONE, SLOP))
+  run forgedMemberTest = init.then(textOf(OWN_READ, 1, 2, NONE, LOVE))
     .then(all { assert(reads.forall(r => r.reply == RSilent)), stutter })
 
-  // "show my slop profile" on the peon line: route() takes the shared line to slop, and the slop profile shows.
-  run appReadTest = init.then(textOf({ ...OWN_READ, appText: true, appKnown: true }, 2, 2, SLOP, PEON))
-    .then(all { assert(reads.exists(r => r.reply == RShow and r.profileApp == SLOP)), stutter })
+  // "show my love profile" on the career line: route() takes the shared line to love, and the love profile shows.
+  run appReadTest = init.then(textOf({ ...OWN_READ, appText: true, appKnown: true }, 2, 2, LOVE, CAREER))
+    .then(all { assert(reads.exists(r => r.reply == RShow and r.profileApp == LOVE)), stutter })
 
   // The batch shows to its owner, not to another chat, and not after it expires.
   run batchExpiryTest = init.then(makeBatch(1, 1, 1))
-    .then(all { assert(currentBatch(batch, { person: 1, app: SLOP, chat: 1 }, clock)
-                       and not(currentBatch(batch, { person: 1, app: SLOP, chat: 2 }, clock))
-                       and not(currentBatch(batch, { person: 1, app: PEON, chat: 1 }, clock))), stutter })
+    .then(all { assert(currentBatch(batch, { person: 1, app: LOVE, chat: 1 }, clock)
+                       and not(currentBatch(batch, { person: 1, app: LOVE, chat: 2 }, clock))
+                       and not(currentBatch(batch, { person: 1, app: CAREER, chat: 1 }, clock))), stutter })
     .then(tick)
-    .then(all { assert(not(currentBatch(batch, { person: 1, app: SLOP, chat: 1 }, clock))), stutter })
+    .then(all { assert(not(currentBatch(batch, { person: 1, app: LOVE, chat: 1 }, clock))), stutter })
 
   // A Gmail time in the future is refused; a Calendar event start in the future is not (SD-240).
   run futureCalendarTest = init.then(makeBatch(1, 1, 3))
     .then(all { assert(not(currentBatch({ ...batch, rows: Set({ valid: true, calendar: false, observedAt: clock + 1 }) },
-                                        { person: 1, app: SLOP, chat: 1 }, clock))
+                                        { person: 1, app: LOVE, chat: 1 }, clock))
                        and currentBatch({ ...batch, rows: Set({ valid: true, calendar: true, observedAt: clock + 1 }) },
-                                        { person: 1, app: SLOP, chat: 1 }, clock)
+                                        { person: 1, app: LOVE, chat: 1 }, clock)
                        and currentBatch({ ...batch, rows: Set({ valid: true, calendar: true, observedAt: clock }) },
-                                        { person: 1, app: SLOP, chat: 1 }, clock)), stutter })
+                                        { person: 1, app: LOVE, chat: 1 }, clock)), stutter })
 }
 ```

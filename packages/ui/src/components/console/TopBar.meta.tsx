@@ -9,7 +9,7 @@ type Context = { canvasElement: HTMLElement };
 export const meta: ComponentMeta<TopBarProps> = {
   args: {
     brand: "Observatory",
-    children: <ModeIndicator mode="SimulatedMode" label="SLOP · SIM · seed 1" />,
+    children: <ModeIndicator mode="SimulatedMode" label="LOVE · SIM · seed 1" />,
     end: (
       <Button size="sm" variant="ghost">
         Help

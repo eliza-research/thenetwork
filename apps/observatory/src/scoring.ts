@@ -1,4 +1,4 @@
-// Game scoring and missions (docs/observatory.md section 4). One scoring function for every source,
+// Game scoring and missions (archived Observatory guide section 4). One scoring function for every source,
 // so the player, engine-v1 and the random baseline are compared on the same hidden ground truth.
 import { DAY, type MemberId } from "@thenetwork/core";
 import { countsAsAcceptance, isTerminal } from "./projector.ts";

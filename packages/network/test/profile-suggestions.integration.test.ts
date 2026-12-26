@@ -104,7 +104,7 @@ test("a selected future Calendar event retains its time without allowing future 
 test("wrong owner, organization, chat, app and stale revisions do not promote data", async () => {
   const b = (await store.propose(owner, input(), now))!;
   const decision = { batchId: b.id, revision: b.revision, decisions: [{ suggestionId: b.suggestions[0]!.id, action: "accept" as const }] };
-  for (const wrong of [{ userId: "other" }, { organizationId: "other" }, { chatId: "other" }, { app: "friends" as const }, { personId: randomUUID() }]) {
+  for (const wrong of [{ userId: "other" }, { organizationId: "other" }, { chatId: "other" }, { app: "friendship" as const }, { personId: randomUUID() }]) {
     expect(await store.getPendingBatch({ ...owner, ...wrong }, b.id, now)).toBeNull();
     expect(await store.decide({ ...owner, ...wrong }, decision, now)).toEqual({ kind: "denied" });
   }
@@ -210,7 +210,7 @@ test("row-level app isolation and full account deletion cover private review rec
   await store.decide(owner, { batchId: b.id, revision: b.revision, decisions: [{ suggestionId: b.suggestions[0]!.id, action: "accept" }] }, now);
   await sql.begin(async tx => {
     await tx.unsafe("set local role network_service");
-    await tx`select set_config('app.app_id','friends',true)`;
+    await tx`select set_config('app.app_id','friendship',true)`;
     expect(await tx`select id from platform.profile_suggestion_batches`).toHaveLength(0);
     expect(await tx`select id from platform.profile_suggestions`).toHaveLength(0);
   });
@@ -617,8 +617,8 @@ test("HTTP review never shows or decides a batch for another person, app, chat, 
   const text = `accept ${b.id}.${b.revision} 1 private`;
   const own = { userId: owner.userId, organizationId: owner.organizationId, chatId: owner.chatId };
   let binding = own;
-  await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friends','owned-friends-member','active','Alex','{}')`;
-  await sql`insert into network.members(id,app_id,person_id,name,age,home_city,account_status) values('owned-friends-member','friends',${owner.personId},'Alex',30,'nyc','active')`;
+  await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friendship','owned-friendship-member','active','Alex','{}')`;
+  await sql`insert into network.members(id,app_id,person_id,name,age,home_city,account_status) values('owned-friendship-member','friendship',${owner.personId},'Alex',30,'nyc','active')`;
   const other = randomUUID();
   await sql`insert into platform.people(id,lowest_age,phone_hash) values(${other},30,'other-phone-hash')`;
   await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${other},'ntwrk','other-member','active','Bo','{}')`;
@@ -640,7 +640,7 @@ test("HTTP review never shows or decides a batch for another person, app, chat, 
       await attempt(Object.keys(wrong)[0]!, (id, body) => storedTurn(id, body));
     }
     binding = own;
-    await attempt("app", (id, body) => storedTurn(id, body, "friends", "owned-friends-member"));
+    await attempt("app", (id, body) => storedTurn(id, body, "friendship", "owned-friendship-member"));
     await attempt("person", (id, body) => storedTurn(id, body, "ntwrk", "other-member", "other-phone-hash"));
     expect(await facets()).toHaveLength(0);
     expect((await sql<{ status: string }[]>`select status from platform.profile_suggestions where batch_id=${b.id}`).map(r => r.status)).toEqual(["proposed"]);
@@ -801,7 +801,7 @@ test("owner consumer verifies the actual stored signed turn and signed nonce-bou
     expect(await f.read()).toEqual({ ...f.identity, validUntil: now + 30_000 });
     expect(f.calls).toBe(2);
     // A valid signature alone cannot choose a different Network person, turn or command.
-    for (const wrong of [{ personId: randomUUID() }, { memberId: "other" }, { app: "friends" as const }, { messageId: "missing" },
+    for (const wrong of [{ personId: randomUUID() }, { memberId: "other" }, { app: "friendship" as const }, { messageId: "missing" },
       { commandSha256: digest("model wording") }, { batchId: randomUUID() }, { action: "preview" as const }])
       expect(await f.read({ ...f.context, ...wrong })).toBeNull();
     expect(f.calls).toBe(2);
@@ -814,7 +814,7 @@ test("owner consumer verifies the actual stored signed turn and signed nonce-bou
 test("owner consumer rejects wrong selectors, stale/future proofs, unsigned replies, redirects and excess data", async () => {
   const f = await ownerProofFixture();
   try {
-    for (const wrong of [{ requestNonce: randomUUID() }, { selectorSha256: digest("other request") }, { app: "friends" }, { memberId: "other" },
+    for (const wrong of [{ requestNonce: randomUUID() }, { selectorSha256: digest("other request") }, { app: "friendship" }, { memberId: "other" },
       { commandSha256: digest("different command") }, { networkAuthority: { ...f.policy.authority, generation: "other" } },
       { expiresAt: now }, { issuedAt: now + 1 }, { expiresAt: now + 30_001 }, { userId: "unverified-owner" }, { chatId: "other-room" }, { unexpected: true }]) {
       f.setAlter(p => Object.assign(p, wrong));
@@ -1029,7 +1029,7 @@ test("only a fresh matching five-second learning proof permits saving; wrong pro
     const args = { text: p.text, networkAuthority: f.policy.authority };
     for (const wrong of [{ purpose: "personal_google_context_v1" }, { requestNonce: randomUUID() }, { requestSha256: digest("other scope") },
       { userId: randomUUID() }, { organizationId: randomUUID() }, { chatId: `personal:${randomUUID()}` }, { personId: randomUUID() },
-      { app: "friends" }, { expiresAt: now }, { issuedAt: now + 1 }, { expiresAt: now + 5001 }]) {
+      { app: "friendship" }, { expiresAt: now }, { issuedAt: now + 1 }, { expiresAt: now + 5001 }]) {
       f.setSourceAlter(proof => Object.assign(proof, wrong));
       expect((await http.post("decide", "owner-proof", p.batch.id, args)).status).toBe(403);
       expect(await facets()).toHaveLength(0);
@@ -1148,7 +1148,7 @@ test("collection rejects missing, foreign and handled parent turns without reser
   await sql`update network.messages set body=${collectionText(claim.batchId)} where id='in:blooio:collect-unattested'`;
   await sql`update platform.inbound set response=${{ outcome: "handled", app: "ntwrk", memberId: "owned-member" }}::jsonb where id=${claim.turnId}`;
   expect(await store.propose(owner, input(), now, claim)).toBeNull();
-  await sql`update platform.inbound set response=${{ outcome: "open", app: "friends", memberId: "foreign-member" }}::jsonb where id=${claim.turnId}`;
+  await sql`update platform.inbound set response=${{ outcome: "open", app: "friendship", memberId: "foreign-member" }}::jsonb where id=${claim.turnId}`;
   expect(await store.propose(owner, input(), now, claim)).toBeNull();
   expect(await sql`select id from platform.profile_suggestion_batches`).toHaveLength(0);
 });
@@ -1294,7 +1294,7 @@ test("membership context denies unsigned, caller-person, foreign-app/member/turn
   try {
     expect((await t.http.context(t.input, { unsigned: true })).status).toBe(401);
     expect((await t.http.context(t.input, { extra: { personId: randomUUID() } })).status).toBe(400);
-    for (const wrong of [{ app: 'friends' as const }, { memberId: 'foreign-member' }, { messageId: 'missing' }, { batchId: randomUUID() },
+    for (const wrong of [{ app: 'friendship' as const }, { memberId: 'foreign-member' }, { messageId: 'missing' }, { batchId: randomUUID() },
       { commandSha256: digest('model text') }, { networkAuthority: { ...t.f.policy.authority, generation: 'foreign' } }])
       expect((await t.http.context({ ...t.input, review: { ...t.input.review, ...wrong } })).status).toBe(403);
     await sql`update platform.inbound set sender_hash='foreign-person-hash' where id='msg:blooio:consent-identity'`;

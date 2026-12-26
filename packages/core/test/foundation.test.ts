@@ -40,7 +40,7 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
         anchorZip: "EC1A",
         aliases: ["london"],
         center: { lat: 51.5074, lng: -0.1278 },
-        dateMaxMinutes: 30,
+        loveMaxMinutes: 30,
         groupMaxMinutes: 40,
         kmPerMinute: 0.28,
         baseMinutes: 8,
@@ -77,7 +77,7 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
         anchorZip: "80202",
         aliases: ["denver", "mile high"],
         center: { lat: 39.7392, lng: -104.9903 },
-        dateMaxMinutes: 30,
+        loveMaxMinutes: 30,
         groupMaxMinutes: 40,
         kmPerMinute: 0.45,
         baseMinutes: 8,
@@ -130,7 +130,7 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
         anchorZip: "02108",
         aliases: ["boston"],
         center: { lat: 42.3601, lng: -71.0589 },
-        dateMaxMinutes: 30,
+        loveMaxMinutes: 30,
         groupMaxMinutes: 40,
         kmPerMinute: 0.3,
         baseMinutes: 8,
@@ -161,7 +161,7 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
     expect(sober.alcoholOptional).toBe(true);
     expect(sober.hasVenueRedLines).toBe(true);
 
-    const nonDrinker = extractMemberRedLines([{ tags: ["slop:drinking:never"], value: "" }]);
+    const nonDrinker = extractMemberRedLines([{ tags: ["love:drinking:never"], value: "" }]);
     expect(nonDrinker.strictSober).toBe(false);
     expect(nonDrinker.nonDrinker).toBe(true);
     expect(nonDrinker.alcoholOptional).toBe(true);
@@ -189,7 +189,7 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
     expect(clean.hasVenueRedLines).toBe(false);
 
     const unrelatedNeverNone = extractMemberRedLines([
-      { tags: ["slop:smoking:never", "slop:has_kids:none", "slop:wants_kids:never"], value: "none" },
+      { tags: ["love:smoking:never", "love:has_kids:none", "love:wants_kids:never"], value: "none" },
     ]);
     expect(unrelatedNeverNone.strictSober).toBe(false);
     expect(unrelatedNeverNone.nonDrinker).toBe(false);
@@ -197,7 +197,7 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
     expect(unrelatedNeverNone.hasVenueRedLines).toBe(false);
 
     const qualifiedDrink = extractMemberRedLines([
-      { tags: ["drinking:none", "slop:dealbreaker:heavy_drinker"], value: "" },
+      { tags: ["drinking:none", "love:dealbreaker:heavy_drinker"], value: "" },
     ]);
     expect(qualifiedDrink.strictSober).toBe(false);
     expect(qualifiedDrink.nonDrinker).toBe(true);
@@ -206,12 +206,12 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
   });
 
   it("reads canonical no_smoking and dating-prefixed legacy tokens as red lines", () => {
-    for (const tag of ["no_smoking", "lifestyle:no_smoking", "dating:dealbreaker:smoker"]) {
+    for (const tag of ["no_smoking", "lifestyle:no_smoking", "love:dealbreaker:smoker"]) {
       const lines = extractMemberRedLines([{ tags: [tag], value: "" }]);
       expect(lines.smokeFree).toBe(true);
       expect(lines.hasVenueRedLines).toBe(true);
     }
-    for (const tag of ["dating:drinking:never", "dating:drinking:none"]) {
+    for (const tag of ["love:drinking:never", "love:drinking:none"]) {
       const lines = extractMemberRedLines([{ tags: [tag], value: "" }]);
       expect(lines.nonDrinker).toBe(true);
       expect(lines.alcoholOptional).toBe(true);

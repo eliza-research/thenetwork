@@ -80,13 +80,13 @@ const CITY_FIXTURES: Readonly<Record<City, CityFixtureMeta>> = {
 
 export class SimulatedExternalProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "simulated";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["friendship", "dating", "business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["friendship", "love", "career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = [
     "ExtPublicMunicipalEvent",
     "ExtPublicEvent",
     "ExtClassifiedExchange",
     "ExtJobOrGig",
-    "ExtDatingSingles",
+    "ExtLoveSingles",
   ];
   readonly allowsMinors = true;
   readonly pacing: ExternalRecProviderPacing = {
@@ -266,7 +266,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
           id: `sim-career-${query.city}-ats-1`,
           provider: this.id,
           kind: "ExtJobOrGig",
-          domain: "business",
+          domain: "career",
           title: `Founding Full-Stack Engineer at Harbor Labs`,
           summary: `Hybrid engineering role in ${cityMeta.label} building developer tooling and distributed systems.`,
           url: `https://boards.greenhouse.io/harborlabs/jobs/42001`,
@@ -279,7 +279,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
           id: `sim-career-${query.city}-li-2`,
           provider: this.id,
           kind: "ExtJobOrGig",
-          domain: "business",
+          domain: "career",
           title: `Product Designer at Northstar Studio`,
           summary: `Design systems and consumer mobile product work in ${cityMeta.label}.`,
           url: `https://www.linkedin.com/jobs/view/778899`,
@@ -292,7 +292,7 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
           id: `sim-career-${query.city}-excluded-3`,
           provider: this.id,
           kind: "ExtJobOrGig",
-          domain: "business",
+          domain: "career",
           title: `Staff Engineer at Acme Secret Corp`,
           summary: `Platform architecture role at Acme Secret Corp in ${cityMeta.label}.`,
           url: `https://news.ycombinator.com/item?id=889900`,
@@ -304,13 +304,13 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
       );
     }
 
-    if (query.kind === "ExtDatingSingles") {
+    if (query.kind === "ExtLoveSingles") {
       base.push(
         {
-          id: `sim-dating-${query.city}-coffee-1`,
+          id: `sim-love-${query.city}-coffee-1`,
           provider: this.id,
-          kind: "ExtDatingSingles",
-          domain: "dating",
+          kind: "ExtLoveSingles",
+          domain: "love",
           title: `${cityMeta.label} Singles Morning Coffee & Book Swap`,
           summary: `Daytime singles coffee social and book exchange at ${cityMeta.cafeVenue}. Zero alcohol.`,
           url: `https://lu.ma/${cityMeta.lumaSlug}-singles-coffee`,
@@ -323,10 +323,10 @@ export class SimulatedExternalProvider implements ExternalRecProvider {
           ttlMs: this.pacing.cacheTtlMs,
         },
         {
-          id: `sim-dating-${query.city}-cocktail-2`,
+          id: `sim-love-${query.city}-cocktail-2`,
           provider: this.id,
-          kind: "ExtDatingSingles",
-          domain: "dating",
+          kind: "ExtLoveSingles",
+          domain: "love",
           title: `${cityMeta.label} 21+ Cocktail Bar Singles Mixer`,
           summary: `Late night cocktail bar mixer with craft spirits and DJ.`,
           url: `https://www.eventbrite.com/e/cocktail-singles-mixer-9911`,

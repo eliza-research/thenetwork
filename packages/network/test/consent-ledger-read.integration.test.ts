@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import type { AppId } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { ledgerOptedOut, personLedgerOptedOut } from "../service/consent-ledger-read.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
+import { ledgerOptedOut, personLedgerOptedOut } from "@thenetwork/platform/postgres";
 
 describe.skipIf(!pgAvailable)("consent ledger read hardening (Postgres)", () => {
   let url = "";

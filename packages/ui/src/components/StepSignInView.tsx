@@ -7,7 +7,7 @@ import {
   signInShowsNumberForm,
   signInWaiting,
   type StepSignIn,
-} from "../../../core/src/generated/oneStepPage.ts";
+} from "@thenetwork/core/rules/oneStepPage";
 import { apiMessages } from "../api/client.ts";
 import type { SignInFields, SignInHandlers } from "../hooks/stepSignIn.ts";
 import { Button } from "./Button.tsx";

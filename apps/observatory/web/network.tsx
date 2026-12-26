@@ -2,7 +2,7 @@
 // spec/consolePanels.md, "Only an admin resets the world, chooses a level or chooses the reviewer"
 // spec/consolePanels.md, "A player checks the level that plays"
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, InspectorSection } from "@thenetwork/ui";
+import { Alert, Button, InspectorSection } from "@thenetwork/ui/console";
 import {
   canCheckLevel, canReceiveGame, canResetWorld, checkLevel, gameControlsShown, initial as initialPanels, levelCheckShown, receiveGame, resetWorld,
   type ConsolePanels,

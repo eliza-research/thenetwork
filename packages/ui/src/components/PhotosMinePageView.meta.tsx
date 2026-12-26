@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial, type PhotoHoldingsPage } from "../../../core/src/generated/photosMinePage.ts";
+import { initial, type PhotoHoldingsPage } from "@thenetwork/core/rules/photosMinePage";
 import { apiMessages } from "../api/client.ts";
 import type { HoldingPhoto } from "../api/photosMine.ts";
 import type { ComponentMeta } from "../lib/meta.ts";

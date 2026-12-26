@@ -1,5 +1,5 @@
 // spec/photosMinePage.md, "The open answer decides between the list, the empty list, a closed link and a retry"
-import { photoPagePurpose, photoPagePurposeHeader } from "../../../core/src/generated/oneStepPage.ts";
+import { photoPagePurpose, photoPagePurposeHeader } from "@thenetwork/core/rules/oneStepPage";
 import {
   type GrantAccess,
   type GrantWire,
@@ -9,7 +9,7 @@ import {
   type OpenAnswer,
   type OpenKind,
   type TakeBackKind,
-} from "../../../core/src/generated/photosMinePage.ts";
+} from "@thenetwork/core/rules/photosMinePage";
 import { photoTokenWellFormed } from "./photoUpload.ts";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 

@@ -63,7 +63,7 @@
   --chart-6: oklch(0.46 0.03 250);
 }
 
-[data-brand="slop"] {
+[data-brand="love"] {
   color-scheme: light;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.16 0 0);
@@ -97,7 +97,7 @@
   --chart-6: oklch(0.46 0.03 250);
 }
 
-[data-brand="friends"] {
+[data-brand="friendship"] {
   color-scheme: light;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.16 0 0);
@@ -131,7 +131,7 @@
   --chart-6: oklch(0.46 0.03 250);
 }
 
-[data-brand="peon"] {
+[data-brand="career"] {
   color-scheme: light;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.16 0 0);
@@ -199,7 +199,7 @@
     --chart-5: oklch(0.64 0.12 280);
     --chart-6: oklch(0.74 0.03 250);
   }
-  [data-brand="slop"]:not(.light, .light *) {
+  [data-brand="love"]:not(.light, .light *) {
     color-scheme: dark;
     --background: oklch(0.15 0 0);
     --foreground: oklch(0.96 0 0);
@@ -232,7 +232,7 @@
     --chart-5: oklch(0.64 0.12 280);
     --chart-6: oklch(0.74 0.03 250);
   }
-  [data-brand="friends"]:not(.light, .light *) {
+  [data-brand="friendship"]:not(.light, .light *) {
     color-scheme: dark;
     --background: oklch(0.15 0 0);
     --foreground: oklch(0.96 0 0);
@@ -265,7 +265,7 @@
     --chart-5: oklch(0.64 0.12 280);
     --chart-6: oklch(0.74 0.03 250);
   }
-  [data-brand="peon"]:not(.light, .light *) {
+  [data-brand="career"]:not(.light, .light *) {
     color-scheme: dark;
     --background: oklch(0.15 0 0);
     --foreground: oklch(0.96 0 0);
@@ -336,9 +336,9 @@
   --chart-6: oklch(0.46 0.03 250);
 }
 
-:where(.light) [data-brand="slop"],
-[data-brand="slop"].light,
-[data-brand="slop"] .light {
+:where(.light) [data-brand="love"],
+[data-brand="love"].light,
+[data-brand="love"] .light {
   color-scheme: light;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.16 0 0);
@@ -372,9 +372,9 @@
   --chart-6: oklch(0.46 0.03 250);
 }
 
-:where(.light) [data-brand="friends"],
-[data-brand="friends"].light,
-[data-brand="friends"] .light {
+:where(.light) [data-brand="friendship"],
+[data-brand="friendship"].light,
+[data-brand="friendship"] .light {
   color-scheme: light;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.16 0 0);
@@ -408,9 +408,9 @@
   --chart-6: oklch(0.46 0.03 250);
 }
 
-:where(.light) [data-brand="peon"],
-[data-brand="peon"].light,
-[data-brand="peon"] .light {
+:where(.light) [data-brand="career"],
+[data-brand="career"].light,
+[data-brand="career"] .light {
   color-scheme: light;
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.16 0 0);
@@ -480,9 +480,9 @@
   --chart-6: oklch(0.74 0.03 250);
 }
 
-:where(.dark) [data-brand="slop"],
-[data-brand="slop"].dark,
-[data-brand="slop"] .dark {
+:where(.dark) [data-brand="love"],
+[data-brand="love"].dark,
+[data-brand="love"] .dark {
   color-scheme: dark;
   --background: oklch(0.15 0 0);
   --foreground: oklch(0.96 0 0);
@@ -516,9 +516,9 @@
   --chart-6: oklch(0.74 0.03 250);
 }
 
-:where(.dark) [data-brand="friends"],
-[data-brand="friends"].dark,
-[data-brand="friends"] .dark {
+:where(.dark) [data-brand="friendship"],
+[data-brand="friendship"].dark,
+[data-brand="friendship"] .dark {
   color-scheme: dark;
   --background: oklch(0.15 0 0);
   --foreground: oklch(0.96 0 0);
@@ -552,9 +552,9 @@
   --chart-6: oklch(0.74 0.03 250);
 }
 
-:where(.dark) [data-brand="peon"],
-[data-brand="peon"].dark,
-[data-brand="peon"] .dark {
+:where(.dark) [data-brand="career"],
+[data-brand="career"].dark,
+[data-brand="career"] .dark {
   color-scheme: dark;
   --background: oklch(0.15 0 0);
   --foreground: oklch(0.96 0 0);

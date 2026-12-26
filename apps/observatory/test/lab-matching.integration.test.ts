@@ -4,18 +4,18 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DAY } from "@thenetwork/core";
-import { T } from "../../../packages/engine/src/packs/business/schema.ts";
-import { businessTestWorld } from "../../../packages/engine/src/packs/business/testkit.ts";
+import { T } from "../../../packages/engine/src/packs/career/schema.ts";
+import { careerTestWorld } from "../../../packages/engine/src/packs/career/testkit.ts";
 import { appWiring } from "../../../packages/network/service/packs.ts";
 import { createEngine } from "../../../packages/sim/src/engineAdapter.ts";
 import { LAB_ARMS } from "../src/lab.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { LabRun, ObsState } from "../src/types.ts";
 
-test("the lab engine adapter proposes eligible Peon hires when the world supplies typed jobs", async () => {
-  const input = businessTestWorld({ seed: 1, candidates: 90, jobs: 20 });
+test("the lab engine adapter proposes eligible Career hires when the world supplies typed jobs", async () => {
+  const input = careerTestWorld({ seed: 1, candidates: 90, jobs: 20 });
   const members = new Map(input.members.map(member => [member.id, member]));
-  const proposals = await createEngine(appWiring("peon")).propose(input, { city: "nyc", seed: 1 });
+  const proposals = await createEngine(appWiring("career")).propose(input, { city: "nyc", seed: 1 });
   expect(proposals.length).toBeGreaterThan(0);
   for (const proposal of proposals) {
     expect(proposal.category).toBe("professional");
@@ -38,7 +38,7 @@ test("game matching remains enabled and lab arms run the selected app pack on th
       real: { url: undefined, service: false, pollMs: 3_600_000 },
     });
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-    for (const app of ["peon", "ntwrk"] as const) for (const engine of ["engine-v1", "random", "off"] as const) {
+    for (const app of ["career", "ntwrk"] as const) for (const engine of ["engine-v1", "random", "off"] as const) {
       const control = async (body: unknown) => {
         const res = await fetch(`${server!.url}/api/control?app=${app}`, { method: "POST", headers, body: JSON.stringify(body) });
         const result = await res.json() as { ok: boolean };
@@ -59,7 +59,7 @@ test("game matching remains enabled and lab arms run the selected app pack on th
       expect(s.stats.judge).toMatchObject({ invariants: 0, canaryLeaks: 0, minorContacts: 0 });
     }
     const { lab, url } = server;
-    await Promise.all((["peon", "ntwrk"] as const).map(async app => {
+    await Promise.all((["career", "ntwrk"] as const).map(async app => {
       const response = await fetch(`${url}/api/lab/run?app=${app}`, {
         method: "POST", headers, body: JSON.stringify({ app, arms: LAB_ARMS, seeds: [1], days: 5 }),
       });

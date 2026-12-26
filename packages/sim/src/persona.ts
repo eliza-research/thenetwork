@@ -38,7 +38,7 @@ import {
 export { HUMOR_REGISTERS, SPEND_TIERS, type DunbarOpenSlots, type HumorRegister, type SpendComfortTier };
 
 export type ConnectionGoalType =
-  | "dating"
+  | "love"
   | "friendship"
   | "work_hiring"
   | "step_ahead_mentorship"
@@ -194,6 +194,7 @@ export interface PublicProfile {
   statedIntents: { desireId: string; text: string; category: Category; statedAt?: number }[];
   claimedAge: number;
   birthKey?: number;
+  ageCheckPassed?: boolean;
   verified?: boolean;
   bio: string;
   /** Short sample of how they write, used by LLM persona agents. */
@@ -387,7 +388,7 @@ function inferStratum(p: Persona, r: Rng): StratumArchetype {
 function inferLifeStage(p: Persona, stratum: StratumArchetype, r: Rng): PersonaLifeStage {
   const age = p.hidden.trueAge;
   if (!canBeMatched(age)) return "student";
-  if (p.archetype === "busy_parent" || p.hidden.interests.includes("parenting") || p.hidden.desires.some(d => d.id === "parent_friends")) {
+  if (p.archetype === "busy_parent" || p.hidden.interests.includes("parenting") || p.hidden.desires.some(d => d.id === "parent_friendship")) {
     return age < 37 ? "young_family" : "established_family";
   }
   if (stratum === "uhnw_mogul" && age >= 32 && r.bool(0.55)) return "post_exit";
@@ -666,7 +667,7 @@ function buildExchangeGoals(
   };
 
   if (h.romance.optIn) {
-    push({ connectionType: "dating", direction: "mutual_pool", role: p.gender, complementaryRoles: [...h.romance.seeking], domain: "romance" });
+    push({ connectionType: "love", direction: "mutual_pool", role: p.gender, complementaryRoles: [...h.romance.seeking], domain: "romance" });
   }
   for (const d of h.desires) {
     if (d.id === "ai_mentor" || d.id === "pitch_feedback" || d.id === "learn_sailing") {
@@ -681,7 +682,7 @@ function buildExchangeGoals(
       push({ connectionType: "creative_cocreation", direction: "mutual_pool", role: myRole, complementaryRoles: comp, domain: dom });
     } else if (d.id === "moving_help") {
       push({ connectionType: "local_mutual_aid", direction: "seeks", role: "neighbor_in_need", complementaryRoles: ["neighbor_helper"], domain: "mutual_aid" });
-    } else if (d.id === "parent_friends") {
+    } else if (d.id === "parent_friendship") {
       push({ connectionType: "parent_support_adult", direction: "mutual_pool", role: "parent_peer", complementaryRoles: ["parent_peer"], domain: "parenting" });
     } else if (d.id === "ceramics_class" || d.id === "writing_group" || d.id === "photo_walks") {
       push({ connectionType: "craft_maker_guild", direction: "mutual_pool", role: "maker", complementaryRoles: ["maker", "guild_lead"], domain: domainOfTag(d.id) });
@@ -699,7 +700,7 @@ function buildExchangeGoals(
         complementaryRoles: ["founder_peer", "operator"],
         domain: "startups",
       });
-    } else if (d.id === "new_friends" || d.id === "dinner_club") {
+    } else if (d.id === "new_friendship" || d.id === "dinner_club") {
       push({ connectionType: "friendship", direction: "mutual_pool", role: "friend", complementaryRoles: ["friend"], domain: "social" });
     }
   }
@@ -865,7 +866,7 @@ export function projectNoisyPublicSignals(p: Persona, s: StrataSignals, r: Rng):
     });
   }
   for (const g of s.exchangeGoals.slice(0, 2)) {
-    if (g.connectionType === "dating") continue;
+    if (g.connectionType === "love") continue;
     const ct = compactToken(g.connectionType);
     const rl = compactToken(g.role);
     const dm = compactToken(g.domain);
@@ -923,7 +924,7 @@ export function projectNoisyPublicSignals(p: Persona, s: StrataSignals, r: Rng):
   } else if (s.stratumArchetype === "working_class_local" && (s.spendComfortTier === "free" || s.spendComfortTier === "low") && r.bool(0.35)) {
     const localTag = p.hidden.interests.find(t => ["running", "ceramics", "cooking", "gardening", "volunteering", "board_games", "coffee"].includes(t)) ?? "coffee";
     projectedIntents.push({
-      desireId: "new_friends",
+      desireId: "new_friendship",
       text: `join a free or low-cost neighborhood ${localTag.replace(/_/g, " ")} group nearby`,
       category: "social",
       details: `format: small_group; tags: ${localTag},free_low_cost`,

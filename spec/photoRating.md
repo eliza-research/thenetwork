@@ -1,10 +1,10 @@
 # Private photo rating attempts
 
-Slop runs this phase after consented photo storage changes when the rating and storage providers are configured. The [standalone photo model](models/photos_rating.md) covers storage and identity changes across concurrent operations. This attempt reads only results of checks and effects. The shell owns photo bytes, the provider call and its retries, eligibility lookups, and the private score write and removal hooks.
+Love runs this phase after consented photo storage changes when the rating and storage providers are configured. The [standalone photo model](models/photos_rating.md) covers storage and identity changes across concurrent operations. This attempt reads only results of checks and effects. The shell owns photo bytes, the provider call and its retries, eligibility lookups, and the private score write and removal hooks.
 
 ## Story: Keep a private rating only while its photos and authority are current
 
-> As an adult Slop member, I want my photos to contribute to private matching while I am eligible and the photos I supplied still exist.
+> As an adult Love member, I want my photos to contribute to private matching while I am eligible and the photos I supplied still exist.
 
 ### Only an eligible member with available photo bytes reaches the rater
 

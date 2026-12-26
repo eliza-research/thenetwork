@@ -16,7 +16,7 @@ const base = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PO
 const app = "ntwrk" as const;
 const at = Date.UTC(2026, 9, 5, 17);
 const staff = staffUser("home-help-safety", [{ role: "safety", app }], "token");
-const outside = staffUser("outside-safety", [{ role: "safety", app: "slop" }], "token");
+const outside = staffUser("outside-safety", [{ role: "safety", app: "love" }], "token");
 const queue = "/safety/home-help";
 
 describe.skipIf(!pgAvailable)("staff home-help decision (Postgres)", () => {
