@@ -37,6 +37,7 @@ const personalRelationships = {
   "daughter-in-law": "family", "son-in-law": "family", stepmother: "family", stepfather: "family", stepdaughter: "family", stepson: "family",
   granddaughter: "family", grandson: "family", grandparent: "family", grandchild: "family",
   "flat mate": "roommate", workmate: "coworker", "work mate": "coworker", "work-mate": "coworker",
+  neighbor: "friend", neighbour: "friend",
 } as const satisfies Record<string, InviteRelationship>;
 
 const relationshipNames = Object.keys(personalRelationships).join("|");
