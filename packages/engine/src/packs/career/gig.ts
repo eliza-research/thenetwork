@@ -147,10 +147,12 @@ const isGigPhoneUnverifiedTag = (t: string): boolean =>
   t === "career:gig_phone_unverified";
 
 // The only agent_private tags the gig gates may read (spec/careerGig.md eligibility):
-// safety cues plus the phone-unverified and established-trust facts the service
-// stores privately (see career-hire-dispatch.ts). Nothing else private is opened.
+// the scam/identity cues plus the phone-unverified and established-trust facts the
+// service stores privately (see career-hire-dispatch.ts). Nothing else private is
+// opened. The discriminatory-request cue is not a gig gate: it is refused/logged on
+// the career job profile (profile.ts), so it is not admitted here.
 const isPrivateGigGateTag = (t: string): boolean =>
-  t === SAFETY.scam || t === SAFETY.fakeCandidate || t === SAFETY.discriminatoryRequest
+  t === SAFETY.scam || t === SAFETY.fakeCandidate
   || isGigPhoneUnverifiedTag(t) || isCareerTagExact(t, "gigEstablishedTrust");
 
 function readableGigFacet(f: Facet): boolean {

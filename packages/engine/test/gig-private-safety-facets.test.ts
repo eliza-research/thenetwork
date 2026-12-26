@@ -123,6 +123,33 @@ describe("gig eligibility reads agent_private phone/trust/safety facets (spec/ca
     expect(gigMemberReason(seat.world, seat.seatId)).toBe("identity_signal");
   });
 
+  test("regular gig worker with agent_private identity cue is gated, like posters/seekers", () => {
+    const fake = buildWorld([fact("f_fake", "worker", [SAFETY.fakeCandidate])]);
+    expect(gigWorkerOf(fake.world, "worker")?.fakeCue).toBe(true);
+    expect(gigMemberReason(fake.world, "worker")).toBe("identity_signal");
+
+    const clean = buildWorld([]);
+    expect(gigWorkerOf(clean.world, "worker")?.fakeCue).toBe(false);
+    expect(gigMemberReason(clean.world, "worker")).toBeNull();
+  });
+
+  test("discriminatory-request cue is not a gig eligibility gate and leaks nothing", () => {
+    // spec/careerGig.md gates on phone/scam/trust (plus the identity cue above);
+    // a discriminatory request is refused/logged on the career job profile
+    // (profile.ts), never a gig criterion. An agent_private facet carrying only
+    // that cue must neither gate nor leak private tags riding on it.
+    const { world, seatId } = buildWorld([
+      fact("f_trust", "poster", ["career:gig_established_trust"]),
+      fact("f_disc_poster", "poster", [SAFETY.discriminatoryRequest, "career:skill:secret_skill:5"]),
+      fact("f_disc_worker", "worker", [SAFETY.discriminatoryRequest, "career:skill:secret_skill:5", "career:gig_cat:tutoring"]),
+    ]);
+    expect(gigMemberReason(world, seatId)).toBeNull();
+    expect(gigMemberReason(world, "worker")).toBeNull();
+    const wk = gigWorkerOf(world, "worker")!;
+    expect([...wk.skills.keys()]).toEqual([]);
+    expect([...wk.categories]).toEqual(["photography"]);
+  });
+
   test("agent_private facets leak nothing beyond the allowlisted safety tags", () => {
     const { world } = buildWorld([
       // Allowlisted tag riding with private profile tags: only the gate tag may be read.
