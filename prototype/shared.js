@@ -266,11 +266,18 @@
     const raw = (global.location.hash || "").replace(/^#/, "");
     const out = {};
     if (!raw) return out;
-    const parts = raw.split("&");
-    for (const part of parts) {
+    const decode = (value) => {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    };
+    for (const part of raw.split("&")) {
+      if (!part) continue;
       const idx = part.indexOf("=");
-      if (idx === -1) out.view = decodeURIComponent(part);
-      else out[decodeURIComponent(part.slice(0, idx))] = decodeURIComponent(part.slice(idx + 1));
+      if (idx === -1) out.view = decode(part);
+      else out[decode(part.slice(0, idx))] = decode(part.slice(idx + 1));
     }
     return out;
   }
