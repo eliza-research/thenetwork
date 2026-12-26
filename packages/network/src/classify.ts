@@ -1742,6 +1742,12 @@ const COUNTER_RX = /\b(?:different (?:day|time|week)|another (?:day|time|week)|n
 const HARMLESS_NO = /\bno (?:problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|plans?|stress|sweat|complaints|te preocupes)\b/g;
 const POSITIVE_NO_YEAH = /\b(?:no|nah),?\s+yeah(?!\s*,?\s*(?:no|nah|nope)\b)\b/g;
 const POSITIVE_NO_WAY_MISS = new RegExp(SHARED_NO_WAY_MISS_RE.source, "g");
+/** "Can't miss it" / "no puedo esperar" / "no voy a faltar": the negation refuses the missing, not the offer. */
+const POSITIVE_MISS_IDIOM = /\b(?:(?:wouldn'?t|would not|can'?t|cannot|can not|won'?t|will not|never) (?:miss (?:it|this|that)|miss out(?: on (?:it|this|that)\b|(?!\s+on\b)))|(?:don'?t|do not) (?:want to|wanna) miss (?:it|this|that)|not (?:gonna|going to) miss (?:it|this|that)|no puedo esperar(?=\s*(?:$|[.!?;:,])|\s+(?:para (?:verte|vernos|verlo|verla)|a (?:verte|vernos)|verte|vernos|mas(?=\s*(?:$|[.!?;:])|\s+(?:para (?:verte|vernos|verlo|verla)|a (?:verte|vernos))\b))\b)|no voy a faltar(?=\s*(?:$|[.!?;:,])|\s+(?:a la cita|a verte|a vernos|a eso|a esto)\b)|no me lo pierdo|no me lo perderia|no me lo voy a perder|no quiero perder(?:melo|me esto|me eso)|(?:imposible que falte(?=\s*(?:$|[.!?;:,])|\s+(?:a la cita|a verte|a vernos|a eso|a esto)\b)|imposible que me lo pierda)|ni loc[oa] me lo pierdo)\b/g;
+/** "No puedo creerlo" ("can't believe it"): excitement, not a refusal of the offer. */
+const HARMLESS_PUEDO_CREER = /\bno puedo creer(?:lo)?\b/g;
+/** The core reader's harmless-can't set ("can't believe/complain/resist..."): excitement, not a refusal. Masked here too so the two readers stay in step. */
+const HARMLESS_CANT = /\b(?:can'?t|cannot|can not|won'?t|will not) (?:believe|complain|resist|beat|go wrong|say no)\b/g;
 const POSITIVE_POR_QUE_NO = /(?<=^|[.!?;,¿]\s*|(?:^|\s)(?:si|claro|dale|bueno|vale|ok|okay|obvio|seguro|pues|va|y)\s+)\bpor que no\b(?=\s*(?:$|[^\w\s']))/g;
 const DOUBLE_NEG_MASK = new RegExp(SHARED_DOUBLE_NEGATIVE_RE.source, "g");
 const STANDALONE_AFFIRMATION = /^(?:sounds )?(?:excellent|fantastic|wonderful|brilliant|lovely)[.!]*$/;
@@ -1757,6 +1763,9 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
     .replace(HARMLESS_NO, " ")
     .replace(POSITIVE_NO_YEAH, " yes ")
     .replace(POSITIVE_NO_WAY_MISS, " yes ")
+    .replace(POSITIVE_MISS_IDIOM, " yes ")
+    .replace(HARMLESS_PUEDO_CREER, " ")
+    .replace(HARMLESS_CANT, " ")
     .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
   let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false;
