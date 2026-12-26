@@ -1604,8 +1604,20 @@ export class Accounts {
     return resolveConsent(await this.store.lastConsent(e164, app)) === "opted_in";
   }
 
-  /** Leave one app: the forget path. The phone and other memberships stay. */
+  /**
+   * Leave one app: the forget path. The phone and other memberships stay.
+   * Runs under the number's join lock, the same lock a carrier START records under
+   * (service.ts), so the ledger read below and the forget that follows it cannot
+   * interleave with a START landing in between (SD-105 under concurrent handling).
+   * True means the leave event was recorded; a superseded leave (a newer START
+   * kept the membership) also returns true, so callers that reply to the member
+   * must check `optedIn` before saying they left.
+   */
   async leave(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<boolean> {
+    return this.store.withLock(`join:${who.e164}`, () => this.leaveLocked(app, who, evidence));
+  }
+
+  private async leaveLocked(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<boolean> {
     const at = evidence?.at ?? this.now();
     const request = stepPrivacy(accountPrivacyInitial, { type: "beginPrivacyRequest", operation: "LeaveApp" });
     const admission = await this.store.beginAppLeave({ app: app.id, ...who, ...evidence, at });

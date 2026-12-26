@@ -4958,6 +4958,8 @@ export class NetworkService implements RuntimeHost {
       if (!lid || leaveReply(!!routedId, membership?.state === "invited", membership?.state === "removed", !!membership) === "NotInAppReply") {
         const at = this.consentAt(ev);
         if (!await this.accounts.leave(leaving, { e164, personId: person?.id ?? null }, { at, line, ref: rowId, expectedMemberId: undefined })) return "held";
+        // SD-105: a newer START kept the membership, so do not tell the member they are not in the app.
+        if (person && membership && membership.state !== "removed" && await this.accounts.optedIn(leaving.id, e164)) return "handled";
         await this.people.deletePending(this.phoneKey(e164), "join", leaving.id);
         this.clearPendingPhoneMaps(this.phoneKey(e164), leaving.id);
         if (turn) { turn.consent = {state: "opted_out", scope: "app", app: leaving.id, at}; turn.confirmation = {id: `sys:${rowId}`, body: this.copyOf(leaving).notInApp}; }
@@ -4969,6 +4971,10 @@ export class NetworkService implements RuntimeHost {
       const left = await this.accounts.leave(leaving, { e164, personId: person?.id ?? null },
         { at, line, ref: rowId, expectedMemberId: person && lid ? lid : undefined });
       if (!left) return "held";
+      // SD-105: a newer START superseded this leave and kept the membership; the
+      // member stays in, so send no "left" reply and keep their pending state.
+      if (person && (await this.people.getMembership(person.id, leaving.id))?.state !== "removed"
+        && await this.accounts.optedIn(leaving.id, e164)) return "handled";
       if (!person && lid && !(await this.accounts.optedIn(leaving.id, e164))) await this.forget(leaving, lid);
       await this.people.deletePending(this.phoneKey(e164), "join", leaving.id);
       this.clearPendingPhoneMaps(this.phoneKey(e164), leaving.id);
@@ -5026,9 +5032,11 @@ export class NetworkService implements RuntimeHost {
 
     if (kw === "start" && e164) {
       const at = this.consentAt(ev);
-      const start = await new PgPeopleStore(this.sql).recordCarrierStart({
+      // Same per-number lock Accounts.leave holds, so a START cannot land between
+      // a leave's ledger read and its forget (SD-105).
+      const start = await this.people.withLock(`join:${e164}`, () => new PgPeopleStore(this.sql).recordCarrierStart({
         e164, app: app.id, line, state: "opted_in", source: "keyword:start", wording: "START keyword", ref: rowId, at,
-      }, this.phoneKey(e164));
+      }, this.phoneKey(e164)));
       if (start === "under_age") return declineAtAge();
       if (start === "held") return "held";
       if (start === "superseded") {
