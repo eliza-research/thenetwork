@@ -10007,10 +10007,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Player (or scenario) proposals first: they go through the same consent flow.
     const queued = this.queued; this.queued = [];
     for (const p of queued) this.fromProposal(p, "player", now);
-    const input = this.packInput(now);
-    const { fingerprint } = this.standingIntentEvidence(input);
-    const queuedToday = await this.runMatching(input, now, this.opts.maxNewPerDay, engine);
-    this.standingIntentSearch = { day, fingerprint, queuedToday };
+    const { started: queuedToday, searched } = await this.runMatching(this.packInput(now), now, this.opts.maxNewPerDay, engine);
+    this.standingIntentSearch = { day, fingerprint: this.standingIntentEvidence(searched).fingerprint, queuedToday };
   }
 
   private async recheckStandingIntents(now: number, day: string, engine: EngineStep) {
@@ -10020,8 +10018,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const input = this.packInput(now);
     const { fingerprint, intentIds } = this.standingIntentEvidence(input);
     if (!standingIntentRecheckDue(previous.fingerprint, fingerprint, intentIds.length, previous.queuedToday, cap)) return;
-    const started = await this.runMatching({ ...input, standingIntentSearch: intentIds }, now, cap - previous.queuedToday, engine);
-    this.standingIntentSearch = { day, fingerprint, queuedToday: previous.queuedToday + started };
+    const { started, searched } = await this.runMatching({ ...input, standingIntentSearch: intentIds }, now, cap - previous.queuedToday, engine);
+    this.standingIntentSearch = { day, fingerprint: this.standingIntentEvidence(searched).fingerprint, queuedToday: previous.queuedToday + started };
   }
 
   private standingIntentEvidence(input: EngineInput): { fingerprint: string; intentIds: string[] } {
@@ -10077,7 +10075,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     // spec/runtimeUnit.md, "The engine runs on a snapshot outside the store lock"
     const key = `${input.standingIntentSearch ? "recheck" : "daily"}:${localDateParts(now, this.cityTz()).day}`;
-    const { proposals, asks, runLog, memberStanding } = await engine({ key, input: { ...input, memberStanding: this.memberStanding }, config, deps });
+    const { proposals, asks, runLog, memberStanding, searched = input } = await engine({ key, input: { ...input, memberStanding: this.memberStanding }, config, deps });
     if (memberStanding?.length) {
       const rows = new Map(this.memberStanding.map(row => [standingKey(row), row]));
       for (const row of memberStanding) rows.set(standingKey(row), row);
@@ -10111,7 +10109,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.sendAsks(asks ?? [], now);
       this.sendEmptyIntentNotices(input.intents, runLog.emptyStates, now);
     }
-    return started;
+    return { started, searched };
   }
 
   /**

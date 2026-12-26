@@ -5,7 +5,8 @@ import type { NetworkEvent } from "@thenetwork/core";
 import { evidenceOwner, preparedItemCommits, preparedRunUsable } from "@thenetwork/core/rules/runtimeUnit";
 
 interface EngineRequest { key: string; input: EngineInput; config: EngineConfigInput; deps: EngineDeps }
-export type EngineStep = (request: EngineRequest) => Promise<EngineResult>;
+/** `searched`: the input the engine searched, when it is not the request's input (a prepared run). */
+export type EngineStep = (request: EngineRequest) => Promise<EngineResult & { searched?: EngineInput }>;
 
 export const inlineEngine: EngineStep = request => runEngine(request.input, request.config, request.deps);
 
@@ -65,6 +66,7 @@ export function preparedEngine(prepared: { request: EngineRequest; result: Engin
     }
     return {
       ...result,
+      searched: prepared.request.input,
       proposals: result.proposals.filter(p => commits([...p.participants, ...p.alternates, ...(p.via ? [p.via] : []),
         ...(p.anchor?.type === "event" ? [eventOwner(p.anchor.id)] : [])])),
       asks: result.asks.filter(a => commits([a.memberId])),
