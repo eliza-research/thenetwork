@@ -104,13 +104,16 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
   return Math.max(0.5, Math.min(1, score));
 }
 
-function priorNoShowStrikes(evidence: ReliabilityEvidence): number {
-  const other = roundedCount(evidence.lateCancels4h) * lateCancel4hStrikes
+function nonNoShowStrikes(evidence: ReliabilityEvidence): number {
+  return roundedCount(evidence.lateCancels4h) * lateCancel4hStrikes
     + roundedCount(evidence.lateCancels24h) * lateCancel24hStrikes
     + roundedCount(evidence.rescheduleChurn) * rescheduleChurnStrikes
     + roundedCount(evidence.lateArrivals) * rescheduleChurnStrikes
     + roundedCount(evidence.ghostAfterYes) * lateCancel4hStrikes;
-  return rawStrikes(evidence) - other;
+}
+
+function priorNoShowStrikes(evidence: ReliabilityEvidence): number {
+  return rawStrikes(evidence) - nonNoShowStrikes(evidence);
 }
 
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence, now?: number): boolean {
@@ -159,17 +162,24 @@ export function recordReliabilityChange(
       };
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
-      const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
+      const other = nonNoShowStrikes(before);
+      const priorNoShow = rawStrikes(before) - other;
+      const charged = priorNoShow >= firstNoShowStrikes + repeatNoShowStrikes
         ? repeatNoShowStrikes
         : firstNoShowStrikes;
-      const reduced = Math.max(0, strikes - charged);
+      const delta = Math.max(0, Math.min(priorNoShow, charged));
+      const reduced = Math.max(other, strikes - delta);
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "reverse_confirmed_no_show": {
-      const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
+      const other = nonNoShowStrikes(before);
+      const priorNoShow = rawStrikes(before) - other;
+      if ((before.noShows ?? 0) <= 0 && priorNoShow <= 0) return before;
+      const charged = priorNoShow >= firstNoShowStrikes + repeatNoShowStrikes
         ? repeatNoShowStrikes
         : firstNoShowStrikes;
-      const reduced = Math.max(0, strikes - charged);
+      const delta = Math.max(0, Math.min(priorNoShow, charged));
+      const reduced = Math.max(other, strikes - delta);
       return {
         ...before,
         noShows: Math.max(0, (before.noShows ?? 0) - 1),
