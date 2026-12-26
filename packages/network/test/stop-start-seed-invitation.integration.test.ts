@@ -27,6 +27,7 @@ describe.skipIf(!pgAvailable)("STOP, later START, then a seed invitation", () =>
     ["STOP then START, bridge digest inactive", ["STOP", "START"], false, 200],
     ["STOP then START, bridge digest active", ["STOP", "START"], true, 200],
     ["STOP, START, then STOP again", ["STOP", "START", "STOP"], true, 400],
+    ["START, then STOP", ["START", "STOP"], true, 400],
     ["STOP, AutoGTM suppression of the same digest, then START", ["STOP", "START"], true, 400],
   ] as const;
 
