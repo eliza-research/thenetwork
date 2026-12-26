@@ -30,10 +30,14 @@ const TOP_N = 30;
 
 export function summarizeRun(log: MatchingRunLog, proposals: EngineProposal[], opts: { at: number; city?: City; wallMs: number; shadow?: boolean }): EngineRunSummary {
   const f = log.funnel;
-  const chosen = new Set(proposals.map(p => [...p.participants].sort().join(",")));
+  // A configuration is one generator's candidate for a participant set: another generator's
+  // candidate for the same people is a different configuration that lost, not a selected one.
+  const chosenKey = (generator: string, participants: readonly string[]) =>
+    JSON.stringify([generator, [...participants].sort()]);
+  const chosen = new Set(proposals.map(p => chosenKey(p.generator, p.participants)));
   const top = [...log.scored].sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1)).slice(0, TOP_N).map(s => ({
     key: s.key, generator: s.generator, participants: s.participants as MemberId[], score: s.score, eligible: s.eligible,
-    reason: s.reason, selected: chosen.has([...s.participants].sort().join(",")), components: s.components,
+    reason: s.reason, selected: chosen.has(chosenKey(s.generator, s.participants)), components: s.components,
   }));
   const emptyStatesByReason: Record<string, number> = {};
   for (const e of log.emptyStates) emptyStatesByReason[e.reason] = (emptyStatesByReason[e.reason] ?? 0) + 1;
