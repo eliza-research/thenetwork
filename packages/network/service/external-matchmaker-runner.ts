@@ -617,6 +617,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
 
   async scout(req: SparseMemberSourcingRequest, ctx: ExternalAdapterContext): Promise<ScoutedExternalCandidate[]> {
     const base = this.resolveBaseUrl(ctx.env);
+    const token = ctx.env.UPWORK_API_TOKEN?.trim();
     const q = req.query?.trim();
     const fetchJobs = async (queryStr?: string) => {
       const qs = new URLSearchParams({ city: req.city });
@@ -626,7 +627,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
         redirect: "error",
         headers: {
           accept: "application/json",
-          ...(ctx.env.UPWORK_API_TOKEN ? { authorization: `Bearer ${ctx.env.UPWORK_API_TOKEN}` } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
       });
       if (!res.ok) return [];
@@ -676,6 +677,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
     ctx: ExternalAdapterContext,
   ): Promise<ExternalPlatformOutreachResult> {
     const base = this.resolveBaseUrl(ctx.env);
+    const token = ctx.env.UPWORK_API_TOKEN?.trim();
     const bidCents = typeof candidate.metadata?.budgetCents === "number" ? candidate.metadata.budgetCents : 50_000;
     const res = await ctx.fetchImpl(`${base}/proposals`, {
       method: "POST",
@@ -683,7 +685,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        ...(ctx.env.UPWORK_API_TOKEN ? { authorization: `Bearer ${ctx.env.UPWORK_API_TOKEN}` } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
         jobId: candidate.platformCandidateId,
@@ -744,6 +746,7 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
 
   async scout(req: SparseMemberSourcingRequest, ctx: ExternalAdapterContext): Promise<ScoutedExternalCandidate[]> {
     const base = this.resolveBaseUrl(ctx.env);
+    const token = ctx.env.YC_API_TOKEN?.trim();
     const q = req.query?.trim();
     const fetchCofounders = async (queryStr?: string) => {
       const qs = new URLSearchParams({ city: req.city });
@@ -753,7 +756,7 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
         redirect: "error",
         headers: {
           accept: "application/json",
-          ...(ctx.env.YC_API_TOKEN ? { authorization: `Bearer ${ctx.env.YC_API_TOKEN}` } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
       });
       if (!res.ok) return [];
@@ -803,13 +806,14 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
     ctx: ExternalAdapterContext,
   ): Promise<ExternalPlatformOutreachResult> {
     const base = this.resolveBaseUrl(ctx.env);
+    const token = ctx.env.YC_API_TOKEN?.trim();
     const res = await ctx.fetchImpl(`${base}/intros`, {
       method: "POST",
       redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        ...(ctx.env.YC_API_TOKEN ? { authorization: `Bearer ${ctx.env.YC_API_TOKEN}` } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
         targetKind: "cofounder",
