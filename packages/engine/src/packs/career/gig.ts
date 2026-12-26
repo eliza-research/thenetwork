@@ -77,6 +77,7 @@ export interface GigProfile {
   complexityStanding: number;
   open: boolean;
   scamCue: boolean;
+  fakeCue: boolean;
   postedAt?: number;
   shareFacetIds: string[];
 }
@@ -110,6 +111,9 @@ export interface PlantedGigProfile {
   market: City;
   intentId?: string;
   objective: string;
+  phoneVerified: boolean;
+  scamCue: boolean;
+  fakeCue: boolean;
 }
 
 interface GigCache {
@@ -139,10 +143,22 @@ const isGigCategory = (v: string): v is GigCategory => (GIG_CATEGORIES as readon
 const isGigTurnaround = (v: string): v is GigTurnaround => (GIG_TURNAROUNDS as readonly string[]).includes(v);
 const isRateSlug = (v: string): v is GigRateUnitSlug => v === "fixed" || v === "hourly" || v === "daily";
 
+const isGigPhoneUnverifiedTag = (t: string): boolean =>
+  t === "career:gig_phone_unverified";
+
+// The only agent_private tags the gig gates may read (spec/careerGig.md eligibility):
+// the scam/identity cues plus the phone-unverified and established-trust facts the
+// service stores privately (see career-hire-dispatch.ts). Nothing else private is
+// opened. The discriminatory-request cue is not a gig gate: it is refused/logged on
+// the career job profile (profile.ts), so it is not admitted here.
+const isPrivateGigGateTag = (t: string): boolean =>
+  t === SAFETY.scam || t === SAFETY.fakeCandidate
+  || isGigPhoneUnverifiedTag(t) || isCareerTagExact(t, "gigEstablishedTrust");
+
 function readableGigFacet(f: Facet): boolean {
   if (f.scope === "matchable" || f.scope === "shareable") return true;
   if (f.scope !== "agent_private") return false;
-  return f.tags.some(t => t === SAFETY.scam || t === SAFETY.fakeCandidate || t === SAFETY.discriminatoryRequest);
+  return f.tags.some(isPrivateGigGateTag);
 }
 
 function parseRateSpec(raw: string): { unit: GigRateUnit; slug: GigRateUnitSlug; minCents: number; maxCents: number } | undefined {
@@ -191,7 +207,9 @@ function buildGigCache(w: World): GigCache {
 
   for (const id of w.ids) {
     const fs = (facetsBy.get(id) ?? []).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const tagsOf = (f: Facet) => f.tags.filter(t => !isCareerFirewallBlockedTag(t));
+    // An agent_private facet admitted for a gate tag contributes only that tag,
+    // never any private profile tags riding on the same facet.
+    const tagsOf = (f: Facet) => f.tags.filter(t => !isCareerFirewallBlockedTag(t) && (f.scope !== "agent_private" || isPrivateGigGateTag(t)));
     const entities = new Set(fs.flatMap(tagsOf).map(t => stripCareerTag(t, "entity")).filter((v): v is string => v !== undefined));
     const mi = w.get(id)!;
 
@@ -213,6 +231,7 @@ function buildGigCache(w: World): GigCache {
         complexityStanding: 50,
         open: false,
         scamCue: false,
+        fakeCue: false,
         postedAt: it?.createdAt,
         shareFacetIds: [],
       };
@@ -239,7 +258,7 @@ function buildGigCache(w: World): GigCache {
             if (target !== undefined) g.complexityStanding = target;
           } else if (isCareerTagExact(t, "gigPrivateHome")) g.privateHome = true;
           else if (isCareerTagExact(t, "gigEstablishedTrust")) g.establishedTrust = true;
-          else if (t === "career:gig_phone_unverified") g.phoneVerified = false;
+          else if (isGigPhoneUnverifiedTag(t)) g.phoneVerified = false;
           else if ((v = stripCareerTag(t, "mode")) !== undefined) g.mode = v === "in_person" ? "onsite" : v as CareerMode;
           else if ((v = stripCareerTag(t, "market")) !== undefined) g.market = v as City;
           else if ((v = stripCareerTag(t, "area")) !== undefined) g.area = v;
@@ -255,6 +274,7 @@ function buildGigCache(w: World): GigCache {
           else if ((v = stripCareerTag(t, "seatCap")) !== undefined) g.seatCap = Number(v);
           else if ((v = stripCareerTag(t, "credRequired")) !== undefined) g.credRequired = v;
           else if (t === SAFETY.scam) g.scamCue = true;
+          else if (t === SAFETY.fakeCandidate) g.fakeCue = true;
         }
       }
       g.open = !!it && g.slots > 0;
@@ -301,7 +321,7 @@ function buildGigCache(w: World): GigCache {
         } else if ((v = stripCareerTag(t, "gigOnTimePct")) !== undefined) {
           const pct = Number(v);
           if (Number.isFinite(pct) && pct >= 0 && pct <= 100) wk.onTimePct = pct;
-        } else if (t === "career:gig_phone_unverified") wk.phoneVerified = false;
+        } else if (isGigPhoneUnverifiedTag(t)) wk.phoneVerified = false;
         else if ((v = stripCareerTag(t, "mode")) !== undefined) wk.modes.add(v === "in_person" ? "onsite" : v as CareerMode);
         else if ((v = stripCareerTag(t, "area")) !== undefined) wk.areas.add(v);
         else if ((v = stripCareerTag(t, "cred")) !== undefined) wk.creds.add(v);
@@ -324,6 +344,7 @@ function buildGigCache(w: World): GigCache {
       if (laneGoal) {
         const side: "Offering" | "Seeking" = laneGoal.tags.some(t => t.toLowerCase() === "side:offering") ? "Offering" : "Seeking";
         const it = mi.intents.find(i => i.category === "professional" && isCareerDomain(i.app ?? "career") && i.status === "active");
+        const gateTags = fs.flatMap(tagsOf);
         planted.set(id, {
           kind: "planted_gig",
           id,
@@ -331,6 +352,9 @@ function buildGigCache(w: World): GigCache {
           market: mi.m.homeCity,
           intentId: it?.id,
           objective: it?.objective ?? laneGoal.value,
+          phoneVerified: !gateTags.some(isGigPhoneUnverifiedTag),
+          scamCue: gateTags.includes(SAFETY.scam),
+          fakeCue: gateTags.includes(SAFETY.fakeCandidate),
         });
       }
     }
@@ -454,6 +478,7 @@ export function gigMemberReason(w: World, id: MemberId): string | null {
     if (g.windowStart !== undefined && g.windowEnd !== undefined && !gigWindowValid(w.now, g.windowStart, g.windowEnd)) {
       return "gig_expired";
     }
+    if (g.fakeCue) return "identity_signal";
     const ownerMi = w.get(g.ownerId) ?? mi;
     const ownerRel = memberReliabilityTier(w, g.ownerId);
     const active = ownerMi.m.state !== "paused" && !w.holds.has(g.ownerId);
@@ -481,10 +506,16 @@ export function gigMemberReason(w: World, id: MemberId): string | null {
     const rel = memberReliabilityTier(w, id);
     const active = mi.m.state !== "paused" && !w.holds.has(id);
     if (pg.side === "Offering") {
-      if (!gigPosterEligible(mi.m.age, true, active, rel, true, false, false)) return "gig_poster_ineligible";
+      if (pg.fakeCue) return "identity_signal";
+      if (!gigPosterEligible(mi.m.age, pg.phoneVerified, active, rel, !pg.scamCue, false, false)) {
+        return pg.scamCue ? "gig_scam_signal" : "gig_poster_ineligible";
+      }
       if (!workModeAllows(w, id, "gigsOffering")) return "work_mode_disabled";
     } else {
-      if (!gigWorkerEligible(mi.m.age, true, active, rel, true)) return "gig_worker_ineligible";
+      if (pg.fakeCue) return "identity_signal";
+      if (!gigWorkerEligible(mi.m.age, pg.phoneVerified, active, rel, !pg.scamCue)) {
+        return pg.scamCue ? "gig_scam_signal" : "gig_worker_ineligible";
+      }
       if (!workModeAllows(w, id, "gigsSeeking")) return "work_mode_disabled";
     }
     return null;

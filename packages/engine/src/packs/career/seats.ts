@@ -19,7 +19,7 @@ export function seatOwnerOf(m: Member): MemberId | undefined {
 }
 
 const companyFact = (t: string) => hasCareerTagPrefix(t, "company") || isCareerTagExact(t, "verified") || t === SAFETY.scam || t === SAFETY.discriminatoryRequest;
-const gigOwnerFact = (t: string) => isCareerTagExact(t, "gigEstablishedTrust") || isCareerTagExact(t, "gigPhoneVerified") || t === "career:gig_phone_unverified" || t === SAFETY.scam || t === SAFETY.discriminatoryRequest;
+const gigOwnerFact = (t: string) => isCareerTagExact(t, "gigEstablishedTrust") || isCareerTagExact(t, "gigPhoneVerified") || t === "career:gig_phone_unverified" || t === SAFETY.scam || t === SAFETY.fakeCandidate;
 const isPosting = (i: Intent) => i.category === "professional" && isCareerJobDetails(i.details);
 const isGigPosting = (i: Intent) => i.category === "professional" && isCareerGigDetails(i.details);
 
