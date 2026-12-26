@@ -815,7 +815,7 @@ export async function applyVenueFeedbackPg(
       update platform.venues set
         status = ${venueStatusToDb(updated.status)},
         closure_reports = ${updated.closureReports},
-        closure_reporters = ${JSON.stringify(updated.closureReporters ?? [])}::jsonb,
+        closure_reporters = ${tx.json(updated.closureReporters ?? [])},
         recheck_after = ${ts(updated.quarantinedUntil)},
         verified_open_at = ${ts(updated.lastVerifiedAt)},
         persona_priors = ${priorsJson}::jsonb,

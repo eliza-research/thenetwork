@@ -629,7 +629,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       ${JSON.stringify(venue.hobbies ?? [])}::jsonb,
       ${JSON.stringify(venue.cuisineTags ?? [])}::jsonb,
       ${venue.source}, ${venue.yelpRating ?? null}, ${googlePlaceId ?? null}, ${yelpId ?? null},
-      ${venue.status}, ${venue.closureReports ?? 0}, ${JSON.stringify(venue.closureReporters ?? [])}::jsonb, ${verifiedAt}, ${geoExpiresAt}, ${recheckAfter},
+      ${venue.status}, ${venue.closureReports ?? 0}, ${sql.json(venue.closureReporters ?? [])}, ${verifiedAt}, ${geoExpiresAt}, ${recheckAfter},
       ${JSON.stringify(venue.personaPriors ?? {})}::jsonb, now()
     )
     on conflict (id) do update set
