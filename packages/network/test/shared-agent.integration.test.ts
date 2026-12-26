@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import {publicAppId, type AppId, ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
+import {publicAppId, toAppId, type AppId, ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
@@ -27,7 +27,7 @@ import { importPublicEvents } from "../service/import-public-events.ts";
 import { readPublicEvents } from "../service/public-events.ts";
 import { applyBaseProfileGrants } from "../service/base-profile-share.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
-import { resolveConsent } from "../../platform/src/consent.ts";
+import { lastEvents, resolveConsent, type ConsentEvent } from "../../platform/src/consent.ts";
 
 const db = `network_signed_turn_${randomUUID().replaceAll("-", "")}`;
 const admin = new SQL({url:`postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`, max:1});
@@ -159,6 +159,113 @@ test("a domain command must name the domain it turns on or off", async () => {
   expect(await say("domain-object-stop-texting", "stop texting me about dating")).toMatch(/^You're unsubscribed/);
   expect(await apps()).toContain("ntwrk:paused");
   expect(escaped).toBe(before);
+}, 60_000);
+
+test("a single-domain enable returns the app-scoped consent update for the gateway fence", async () => {
+  const phone = "+12125550690", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const at = clock.now();
+    const input = turn(id, phone, text);
+    const response = await post(input);
+    expect(response.status).toBe(200);
+    return { at, input, body: await response.json() as any };
+  };
+  await say("domain-consent-hello", "hello");
+  await say("domain-consent-join", "Noa, 31");
+  await say("domain-consent-apps", "friendship");
+  const work = await say("domain-consent-work-on", "turn on work");
+  expect(work.body.replies.join(" ")).toMatch(/Career is (?:back )?on\./);
+  expect(work.body.consent).toEqual({state: "opted_in", scope: "app", app: publicAppId("career"), at: work.at});
+
+  const leave = await say("domain-consent-leave-friends", "leave friends");
+  expect(leave.body.consent).toMatchObject({state: "opted_out", scope: "app", app: publicAppId("friendship")});
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(false);
+
+  const backOn = await say("domain-consent-friends-on", "turn on friends");
+  expect(backOn.body.replies.join(" ")).toMatch(/Friendship is back on\./);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(true);
+  expect(backOn.body.consent).toEqual({state: "opted_in", scope: "app", app: publicAppId("friendship"), at: backOn.at});
+  expect(await (await post(backOn.input)).json()).toEqual(backOn.body);
+
+  await say("domain-consent-leave-again", "leave friends");
+  const polite = await say("domain-consent-rejoin-please", "rejoin friends please");
+  expect(polite.body.replies.join(" ")).toMatch(/Friendship is back on\./);
+  expect(polite.body.consent).toEqual({state: "opted_in", scope: "app", app: publicAppId("friendship"), at: polite.at});
+
+  await say("domain-consent-leave-third", "leave friends");
+  const exact = await say("domain-consent-rejoin-exact", "rejoin friends");
+  expect(exact.body.consent).toMatchObject({state: "opted_in", scope: "app", app: publicAppId("friendship")});
+
+  const off = await say("domain-consent-friends-off", "turn off friends");
+  expect(off.body.replies.join(" ")).toMatch(/Turned off Friendship\./);
+  expect(off.body.consent).toBeUndefined();
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(true);
+
+  const dating = await say("domain-consent-dating-on", "turn on dating");
+  expect(dating.body.consent).toEqual({state: "opted_in", scope: "app", app: publicAppId("love"), at: dating.at});
+  const datingAgain = await say("domain-consent-dating-again", "turn on dating");
+  expect(datingAgain.body.consent).toEqual({state: "opted_in", scope: "app", app: publicAppId("love"), at: datingAgain.at});
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a multi-domain enable reports one true app opt-in and never opens the gateway fence of another app", async () => {
+  const phone = "+12125550691", before = escaped;
+  const fence: ConsentEvent[] = [];
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const at = clock.now();
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    const body = await response.json() as any;
+    if (body.consent) fence.push({ e164: phone, app: toAppId(body.consent.app) ?? null, state: body.consent.state, source: "gateway", at: body.consent.at });
+    return { at, body };
+  };
+  const fenced = (app: AppId) => resolveConsent(lastEvents(fence, phone, app)) === "opted_out";
+  const optedIn = (app: AppId) => service.accounts.optedIn(app, phone);
+  const reports = (app: AppId, at: number) => ({state: "opted_in", scope: "app", app: publicAppId(app), at});
+
+  await say("multi-consent-hello", "hello");
+  await say("multi-consent-join", "Noa, 31");
+  await say("multi-consent-apps", "friendship");
+  await say("multi-consent-all-on", "turn on dating, friends and work");
+  await say("multi-consent-leave-dating", "leave dating");
+  await say("multi-consent-leave-friends", "leave friends");
+  expect([fenced("love"), fenced("friendship"), fenced("career")]).toEqual([true, true, false]);
+
+  const oneLeft = await say("multi-consent-work-friends", "turn on work and friends");
+  expect(oneLeft.body.replies.join(" ")).toMatch(/^Career, Friendship are back on\./);
+  expect(oneLeft.body.consent).toEqual(reports("friendship", oneLeft.at));
+  expect([fenced("friendship"), fenced("love")]).toEqual([false, true]);
+  expect([await optedIn("friendship"), await optedIn("career"), await optedIn("love")]).toEqual([true, true, false]);
+
+  await say("multi-consent-leave-friends-again", "leave friends");
+  const twoLeft = await say("multi-consent-everything", "turn on everything");
+  expect(twoLeft.body.consent).toEqual(reports("love", twoLeft.at));
+  expect([await optedIn("love"), await optedIn("friendship"), await optedIn("career")]).toEqual([true, true, true]);
+  expect([fenced("love"), fenced("friendship")]).toEqual([false, true]);
+
+  const alreadyOn = await say("multi-consent-friends-refresh", "turn on friends");
+  expect(alreadyOn.body.consent).toEqual(reports("friendship", alreadyOn.at));
+  expect(fenced("friendship")).toBe(false);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a domain enable that applies nothing reports no consent", async () => {
+  const phone = "+12125550692";
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return await response.json() as any;
+  };
+  await say("blocked-consent-hello", "hello");
+  await say("blocked-consent-join", "Noa, 16");
+  await say("blocked-consent-apps", "friendship");
+  const blocked = await say("blocked-consent-dating-work", "turn on dating and work");
+  expect(blocked.replies.join(" ")).toMatch(/^Since you're under 18/);
+  expect(blocked.consent).toBeUndefined();
+  expect([await service.accounts.optedIn("love", phone), await service.accounts.optedIn("career", phone)]).toEqual([false, false]);
 }, 60_000);
 
 test("a polite refusal closes only the current service question and does not restart the interview", async () => {

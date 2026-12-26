@@ -8019,15 +8019,29 @@ export class NetworkService implements RuntimeHost {
     } else if (cmd.action === "enable") {
       const prevDomains = await this.people.listMemberDomains(person.id);
       const prevDisabledSet = new Set(prevDomains.filter(d => !d.enabled).map(d => d.domain));
+      const consentAt = this.consentAt(ev);
+      const optedOutBefore = new Set<AppId>();
+      for (const requestedApp of cmd.domains.map(d => DOMAIN_TO_APP[d])) {
+        if (resolveConsent(await this.people.lastConsent(e164, requestedApp)) === "opted_out") optedOutBefore.add(requestedApp);
+      }
       const res = await this.manageMemberDomains({
         personId: person.id,
         e164,
         originBrand: app.id,
         source: "sms_command",
         enable: cmd.domains,
-        consentAt: this.consentAt(ev),
+        consentAt,
         consentRef: rowId,
       });
+      const turn = this.inboundTurn();
+      if (turn) {
+        const optedInApps: AppId[] = [];
+        for (const enabledApp of res.applied.enabled.map(d => DOMAIN_TO_APP[d])) {
+          if (await this.accounts.optedIn(enabledApp, e164)) optedInApps.push(enabledApp);
+        }
+        const reported = optedInApps.find(id => optedOutBefore.has(id)) ?? optedInApps[0];
+        if (reported) turn.consent = {state: "opted_in", scope: "app", app: reported, at: consentAt};
+      }
       const minorBlocked = res.blocked.filter(b => b.reason === "minor_restricted" || b.reason === "under_13");
       const holdBlocked = res.blocked.filter(b => b.reason === "banned" || b.reason === "held");
       const activeText = formatList(res.enabledDomains);
