@@ -49,7 +49,7 @@ import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { fullJitterDelayMs } from "../../core/src/pacing/jitter.ts";
 import { NUMBER_BLOCK_CODES } from "./blooio/client.ts";
-import { normalizeAddress } from "./phone.ts";
+import { normalizeAddress, toE164 } from "./phone.ts";
 import { DEFAULT_QUIET, isQuietAt, isValidTimeZone, nextAllowedAt, resolveTimeZone, type QuietWindow } from "./quiet-hours.ts";
 import { ChannelSendError, type ChannelAdapter, type Clock, type DeliveryChannel, type FailureClass, type StatusUpdate, type SendRequest, type SendReceipt } from "./types.ts";
 
@@ -1053,9 +1053,25 @@ export class OutboundQueue {
     return rows.length;
   }
 
-  /** Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it. */
-  async setLineSafety(action: string | undefined, eventType?: string): Promise<void> {
-    if (!action || action === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
+  /**
+   * Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it.
+   * An event naming another line (an org-wide subscription also delivers sibling lines'
+   * events) changes nothing here. When the named line cannot be proved to be this line
+   * (a non-phone channel address, or this line itself does not parse as a phone number),
+   * a restriction still applies so a genuine one is never dropped, but an all-clear does
+   * not: clearing on an unidentified sibling's say-so would resume sends on a restricted
+   * line, while a restriction kept by mistake is lifted by a human. An event naming no
+   * line keeps the current behaviour (direct callers clear through it).
+   */
+  async setLineSafety(action: string | undefined, eventType?: string, line?: string): Promise<void> {
+    const clearing = !action || action === "none";
+    if (line && normalizeAddress(line) !== this.line) {
+      const named = toE164(line);
+      const own = toE164(this.line);
+      if (named && own) { this.o.onAlert?.(this.line, "line_safety_other_line_ignored"); return; }
+      if (clearing) { this.o.onAlert?.(this.line, "line_safety_unidentified_clear_ignored"); return; }
+    }
+    if (clearing) { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
     await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
       on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;
   }
