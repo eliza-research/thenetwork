@@ -896,7 +896,7 @@ export class MeetupCoordinator {
       if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
         this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
       }
-      const backup = this.resolveValidatedBackup(meetup, nowMs, false);
+      const backup = this.resolveValidatedBackup(meetup, nowMs, anyMinorInEvent);
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
@@ -1180,9 +1180,11 @@ export class MeetupCoordinator {
 
       if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs)) {
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
-        // requireAllAges=false: meetups with a minor took the branch above and never reach
-        // this brief, so recipients here are adults with no all-ages obligation on the backup.
-        const backup = this.resolveValidatedBackup(meetup, nowMs, false);
+        // Validate the backup as of the meetup start, not brief time: recipients
+        // rely on it being open when the meetup begins. Pass the meetup's actual
+        // all-ages obligation so the brief is safe by construction, not by the
+        // minor branch above continuing first.
+        const backup = this.resolveValidatedBackup(meetup, meetup.startMs, this.meetupHasMinor(meetup));
         const backupNote = backup ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
         const held: MemberId[] = [];
