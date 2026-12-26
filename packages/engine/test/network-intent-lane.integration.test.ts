@@ -51,6 +51,53 @@ test.each([
   expect(proposals[0]?.participants.toSorted()).toEqual(["asker", "partner"]);
 });
 
+test("an anchored pair also counts the partner intent it covers as matched", () => {
+  const { proposals, unmatchedIntents } = match(workPair("Find a mentor", "Mentor someone earlier in their career"));
+  expect(proposals).toHaveLength(1);
+  expect(unmatchedIntents).toEqual(new Set());
+});
+
+test("a mentoring pair does not count a partner intent from another category as matched", () => {
+  const input = workPair("Find a mentor", "Mentor someone earlier in their career");
+  input.intents[1] = { ...input.intents[1]!, id: "intent-a-hobby", category: "hobby" };
+  input.intents.push({ id: "intent-partner", memberId: "partner", objective: "Mentor someone earlier in their career", category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY });
+  const { proposals, unmatchedIntents } = match(input);
+  expect(proposals).toHaveLength(1);
+  expect(unmatchedIntents).toEqual(new Set(["intent-a-hobby"]));
+});
+
+test("a pair generated from both directions counts both directions' anchored intents", () => {
+  const input = workPair("Find a mentor", "Mentor someone earlier in their career");
+  input.intents.push(
+    { id: "intent-asker-offer", memberId: "asker", objective: "Mentor someone earlier in their career", category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY },
+    { id: "intent-partner-seek", memberId: "partner", objective: "Find a mentor", category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY },
+  );
+  const { proposals, unmatchedIntents } = match(input);
+  expect(proposals).toHaveLength(1);
+  expect(unmatchedIntents).toEqual(new Set());
+});
+
+test.each(["a", "z"])("the best anchored pair wins the seeker's only slot, whatever the weaker mentor is called (%s)", weak => {
+  const input = emptyInput();
+  const skills = ["fundraising", "design", "software"];
+  for (const [id, objective, offers] of [
+    [weak, "Mentor someone earlier in their career", ["design"]],
+    ["b", "Mentor someone earlier in their career", skills],
+    ["c", "Find a mentor", skills],
+  ] as const) {
+    input.members.push(baseMember(id));
+    input.intents.push({ id: `intent-${id}`, memberId: id, objective, category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY });
+    input.facets.push(
+      facet(id, 0, "offer", "Work experience I can share", [...offers]),
+      facet(id, 1, "desire", "Work experience I seek", skills, "matchable"),
+      facet(id, 2, "interest", "Software and startups", ["software", "startups"]),
+    );
+  }
+  const { proposals } = match(input);
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]?.participants.toSorted()).toEqual(["b", "c"]);
+});
+
 test("structured partner skills preserve the member's stated lane", () => {
   const { w, proposals } = match(workPair("Get feedback on a pitch deck", "Meet people doing similar work",
     { details: "format: one_to_one; tags: startups,pitch_feedback,fundraising" }));
