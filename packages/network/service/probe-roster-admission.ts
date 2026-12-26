@@ -1,7 +1,7 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { QueueRow, RecipientCheck } from "../../blooio/src/outbound-queue.ts";
-import { queuedProbeCurrent } from "../../core/src/generated/probeDispatch.ts";
-import { isAppId } from "../../platform/src/apps.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { QueueRow, RecipientCheck } from "@thenetwork/blooio/queue";
+import { queuedProbeCurrent } from "@thenetwork/core/rules/probeDispatch";
+import { isAppId } from "@thenetwork/platform/apps";
 
 const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
 const LONE_SURROGATE = /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/;

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SQL } from "../../core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   ALL_SEED_VENUES,
   applyVenueFeedback,
@@ -131,7 +131,7 @@ export interface VenueExtraMeta {
   yelpReviewCount?: number | null;
   googlePlaceId?: string | null;
   groupScore?: number;
-  dateScore?: number;
+  loveScore?: number;
   personaStats?: Record<string, VenuePersonaPrior>;
   overallLikes?: number;
   overallDislikes?: number;
@@ -258,15 +258,26 @@ export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
     && !(venue.source === "listing" && venue.id.startsWith("yelp-"));
 }
 
+function dedupeVenuesById(venues: readonly VenueRecord[]): VenueRecord[] {
+  const seen = new Set<string>();
+  return venues.filter(venue => {
+    if (seen.has(venue.id)) return false;
+    seen.add(venue.id);
+    return true;
+  });
+}
+
 export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: readonly VenueRecord[], nowMs: number): readonly VenueRecord[] {
-  const active = stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs));
+  const active = dedupeVenuesById(
+    stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs)),
+  );
   return active.length > 0 ? active : remainingVenueSeeds(stored, seeds);
 }
 
 export function remainingVenueSeeds(stored: readonly VenueRecord[], seeds: readonly VenueRecord[]): readonly VenueRecord[] {
   if (!seeds.length) return seeds;
   const storedIds = new Set(stored.map(venue => venue.id));
-  return seeds.filter(venue => !storedIds.has(venue.id));
+  return dedupeVenuesById(seeds.filter(venue => !storedIds.has(venue.id)));
 }
 
 function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): Record<string, unknown> {
@@ -278,7 +289,7 @@ function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): 
   const googlePlaceId = extra.googlePlaceId ?? ids.googlePlaceId ?? null;
   const yelpId = extra.yelpId ?? ids.yelpId ?? null;
   const groupScore = extra.groupScore ?? computeDefaultGroupScore(venue);
-  const dateScore = extra.dateScore ?? Math.min(100, Math.max(0, Math.round((venue.yelpRating ?? 4.3) * 20)));
+  const loveScore = extra.loveScore ?? Math.min(100, Math.max(0, Math.round((venue.yelpRating ?? 4.3) * 20)));
   const priors = venue.personaPriors ?? {};
   const stats = extra.personaStats ?? priors;
 
@@ -322,7 +333,7 @@ function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): 
     hobbies: tx.json(venue.hobbies ?? []),
     cuisine_tags: tx.json(venue.cuisineTags ?? []),
     group_score: groupScore,
-    date_score: dateScore,
+    love_score: loveScore,
     source: venue.source,
     yelp_id: yelpId,
     yelp_rating: venue.yelpRating ?? null,
@@ -512,7 +523,7 @@ export async function seedCuratedVenues(pool: SQL): Promise<{ seeded: number }> 
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,
-          date_score = excluded.date_score,
+          love_score = excluded.love_score,
           yelp_rating = coalesce(platform.venues.yelp_rating, excluded.yelp_rating),
           updated_at = now()
       `;
@@ -606,7 +617,7 @@ export async function upsertVenues(
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,
-          date_score = excluded.date_score,
+          love_score = excluded.love_score,
           source = excluded.source,
           yelp_id = coalesce(excluded.yelp_id, platform.venues.yelp_id),
           yelp_rating = coalesce(excluded.yelp_rating, platform.venues.yelp_rating),
@@ -736,7 +747,8 @@ export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisi
   });
 }
 
-export async function listVisitedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+export async function listVisitedVenueIds(pool: SQL, appId: AppId, rawMemberIds: string[]): Promise<string[]> {
+  const memberIds = [...new Set(rawMemberIds.map(id => id.trim()).filter(id => id.length > 0))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`
@@ -760,7 +772,8 @@ export async function recordVenueRejection(pool: SQL, appId: AppId, rejection: V
   });
 }
 
-export async function listRejectedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+export async function listRejectedVenueIds(pool: SQL, appId: AppId, rawMemberIds: string[]): Promise<string[]> {
+  const memberIds = [...new Set(rawMemberIds.map(id => id.trim()).filter(id => id.length > 0))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`

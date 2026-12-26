@@ -140,7 +140,7 @@ export function pairArithmetic(a: MatchProfile, b: MatchProfile, costs: readonly
 export interface PairCheck { readonly value: number; readonly refusal: string | null }
 
 export function gatePair(w: World, a: MatchProfile, b: MatchProfile, arithmetic: number): PairCheck {
-  if (arithmetic < 0) return { value: noPairValue, refusal: "below_floor" };
+  if (!Number.isFinite(arithmetic) || arithmetic < 0) return { value: noPairValue, refusal: "below_floor" };
   const refusal = eligiblePair(w, a, b);
   return refusal === null ? { value: arithmetic, refusal } : { value: noPairValue, refusal };
 }

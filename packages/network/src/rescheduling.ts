@@ -1,6 +1,6 @@
 import { classifyYesNo, DAY, fromLocal, HOUR, localParts, MINUTE, type MemberId } from "@thenetwork/core";
 import { sha256 } from "@thenetwork/engine/src/hash.ts";
-import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+import { rescheduleDraftCurrent } from "@thenetwork/core/rules/meetingReschedule";
 import { NY } from "./outreach.ts";
 
 export type RescheduleDraft = {
@@ -258,8 +258,8 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
   return undefined;
 }
 
-const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good(?:\s+to\s+me)?|works?(?:\s+for\s+me)?|that\s+works(?:\s+for\s+me)?|perfect|great|ok|okay|fine\s+(?:by|with)\s+me|all\s+good|👍)[.!\s]*$/i;
-const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|(?:that\s+)?doesn'?t\s+work(?:\s+for\s+me)?|(?:that\s+)?won'?t\s+work(?:\s+for\s+me)?|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
+const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+(?:good|great|perfect|lovely)(?:\s+to\s+me)?|works?(?:\s+for\s+me)?|that\s+works(?:\s+for\s+me)?|perfect|great|ok|okay|fine\s+(?:by|with)\s+me|all\s+good|absolutely|definitely|count\s+me\s+in|i'?m\s+in|👍)[.!\s]*$/i;
+const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|(?:that\s+)?doesn'?t\s+work(?:\s+for\s+me)?|(?:that\s+)?won'?t\s+work(?:\s+for\s+me)?|keep\s+(?:the\s+)?original|(?:keep|leave)\s+it\s+as\s+is|no\s+thanks|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|delay\s+(?:it|our|the|this)|postpone\s+(?:it|our|the|this)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
 /** Spelled-out shift amounts ("two hours", "thirty minutes") read as the same amounts the digit forms read. */
 const WORD_SHIFT_NUMBERS: Record<string, number> = (() => {
@@ -337,12 +337,18 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 }
 
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
-  const clock = parseClockTime(text, preferEvening);
-  if (clock) return clock;
-  for (const [rx, hour] of DAYPART_HOUR) {
-    if (rx.test(text)) return { hour, minute: 0 };
+  const accepted = text.replace(/\b(?:not|never|no|instead of)\s+(?:in the )?(?:morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|tonight|night)(?:\s+at\s+\d{1,2}(?::[0-5]\d)?(?:\s*[ap]m)?)?\b/gi, " ");
+  const daypart = DAYPART_HOUR.find(([rx]) => rx.test(accepted))?.[1];
+  if (daypart !== undefined) {
+    const stated = /\b(?:at|to)\s+((?:1[0-2]|[1-9])(?::[0-5]\d)?)\b(?!:\d|\s*[ap]\.?m\b)/i.exec(accepted);
+    if (stated && (daypart !== 12 || stated[1]!.startsWith("12"))) {
+      return parse12hClock(stated[1]! + (daypart < 12 ? "am" : "pm"));
+    }
   }
-  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
+  const clock = parseClockTime(accepted, preferEvening);
+  if (clock) return clock;
+  if (daypart !== undefined) return { hour: daypart, minute: 0 };
+  const bare = /(?:\b(?:at|to)\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(accepted);
   if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
 }

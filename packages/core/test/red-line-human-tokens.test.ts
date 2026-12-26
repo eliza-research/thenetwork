@@ -12,7 +12,7 @@ describe("extractMemberRedLines human token spellings", () => {
   });
   it("keeps canonical and namespaced tokens working", () => {
     expect(extractMemberRedLines([{ tags: ["gluten_free"], value: "" }]).glutenFree).toBe(true);
-    expect(extractMemberRedLines([{ tags: ["slop:drinking:never"], value: "" }]).nonDrinker).toBe(true);
+    expect(extractMemberRedLines([{ tags: ["love:drinking:never"], value: "" }]).nonDrinker).toBe(true);
     expect(extractMemberRedLines([{ tags: ["book_club"], value: "" }]).hasVenueRedLines).toBe(false);
   });
 });

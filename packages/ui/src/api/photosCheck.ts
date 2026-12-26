@@ -1,6 +1,6 @@
 // spec/photosCheckPage.md, "The open answer shows the proposal, the photos to choose from, or why the link does not work"
-import { photoPagePurpose, photoPagePurposeHeader } from "../../../core/src/generated/oneStepPage.ts";
-import type { CheckAnswer, CheckAnswerKind, CheckOpenAnswer, CheckOpenAnswerKind } from "../../../core/src/generated/photosCheckPage.ts";
+import { photoPagePurpose, photoPagePurposeHeader } from "@thenetwork/core/rules/oneStepPage";
+import type { CheckAnswer, CheckAnswerKind, CheckOpenAnswer, CheckOpenAnswerKind } from "@thenetwork/core/rules/photosCheckPage";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
 /** One photo of the member as the check page shows it: its number, its name, the day it was added (`YYYY-MM-DD` in the member's zone), and if the receiver already has it. */

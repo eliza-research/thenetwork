@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import type { QueueRow } from "../../blooio/src/outbound-queue.ts";
 import type { AppId } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { queuedProbeRosterAdmission } from "../service/probe-roster-admission.ts";
 
 describe.skipIf(!pgAvailable)("queued probe roster admission hardening (Postgres)", () => {

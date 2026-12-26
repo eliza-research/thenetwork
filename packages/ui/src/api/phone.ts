@@ -1,5 +1,5 @@
 // spec/phonePage.md, "The new number goes to the server only when it is valid and the mode is known"
-import type { PhoneConfirmAnswer, PhoneStartAnswer } from "../../../core/src/generated/phonePage.ts";
+import type { PhoneConfirmAnswer, PhoneStartAnswer } from "@thenetwork/core/rules/phonePage";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
 const unreachable = (result: StepAnswer): boolean => !result.reached || result.status === 502 || result.status === 503;

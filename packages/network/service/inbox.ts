@@ -25,15 +25,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
   firstContactNoticeInResponse, initial as initialSignedInbox, leaseRenewMs, mayStartClaimWrite, ordinaryTurnMustWait, processingLeaseMs,
   signedAdmissionOpen, step as stepSignedInbox, turnTombstoneKeepMs, unresolvedBlockMs, type SignedInbox,
-} from "../../core/src/generated/signedInbox.ts";
-import { webhookAnswer, webhookArrival, webhookAttemptLimit, webhookScanLimit } from "../../core/src/generated/webhookInbox.ts";
+} from "@thenetwork/core/rules/signedInbox";
+import { webhookAnswer, webhookArrival, webhookAttemptLimit, webhookScanLimit } from "@thenetwork/core/rules/webhookInbox";
 import { drainWebhookSender } from "../../core/src/vibe/webhookInboxShell.js";
-import type { NetworkAppId, TurnRequest, TurnResponse } from "../../core/src/svc/contract.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Clock } from "@thenetwork/core";
-import { normalizeAddress } from "../../blooio/src/phone.ts";
-import type { InboundMessage } from "../../blooio/src/types.ts";
-import { detectKeyword, leaveTarget } from "../../platform/src/consent.ts";
+import type { TurnRequest, TurnResponse } from "@thenetwork/core/svc/cloud";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppId, Clock } from "@thenetwork/core";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
+import type { InboundMessage } from "@thenetwork/blooio/types";
+import { detectKeyword, leaveTarget } from "@thenetwork/platform/consent";
 
 /** STOP, STOP ALL, START, HELP or "leave <app>": consent and its confirmation are never held back. */
 export function isComplianceText(text: unknown): boolean {
@@ -59,18 +59,20 @@ export interface InboxOptions {
 export interface InboundTurn {
   id: string;
   from: string;
-  app?: NetworkAppId;
+  app?: AppId;
   memberId?: string;
-  consent?: {state: "opted_in" | "opted_out"; scope: "all" | "app"; app: NetworkAppId | null; at: number};
+  consent?: {state: "opted_in" | "opted_out"; scope: "all" | "app"; app: AppId | null; at: number};
   /** The fixed confirmation of a consent change this turn recorded (STOP, leave): sent even if a later step of the turn fails. */
   confirmation?: {id: string; body: string};
+  /** Only set when this turn answered the member's current optional-service question. */
+  serviceChoiceAnswered?: true;
   /** This unit attempted to store its own complete reply. The row determines whether it committed. */
   atomicReplyCompletion?: true;
   /** Publish the notice key only in the completion write for this exact collected reply. */
   firstContactNotice?: { phoneHash: string; replyId: string };
 }
 export interface CollectedReply {id: string; body: string; kind: "reply" | "compliance"}
-export type AtomicReplyReason = "member_invitation" | "member_invitation_review" | "member_invitation_delivery" | "bounded_home_help" | "profile_fact_edit" | "cofounder_intent" | "participation_controls" | "calendar_invite" | "gathering_rsvp" | "gathering_followup" | "inbox_updates" | "travel_presence" | "peon_candidate_search";
+export type AtomicReplyReason = "member_invitation" | "member_invitation_review" | "member_invitation_delivery" | "bounded_home_help" | "profile_fact_edit" | "cofounder_intent" | "participation_controls" | "calendar_invite" | "gathering_rsvp" | "gathering_followup" | "inbox_updates" | "travel_presence" | "career_candidate_search" | "member_vouch";
 
 interface WebhookEnvelope {
   ev: InboundMessage;

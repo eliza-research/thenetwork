@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { photoPageLinkTtlMs, photoPagePurposeHeader, photoPagePurposeMatches, photoPageReportConfirmed, photoPickFor } from "../../core/src/generated/photoRelayItem.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { photoPageLinkTtlMs, photoPagePurposeHeader, photoPagePurposeMatches, photoPageReportConfirmed, photoPickFor } from "@thenetwork/core/rules/photoRelayItem";
 import type { AppId } from "./apps.ts";
-import { readCapped } from "./body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import { maskOf, numbersOf, PHOTO_RELAY_TIME_ZONE, PHOTO_SEND_NOTICE, photoDay, type PhotoPageLink, type PhotoRelayService } from "./photo-relay.ts";
 import type { PhotoService } from "./photos.ts";
 
@@ -28,7 +28,7 @@ interface PhotoPagesOptions {
 
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } as const;
 export const privateJson = (status: number, body: unknown, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", ...HEADERS, ...extra } });
+  new Response(JSON.stringify(body), { status, headers: { ...extra, "content-type": "application/json; charset=utf-8", ...HEADERS } });
 const fail = (status: number, error: string) => privateJson(status, { ok: false, error });
 const exactKeys = (b: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []) =>
   required.every(k => k in b) && Object.keys(b).every(k => required.includes(k) || optional.includes(k));

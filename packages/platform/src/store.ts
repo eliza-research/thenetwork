@@ -2,13 +2,13 @@
 // interface with two implementations: MemoryPeopleStore (tests, dev) and PgPeopleStore (pg-store.ts).
 // Times are epoch milliseconds. Phone numbers are E.164.
 import { DEFAULT_MEMBER_WORK_MODES, type City, type MemberWorkModes } from "../../core/src/types.ts";
-import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "../../core/src/generated/memberAge.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
-import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
-import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
-import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
+import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "@thenetwork/core/rules/memberAge";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "@thenetwork/core/rules/platformRetention";
+import { lockedPhoneMoveAllowed, pendingWindowOpen } from "@thenetwork/core/rules/phoneChange";
+import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "@thenetwork/core/rules/accountPrivacy";
+import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "@thenetwork/core/rules/staffSafetyService";
+import { unboundSessionEnds, unboundSessionTakesNewPerson } from "@thenetwork/core/rules/webSession";
 import { APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_TO_APP, type AppId, type DomainId } from "./apps.ts";
 import type { ConsentEvent, ConsentLast } from "./consent.ts";
 import { lastEvents } from "./consent.ts";
@@ -24,7 +24,17 @@ export interface AgeFloorRecord { age: number; at: number; readings: BirthReadin
 export interface TeenAgeFactsRow { firstExact: boolean | null; lineType: string | null; createdAt: number; apps: AppId[] }
 /** A text flow waiting for the person's next message (platform.pending_texts): a join that has asked for name and age, The Network's "what are you looking for?", a SHARE offer, or the photo consent asked after a photo by text. */
 export type PendingKind = "join" | "looking_for" | "share" | "photo_consent";
-export interface PendingText { phoneHash: string; kind: PendingKind; app: AppId; name: string | null; age: number | null; birthDate?: number | null; homeCity?: City; at: number }
+export interface PendingText {
+  phoneHash: string;
+  kind: PendingKind;
+  app: AppId;
+  name: string | null;
+  age: number | null;
+  birthDate?: number | null;
+  homeCity?: City;
+  attribution?: Record<string, string | undefined>;
+  at: number;
+}
 export type PhoneHold = "recycled_number";
 export interface PhoneIdentity {
   e164: string; personId: string; verifiedAt: number; method: PhoneMethod; lastSeenAt: number | null;
@@ -73,7 +83,7 @@ export interface AppLeaveInput {
 }
 export type AppLeaveAdmission = { ok: true; membership?: Membership } | { ok: false };
 /**
- * A staff ban after a report (docs/admin-console.md 3.7.1). "phone": this number (its keyed hash) can
+ * A staff ban after a report (archived admin console guide 3.7.1). "phone": this number (its keyed hash) can
  * never join any app again. "person": the person, on every app, and every phone they had when banned.
  * Delete everything keeps it.
  */
@@ -446,12 +456,18 @@ export class MemoryPeopleStore implements PeopleStore {
       });
     }
     if (!derived.size && ntwrkMembership) {
-      const enabled = ntwrkMembership.state !== "paused";
-      const enabledAt = ntwrkMembership.joinedAt ?? 0;
-      derived.set("friendship", {
-        domain: "friendship", enabled, originBrand: "ntwrk", source: "membership_fallback", enabledAt,
-        ...(enabled ? {} : { disabledAt: enabledAt }),
-      });
+      const hasHomeCity = typeof ntwrkMembership.profile.homeCity === "string" && ntwrkMembership.profile.homeCity.trim().length > 0;
+      const isWaitlistCity = !hasHomeCity
+        && typeof ntwrkMembership.profile.waitlistCity === "string"
+        && ntwrkMembership.profile.waitlistCity.trim().length > 0;
+      if (!isWaitlistCity) {
+        const enabled = ntwrkMembership.state !== "paused";
+        const enabledAt = ntwrkMembership.joinedAt ?? 0;
+        derived.set("friendship", {
+          domain: "friendship", enabled, originBrand: "ntwrk", source: "membership_fallback", enabledAt,
+          ...(enabled ? {} : { disabledAt: enabledAt }),
+        });
+      }
     }
     return DOMAIN_IDS.flatMap(d => { const r = derived.get(d); return r ? [r] : []; });
   }

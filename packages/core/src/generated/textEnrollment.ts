@@ -1,8 +1,8 @@
 // GENERATED from spec/textEnrollment.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
 import { type FractionalAgeEvidence as memberAge_FractionalAgeEvidence, type BirthReadings as memberAge_BirthReadings, maxAge as memberAge_maxAge, ageInRange as memberAge_ageInRange, minMemberAge as memberAge_minMemberAge, joinableAge as memberAge_joinableAge, lawJoiningNeedsUsableAge as memberAge_lawJoiningNeedsUsableAge, adultAge as memberAge_adultAge, matchableAge as memberAge_matchableAge, lawMatchingNeedsAdultAge as memberAge_lawMatchingNeedsAdultAge, recordedChatAge as memberAge_recordedChatAge, confirmedUnderage as memberAge_confirmedUnderage, lawDeclineKeepsStatedAge as memberAge_lawDeclineKeepsStatedAge, ownAgeEvidenceAllowed as memberAge_ownAgeEvidenceAllowed, lawQuotedWordsDoNotSetSenderAge as memberAge_lawQuotedWordsDoNotSetSenderAge, ownYouthCueAllowed as memberAge_ownYouthCueAllowed, lawAnotherSpeakersYouthCueCannotRestrictSender as memberAge_lawAnotherSpeakersYouthCueCannotRestrictSender, underageCleanupRequired as memberAge_underageCleanupRequired, lawUnderageCleanupNeedsAConfirmedAge as memberAge_lawUnderageCleanupNeedsAConfirmedAge, textUseAllowedAtAge as memberAge_textUseAllowedAtAge, lawConfirmedUnderageCannotRestart as memberAge_lawConfirmedUnderageCannotRestart, precedingBirthdayAge as memberAge_precedingBirthdayAge, ageQualifierFollows as memberAge_ageQualifierFollows, lawDistantBirthdayQualifiesTheAge as memberAge_lawDistantBirthdayQualifiesTheAge, lawBeforeAnEighteenthBirthdayIsNotAdult as memberAge_lawBeforeAnEighteenthBirthdayIsNotAdult, minLooseHeightAge as memberAge_minLooseHeightAge, fractionalAgeEvidence as memberAge_fractionalAgeEvidence, minLooseTeamAge as memberAge_minLooseTeamAge, ageConjunctionAllowed as memberAge_ageConjunctionAllowed, lawAnUpcomingFractionalAgeSuppliesNoCurrentAge as memberAge_lawAnUpcomingFractionalAgeSuppliesNoCurrentAge, lawAFractionalAgeNeedsAgeWordsToBeExplicit as memberAge_lawAFractionalAgeNeedsAgeWordsToBeExplicit, lawPossibleHeightRequiresAgeWords as memberAge_lawPossibleHeightRequiresAgeWords, lawExplicitCurrentFractionalAgeIsAccepted as memberAge_lawExplicitCurrentFractionalAgeIsAccepted, lawUnderageMonthOrQuarterNeedsAgeWords as memberAge_lawUnderageMonthOrQuarterNeedsAgeWords, lawSmallSportsRecordsDoNotSupplyAge as memberAge_lawSmallSportsRecordsDoNotSupplyAge, lawSmallTeamResultsDoNotSupplyAge as memberAge_lawSmallTeamResultsDoNotSupplyAge, lawStatedBirthdaySurvivesSportsContext as memberAge_lawStatedBirthdaySurvivesSportsContext, lowerAge as memberAge_lowerAge, lawEffectiveAgeCannotRise as memberAge_lawEffectiveAgeCannotRise, dayKeyYear as memberAge_dayKeyYear, earliestBirthKey as memberAge_earliestBirthKey, ageOnDay as memberAge_ageOnDay, birthKeyUsable as memberAge_birthKeyUsable, lawBirthdayAddsOneYear as memberAge_lawBirthdayAddsOneYear, lawLeapDayBirthdayCountsFromMarchFirst as memberAge_lawLeapDayBirthdayCountsFromMarchFirst, lawBirthKeyUsableIsHuman as memberAge_lawBirthKeyUsableIsHuman, statedAgeLower as memberAge_statedAgeLower, statedAgeUpper as memberAge_statedAgeUpper, birthDateLower as memberAge_birthDateLower, statedAgeBeforeBirthDates as memberAge_statedAgeBeforeBirthDates, lawStatedAgeReadsBack as memberAge_lawStatedAgeReadsBack, laterBirthKey as memberAge_laterBirthKey, mergeReading as memberAge_mergeReading, readingsConflict as memberAge_readingsConflict, effectiveBirthKey as memberAge_effectiveBirthKey, birthDateExact as memberAge_birthDateExact, effectiveAge as memberAge_effectiveAge, lawLowerStatedAgeWins as memberAge_lawLowerStatedAgeWins, lawLaterBirthDateWins as memberAge_lawLaterBirthDateWins, lawAgreeingAgeKeepsTheBirthDateExact as memberAge_lawAgreeingAgeKeepsTheBirthDateExact, lawConflictIsPermanent as memberAge_lawConflictIsPermanent, lawMergeKeepsYoungest as memberAge_lawMergeKeepsYoungest, lawMergeKeepsWellFormed as memberAge_lawMergeKeepsWellFormed, lawOlderClaimNeverUnlocksAdult as memberAge_lawOlderClaimNeverUnlocksAdult, lawMinorBeforeBirthDatesKeepsMinorAge as memberAge_lawMinorBeforeBirthDatesKeepsMinorAge, lawFloorTwelveRefusesAdultBirthDate as memberAge_lawFloorTwelveRefusesAdultBirthDate, verifiedBrowserBirthMayBeKept as memberAge_verifiedBrowserBirthMayBeKept, lawBrowserBirthNeedsEligibleVerifiedEnrollment as memberAge_lawBrowserBirthNeedsEligibleVerifiedEnrollment, signupAgeAt as memberAge_signupAgeAt, signupAgeCapNeeded as memberAge_signupAgeCapNeeded, lawMatchingSignupBirthKeepsBirthdays as memberAge_lawMatchingSignupBirthKeepsBirthdays, lawOtherBirthCannotAdvanceSignupMinor as memberAge_lawOtherBirthCannotAdvanceSignupMinor, lawSignupAgeDoesNotAdvanceEarly as memberAge_lawSignupAgeDoesNotAdvanceEarly, lawSignupAgeAdvancesAtEligibility as memberAge_lawSignupAgeAdvancesAtEligibility, lawSignupAgeKeepsAnIndependentFloor as memberAge_lawSignupAgeKeepsAnIndependentFloor, mayClearMaturedSignupMinor as memberAge_mayClearMaturedSignupMinor, lawOtherYouthEvidenceKeepsMinorRestricted as memberAge_lawOtherYouthEvidenceKeepsMinorRestricted, keepLaterEligibilityDate as memberAge_keepLaterEligibilityDate, lawAnotherSignupCannotAdvanceEligibility as memberAge_lawAnotherSignupCannotAdvanceEligibility } from "./memberAge.ts";
-import { type AgeSide as friendIntroAge_AgeSide, teenFriendMinAge as friendIntroAge_teenFriendMinAge, teenFriendMaxAge as friendIntroAge_teenFriendMaxAge, teenPartnerAge as friendIntroAge_teenPartnerAge, teenBirthGap as friendIntroAge_teenBirthGap, birthKeysWithinTwoYears as friendIntroAge_birthKeysWithinTwoYears, teenReady as friendIntroAge_teenReady, teenBarOnConflict as friendIntroAge_teenBarOnConflict, lawTeenReadyNeedsExactBirthDate as friendIntroAge_lawTeenReadyNeedsExactBirthDate, lawTeenReadyWithoutStaffStep as friendIntroAge_lawTeenReadyWithoutStaffStep, lawAnyDoubtMakesUnready as friendIntroAge_lawAnyDoubtMakesUnready, friendsVerifyPasses as friendIntroAge_friendsVerifyPasses, lawTeenReadyNeedsNoStaffVerify as friendIntroAge_lawTeenReadyNeedsNoStaffVerify, lawUnreadyNeedsStaffVerify as friendIntroAge_lawUnreadyNeedsStaffVerify, lawAdultRosterNeedsStaffVerify as friendIntroAge_lawAdultRosterNeedsStaffVerify, teenPairAllowed as friendIntroAge_teenPairAllowed, pairAgeAllowed as friendIntroAge_pairAgeAllowed, sidesAllowed as friendIntroAge_sidesAllowed, lawAdultPairUnchanged as friendIntroAge_lawAdultPairUnchanged, lawStoppedIsTheAdultRule as friendIntroAge_lawStoppedIsTheAdultRule, lawMinorPairOnlyInFriendshipLanes as friendIntroAge_lawMinorPairOnlyInFriendshipLanes, lawMinorPartnerIsThirteenToEighteen as friendIntroAge_lawMinorPartnerIsThirteenToEighteen, lawNineteenNeverWithAMinor as friendIntroAge_lawNineteenNeverWithAMinor, lawMinorPairWithinTwoYears as friendIntroAge_lawMinorPairWithinTwoYears, lawMinorPairNeedsReadySides as friendIntroAge_lawMinorPairNeedsReadySides, lawPairAgeSymmetric as friendIntroAge_lawPairAgeSymmetric, lawTeenPairWitness as friendIntroAge_lawTeenPairWitness, lawNineteenEdgeRefused as friendIntroAge_lawNineteenEdgeRefused, sideAllowedWithAll as friendIntroAge_sideAllowedWithAll, groupAgeAllowed as friendIntroAge_groupAgeAllowed, rosterHasMinor as friendIntroAge_rosterHasMinor, viaAllowedForRoster as friendIntroAge_viaAllowedForRoster, lawGroupWithMinorHoldsOnlyTeenAges as friendIntroAge_lawGroupWithMinorHoldsOnlyTeenAges, lawGroupStoppedAdultsOnly as friendIntroAge_lawGroupStoppedAdultsOnly, lawViaNeverWithAMinor as friendIntroAge_lawViaNeverWithAMinor, teenSideFits as friendIntroAge_teenSideFits, lawGroupNineteenNeverWithAMinor as friendIntroAge_lawGroupNineteenNeverWithAMinor, lawGroupMinorWithinTwoYearsOfEveryone as friendIntroAge_lawGroupMinorWithinTwoYearsOfEveryone, lawGroupWithMinorEverySideFits as friendIntroAge_lawGroupWithMinorEverySideFits, teenFriendRole as friendIntroAge_teenFriendRole, teenFriendFormat as friendIntroAge_teenFriendFormat, teenIntroShape as friendIntroAge_teenIntroShape, lawTeenShapeNeedsFriendshipLane as friendIntroAge_lawTeenShapeNeedsFriendshipLane, lawTeenShapeNeverAnEvent as friendIntroAge_lawTeenShapeNeverAnEvent, lawTeenShapeNeverVia as friendIntroAge_lawTeenShapeNeverVia, lawContributorRolesAreNotTeenRoles as friendIntroAge_lawContributorRolesAreNotTeenRoles, teenRosterMaximum as friendIntroAge_teenRosterMaximum, teenRosterSizeAllowed as friendIntroAge_teenRosterSizeAllowed, lawTeenRosterIsSmall as friendIntroAge_lawTeenRosterIsSmall, lawAdultRosterSizeUnchanged as friendIntroAge_lawAdultRosterSizeUnchanged, teenPlaceAllowed as friendIntroAge_teenPlaceAllowed, allAgesMarkValid as friendIntroAge_allAgesMarkValid, teenActivityOffered as friendIntroAge_teenActivityOffered, lawTeenPlaceIsAllAges as friendIntroAge_lawTeenPlaceIsAllAges, lawAdultPlaceUnchanged as friendIntroAge_lawAdultPlaceUnchanged, lawAllAgesNeverABarOrHome as friendIntroAge_lawAllAgesNeverABarOrHome, lawAllAgesOpensAtThirteen as friendIntroAge_lawAllAgesOpensAtThirteen, lawAdultPlansKeepTheirCatalog as friendIntroAge_lawAdultPlansKeepTheirCatalog, lawTeenGroupsGetOnlyAllAges as friendIntroAge_lawTeenGroupsGetOnlyAllAges, teenPairReservationBlocks as friendIntroAge_teenPairReservationBlocks, lawUnknownTeenPairOriginBlocks as friendIntroAge_lawUnknownTeenPairOriginBlocks, lawKnownTeenPairOriginContinues as friendIntroAge_lawKnownTeenPairOriginContinues, lawOnlyExactTeenPairOriginContinues as friendIntroAge_lawOnlyExactTeenPairOriginContinues, relayKindAllowed as friendIntroAge_relayKindAllowed, lawNoNumberOrPhotoWithAMinor as friendIntroAge_lawNoNumberOrPhotoWithAMinor, lawAdultRelayUnchanged as friendIntroAge_lawAdultRelayUnchanged, teenTextRelayTurnOpens as friendIntroAge_teenTextRelayTurnOpens, lawTeenRelayTurnNeedsCurrentReview as friendIntroAge_lawTeenRelayTurnNeedsCurrentReview, lawTeenRelayTurnNeedsSignedText as friendIntroAge_lawTeenRelayTurnNeedsSignedText, teenFriendCandidate as friendIntroAge_teenFriendCandidate, singlePlayerMember as friendIntroAge_singlePlayerMember, lawStoppedMinorIsSinglePlayer as friendIntroAge_lawStoppedMinorIsSinglePlayer, lawUnreadyMinorIsSinglePlayer as friendIntroAge_lawUnreadyMinorIsSinglePlayer, lawAdultIsNeverSinglePlayerByAge as friendIntroAge_lawAdultIsNeverSinglePlayerByAge, minorSignalOpens as friendIntroAge_minorSignalOpens, lawAdultRecordOpensOnEvidence as friendIntroAge_lawAdultRecordOpensOnEvidence, lawAgreeingMinorStatementOpensNothing as friendIntroAge_lawAgreeingMinorStatementOpensNothing } from "./friendIntroAge.ts";
-import { type MatchLane as matchLane_MatchLane, type LaneShape as matchLane_LaneShape, type LaneSide as matchLane_LaneSide, type LaneLimits as matchLane_LaneLimits, type LaneWeights as matchLane_LaneWeights, laneShape as matchLane_laneShape, laneSidesCompatible as matchLane_laneSidesCompatible, lawLaneSidesSymmetric as matchLane_lawLaneSidesSymmetric, standingCeiling as matchLane_standingCeiling, standingUncertaintyCeiling as matchLane_standingUncertaintyCeiling, laneLimits as matchLane_laneLimits, lawLaneLimitsWellFormed as matchLane_lawLaneLimitsWellFormed, laneWeights as matchLane_laneWeights, lawLaneWeightsWellFormed as matchLane_lawLaneWeightsWellFormed, laneOffset as matchLane_laneOffset, lawLaneOffsetAntisymmetric as matchLane_lawLaneOffsetAntisymmetric, lanePairValue as matchLane_lanePairValue, lawLanePairValueSymmetric as matchLane_lawLanePairValueSymmetric, laneOffered as matchLane_laneOffered, lawEveryAppHasALane as matchLane_lawEveryAppHasALane, teenFriendApp as matchLane_teenFriendApp, teenFriendLane as matchLane_teenFriendLane, teenFriendCategory as matchLane_teenFriendCategory, teenGroupPlanApp as matchLane_teenGroupPlanApp, lawTeenLanesOnlyInFriendApps as matchLane_lawTeenLanesOnlyInFriendApps, lawNoTeenOnSlopOrPeon as matchLane_lawNoTeenOnSlopOrPeon, lawTeenFriendLaneSameOnBothApps as matchLane_lawTeenFriendLaneSameOnBothApps, lawNtwrkTeenCategoryIsSocial as matchLane_lawNtwrkTeenCategoryIsSocial, lawTeenFriendLaneIsOffered as matchLane_lawTeenFriendLaneIsOffered, lawTeenPlansOnlyOnFriends as matchLane_lawTeenPlansOnlyOnFriends, lawNoTeenDateOrWork as matchLane_lawNoTeenDateOrWork, lawNoTeenExchange as matchLane_lawNoTeenExchange, teenGenerator as matchLane_teenGenerator, lawTeenGeneratorOnlyInFriendApps as matchLane_lawTeenGeneratorOnlyInFriendApps, lawNtwrkHasNoTeenPlans as matchLane_lawNtwrkHasNoTeenPlans, lawRepeatsAndContributorsNeverTeen as matchLane_lawRepeatsAndContributorsNeverTeen } from "./matchLane.ts";
+import { type AgeSide as friendIntroAge_AgeSide, teenFriendMinAge as friendIntroAge_teenFriendMinAge, teenFriendMaxAge as friendIntroAge_teenFriendMaxAge, teenPartnerAge as friendIntroAge_teenPartnerAge, teenBirthGap as friendIntroAge_teenBirthGap, birthKeysWithinTwoYears as friendIntroAge_birthKeysWithinTwoYears, teenAgeCheckClear as friendIntroAge_teenAgeCheckClear, teenReady as friendIntroAge_teenReady, teenBarOnConflict as friendIntroAge_teenBarOnConflict, lawTeenReadyNeedsExactBirthDate as friendIntroAge_lawTeenReadyNeedsExactBirthDate, lawCleanRecordNeedsAgePass as friendIntroAge_lawCleanRecordNeedsAgePass, lawAnyDoubtMakesUnready as friendIntroAge_lawAnyDoubtMakesUnready, friendshipVerifyPasses as friendIntroAge_friendshipVerifyPasses, lawTeenRosterChecksReadiness as friendIntroAge_lawTeenRosterChecksReadiness, lawAdultRosterNeedsStaffVerify as friendIntroAge_lawAdultRosterNeedsStaffVerify, lawFailedAgeCheckBlocksEvenStaleReadiness as friendIntroAge_lawFailedAgeCheckBlocksEvenStaleReadiness, teenPairAllowed as friendIntroAge_teenPairAllowed, pairAgeAllowed as friendIntroAge_pairAgeAllowed, sidesAllowed as friendIntroAge_sidesAllowed, lawAdultPairUnchanged as friendIntroAge_lawAdultPairUnchanged, lawStoppedIsTheAdultRule as friendIntroAge_lawStoppedIsTheAdultRule, lawMinorPairOnlyInFriendshipLanes as friendIntroAge_lawMinorPairOnlyInFriendshipLanes, lawMinorPartnerIsThirteenToEighteen as friendIntroAge_lawMinorPartnerIsThirteenToEighteen, lawNineteenNeverWithAMinor as friendIntroAge_lawNineteenNeverWithAMinor, lawMinorPairWithinTwoYears as friendIntroAge_lawMinorPairWithinTwoYears, lawMinorPairNeedsReadySides as friendIntroAge_lawMinorPairNeedsReadySides, lawPairAgeSymmetric as friendIntroAge_lawPairAgeSymmetric, lawTeenPairWitness as friendIntroAge_lawTeenPairWitness, lawNineteenEdgeRefused as friendIntroAge_lawNineteenEdgeRefused, sideAllowedWithAll as friendIntroAge_sideAllowedWithAll, groupAgeAllowed as friendIntroAge_groupAgeAllowed, rosterHasMinor as friendIntroAge_rosterHasMinor, viaAllowedForRoster as friendIntroAge_viaAllowedForRoster, lawGroupWithMinorHoldsOnlyTeenAges as friendIntroAge_lawGroupWithMinorHoldsOnlyTeenAges, lawGroupStoppedAdultsOnly as friendIntroAge_lawGroupStoppedAdultsOnly, lawViaNeverWithAMinor as friendIntroAge_lawViaNeverWithAMinor, teenSideFits as friendIntroAge_teenSideFits, lawGroupNineteenNeverWithAMinor as friendIntroAge_lawGroupNineteenNeverWithAMinor, lawGroupMinorWithinTwoYearsOfEveryone as friendIntroAge_lawGroupMinorWithinTwoYearsOfEveryone, lawGroupWithMinorEverySideFits as friendIntroAge_lawGroupWithMinorEverySideFits, teenFriendRole as friendIntroAge_teenFriendRole, teenFriendFormat as friendIntroAge_teenFriendFormat, teenIntroShape as friendIntroAge_teenIntroShape, lawTeenShapeNeedsFriendshipLane as friendIntroAge_lawTeenShapeNeedsFriendshipLane, lawTeenShapeNeverAnEvent as friendIntroAge_lawTeenShapeNeverAnEvent, lawTeenShapeNeverVia as friendIntroAge_lawTeenShapeNeverVia, lawContributorRolesAreNotTeenRoles as friendIntroAge_lawContributorRolesAreNotTeenRoles, teenRosterMaximum as friendIntroAge_teenRosterMaximum, teenRosterSizeAllowed as friendIntroAge_teenRosterSizeAllowed, lawTeenRosterIsSmall as friendIntroAge_lawTeenRosterIsSmall, lawAdultRosterSizeUnchanged as friendIntroAge_lawAdultRosterSizeUnchanged, teenPlaceAllowed as friendIntroAge_teenPlaceAllowed, allAgesMarkValid as friendIntroAge_allAgesMarkValid, teenActivityOffered as friendIntroAge_teenActivityOffered, lawTeenPlaceIsAllAges as friendIntroAge_lawTeenPlaceIsAllAges, lawAdultPlaceUnchanged as friendIntroAge_lawAdultPlaceUnchanged, lawAllAgesNeverABarOrHome as friendIntroAge_lawAllAgesNeverABarOrHome, lawAllAgesOpensAtThirteen as friendIntroAge_lawAllAgesOpensAtThirteen, lawAdultPlansKeepTheirCatalog as friendIntroAge_lawAdultPlansKeepTheirCatalog, lawTeenGroupsGetOnlyAllAges as friendIntroAge_lawTeenGroupsGetOnlyAllAges, teenPairReservationBlocks as friendIntroAge_teenPairReservationBlocks, lawUnknownTeenPairOriginBlocks as friendIntroAge_lawUnknownTeenPairOriginBlocks, lawKnownTeenPairOriginContinues as friendIntroAge_lawKnownTeenPairOriginContinues, lawOnlyExactTeenPairOriginContinues as friendIntroAge_lawOnlyExactTeenPairOriginContinues, relayKindAllowed as friendIntroAge_relayKindAllowed, lawNoNumberOrPhotoWithAMinor as friendIntroAge_lawNoNumberOrPhotoWithAMinor, lawAdultRelayUnchanged as friendIntroAge_lawAdultRelayUnchanged, teenTextRelayTurnOpens as friendIntroAge_teenTextRelayTurnOpens, lawTeenRelayTurnNeedsCurrentReview as friendIntroAge_lawTeenRelayTurnNeedsCurrentReview, lawTeenRelayTurnNeedsSignedText as friendIntroAge_lawTeenRelayTurnNeedsSignedText, teenFriendCandidate as friendIntroAge_teenFriendCandidate, singlePlayerMember as friendIntroAge_singlePlayerMember, lawStoppedMinorIsSinglePlayer as friendIntroAge_lawStoppedMinorIsSinglePlayer, lawUnreadyMinorIsSinglePlayer as friendIntroAge_lawUnreadyMinorIsSinglePlayer, lawAdultIsNeverSinglePlayerByAge as friendIntroAge_lawAdultIsNeverSinglePlayerByAge, minorSignalOpens as friendIntroAge_minorSignalOpens, lawAdultRecordOpensOnEvidence as friendIntroAge_lawAdultRecordOpensOnEvidence, lawAgreeingMinorStatementOpensNothing as friendIntroAge_lawAgreeingMinorStatementOpensNothing } from "./friendIntroAge.ts";
+import { type MatchLane as matchLane_MatchLane, type LaneShape as matchLane_LaneShape, type LaneSide as matchLane_LaneSide, type LaneLimits as matchLane_LaneLimits, type LaneWeights as matchLane_LaneWeights, laneShape as matchLane_laneShape, laneSidesCompatible as matchLane_laneSidesCompatible, lawLaneSidesSymmetric as matchLane_lawLaneSidesSymmetric, standingCeiling as matchLane_standingCeiling, standingUncertaintyCeiling as matchLane_standingUncertaintyCeiling, laneLimits as matchLane_laneLimits, lawLaneLimitsWellFormed as matchLane_lawLaneLimitsWellFormed, laneWeights as matchLane_laneWeights, lawLaneWeightsWellFormed as matchLane_lawLaneWeightsWellFormed, laneOffset as matchLane_laneOffset, lawLaneOffsetAntisymmetric as matchLane_lawLaneOffsetAntisymmetric, lanePairValue as matchLane_lanePairValue, lawLanePairValueSymmetric as matchLane_lawLanePairValueSymmetric, laneOffered as matchLane_laneOffered, lawEveryAppHasALane as matchLane_lawEveryAppHasALane, teenFriendApp as matchLane_teenFriendApp, teenFriendLane as matchLane_teenFriendLane, teenFriendCategory as matchLane_teenFriendCategory, teenGroupPlanApp as matchLane_teenGroupPlanApp, lawTeenLanesOnlyInFriendApps as matchLane_lawTeenLanesOnlyInFriendApps, lawNoTeenOnLoveOrCareer as matchLane_lawNoTeenOnLoveOrCareer, lawTeenFriendLaneSameOnBothApps as matchLane_lawTeenFriendLaneSameOnBothApps, lawNtwrkTeenCategoryIsSocial as matchLane_lawNtwrkTeenCategoryIsSocial, lawTeenFriendLaneIsOffered as matchLane_lawTeenFriendLaneIsOffered, lawTeenPlansOnlyOnFriendship as matchLane_lawTeenPlansOnlyOnFriendship, lawNoTeenDateOrWork as matchLane_lawNoTeenDateOrWork, lawNoTeenExchange as matchLane_lawNoTeenExchange, teenGenerator as matchLane_teenGenerator, lawTeenGeneratorOnlyInFriendApps as matchLane_lawTeenGeneratorOnlyInFriendApps, lawNtwrkHasNoTeenPlans as matchLane_lawNtwrkHasNoTeenPlans, lawRepeatsAndContributorsNeverTeen as matchLane_lawRepeatsAndContributorsNeverTeen } from "./matchLane.ts";
 import { type UtilityTerm as pairValue_UtilityTerm, type PairSide as pairValue_PairSide, type PairRules as pairValue_PairRules } from "./pairValue.ts";
 
 /** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
@@ -24,7 +24,7 @@ export type JoinMembership = "NoMembership" | "InvitedMembership" | "LiveMembers
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
 export type OtherAppOutcome = "SkipOtherApp" | "KeepOtherApp" | "CreateOtherApp";
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
-export type MinorNotice = "MinorSinglePlayerNotice" | "MinorBirthdayNotice" | "MinorTeenFriendNotice" | "MinorSlopNotice" | "MinorPeonNotice";
+export type MinorNotice = "MinorSinglePlayerNotice" | "MinorBirthdayNotice" | "MinorAgeCheckNotice" | "MinorTeenFriendNotice" | "MinorLoveNotice" | "MinorCareerNotice";
 /** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
 export type JoinAnswerSettledJoinPhase = Extract<JoinPhase, "AskForAge" | "AskForHome" | "AwaitingJoinAge" | "RefuseAge" | "AskForName" | "AwaitingMember" | "AwaitingWelcome" | "JoinedWaitlist" | "JoinedWithShare" | "JoinedWithLookingFor" | "JoinedWithoutFollowUp">;
 /** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
@@ -42,8 +42,8 @@ export type Event =
 
 /** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
 export const initialRoute: TextRoute = { phase: "AwaitingExplicitRoute" };
-/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) */
-export const preparedPeonTextHeader: string = "join peon";
+/** Story: Text the Network to join an app / A prepared Career signup names its app on a separate first line (spec/textEnrollment.md) */
+export const preparedCareerTextHeader: string = "join career";
 /** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) */
 export const openRouteOpportunityStates: string[] = ["PROPOSED", "SCHEDULED", "COMPLETED"];
 /** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
@@ -91,17 +91,17 @@ export function lawPendingEnrollmentAnswerTakesPrecedence(appKeyword: boolean): 
   return checkExplicitRoute(initialRoute, ({ dedicated: false, profileApp: false, surveyApp: false, pendingEnrollmentAnswer: true, appKeyword: appKeyword } as ExplicitFacts)).phase === "LookingForRoute";
 }
 
-/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) @throws {never} */
+/** Story: Text the Network to join an app / A prepared Career signup names its app on a separate first line (spec/textEnrollment.md) @throws {never} */
 //@ pure
-export function preparedPeonTextNamesApp(header: string, profilePresent: boolean): boolean {
-  return header === preparedPeonTextHeader && profilePresent;
+export function preparedCareerTextNamesApp(header: string, profilePresent: boolean): boolean {
+  return header === preparedCareerTextHeader && profilePresent;
 }
 
-/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) @throws {never} */
+/** Story: Text the Network to join an app / A prepared Career signup names its app on a separate first line (spec/textEnrollment.md) @throws {never} */
 //@ pure
-export function lawPreparedPeonTextRequiresExplicitHeader(header: string, profilePresent: boolean): boolean {
+export function lawPreparedCareerTextRequiresExplicitHeader(header: string, profilePresent: boolean): boolean {
   //@ ensures \result === true
-  return preparedPeonTextNamesApp(header, profilePresent) === (header === preparedPeonTextHeader && profilePresent);
+  return preparedCareerTextNamesApp(header, profilePresent) === (header === preparedCareerTextHeader && profilePresent);
 }
 
 /** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
@@ -383,6 +383,33 @@ export function shouldReadLookingFor(hasKeyword: boolean, profileRead: boolean, 
 
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
+export function answersServiceOffer(threaded: boolean, currentOffer: boolean, otherQuestion: boolean): boolean {
+  return threaded ? currentOffer : !otherQuestion;
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawOldThreadCannotSelectAService(otherQuestion: boolean): boolean {
+  //@ ensures \result === true
+  return !answersServiceOffer(true, false, otherQuestion);
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawUnthreadedAnswerStaysWithOpenQuestion(currentOffer: boolean): boolean {
+  //@ ensures \result === true
+  return !answersServiceOffer(false, currentOffer, true);
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawAnAnswerToThisOfferIsScoped(otherQuestion: boolean): boolean {
+  //@ ensures \result === true
+  return answersServiceOffer(true, true, otherQuestion);
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
 export function namedOtherApp(appName: string, running: boolean): boolean {
   return appName !== "ntwrk" && running;
 }
@@ -396,7 +423,7 @@ export function networkEnrollmentAllowed(hasPerson: boolean, hasNetworkMembershi
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function otherAppAllowed(appName: string, adult: boolean): boolean {
-  return adult || (appName !== "slop" && appName !== "peon");
+  return adult || (appName !== "love" && appName !== "career");
 }
 
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
@@ -420,16 +447,16 @@ export function lawAnotherAppCannotRebindTextJoin(samePerson: boolean): boolean 
 
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
-export function lawSlopEnrollmentRequiresAdult(adult: boolean): boolean {
+export function lawLoveEnrollmentRequiresAdult(adult: boolean): boolean {
   //@ ensures \result === true
-  return !otherAppAllowed("slop", adult) || adult;
+  return !otherAppAllowed("love", adult) || adult;
 }
 
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawMinorEnrollsOnlyInFriendApps(appName: string): boolean {
   //@ ensures \result === true
-  return !otherAppAllowed(appName, false) || (appName !== "slop" && appName !== "peon");
+  return !otherAppAllowed(appName, false) || (appName !== "love" && appName !== "career");
 }
 
 /** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) @throws {never} */
@@ -630,28 +657,28 @@ export function lawTypedAgeIsNoContradiction(birthKey: number, minDay: number, m
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function minorNoticeFor(app: string, teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): MinorNotice {
-  return app === "slop" ? "MinorSlopNotice" : (app === "peon" ? "MinorPeonNotice" : (doubtStored ? "MinorSinglePlayerNotice" : (matchLane_teenFriendApp(app) && teenIntros && teenReady ? "MinorTeenFriendNotice" : (matchLane_teenFriendApp(app) && teenIntros && !birthExact ? "MinorBirthdayNotice" : "MinorSinglePlayerNotice"))));
+  return app === "love" ? "MinorLoveNotice" : (app === "career" ? "MinorCareerNotice" : (doubtStored ? "MinorSinglePlayerNotice" : (matchLane_teenFriendApp(app) && teenIntros && teenReady && birthExact ? "MinorTeenFriendNotice" : (matchLane_teenFriendApp(app) && teenIntros && !birthExact ? "MinorBirthdayNotice" : (matchLane_teenFriendApp(app) && teenIntros ? "MinorAgeCheckNotice" : "MinorSinglePlayerNotice")))));
 }
 
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
-export function lawSlopMinorHearsNoDates(teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
+export function lawLoveMinorHearsNoDates(teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
-  return minorNoticeFor("slop", teenIntros, teenReady, birthExact, doubtStored) === "MinorSlopNotice";
+  return minorNoticeFor("love", teenIntros, teenReady, birthExact, doubtStored) === "MinorLoveNotice";
 }
 
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
-export function lawPeonMinorHearsNoWork(teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
+export function lawCareerMinorHearsNoWork(teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
-  return minorNoticeFor("peon", teenIntros, teenReady, birthExact, doubtStored) === "MinorPeonNotice";
+  return minorNoticeFor("career", teenIntros, teenReady, birthExact, doubtStored) === "MinorCareerNotice";
 }
 
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSwitchOffKeepsTheMinorNotice(app: string, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
-  return !(app !== "slop" && app !== "peon") || minorNoticeFor(app, false, teenReady, birthExact, doubtStored) === "MinorSinglePlayerNotice";
+  return !(app !== "love" && app !== "career") || minorNoticeFor(app, false, teenReady, birthExact, doubtStored) === "MinorSinglePlayerNotice";
 }
 
 /** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
@@ -665,13 +692,20 @@ export function lawNoFriendPromiseWithDoubt(app: string, teenIntros: boolean, te
 //@ pure
 export function lawTeenFriendNoticeNeedsAReadyTeen(app: string, teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
-  return !(minorNoticeFor(app, teenIntros, teenReady, birthExact, doubtStored) === "MinorTeenFriendNotice") || (matchLane_teenFriendApp(app) && teenIntros && teenReady && !doubtStored);
+  return !(minorNoticeFor(app, teenIntros, teenReady, birthExact, doubtStored) === "MinorTeenFriendNotice") || (matchLane_teenFriendApp(app) && teenIntros && teenReady && birthExact && !doubtStored);
+}
+
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawExactDateAloneNeedsAgeCheck(app: string): boolean {
+  //@ ensures \result === true
+  return !matchLane_teenFriendApp(app) || minorNoticeFor(app, true, false, true, false) === "MinorAgeCheckNotice";
 }
 
 /** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function soloTeenApp(app: string): boolean {
-  return app === "slop" || app === "peon";
+  return app === "love" || app === "career";
 }
 
 /** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */

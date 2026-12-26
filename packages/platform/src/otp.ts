@@ -6,6 +6,7 @@
 //  - A code expires after 10 minutes. 5 wrong codes use the challenge up. Code checks are limited too:
 //    10 per number and 30 per IP per hour, across every app.
 //  - Every limit is the same whether or not the number is known (no enumeration).
+import { publicAppId } from "../../core/src/types.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { BlooioClient, ChannelSendError, resolveSenderLine, type BlooioClientOptions } from "@thenetwork/blooio";
 import { DAY, HOUR } from "../../core/src/clock.ts";
@@ -13,10 +14,10 @@ import { devLoopbackUrl, resolveDevLoopbackUrl } from "../../core/src/dev-loopba
 import {
   initial, otpBucketAllows, otpChallengeMaxAttempts, otpChecksPerIpHour, otpChecksPerPhoneHour, otpGapLeft, otpLifetimeMs, otpPhoneHourAllows, otpSendDecision, otpSendGapMs, otpStartCounts,
   otpSendsGlobalHour, otpSendsPerIpHour, otpSendsPerPhoneDay, otpSendsPerPhoneHour, step,
-} from "../../core/src/generated/otpLimits.ts";
+} from "@thenetwork/core/rules/otpLimits";
 import type { AppId, AppInfo } from "./apps.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
-import { otpConfigProblems } from "./otp-config.ts";
+import { otpConfigProblems, otpCredential } from "./otp-config.ts";
 import { isSyntheticPhone, keyedHash, maskPhone, safeEqual } from "./phone.ts";
 import type { PeopleStore } from "./store.ts";
 
@@ -76,8 +77,10 @@ export class TwilioVerifyProvider implements OtpProvider {
   private readonly useCustomFriendlyName: boolean;
   private readonly baseUrl: string;
   constructor(env: Env = process.env, private readonly fetchFn: typeof fetch = fetch, private readonly timeoutMs = 10_000) {
-    const { OTP_PROVIDER, TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_VERIFY_SERVICE_SID: service } = env;
-    if (OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
+    if (env.OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
+    const sid = otpCredential(env.TWILIO_ACCOUNT_SID);
+    const token = otpCredential(env.TWILIO_AUTH_TOKEN);
+    const service = otpCredential(env.TWILIO_VERIFY_SERVICE_SID);
     if (!sid || !token || !service) throw new Error("TwilioVerifyProvider needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID");
     this.auth = `Basic ${btoa(`${sid}:${token}`)}`;
     this.service = service;
@@ -240,6 +243,13 @@ export function ipBucket(ip: string): string {
 
 export type OtpStart = { ok: true } | { ok: false; error: "rate_limited"; retryAfterMs: number };
 
+/** A limit override must be a finite count; anything else keeps the audited default. */
+function validOtpLimit(value: number | undefined, fallback: number, allowZero = false): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  const floored = Math.floor(value);
+  return floored > 0 || (allowZero && floored === 0) ? floored : fallback;
+}
+
 export class OtpService {
   readonly limits: OtpLimits;
   constructor(
@@ -247,7 +257,20 @@ export class OtpService {
     private readonly provider: OtpProvider,
     private readonly opts: { hashKey: string; now?: () => number; limits?: Partial<OtpLimits>; log?: (s: string) => void },
   ) {
-    this.limits = { ...OTP_LIMITS, ...opts.limits };
+    // A spread override of Infinity/NaN/negative silently un-capped (or NaN-poisoned) a
+    // send/verify bucket, the challenge TTL, or the attempt cap.
+    const o = opts.limits ?? {};
+    this.limits = {
+      ttlMs: validOtpLimit(o.ttlMs, OTP_LIMITS.ttlMs),
+      maxAttempts: validOtpLimit(o.maxAttempts, OTP_LIMITS.maxAttempts),
+      perPhonePerHour: validOtpLimit(o.perPhonePerHour, OTP_LIMITS.perPhonePerHour),
+      perPhonePerDay: validOtpLimit(o.perPhonePerDay, OTP_LIMITS.perPhonePerDay),
+      perIpPerHour: validOtpLimit(o.perIpPerHour, OTP_LIMITS.perIpPerHour),
+      minGapMs: validOtpLimit(o.minGapMs, OTP_LIMITS.minGapMs, true),
+      globalPerHour: validOtpLimit(o.globalPerHour, OTP_LIMITS.globalPerHour),
+      verifyPerPhonePerHour: validOtpLimit(o.verifyPerPhonePerHour, OTP_LIMITS.verifyPerPhonePerHour),
+      verifyPerIpPerHour: validOtpLimit(o.verifyPerIpPerHour, OTP_LIMITS.verifyPerIpPerHour),
+    };
   }
   private now() { return (this.opts.now ?? Date.now)(); }
 
@@ -285,7 +308,7 @@ export class OtpService {
       challenge = step(challenge, { type: "recordSend", providerAccepted: true });
       if (challenge.phase === "RecordingChallenge") await this.store.putChallenge({
           app: app.id, e164, provider: this.provider.name, providerRef: ref ?? null, providerChatId: chatId ?? null,
-          codeHash: code ? keyedHash(this.opts.hashKey, `${app.id}:${e164}:${code}`) : null,
+          codeHash: code ? keyedHash(this.opts.hashKey, `${publicAppId(app.id)}:${e164}:${code}`) : null,
           attempts: 0, createdAt: at, expiresAt: at + L.ttlMs, consumedAt: null,
         });
     } catch (e) {
@@ -318,7 +341,7 @@ export class OtpService {
     challenge = step(challenge, { type: "claimAttempt", claimed: await this.store.claimAttempt(c.id, L.maxAttempts, at) });
     if (challenge.phase !== "CheckingCode") return false;
     let ok: boolean;
-    if (c.codeHash) ok = safeEqual(c.codeHash, keyedHash(this.opts.hashKey, `${app}:${e164}:${code}`));
+    if (c.codeHash) ok = safeEqual(c.codeHash, keyedHash(this.opts.hashKey, `${publicAppId(app)}:${e164}:${code}`));
     else ok = this.provider.check ? await this.provider.check(e164, code, c.providerRef).catch(() => false) : false;
     challenge = step(challenge, { type: "checkCode", correct: ok });
     if (challenge.phase !== "ConsumingChallenge") return false;

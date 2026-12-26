@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 // Real service/runtime, queue, Notify and PostgreSQL. Cloud HTTP is the controlled transport boundary.
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,7 +22,7 @@ let waiting:Promise<void>,entered:Promise<void>;
 const scriptedDelivery = new Map<string, (path: string, body: string) => Response>();
 const firstDispatchTime = new Map<string, number>();
 const start=async()=>{
-  service=new NetworkService({url,clock,photoStorage:null,tokens:"safety:saf-tok",env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},networks:[{id:"friends:nyc",matchingEnabled:false}],network:{seed:1},log:()=>{},
+  service=new NetworkService({url,clock,photoStorage:null,tokens:"safety:saf-tok",env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},networks:[{id:"friendship:nyc",matchingEnabled:false}],network:{seed:1},log:()=>{},
     adapter:(_net,rt)=>new CloudChannelAdapter({clock,app:rt.app.id,city:rt.city,from:"+12125550170",origin:cloud.url.origin,secret,
       env:{PLATFORM_ENV:"dev"}})});
   await service.start();
@@ -32,7 +33,7 @@ beforeAll(async()=>{
     const path=new URL(req.url).pathname,raw=await req.text();
     const auth=await svcVerify(secret,{method:req.method,path,headers:req.headers,body:raw,nowS:Math.floor(clock.now()/1000)});
     if (!auth.ok) return Response.json({ok:false,error:"invalid"},{status:401});
-    const payload=JSON.parse(raw);expect(auth.id).toBe(payload.id);expect(payload.app).toBe("friends");expect([phone,phone2]).toContain(payload.to);expect(payload.memberId).toBeTruthy();
+    const payload=JSON.parse(raw);expect(auth.id).toBe(payload.id);expect(payload.app).toBe(publicAppId("friendship"));expect([phone,phone2]).toContain(payload.to);expect(payload.memberId).toBeTruthy();
     if (path===DELIVER_PATH) {
       dispatches++;
       if (!firstDispatchTime.has(payload.id)) firstDispatchTime.set(payload.id, clock.now());
@@ -51,9 +52,9 @@ afterAll(async()=>{await service?.close();await cloud?.stop(true);await sql?.clo
 test("unknown acceptance recovers by receipt only, repairs Notify exactly once, and cannot resurrect after canonical leave",async()=>{
   // Accounts is the canonical verified-profile owner; the fixture supplies only the prior phone proof.
   known=true;
-  const joined=await service.accounts.join(APPS.friends,{e164:phone,personId:null},{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.friends.consent.text}});
+  const joined=await service.accounts.join(APPS.friendship,{e164:phone,personId:null},{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.friendship.consent.text}});
   expect(joined.ok).toBe(true);if (!joined.ok) throw new Error("Fixture join refused");
-  const memberId=joined.membership.memberId,rt=service.runtimes.get("friends:nyc")!;
+  const memberId=joined.membership.memberId,rt=service.runtimes.get("friendship:nyc")!;
   await rt.adapter.engaged!(phone);
   known=false;const dispatchBefore=dispatches;
   const emit=async(id:string)=>rt.unitOfWork(()=>{
@@ -68,19 +69,19 @@ test("unknown acceptance recovers by receipt only, repairs Notify exactly once, 
   const actual=service.delivered.bind(service);let fault=true;
   service.delivered=async(...args)=>{await actual(...args);if (fault) {fault=false;throw new Error("synthetic after Notify SQL commit");}};
   known=true;acceptedAt=clock.now()-MINUTE;clock.advance(MINUTE);
-  await service.runtimes.get("friends:nyc")!.unitOfWork(()=>undefined);
+  await service.runtimes.get("friendship:nyc")!.unitOfWork(()=>undefined);
   const [accepted]=await sql`select o.status,o.sent_at,o.provider_message_ids,o.history_recorded,m.notification_recorded_at from platform.outbound o join network.messages m on m.id=o.id and m.app_id=o.app_id where o.id='receipt-first'`;
   expect(accepted.status).toBe("accepted");expect(new Date(accepted.sent_at).getTime()).toBe(acceptedAt);expect(accepted.history_recorded).toBe(true);
   expect(accepted.provider_message_ids).toEqual(["provider:receipt-first"]);expect(accepted.notification_recorded_at).toBeNull();
   const [notification]=await sql`select sent_at from notify.deliveries where delivery_id='net:receipt-first'`;
   expect(new Date(notification.sent_at).getTime()).toBe(acceptedAt);
-  const pollBefore=lookups;await service.runtimes.get("friends:nyc")!.start();
+  const pollBefore=lookups;await service.runtimes.get("friendship:nyc")!.start();
   expect(lookups).toBe(pollBefore);expect(dispatches).toBe(dispatchBefore+1);
   expect((await sql`select delivery_id from notify.deliveries where delivery_id='net:receipt-first'`).length).toBe(1);
   expect((await sql`select notification_recorded_at from network.messages where id='receipt-first'`)[0].notification_recorded_at).not.toBeNull();
   // Reconstruct a worker stop after dispatch but before it persisted the response: the real lease recovery must not resend.
   known=false;
-  const crashRt=service.runtimes.get("friends:nyc")!;await crashRt.adapter.engaged!(phone);
+  const crashRt=service.runtimes.get("friendship:nyc")!;await crashRt.adapter.engaged!(phone);
   await crashRt.unitOfWork(()=>crashRt.unit.sends.push({id:"receipt-crashed",memberId,to:phone,body:"Your next requested reminder is ready.",kind:"reply",type:"reminder",proactive:false,system:false,ts:clock.now()}));
   expect(dispatches).toBe(dispatchBefore+2);
   await sql`update platform.outbound set status='sending',lease_owner='stopped-fixture-worker',lease_until=${new Date(clock.now()-1)} where id='receipt-crashed'`;
@@ -88,9 +89,9 @@ test("unknown acceptance recovers by receipt only, repairs Notify exactly once, 
   const [recovered]=await sql`select status,lease_owner,attempts,provider_message_id from platform.outbound where id='receipt-crashed'`;
   expect(recovered).toEqual({status:"unknown_acceptance",lease_owner:null,attempts:1,provider_message_id:null});
   expect((await sql`select status from network.messages where id='receipt-crashed'`)[0].status).toBe("unknown_acceptance");
-  known=true;clock.advance(MINUTE);await service.runtimes.get("friends:nyc")!.unitOfWork(()=>undefined);
+  known=true;clock.advance(MINUTE);await service.runtimes.get("friendship:nyc")!.unitOfWork(()=>undefined);
   expect(dispatches).toBe(dispatchBefore+2);expect((await sql`select status from platform.outbound where id='receipt-crashed'`)[0].status).toBe("accepted");
-  const liveRt=service.runtimes.get("friends:nyc")!;
+  const liveRt=service.runtimes.get("friendship:nyc")!;
   known=false;await liveRt.adapter.engaged!(phone);
   await liveRt.unitOfWork(()=>liveRt.unit.sends.push({id:"receipt-forgotten",memberId,to:phone,body:"A second requested reminder is ready.",kind:"reply",type:"reminder",proactive:false,system:false,ts:clock.now()}));
   expect(dispatches).toBe(dispatchBefore+3);
@@ -99,7 +100,7 @@ test("unknown acceptance recovers by receipt only, repairs Notify exactly once, 
   const person=await service.accounts.personFor(phone);expect(person).toBeDefined();
   let deadline:ReturnType<typeof setTimeout>;
   try {
-    await Promise.race([service.accounts.leave(APPS.friends,{e164:phone,personId:person!.id}),
+    await Promise.race([service.accounts.leave(APPS.friendship,{e164:phone,personId:person!.id}),
       new Promise<never>((_resolve,reject)=>{deadline=setTimeout(()=>reject(new Error("Canonical erasure waited on remote receipt I/O")),1500);})]);
   } finally {clearTimeout(deadline!);}
   releaseReceipt();await pending;holdReceipt=false;
@@ -113,10 +114,10 @@ test("unknown acceptance recovers by receipt only, repairs Notify exactly once, 
 test("canonical Cloud transient refusal retries the same key while incomplete acceptance stays receipt-only", async () => {
   // spec/cloudDeliveryReceipt.md, "Transient refusal has a different response from unknown acceptance"
   // spec/cloudDeliveryReceipt.md, "The queued adapter requires a current canonical receipt"
-  const joined = await service.accounts.join(APPS.friends, { e164: phone2, personId: null },
-    { firstName: "Bex", age: 31, consent: { sms: true, wording: APPS.friends.consent.text } });
+  const joined = await service.accounts.join(APPS.friendship, { e164: phone2, personId: null },
+    { firstName: "Bex", age: 31, consent: { sms: true, wording: APPS.friendship.consent.text } });
   if (!joined.ok) throw new Error(`Fixture join refused: ${joined.error}`);
-  const rt = service.runtimes.get("friends:nyc")!;
+  const rt = service.runtimes.get("friendship:nyc")!;
   const memberId = joined.membership.memberId;
   const status = async (id: string) => (await sql`select status,next_attempt_at,sent_at,history_recorded from platform.outbound where id=${id}`)[0]!;
   const emit = (id: string) => rt.unitOfWork(() => {
@@ -178,9 +179,9 @@ test("canonical Cloud transient refusal retries the same key while incomplete ac
 
 test("canonical leave winning after the final async gate prevents dispatch admission",async()=>{
   known=true;
-  const joined=await service.accounts.join(APPS.friends,{e164:phone,personId:null},{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.friends.consent.text}});
+  const joined=await service.accounts.join(APPS.friendship,{e164:phone,personId:null},{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.friendship.consent.text}});
   expect(joined.ok).toBe(true);if (!joined.ok) throw new Error("Fixture rejoin refused");
-  const rt=service.runtimes.get("friends:nyc")!,memberId=joined.membership.memberId;
+  const rt=service.runtimes.get("friendship:nyc")!,memberId=joined.membership.memberId;
   await rt.adapter.engaged!(phone);
   const before=dispatches;
   const adapter=rt.adapter as CloudChannelAdapter;
@@ -193,7 +194,7 @@ test("canonical leave winning after the final async gate prevents dispatch admis
   try {
     await entered;
     const person=await service.accounts.personFor(phone);expect(person).toBeDefined();
-    const leaving=service.accounts.leave(APPS.friends,{e164:phone,personId:person!.id});
+    const leaving=service.accounts.leave(APPS.friendship,{e164:phone,personId:person!.id});
     // Observe the canonical erase commit while dispatch remains at the existing asynchronous leak gate.
     let erased=false;
     for(let i=0;i<200;i++) {
@@ -214,7 +215,7 @@ test("canonical leave winning after the final async gate prevents dispatch admis
 test("signed first contact and under-age decline retain no raw service counter; canonical teens can engage",async()=>{
   const before=dispatches;
   const signed=async(from:string,id:string,text:string)=>{
-    const body=JSON.stringify({messageId:id,channel:"blooio",from,to:null,text,transport:"imessage",receivedAt:clock.now(),app:"friends"});
+    const body=JSON.stringify({messageId:id,channel:"blooio",from,to:null,text,transport:"imessage",receivedAt:clock.now(),app:publicAppId("friendship")});
     return service.fetch(new Request(`http://127.0.0.1${TURN_PATH}`,{method:"POST",body,headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:TURN_PATH,id,body,nowS:Math.floor(clock.now()/1000)})}}));
   };
   const declined="+12125550191";
@@ -235,11 +236,11 @@ test("signed first contact and under-age decline retain no raw service counter; 
 
 test("policy changes winning after the async gate refuse ordinary dispatch while compliance remains explicit",async()=>{
   known=true;
-  const joined=await service.accounts.join(APPS.friends,{e164:phone,personId:null},{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.friends.consent.text}});
+  const joined=await service.accounts.join(APPS.friendship,{e164:phone,personId:null},{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.friendship.consent.text}});
   expect(joined.ok).toBe(true);if(!joined.ok) throw new Error("Fixture join refused");
-  const rt=service.runtimes.get("friends:nyc")!,memberId=joined.membership.memberId;
+  const rt=service.runtimes.get("friendship:nyc")!,memberId=joined.membership.memberId;
   const person=await service.accounts.personFor(phone);expect(person).toBeDefined();
-  const membership=(await service.people.getMembership(person!.id,"friends"))!;
+  const membership=(await service.people.getMembership(person!.id,"friendship"))!;
   const checks=((rt.adapter as CloudChannelAdapter).queue as unknown as {o:import("../../blooio/src/outbound-queue.ts").QueueOptions}).o.checks;
   const original=checks.leaks;
   for(const variant of ["account_paused","account_restricted","membership_restricted","membership_review","phone_hold","ban"] as const) {
@@ -255,7 +256,7 @@ test("policy changes winning after the async gate refuse ordinary dispatch while
     const sending=rt.unitOfWork(()=>rt.unit.sends.push({id,memberId,to:phone,body:"Your requested reminder is ready.",kind:proactive?"proactive":"reply",type:"reminder",proactive,system:false,ts:clock.now()}));
     try {
       await entered;
-      if(variant==="account_paused"||variant==="account_restricted") await rt.scoped(tx=>tx`update network.members set account_status=${variant==="account_paused"?"paused":"restricted"} where app_id='friends' and id=${memberId}`);
+      if(variant==="account_paused"||variant==="account_restricted") await rt.scoped(tx=>tx`update network.members set account_status=${variant==="account_paused"?"paused":"restricted"} where app_id='friendship' and id=${memberId}`);
       else if(variant==="membership_restricted") await service.people.putMembership({...membership,state:"restricted"});
       else if(variant==="membership_review") await service.people.putMembership({...membership,review:"recycled_number"});
       else if(variant==="phone_hold") await service.people.setPhoneHold(phone,"recycled_number",clock.now());
@@ -274,7 +275,7 @@ test("policy changes winning after the async gate refuse ordinary dispatch while
     } finally {
       release();checks.leaks=original;
       // Restore controlled canonical fixtures for the next independent barrier; never clear the final real ban.
-      if(variant==="account_paused"||variant==="account_restricted") await rt.scoped(tx=>tx`update network.members set account_status='active' where app_id='friends' and id=${memberId}`);
+      if(variant==="account_paused"||variant==="account_restricted") await rt.scoped(tx=>tx`update network.members set account_status='active' where app_id='friendship' and id=${memberId}`);
       else if(variant==="membership_restricted"||variant==="membership_review") await service.people.putMembership(membership);
       else if(variant==="phone_hold") await service.people.setPhoneHold(phone,null,clock.now());
     }
@@ -283,13 +284,13 @@ test("policy changes winning after the async gate refuse ordinary dispatch while
 
 test("signed-turn replies pass the queue's leak guard (a failing one is parked for staff, who review it through the service); a lagging message status is repaired once",async()=>{
   known=true;
-  const joined=await service.accounts.join(APPS.friends,{e164:phone2,personId:null},{firstName:"Cy",age:33,consent:{sms:true,wording:APPS.friends.consent.text}});
+  const joined=await service.accounts.join(APPS.friendship,{e164:phone2,personId:null},{firstName:"Cy",age:33,consent:{sms:true,wording:APPS.friendship.consent.text}});
   expect(joined.ok).toBe(true);if(!joined.ok) throw new Error("Fixture join refused");
-  const rt=service.runtimes.get("friends:nyc")!,memberId=joined.membership.memberId;
+  const rt=service.runtimes.get("friendship:nyc")!,memberId=joined.membership.memberId;
   await rt.adapter.engaged!(phone2);
   const before=dispatches;
   const r=await service.inbox.signed({messageId:"canary-turn",channel:"blooio",from:phone2,to:null,text:"what did you find?",transport:"imessage",receivedAt:clock.now()},"h-canary-turn",async turn=>{
-    turn.app="friends";turn.memberId=memberId;
+    turn.app="friendship";turn.memberId=memberId;
     await rt.unitOfWork(()=>{
       rt.system(memberId,"canary-reply","Your code is CANARY_TEST_77_x","reply");
       rt.system(memberId,"handle-reply","My snap is moonlightfox","reply");
@@ -297,7 +298,7 @@ test("signed-turn replies pass the queue's leak guard (a failing one is parked f
     });
     const [row]=await sql`select replies from platform.inbound where id=${turn.id}`;
     const replies=row.replies as {id:string;body:string}[];
-    return {outcome:"handled",replies:replies.map(x=>x.body),replyIds:replies.map(x=>x.id),delivery:"collected",replyKind:"reply",accountEligible:true,app:"friends",memberId,reason:"handled"};
+    return {outcome:"handled",replies:replies.map(x=>x.body),replyIds:replies.map(x=>x.id),delivery:"collected",replyKind:"reply",accountEligible:true,app:"friendship",memberId,reason:"handled"};
   });
   expect(r.status).toBe(200);
   // Only the clean reply is collected for Cloud; it is in the line's thread history. The canary went to the queue, which parked it.
@@ -308,27 +309,27 @@ test("signed-turn replies pass the queue's leak guard (a failing one is parked f
   expect(dispatches).toBe(before);
   // Staff review through the service (the console's routes): listed, a reason is required, dropped and audited.
   const staffCall=(path:string,method="GET",b?:object)=>service.fetch(new Request(`http://127.0.0.1${path}`,{method,headers:{authorization:"Bearer saf-tok",...(b?{"content-type":"application/json"}:{})},...(b?{body:JSON.stringify(b)}:{})}));
-  const list=await (await staffCall("/queue/leak-review?app=friends")).json() as any;
+  const list=await (await staffCall("/queue/leak-review?app=friendship")).json() as any;
   expect(list.items.map((x:any)=>x.id)).toContain("canary-reply");
   expect(list.items.find((x:any)=>x.id==="canary-reply").reasons.length).toBeGreaterThan(0);
   expect(JSON.stringify(list)).not.toContain(phone2);
-  expect(await (await staffCall("/queue/leak-review/canary-reply?app=friends","POST",{decision:"drop",reason:"ok"})).json()).toMatchObject({ok:false,reason:"reason_required"});
-  expect(await (await staffCall("/queue/leak-review/canary-reply?app=friends","POST",{decision:"drop",reason:"a test canary, never send"})).json()).toEqual({ok:true});
+  expect(await (await staffCall("/queue/leak-review/canary-reply?app=friendship","POST",{decision:"drop",reason:"ok"})).json()).toMatchObject({ok:false,reason:"reason_required"});
+  expect(await (await staffCall("/queue/leak-review/canary-reply?app=friendship","POST",{decision:"drop",reason:"a test canary, never send"})).json()).toEqual({ok:true});
   expect((await sql`select status from platform.outbound where id='canary-reply'`)[0].status).toBe("dropped_leak_review");
   expect((await sql`select status from network.messages where id='canary-reply'`)[0].status).toBe("dropped_leak_review");
   expect((await sql`select reason from network.staff_audit where action='leak_drop' and target_id='canary-reply'`)[0].reason).toBe("a test canary, never send");
-  expect(await (await staffCall("/queue/leak-review/canary-reply?app=friends","POST",{decision:"release",reason:"changed my mind"})).json()).toMatchObject({ok:false,reason:"not_parked"});
+  expect(await (await staffCall("/queue/leak-review/canary-reply?app=friendship","POST",{decision:"release",reason:"changed my mind"})).json()).toMatchObject({ok:false,reason:"not_parked"});
   const beforeRelay=dispatches;
   await rt.unitOfWork(()=>rt.system(memberId,"relay:leak-1",'Ari says: "Your code is CANARY_TEST_77_x"',"transactional","relay"));
   expect((await sql`select status from platform.outbound where id='relay:leak-1'`)[0].status).toBe("dropped_leak_review");
-  const parked=await (await staffCall("/queue/leak-review?app=friends")).json() as {items:{id:string}[]};
+  const parked=await (await staffCall("/queue/leak-review?app=friendship")).json() as {items:{id:string}[]};
   expect(parked.items.map(x=>x.id)).not.toContain("relay:leak-1");
   expect(dispatches).toBe(beforeRelay);
   // A message whose own status lagged the queue's (a crash between the acceptance commit and the status write):
   // projected once, its status repaired from the queue's, and never selected again.
   await rt.unitOfWork(()=>rt.unit.sends.push({id:"drift-1",memberId,to:phone2,body:"Your requested reminder is ready.",kind:"reply",type:"reminder",proactive:false,system:false,ts:clock.now()}));
   expect((await sql`select status from platform.outbound where id='drift-1'`)[0].status).toBe("accepted");
-  await rt.scoped(tx=>tx`update network.messages set status='queued',notification_recorded_at=null where app_id='friends' and id='drift-1'`);
+  await rt.scoped(tx=>tx`update network.messages set status='queued',notification_recorded_at=null where app_id='friendship' and id='drift-1'`);
   await rt.projectNotifications();
   const [drift]=await sql`select status,notification_recorded_at from network.messages where id='drift-1'`;
   expect(drift.status).toBe("accepted");expect(drift.notification_recorded_at).not.toBeNull();

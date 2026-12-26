@@ -1,5 +1,5 @@
 // spec/authorizationPages.md, "The consent page names the client as its claim and lists every scope"
-import { type AuthView, chromeFor, consentParts, consentPrimaryAction, offersFor, offersSignupConfirmation, showsSignupConfirmation } from "../../../core/src/generated/authorizationPages.ts";
+import { type AuthView, chromeFor, consentParts, consentPrimaryAction, offersFor, offersSignupConfirmation, showsSignupConfirmation } from "@thenetwork/core/rules/authorizationPages";
 import { Alert } from "./Alert.tsx";
 import type { AuthShellProps } from "./AuthShell.tsx";
 import { AuthShell } from "./AuthShell.tsx";
@@ -36,10 +36,20 @@ export function ConsentView({ view = "ConsentView", rid, clientName, redirectHos
   const client = parts.client === "ProvidedName" && clientName !== null ? clientName : "An unnamed assistant";
   const primary = consentPrimaryAction(view, canSignup);
   const approvePrimary = primary === "PrimaryAllow" || primary === "PrimaryTryAgain";
+  const first = props.app === "Ntwrk" && offersSignupConfirmation(view, canSignup) && !signupSaved;
   return (
-    <AuthShell title="Allow this assistant?" chrome={chromeFor(view)} {...props}>
+    <AuthShell title={first ? "Your phone is verified" : "Allow this assistant?"} chrome={chromeFor(view)} {...props}>
       {showsSignupConfirmation(view, signupSaved) ? <Alert variant="ok">Signup confirmed.</Alert> : null}
+      {first ? (
+        <form method="post" action="/oauth/authorize/signup" className="flex flex-col gap-3">
+          <p>Finish signup to join The Network with your invitation. You can decide about assistant access afterward.</p>
+          <input type="hidden" name="rid" value={rid} />
+          <Button type="submit" size="lg" name="decision" value="open">Finish signup</Button>
+        </form>
+      ) : null}
       <div className="flex flex-col gap-1">
+        {first ? <p className="font-medium">Assistant access only</p> : null}
+        {first ? <p className="text-sm text-muted-foreground">Allow grants the permissions below, even if you skip signup. It won’t join The Network for you.</p> : null}
         <p>
           <strong>{client}</strong>
           {parts.claimNote ? " (the name it provided)" : null}
@@ -55,7 +65,7 @@ export function ConsentView({ view = "ConsentView", rid, clientName, redirectHos
           <ScopeList scopes={scopes} />
         </Card>
       ) : null}
-      {offersSignupConfirmation(view, canSignup) ? (
+      {!first && offersSignupConfirmation(view, canSignup) ? (
         <form method="post" action="/oauth/authorize/signup">
           <input type="hidden" name="rid" value={rid} />
           <Button type="submit" variant={primary === "PrimaryFinishSignup" ? "primary" : "outline"} size="lg" name="decision" value="open">Finish signup</Button>

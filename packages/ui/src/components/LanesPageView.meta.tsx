@@ -1,6 +1,6 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial, type LanesPage } from "../../../core/src/generated/lanesPage.ts";
-import { signInStart, type StepSignIn } from "../../../core/src/generated/oneStepPage.ts";
+import { initial, type LanesPage } from "@thenetwork/core/rules/lanesPage";
+import { signInStart, type StepSignIn } from "@thenetwork/core/rules/oneStepPage";
 import type { ComponentMeta } from "../lib/meta.ts";
 import { MINOR_LANE_NOTE } from "./LanePicker.tsx";
 import type { LanesPageViewProps } from "./LanesPageView.tsx";
@@ -10,11 +10,11 @@ const page = (fields: Partial<LanesPage>): LanesPage => ({ ...initial, signIn: o
 
 export const meta: ComponentMeta<LanesPageViewProps> = {
   args: {
-    app: "Peon",
+    app: "Career",
     page: page({ screen: "LanesEdit" }),
     siteKey: "",
-    selectedDomains: ["business"],
-    availableDomains: ["dating", "friendship", "business"],
+    selectedDomains: ["career"],
+    availableDomains: ["love", "friendship", "career"],
     workModes: {
       jobsSeeking: true,
       jobsOffering: false,
@@ -34,13 +34,13 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
     Loading: { page: page({ screen: "LanesLoading", signIn: signInStart }) },
     "Sign in": { page: page({ screen: "LanesSignIn" }) },
     "Minor (13-17)": {
-      app: "Peon",
+      app: "Career",
       selectedDomains: ["friendship"],
       availableDomains: ["friendship"],
       selectedTags: ["interest:bouldering", "skill:gtm_operator"],
     },
-    Saving: { page: page({ screen: "LanesEdit", pending: "LanesSaving" }), selectedDomains: ["business", "friendship"] },
-    Saved: { page: page({ screen: "LanesEdit", saved: true }), selectedDomains: ["business", "friendship"] },
+    Saving: { page: page({ screen: "LanesEdit", pending: "LanesSaving" }), selectedDomains: ["career", "friendship"] },
+    Saved: { page: page({ screen: "LanesEdit", saved: true }), selectedDomains: ["career", "friendship"] },
     "Blocked lane": { page: page({ screen: "LanesEdit", error: "LanesBlocked" }), selectedDomains: ["friendship"], availableDomains: ["friendship"] },
     "Not a member": { page: page({ screen: "LanesNotMember" }) },
     Held: { page: page({ screen: "LanesHeld" }) },
@@ -50,9 +50,9 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
       clearAllMocks();
       const canvas = within(canvasElement);
       await expect(canvas.getByRole("heading", { level: 1, name: "Your Network lanes" })).toBeTruthy();
-      const friends = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
-      await userEvent.click(friends);
-      await expect(args.onSelectedDomainsChange).toHaveBeenCalledWith(["business", "friendship"]);
+      const friendship = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
+      await userEvent.click(friendship);
+      await expect(args.onSelectedDomainsChange).toHaveBeenCalledWith(["career", "friendship"]);
 
       const hiring = canvasElement.querySelector<HTMLInputElement>('[data-work-mode="hiring"]')!;
       const gigsPosting = canvasElement.querySelector<HTMLInputElement>('[data-work-mode="gigs-posting"]')!;
@@ -89,13 +89,13 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
       await expect(args.onSubmitLanes).toHaveBeenCalled();
     },
     "Minor (13-17)": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-      const work = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="business"]')!;
-      const dating = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="dating"]')!;
-      const friends = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
+      const work = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="career"]')!;
+      const love = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="love"]')!;
+      const friendship = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
       await expect(work.disabled).toBe(true);
-      await expect(dating.disabled).toBe(true);
-      await expect(friends.disabled).toBe(false);
-      await expect(friends.checked).toBe(true);
+      await expect(love.disabled).toBe(true);
+      await expect(friendship.disabled).toBe(false);
+      await expect(friendship.checked).toBe(true);
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();
       await expect(canvasElement.querySelector("[data-work-modes]")).toBeNull();
       await expect(canvasElement.querySelector("[data-exchange-toggle]")).toBeNull();

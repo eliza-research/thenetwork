@@ -1,6 +1,6 @@
 // spec/authorizationPages.md, "Each scope shows as one short sentence, never as its scope name"
 import type { ComponentProps } from "react";
-import { scopeName, scopeText, scopes as knownScopes } from "../../../core/src/generated/authorizationPages.ts";
+import { scopeName, scopeText, scopes as knownScopes } from "@thenetwork/core/rules/authorizationPages";
 import { cn } from "../lib/cn.ts";
 
 /** A scope as the connector server names it, for example `apps:read`. The generated `scopeName` gives the name of each known scope. */
