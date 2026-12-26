@@ -1700,6 +1700,10 @@ const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a|
 const DIRECT_WORK_REFUSAL = /\b(?:doesn'?t|does not|didn'?t|did not|isn'?t|is not|not gonna|not going to) work(?: for (?:me|us))?\b/;
 const WORK_REFUSAL_TIME = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat|today|tonight|tomorrow|morning|afternoon|evening|night|weekend|weekday|first|second|third|last|option)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/;
 const PREFER_NOT_REFUSAL = new RegExp(String.raw`\b(?:i'?d |i would |i )?prefer not\b(?!(?: to)?${AVOIDED_PLACE})`);
+// Spanish bare refusals as a whole clause. "si, en absoluto" intensifies a yes, so the
+// clause loop skips this match when the clause right before it is a bare affirmation.
+const BARE_ES_REFUSAL = /^\s*(?:(?:lo siento|perdon|gracias|no)[,. ]+)?(?:(?:nunca|jamas)(?: jamas)?(?: en (?:la|mi) vida)?|ni (?:de broma|en broma|pensarlo)|en absoluto|que va)(?=\s*(?:$|[.!;,]|,?\s*(?:gracias|perdon|lo siento)\b))/;
+const AFFIRMED_CLAUSE_BEFORE = /\b(?:si|claro|dale|vale|por supuesto)\s*,\s*$/;
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
@@ -1723,7 +1727,8 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:not gonna|won'?t|can'?t|cannot|couldn'?t|not going to) make it\b/,
   /(?<!not )\btoo (?:busy|swamped|slammed|far|tired)\b/,
   /\b(?:maybe|perhaps|some|next) (?:other |another )?time\b(?!s)|^\s*(?:another|other) time\s*$/,
-  /\b(?:no gracias|para nada|de ninguna manera|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\b/,
+  /\b(?:no gracias|para nada|de ninguna manera|de ninguna forma|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\b/,
+  BARE_ES_REFUSAL,
   /👎|🙅|❌/,
 ];
 /** "Can't", "won't" and "busy" refuse the offer unless a time follows (then they refuse that time). "Can't wait" is a yes. */
@@ -1777,7 +1782,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       }
       // Refusal words are blanked before the yes words are read ("no deal" is not a "deal").
       let y = x;
-      for (const rx of REFUSAL_RX) { const m = rx.exec(x); if (m && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && (!authoredAt(t, at + m.index) || inConditionalClause(t, at + m.index))) && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && WORK_REFUSAL_TIME.test(x))) { refusalAt = Math.min(refusalAt, at + m.index); y = y.slice(0, m.index) + " ".repeat(m[0].length) + y.slice(m.index + m[0].length); } }
+      for (const rx of REFUSAL_RX) { const m = rx.exec(x); if (m && !(rx === BARE_ES_REFUSAL && /^\s*en absoluto\b/.test(x) && AFFIRMED_CLAUSE_BEFORE.test(s.text.slice(0, c.index!))) && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && (!authoredAt(t, at + m.index) || inConditionalClause(t, at + m.index))) && !((rx === DIRECT_WORK_REFUSAL || rx === PREFER_NOT_REFUSAL) && WORK_REFUSAL_TIME.test(x))) { refusalAt = Math.min(refusalAt, at + m.index); y = y.slice(0, m.index) + " ".repeat(m[0].length) + y.slice(m.index + m[0].length); } }
       const deferred = DEFER.test(s.text);
       if (deferred) hedge = true;
       for (const m of x.matchAll(CANT)) {
