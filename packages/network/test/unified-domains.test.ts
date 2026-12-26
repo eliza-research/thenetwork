@@ -90,6 +90,12 @@ describe("generic domain wiring (packs.ts)", () => {
       "rejoin dating, not certain",
       "rejoin dating, uncertain",
       "rejoin dating, I do not know",
+      "rejoin dating, never-mind",
+      "rejoin dating, don’t know",
+      // Whole-message matching is deliberate (fail closed on consent): the
+      // uncertainty need not attach to the enabled domain.
+      "turn on friends, maybe dating later",
+      "rejoin dating, no thanks to career",
     ]) {
       expect(smsDomainCommand(text), text).toBeNull();
       expect(keywordApp(text), text).toBeUndefined();
@@ -97,6 +103,14 @@ describe("generic domain wiring (packs.ts)", () => {
     expect(keywordApp("join love?")).toBeUndefined();
     expect(keywordApp("love?")).toBeUndefined();
     expect(parseJoinWithDraft("join friends\nI'm not sure about this whole thing")).toBeUndefined();
+    // A draft that retracts itself at the end is not a join either.
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. Actually never mind")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering, actually never-mind")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. I'm not sure")).toBeUndefined();
+    // keywordApp only matches a whole-message keyword, so qualified forms
+    // already name no app; pin that beside the smsDomainCommand cases above.
+    expect(keywordApp("join love maybe")).toBeUndefined();
+    expect(keywordApp("maybe love")).toBeUndefined();
     // Affirmative forms, list questions, and real join drafts still work.
     expect(smsDomainCommand("rejoin dating")).toEqual({ action: "enable", domains: ["love"] });
     expect(smsDomainCommand("rejoin friends please")).toEqual({ action: "enable", domains: ["friendship"] });
