@@ -614,7 +614,7 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(state.byId.get(otherProposed)).toMatchObject({ status: "proposed", fact_id: null });
   });
 
-  test("web disconnect with null cloud_connection_id still purges, keeping accepted+retained facts", async () => {
+  test("web disconnect with null cloud_connection_id scrubs no rows, so another connection's proposed and unretained rows survive", async () => {
     const phone = "+12125550177";
     const joined = await service.accounts.join(APPS.ntwrk, { e164: phone, personId: null }, {
       firstName: "Noor",
@@ -632,25 +632,27 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
       values (${sourceId}::uuid, ${person.id}::uuid, 'google', null, ${sql.array(["google.gmail.triage"], "TEXT")}, 'continuous_proposals', 'pending', ${new Date(now)}, ${new Date(now)})`;
     const owner = { userId: "cloud-user-2", organizationId: "cloud-org-2", personId: person.id, app: "ntwrk" as const, chatId: "shared-agent-chat-2" };
     const store = new ProfileSuggestions(sql, async () => ({ issuedAt: now }));
-    const collect = async (retainOnDisconnect: boolean, value: string) => {
+    const collect = async (retainOnDisconnect: boolean, values: string[], acceptFirst: boolean) => {
       const batch = (await store.propose(owner, {
         windowStart: now - 5 * HOUR, windowEnd: now, timezone: "America/New_York", expiresAt: now + HOUR,
         retainOnDisconnect, allowedKinds: ["interest"],
-        suggestions: [{
+        suggestions: values.map(value => ({
           connectionId: "33333333-4444-4555-8666-777777777777", source: "gmail" as const, observedAt: now - HOUR,
           kind: "interest" as const, value, tags: ["running"], confidence: 0.9, scope: "matchable" as const,
-        }],
+        })),
       }, now))!;
       expect(batch).not.toBeNull();
-      const saved = await store.decide(owner, {
-        batchId: batch.id, revision: batch.revision,
-        decisions: [{ suggestionId: batch.suggestions[0]!.id, action: "accept" }],
-      }, now);
-      expect(saved.kind).toBe("saved");
+      if (acceptFirst) {
+        const saved = await store.decide(owner, {
+          batchId: batch.id, revision: batch.revision,
+          decisions: [{ suggestionId: batch.suggestions[0]!.id, action: "accept" }],
+        }, now);
+        expect(saved.kind).toBe("saved");
+      }
       return batch;
     };
-    const retained = await collect(true, "Marathon training on Sundays");
-    const unretained = await collect(false, "Kayaking on the Hudson");
+    const retained = await collect(true, ["Marathon training on Sundays"], true);
+    const unretained = await collect(false, ["Kayaking on the Hudson", "Rowing on the East River"], true);
 
     expect(await service.connectedSources.disconnectSource(person.id, sourceId, true)).toBe(true);
 
@@ -664,9 +666,11 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     });
     const retainedId = retained.suggestions[0]!.id;
     const unretainedId = unretained.suggestions[0]!.id;
-    expect(state.facetIds).toEqual([`source-suggestion:${retainedId}`]);
+    const proposedId = unretained.suggestions[1]!.id;
+    expect(state.facetIds).toEqual([`source-suggestion:${retainedId}`, `source-suggestion:${unretainedId}`].sort());
     expect(state.byId.get(retainedId)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${retainedId}` });
-    expect(state.byId.get(unretainedId)).toMatchObject({ status: "withdrawn", fact_id: null });
+    expect(state.byId.get(unretainedId)).toMatchObject({ status: "accepted", fact_id: `source-suggestion:${unretainedId}` });
+    expect(state.byId.get(proposedId)).toMatchObject({ status: "proposed", fact_id: null });
   });
 
   test("0141_connected_sources + ConnectedSourcesService pass under real Postgres FORCE RLS as network_service", async () => {
