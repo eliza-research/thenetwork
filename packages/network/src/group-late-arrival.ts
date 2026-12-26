@@ -85,7 +85,10 @@ export function parseLateArrivalEtaMinutes(body: string): number | undefined {
     const tail = LATE_ARRIVAL_COMPOUND_TAIL_RX.exec(text.slice(m.index + m[0].length));
     if (tail) minutes += tail[2] ? Number(tail[2]) : tail[1]?.toLowerCase() === "quarter" ? 15 : 30;
   }
-  return Number.isFinite(minutes) ? Math.min(90, Math.max(1, Math.round(minutes))) : undefined;
+  if (!Number.isFinite(minutes)) return undefined;
+  // An explicit zero ("0 minutes late") states no lateness at all; clamping
+  // it up to 1 turned an on-time message into a late-arrival notice.
+  return minutes === 0 ? 0 : Math.min(90, Math.max(1, Math.round(minutes)));
 }
 
 /** Parse a direct late-arrival report along with its optional ETA in minutes. */
@@ -93,12 +96,14 @@ export function parseLateArrivalReport(body: string): { isLate: boolean; etaMinu
   const trimmed = normalizeLateArrivalWords(body.trim());
   if (!LATE_ARRIVAL_REPORT_RX.test(trimmed)) return { isLate: false };
   const etaMinutes = parseLateArrivalEtaMinutes(trimmed);
+  if (etaMinutes === 0) return { isLate: false };
   return etaMinutes !== undefined ? { isLate: true, etaMinutes } : { isLate: true };
 }
 
 /** Accept an explicit report, leaving named requests to the existing relay conversation. */
 export function isLateArrivalReport(body: string): boolean {
-  return LATE_ARRIVAL_REPORT_RX.test(normalizeLateArrivalWords(body.trim()));
+  const trimmed = normalizeLateArrivalWords(body.trim());
+  return LATE_ARRIVAL_REPORT_RX.test(trimmed) && parseLateArrivalEtaMinutes(trimmed) !== 0;
 }
 
 export function lateArrivalDeliveryId(delivery: LateArrivalDelivery): string {
