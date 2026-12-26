@@ -1707,7 +1707,7 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:i'?ll|i will|gonna|going to|i'?m going to|i'?m gonna|i have to|i'?ve got to|i gotta|will have to|i'?d|i would|i think i'?ll|i shall|i must)\s+(?:have to\s+)?(?:pass|skip|decline)\b/,
   /\b(?:hard |gonna |i )?pass\b(?!\s+(?:the|it|along|by|me|on (?:the|my)|through))/,
   /\bno time\b(?! pressure)/,
-  /\bnot (?:interested|down|for me|this (?:time|week|weekend|one)|right now|now|today|tonight|really(?!\s+(?:sure|certain)\b)|up for (?:it|that|this)|feeling it|my (?:thing|scene|vibe|cup of tea)|a fan|happening|gonna happen|going to happen|keen|into (?:it|that|this)|a good (?:time|week|fit)|available|possible|able to|the right time|at the moment|anytime soon|in the mood)\b/,
+  /\bnot (?:interested|down|for me|this (?:time|week|weekend|one)|right now|now|today|tonight|really(?!\s+(?:sure|certain)\b)|up for (?:it|that|this)|feeling it|my (?:thing|scene|vibe|jam|cup of tea)|a fan|happening|gonna happen|going to happen|keen|into (?:it|that|this)|a good (?:time|week|fit)|available|possible|able to|the right time|at the moment|anytime soon|in the mood)\b/,
   /\b(?:absolutely|definitely|certainly|probably|def|totally|hell|of course|surely|really|actually|sadly|unfortunately|regrettably) (?:not|no)\b(?!\s+(?:at\s+all\s+|\w+\s+)?(?:sure|certain)\b)/,
   /\b(?:claro|por supuesto|obvio|desde luego) que no\b/,
   /\b(?:(?:i'?m|i am)\s+)?afraid not\b|\bregrettably\b|\bi cannot attend\b|\bunable to attend\b|\bi (?:will not|won'?t) be able to\b/,
