@@ -1328,7 +1328,7 @@ const PROSPECT_PHOTO_OR_SOCIAL_RE =
   /\b(?:send\s+(?:a\s+)?(?:pic|pics|photo|photos|picture|selfie)|see\s+(?:a\s+)?(?:pic|photo|picture)|what\s+(?:does|do)\s+(?:he|she|they)\s+look\s+like|instagram|insta\b|\big\b|snapchat|linkedin|socials?|last\s+name|full\s+name|their\s+(?:number|phone)|(?:his|her)\s+(?:number|phone))\b/i;
 const PROSPECT_ROMANTIC_REDIRECT_RE =
   /\b(?:what\s+about\s+you|rather\s+(?:date|meet|go\s+out\s+with)\s+you|take\s+you\s+out|are\s+you\s+single|date\s+you\s+instead|just\s+you\s+and\s+me)\b/i;
-const PROSPECT_PHONE_RE = /(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?([2-9]\d{2})[\s.-]?(\d{4})\b/;
+const PROSPECT_PHONE_RE = /(?<!\d)(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?([2-9]\d{2})[\s.-]?(\d{4})\b/;
 
 function extractUsPhoneE164(text: string): string | undefined {
   const m = PROSPECT_PHONE_RE.exec(text);
