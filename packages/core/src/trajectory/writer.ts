@@ -1,8 +1,7 @@
 import { promisify } from "node:util";
 import { constants as zlibConstants, zstdCompress, zstdDecompress } from "node:zlib";
 import type { Clock } from "../clock.ts";
-import { findLeaks } from "../guard.ts";
-import { maskPii } from "../pii.ts";
+import { scrubTrajectoryValue } from "../pii.ts";
 import { queryAllTraceManifestRows } from "./blob-store.ts";
 import { decryptTrajectoryPayload, encryptTrajectoryPayload } from "./keyring.ts";
 import type {
@@ -17,26 +16,10 @@ import type {
   TrajectoryStatus,
 } from "./types.ts";
 
+export { scrubTrajectoryValue };
+
 const compressZstd = promisify(zstdCompress);
 const decompressZstd = promisify(zstdDecompress);
-
-const SENSITIVE_KEYS = new Set([
-  "authorization",
-  "cookie",
-  "password",
-  "secret",
-  "token",
-  "apikey",
-  "api_key",
-  "access_token",
-  "refresh_token",
-  "phone",
-  "e164",
-  "email",
-  "birth_date",
-  "birthdate",
-  "ssn",
-]);
 
 const STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
   ok: 0,
@@ -54,40 +37,6 @@ function sanitizeSegment(value: string): string {
 function utcDayAndHour(ms: number): { day: string; hour: string } {
   const iso = new Date(ms).toISOString();
   return { day: iso.slice(0, 10), hour: iso.slice(11, 13) };
-}
-
-export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
-  if (depth > 8) return { value: "[truncated]", leakDetected: false };
-  if (typeof value === "string") {
-    const leaks = findLeaks(value);
-    const masked = maskPii(value);
-    return { value: masked, leakDetected: leaks.length > 0 };
-  }
-  if (Array.isArray(value)) {
-    let leakDetected = false;
-    const out = value.map(item => {
-      const cleaned = scrubTrajectoryValue(item, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      return cleaned.value;
-    });
-    return { value: out, leakDetected };
-  }
-  if (value !== null && typeof value === "object") {
-    let leakDetected = false;
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
-        out[key] = "[redacted]";
-        leakDetected = true;
-        continue;
-      }
-      const cleaned = scrubTrajectoryValue(entry, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      out[key] = cleaned.value;
-    }
-    return { value: out, leakDetected };
-  }
-  return { value, leakDetected: false };
 }
 
 export interface BufferedTrajectoryWriterOptions {

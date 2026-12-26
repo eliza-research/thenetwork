@@ -37,8 +37,8 @@ export type ProspectSentiment =
   | "sybil";
 
 export type MarketingDesireLane =
-  | "love_dating"
-  | "friends_belonging"
+  | "love"
+  | "friendship_belonging"
   | "career_money"
   | "status_scenes"
   | "builders_founders"
@@ -55,7 +55,7 @@ export type VipSubtype =
   | "creative_director"
   | "community_host";
 
-export type MarketingBrandPersona = "chadwick" | "sloane" | "peon" | "venn" | "operator";
+export type MarketingBrandPersona = "chadwick" | "sloane" | "career" | "venn" | "operator";
 
 export interface MarketingTemplateRequest {
   platform: MarketingPlatform;
@@ -92,8 +92,8 @@ const CITY_DISPLAY: Record<string, string> = {
 };
 
 const LANE_LABEL: Record<MarketingDesireLane, string> = {
-  love_dating: "real dates without swiping",
-  friends_belonging: "making close friends",
+  love: "real dates without swiping",
+  friendship_belonging: "making close friends",
   career_money: "high-signal career intros",
   status_scenes: "curated dinners",
   builders_founders: "meeting other builders",
@@ -486,7 +486,7 @@ const BRAND_COPY: Record<MarketingBrandPersona, readonly string[]> = {
     "Skip the swipe fatigue in {city}. Thoughtful 1:1 introductions built around real compatibility: {link}",
     "A quieter way to meet someone worth your evening in {city}: {link}",
   ],
-  peon: [
+  career: [
     "Warm, vetted career and founder introductions in {city} without cold spam. Explore {link}",
     "High-signal intros for builders and operators in {city}: {link}",
   ],
@@ -529,7 +529,7 @@ export function renderMarketingTemplate(
 ): MarketingTemplateResponse {
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
   const city = CITY_DISPLAY[req.city?.toLowerCase() ?? "nyc"] ?? req.city ?? "NYC";
-  const lane = LANE_LABEL[req.desireLane ?? "friends_belonging"];
+  const lane = LANE_LABEL[req.desireLane ?? "friendship_belonging"];
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
   const refSuffix = stream.int(100, 999);
@@ -582,7 +582,7 @@ export function renderMarketingTemplate(
       platform: req.platform,
       role: req.role,
       city,
-      desireLane: req.desireLane ?? "friends_belonging",
+      desireLane: req.desireLane ?? "friendship_belonging",
       ...(req.vipSubtype ? { vipSubtype: req.vipSubtype } : {}),
       ...(req.archetype ? { archetype: req.archetype } : {}),
     },

@@ -6,10 +6,28 @@
   "main": "src/index.ts",
   "scripts": {
     "sim": "node --import tsx --env-file-if-exists=.env src/cli.ts",
-    "slop": "node --import tsx --env-file-if-exists=.env src/apps/slop/cli.ts"
+    "love": "node --import tsx --env-file-if-exists=.env src/apps/love/cli.ts"
   },
   "dependencies": {
+    "@thenetwork/blooio": "workspace:*",
     "@thenetwork/core": "workspace:*",
-    "@thenetwork/engine": "workspace:*"
+    "@thenetwork/engine": "workspace:*",
+    "@thenetwork/mcp": "workspace:*",
+    "@thenetwork/network": "workspace:*",
+    "@thenetwork/notify": "workspace:*",
+    "@thenetwork/platform": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./full-app": "./src/fullAppSim.ts",
+    "./full-app/world": "./src/fullAppWorldSim.ts",
+    "./harness": "./harness/index.ts",
+    "./harness/*": "./harness/*",
+    "./package.json": "./package.json",
+    "./src/*": "./src/*",
+    "./world": "./src/world.ts"
+  },
+  "devDependencies": {
+    "@thenetwork/ui": "workspace:*"
   }
 }

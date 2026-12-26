@@ -1,0 +1,1510 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "service": "adzuna",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ADZUNA_API_BASE_URL",
+      "baseUrlEnvs": [
+        "ADZUNA_DEFAULT_BASE_URL"
+      ],
+      "envVars": [
+        "ADZUNA_APP_ID",
+        "ADZUNA_APP_KEY"
+      ],
+      "aliases": [
+        "adzuna-api",
+        "adzuna-default"
+      ],
+      "docsUrl": "https://developer.adzuna.com/overview",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2fde1c39fe9379dfabfc57b1667230676070bb6442add4ccddfc440abf8a905c"
+    },
+    {
+      "service": "age-assurance",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "AGE_ASSURANCE_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "age_assurance",
+        "k-id",
+        "yoti"
+      ],
+      "docsUrl": "https://developers.yoti.com/age-estimation/overview",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/age-assurance.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "c94a426edb8e13d5dcf01c8213329c755903cefa164adc365ac986853c3004ec",
+      "notes": "Stateful zero-retention privacy-preserving age-assurance twin (signed age-band tokens only; rejects raw government ID images and biometric templates)."
+    },
+    {
+      "service": "agentmail",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "AGENTMAIL_API_KEY",
+        "AGENTMAIL_INBOX_ID"
+      ],
+      "docsUrl": "https://docs.agentmail.to/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/email.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "310165665138830ed2b2944068527a0f0a35ea9edcdf4b53bdc7c6ffbbfad797"
+    },
+    {
+      "service": "apollo",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "APOLLO_API_KEY"
+      ],
+      "docsUrl": "https://docs.apollo.io/reference/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/apollo.ts",
+        "node_modules/@vibestack/thenetwork/services/citizens.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "d090b84be70bdeeb1f59fcf31d7a8a2e2779584bedf132e23b152c80d3caaa2d"
+    },
+    {
+      "service": "arxiv",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://info.arxiv.org/help/api/index.html",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/captures/arxiv/query.json"
+      ],
+      "status": "verified",
+      "contractHash": "3c6e7f8361fb0bddc2b074de06c044032e9cb16d9f1899313cfaea4b3e477c6f",
+      "verifiedAt": "2026-12-12T06:50:21.122Z",
+      "verifiedEndpoints": [
+        "GET /discovery/arxiv"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/arxiv"
+    },
+    {
+      "service": "ashby",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_ASHBY_BASE_URL",
+      "aliases": [
+        "ashbyhq",
+        "ats-ashby"
+      ],
+      "docsUrl": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/services/jobs-wire.ts",
+        "node_modules/@vibestack/thenetwork/captures/ashby/job-board.json"
+      ],
+      "status": "verified",
+      "contractHash": "55fb2051aea78471178ff7f589b926f1a5dcae15a00bb3d8bc9f784ea2d530c4",
+      "verifiedAt": "2026-12-12T05:22:53.999Z",
+      "verifiedEndpoints": [
+        "GET /ats/ashby/posting-api/job-board/all"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/ashby"
+    },
+    {
+      "service": "blooio",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "BLOOIO_API_BASE",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "BLOOIO_API_KEY",
+        "BLOOIO_WEBHOOK_SECRET"
+      ],
+      "docsUrl": "https://docs.blooio.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/blooio.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/blooio.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "855b9a86f9ec0d2bee65ba4b5faf53b7a0144af00383b521c37a8049e880451a"
+    },
+    {
+      "service": "cf-access",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "OBSERVATORY_CF_ACCESS_CERTS_URL",
+      "envVars": [
+        "OBSERVATORY_CF_ACCESS_AUD",
+        "OBSERVATORY_CF_ACCESS_TEAM"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/cf-access.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/cf-access.ts",
+        "node_modules/@vibestack/thenetwork/captures/cf-access/certs.json"
+      ],
+      "status": "verified",
+      "contractHash": "a85f2fe2946de89c03df9aaf0c28357fa74f3d017c74f54a054624e27390d877",
+      "verifiedAt": "2026-12-10T03:08:55.959Z",
+      "verifiedEndpoints": [
+        "GET /cf-access/cdn-cgi/access/certs"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/cf-access"
+    },
+    {
+      "service": "channels",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CHANNELS_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL",
+        "TELEGRAM_API_BASE_URL",
+        "WHATSAPP_API_BASE_URL"
+      ],
+      "envVars": [
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "telegram",
+        "whatsapp"
+      ],
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/channels.ts",
+        "node_modules/@vibestack/thenetwork/channel-helpers.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "e5642589788f25cd00989dd935f02cb2230e080e5bcc585026bffd53217e7909",
+      "notes": "Stateful multi-channel fallback messaging twin (10DLC SMS, RCS, WhatsApp Cloud API, Telegram Bot API)."
+    },
+    {
+      "service": "clinicaltrials",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://clinicaltrials.gov/data-api/api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/captures/clinicaltrials/studies.json"
+      ],
+      "status": "verified",
+      "contractHash": "10ee97122c1e45c07484e926a048815030a551708c87abd602a9f874793c9043",
+      "verifiedAt": "2026-12-12T06:50:21.143Z",
+      "verifiedEndpoints": [
+        "GET /discovery/clinicaltrials"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/clinicaltrials"
+    },
+    {
+      "service": "devices",
+      "kind": "custom",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://developer.android.com/tools/adb",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/devices.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "f4c79f87f72de989ce30ab5fb8631c3686547c09bb0a8a829a696c20983a71e4",
+      "notes": "Stateful iOS/Android device telemetry and ADB control twin."
+    },
+    {
+      "service": "discord",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "DISCORD_BOT_TOKEN"
+      ],
+      "docsUrl": "https://discord.com/developers/docs/reference",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "618e09beecdf234d512fa8b9d292144b380a7f15d550be7ab4201e1c2b0fcb66"
+    },
+    {
+      "service": "dub",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "DUB_API_KEY",
+        "DUB_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "beacon"
+      ],
+      "docsUrl": "https://dub.co/docs/api-reference/introduction",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/beacon.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "ca61799dcad28d01c9984732377bce743f3e79708f0aa5de308c5885d67d0754",
+      "notes": "Stateful Dub.co short link and attribution beacon twin."
+    },
+    {
+      "service": "elevenlabs",
+      "kind": "voice",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "ELEVENLABS_API_KEY"
+      ],
+      "docsUrl": "https://elevenlabs.io/docs/api-reference/text-to-speech",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "eliza-cloud",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "NETWORK_CLOUD_DELIVERY_ORIGIN",
+      "baseUrlEnvs": [
+        "NETWORK_CLOUD_AUTH_API_ORIGIN",
+        "NETWORK_CLOUD_AUTH_LOGIN_ORIGIN"
+      ],
+      "envVars": [
+        "NETWORK_CALENDAR_FREE_BUSY_SECRET",
+        "NETWORK_CLOUD_AUTH_SERVER_TOKEN",
+        "SERVICE_TURN_SECRET"
+      ],
+      "aliases": [
+        "cloud-auth",
+        "eliza"
+      ],
+      "docsUrl": "https://eliza.app/docs",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/cloud-auth.ts",
+        "node_modules/@vibestack/thenetwork/web/utility.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/eliza-cloud.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "f8fb9672b00074a5cfb624cd30ca37e4fd36266e190c58d6365fc9992471b58a"
+    },
+    {
+      "service": "email",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "POSTMARK_SERVER_TOKEN",
+        "POSTMARK_WEBHOOK_SECRET",
+        "SENDGRID_API_KEY",
+        "SENDGRID_WEBHOOK_PUBLIC_KEY",
+        "SMTP_RELAY_URL"
+      ],
+      "aliases": [
+        "postmark",
+        "postmarkapp",
+        "sendgrid",
+        "smtp"
+      ],
+      "docsUrl": "https://postmarkapp.com/developer/api/email-api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/email.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "310165665138830ed2b2944068527a0f0a35ea9edcdf4b53bdc7c6ffbbfad797",
+      "notes": "Stateful transactional email twin for SendGrid, Postmark, and SMTP."
+    },
+    {
+      "service": "eventbrite",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "EVENTBRITE_API_BASE_URL",
+      "baseUrlEnvs": [
+        "EVENTBRITE_WEB_BASE_URL"
+      ],
+      "envVars": [
+        "EVENTBRITE_API_TOKEN",
+        "EVENTBRITE_ORG_ID"
+      ],
+      "aliases": [
+        "eventbrite-api",
+        "eventbrite-web",
+        "eventbriteapi"
+      ],
+      "docsUrl": "https://www.eventbrite.com/platform/api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/events.ts",
+        "node_modules/@vibestack/thenetwork/web/events.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/captures/eventbrite/web-nyc.json"
+      ],
+      "status": "verified",
+      "contractHash": "60c9fb0d2d2765b600faac27bffb18914204ec917df467b3e3e658c167ab7073",
+      "verifiedAt": "2026-12-12T06:50:21.194Z",
+      "verifiedEndpoints": [
+        "GET /web/eventbrite",
+        "GET /web/eventbrite/d/ny--new-york/events/"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/eventbrite"
+    },
+    {
+      "service": "exchange",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "aliases": [
+        "craigslist",
+        "fb-marketplace",
+        "furnishedfinder",
+        "hotpads",
+        "leasebreak",
+        "listingsproject",
+        "offerup",
+        "peerspace",
+        "spareroom",
+        "streeteasy",
+        "zillow"
+      ],
+      "docsUrl": "https://www.craigslist.org/about/help/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/exchange.ts",
+        "node_modules/@vibestack/thenetwork/web/exchange.ts",
+        "node_modules/@vibestack/thenetwork/captures/exchange/craigslist-nyc.json"
+      ],
+      "status": "verified",
+      "contractHash": "2cb6292946e3820c9607b8937421448214064370740bff03681fca362c5e1880",
+      "verifiedAt": "2026-12-06T10:31:14.908Z",
+      "verifiedEndpoints": [
+        "GET /web/exchange/craigslist"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/exchange",
+      "notes": "Stateful local exchange twin."
+    },
+    {
+      "service": "fourover",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "FOUROVER_ENDPOINT",
+      "envVars": [
+        "FOUROVER_API_KEY",
+        "FOUROVER_PRIVATE_KEY",
+        "FOUROVER_PUBLIC_KEY"
+      ],
+      "aliases": [
+        "4over"
+      ],
+      "docsUrl": "https://api-docs.4over.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "github",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "GITHUB_API_BASE_URL"
+      ],
+      "envVars": [
+        "GITHUB_TOKEN"
+      ],
+      "aliases": [
+        "github-api"
+      ],
+      "docsUrl": "https://docs.github.com/en/rest",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/captures/github/search-users.json"
+      ],
+      "status": "verified",
+      "contractHash": "2fe3aba10e3249abcac3e185b56dd633619e643d31b08acd19eeee97965f7f52",
+      "verifiedAt": "2026-12-12T06:50:21.244Z",
+      "verifiedEndpoints": [
+        "GET /discovery/github",
+        "GET /discovery/github/search/users"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/github"
+    },
+    {
+      "service": "gmail-web",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://mail.google.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/gmail-web.ts",
+        "node_modules/@vibestack/thenetwork/web/utility.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "ad6474bac6a2e1dcbd045625b8ae73621b6791a26b33c537002f760d6db93889"
+    },
+    {
+      "service": "google-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "GOOGLE_ADS_ACCESS_TOKEN",
+        "GOOGLE_ADS_CUSTOMER_ID",
+        "GOOGLE_ADS_LOGIN_CUSTOMER_ID"
+      ],
+      "aliases": [
+        "google"
+      ],
+      "docsUrl": "https://developers.google.com/google-ads/api/docs/start",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ads.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2c3ba58b93a35f299d3699eddc65de7f9581af0f86dc19362a5a758c5b7cab95"
+    },
+    {
+      "service": "google-places",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "GOOGLE_PLACES_BASE_URL",
+      "envVars": [
+        "GOOGLE_PLACES_API_KEY"
+      ],
+      "docsUrl": "https://developers.google.com/maps/documentation/places/web-service/op-overview",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/venue-search.ts",
+        "node_modules/@vibestack/thenetwork/services/venues.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/venues.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a411e4d982d35ee5255e4ae9820152fc3a8e83cbd6c621eb7771d9351cf17fdc"
+    },
+    {
+      "service": "greenhouse",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_GREENHOUSE_BASE_URL",
+      "aliases": [
+        "ats-greenhouse"
+      ],
+      "docsUrl": "https://developers.greenhouse.io/job-board.html",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/services/jobs-wire.ts",
+        "node_modules/@vibestack/thenetwork/captures/greenhouse/board-jobs.json"
+      ],
+      "status": "verified",
+      "contractHash": "e10c0a40a6b51d91dd5e905a346bb4b20f29d9e532dc7d17c6b564d68a425e95",
+      "verifiedAt": "2026-12-12T05:22:54.062Z",
+      "verifiedEndpoints": [
+        "GET /ats/greenhouse/v1/boards/all/jobs"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/greenhouse"
+    },
+    {
+      "service": "hedra",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "HEDRA_API_KEY"
+      ],
+      "docsUrl": "https://www.hedra.com/docs",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "heygen",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "HEYGEN_API_KEY"
+      ],
+      "docsUrl": "https://docs.heygen.com/reference/create-an-avatar-video-v2",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "hn-algolia",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "HN_ALGOLIA_BASE_URL",
+      "aliases": [
+        "algolia"
+      ],
+      "docsUrl": "https://hn.algolia.com/api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/services/jobs-wire.ts",
+        "node_modules/@vibestack/thenetwork/captures/hn-algolia/search.json"
+      ],
+      "status": "verified",
+      "contractHash": "4be76fe9e710b326607831bd60269c2254a20dda243189bbbdf283de35bd5a9e",
+      "verifiedAt": "2026-12-12T06:50:21.256Z",
+      "verifiedEndpoints": [
+        "GET /jobs/hn/api/v1/search"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/hn-algolia"
+    },
+    {
+      "service": "indeed",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "INDEED_MCP_URL",
+      "envVars": [
+        "INDEED_MCP_TOKEN"
+      ],
+      "docsUrl": "https://developer.indeed.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2fde1c39fe9379dfabfc57b1667230676070bb6442add4ccddfc440abf8a905c"
+    },
+    {
+      "service": "instagram",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "INSTAGRAM_ACCESS_TOKEN"
+      ],
+      "docsUrl": "https://developers.facebook.com/docs/instagram-platform/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "618e09beecdf234d512fa8b9d292144b380a7f15d550be7ab4201e1c2b0fcb66"
+    },
+    {
+      "service": "kling",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "KLING_ACCESS_KEY",
+        "KLING_API_KEY",
+        "KLING_SECRET_KEY"
+      ],
+      "aliases": [
+        "klingai"
+      ],
+      "docsUrl": "https://app.klingai.com/global/dev/document-api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "lever",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ATS_LEVER_BASE_URL",
+      "aliases": [
+        "ats-lever"
+      ],
+      "docsUrl": "https://github.com/lever/postings-api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/services/jobs-wire.ts",
+        "node_modules/@vibestack/thenetwork/captures/lever/postings.json"
+      ],
+      "status": "verified",
+      "contractHash": "b6c262d5613f2ac8252901459167cd11985e56c95cd41f0d255daa3ac6660707",
+      "verifiedAt": "2026-12-12T05:22:54.085Z",
+      "verifiedEndpoints": [
+        "GET /ats/lever/v0/postings/all"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/lever"
+    },
+    {
+      "service": "linkedin",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "LINKEDIN_ACCESS_TOKEN"
+      ],
+      "docsUrl": "https://learn.microsoft.com/en-us/linkedin/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/social.ts",
+        "node_modules/@vibestack/thenetwork/web/professional.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "ee9712386d9b97568bd1ed104e61dd77db3fc13741abfa40ecb7489e8014840b"
+    },
+    {
+      "service": "lob",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "LOB_API_KEY"
+      ],
+      "docsUrl": "https://docs.lob.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "love",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "aliases": [
+        "bumble",
+        "bumble-bff",
+        "gotinder",
+        "hinge",
+        "tinder"
+      ],
+      "docsUrl": "https://hinge.co/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/love.ts",
+        "node_modules/@vibestack/thenetwork/web/love.ts",
+        "node_modules/@vibestack/thenetwork/captures/love/hinge-web.json"
+      ],
+      "status": "verified",
+      "contractHash": "eb2ca99bd80b50b2bf5c35b628f0b59dfbf2500cba843e63e0a4de79cc7df571",
+      "verifiedAt": "2026-12-17T23:50:56.740Z",
+      "verifiedEndpoints": [
+        "GET /web/love/hinge"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/love",
+      "notes": "Simulation-only dating intake twin (Hinge, Bumble, Tinder, and Bumble BFF have no official public developer APIs)."
+    },
+    {
+      "service": "luma",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "LUMA_API_BASE_URL",
+      "baseUrlEnvs": [
+        "LUMA_WEB_BASE_URL"
+      ],
+      "envVars": [
+        "LUMA_API_KEY",
+        "LUMA_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "lu",
+        "luma-api",
+        "luma-web"
+      ],
+      "docsUrl": "https://docs.luma.com/reference/getting-started-with-your-api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/events.ts",
+        "node_modules/@vibestack/thenetwork/services/ops.ts",
+        "node_modules/@vibestack/thenetwork/web/events.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/luma.ts",
+        "node_modules/@vibestack/thenetwork/captures/luma/web-nyc.json"
+      ],
+      "status": "verified",
+      "contractHash": "abdf9b5889916e307ced3e217534ac3540dbfb3da0e1a6e686300ea54c4fd5fe",
+      "verifiedAt": "2026-12-14T08:11:16.827Z",
+      "verifiedEndpoints": [
+        "GET /web/luma",
+        "GET /web/luma/nyc"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/luma"
+    },
+    {
+      "service": "meetup",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MEETUP_GRAPHQL_URL",
+      "envVars": [
+        "MEETUP_GROUP_URLNAME",
+        "MEETUP_OAUTH_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "meetup-graphql",
+        "meetup-oauth"
+      ],
+      "docsUrl": "https://www.meetup.com/api/guide/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/events.ts",
+        "node_modules/@vibestack/thenetwork/web/events.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/meetup.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2d876baaccea40cee4813aebe2ee3b9e194984cd17c4b5c48563939a9d12d55c"
+    },
+    {
+      "service": "meta-ads",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "META_ADS_ACCESS_TOKEN",
+        "META_ADS_ACCOUNT_ID",
+        "META_PIXEL_ID"
+      ],
+      "aliases": [
+        "facebook"
+      ],
+      "docsUrl": "https://developers.facebook.com/docs/marketing-apis/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ads.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2c3ba58b93a35f299d3699eddc65de7f9581af0f86dc19362a5a758c5b7cab95"
+    },
+    {
+      "service": "openai",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "OPENAI_BASE_URL",
+      "baseUrlEnvs": [
+        "DEFAULT_OPENAI_BASE_URL"
+      ],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "aliases": [
+        "default-openai",
+        "llm-self-hosted",
+        "self-hosted-llm"
+      ],
+      "docsUrl": "https://platform.openai.com/docs/api-reference",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/llm.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/llm.ts",
+        "node_modules/@vibestack/thenetwork/captures/openai/models.json"
+      ],
+      "status": "verified",
+      "contractHash": "2aa06178bae49e9d91040f78ab9f2bcdde3bf15cd68dbf1ada76da33ae0743cb",
+      "verifiedAt": "2026-12-14T08:11:16.978Z",
+      "verifiedEndpoints": [
+        "GET /llm/openai/v1/models"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/openai"
+    },
+    {
+      "service": "openalex",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "OPENALEX_API_KEY"
+      ],
+      "docsUrl": "https://docs.openalex.org/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/captures/openalex/authors.json"
+      ],
+      "status": "verified",
+      "contractHash": "2691fc5625d5631bccfbde758479360a248a30bcd5179ddbd3478d0e9a05310c",
+      "verifiedAt": "2026-12-12T06:50:21.514Z",
+      "verifiedEndpoints": [
+        "GET /discovery/openalex"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/openalex"
+    },
+    {
+      "service": "openstreetmap",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "OBSERVATORY_TILE_URL",
+      "aliases": [
+        "osm-tiles",
+        "tile-openstreetmap"
+      ],
+      "docsUrl": "https://operations.osmfoundation.org/policies/tiles/",
+      "files": [
+        "apps/observatory/web/map.ts",
+        "node_modules/@vibestack/thenetwork/services/tiles.ts",
+        "node_modules/@vibestack/thenetwork/captures/openstreetmap/tile.json"
+      ],
+      "status": "verified",
+      "contractHash": "adcc45080e49423a91997e714658910add267b975a306af00cb7ea0cbb635be5",
+      "verifiedAt": "2026-12-06T10:31:14.295Z",
+      "verifiedEndpoints": [
+        "GET /tiles/12/1205/1539.png"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/openstreetmap",
+      "notes": "Observatory map tile layer served from local offline SVG tiles (/api/tiles/:z/:x/:y.svg) in Game/dev/offline mode."
+    },
+    {
+      "service": "partiful",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "PARTIFUL_WEB_BASE_URL",
+      "aliases": [
+        "partiful-web"
+      ],
+      "docsUrl": "https://partiful.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/events.ts",
+        "node_modules/@vibestack/thenetwork/web/events.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts",
+        "node_modules/@vibestack/thenetwork/captures/partiful/web-home.json"
+      ],
+      "status": "verified",
+      "contractHash": "9c1963425ce4978bda52640ed4a40e4988133dda26a9b54f361635d8d582bf12",
+      "verifiedAt": "2026-12-12T06:50:21.612Z",
+      "verifiedEndpoints": [
+        "GET /web/partiful",
+        "GET /web/partiful/"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/partiful"
+    },
+    {
+      "service": "printful",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "PRINTFUL_API_KEY"
+      ],
+      "docsUrl": "https://developers.printful.com/docs/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "propublica",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://projects.propublica.org/nonprofits/api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/captures/propublica/search.json"
+      ],
+      "status": "verified",
+      "contractHash": "52072794066bad990968d92f1c7d730ba895da3c581dd8c9503b18b999e15b84",
+      "verifiedAt": "2026-12-12T06:50:21.756Z",
+      "verifiedEndpoints": [
+        "GET /discovery/propublica"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/propublica"
+    },
+    {
+      "service": "public-events",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "PUBLIC_EVENTS_FEED_URL",
+      "baseUrlEnvs": [
+        "MUNICIPAL_OPENDATA_BASE_URL"
+      ],
+      "envVars": [
+        "SOCRATA_APP_TOKEN"
+      ],
+      "aliases": [
+        "austintexas",
+        "cityofchicago",
+        "cityofnewyork",
+        "lacity",
+        "miamidade",
+        "municipal-opendata",
+        "ny",
+        "nycgovparks",
+        "sfgov"
+      ],
+      "docsUrl": "https://dev.socrata.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/events.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/public-events.ts",
+        "node_modules/@vibestack/thenetwork/captures/public-events/nyc-opendata.json"
+      ],
+      "status": "verified",
+      "contractHash": "9b7ca26be2201a96a3c0bcdea0f4b75746a9a5fbf2d431e3b21ad41e69a62ed1",
+      "verifiedAt": "2026-12-12T06:50:21.769Z",
+      "verifiedEndpoints": [
+        "GET /discovery/opendata/nyc"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/public-events"
+    },
+    {
+      "service": "r2",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "R2_ENDPOINT",
+      "baseUrlEnvs": [
+        "BACKUP_R2_ENDPOINT",
+        "TRAJECTORY_R2_ENDPOINT"
+      ],
+      "envVars": [
+        "BACKUP_R2_ACCESS_KEY_ID",
+        "BACKUP_R2_BUCKET",
+        "BACKUP_R2_SECRET_ACCESS_KEY",
+        "R2_ACCESS_KEY_ID",
+        "R2_BUCKET",
+        "R2_SECRET_ACCESS_KEY",
+        "TRAJECTORY_R2_ACCESS_KEY_ID",
+        "TRAJECTORY_R2_BUCKET",
+        "TRAJECTORY_R2_SECRET_ACCESS_KEY"
+      ],
+      "aliases": [
+        "aws",
+        "s3"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/r2/api/s3/api/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/s3.ts",
+        "node_modules/@vibestack/thenetwork/services/sigv4.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/r2.ts",
+        "node_modules/@vibestack/thenetwork/twins/sigv4.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "7c9c705ac773b86eeb106b3517c648414c425cd251f7c13f581f9cf5bb9bffe1"
+    },
+    {
+      "service": "reddit",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "REDDIT_ACCESS_TOKEN",
+        "REDDIT_ADS_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "reddit-ads"
+      ],
+      "docsUrl": "https://www.reddit.com/dev/api/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ads.ts",
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2cdf5839f3f7ca4e6da775b0f2ebb8db7192a8a25086c0e870eb770bfca2bf2c"
+    },
+    {
+      "service": "rentahuman",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "RENTAHUMAN_API_BASE_URL",
+        "RENTAHUMAN_DEFAULT_MCP_URL"
+      ],
+      "envVars": [
+        "RENTAHUMAN_API_KEY",
+        "RENTAHUMAN_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "rentahuman-api",
+        "rentahuman-default",
+        "rentahuman-mcp"
+      ],
+      "docsUrl": "https://rentahuman.ai/docs",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts",
+        "node_modules/@vibestack/thenetwork/services/rentahuman.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "5df7b416d21a60fc6d9115622d522c22460e948c058defa33c23a6253b28938e"
+    },
+    {
+      "service": "resend",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "RESEND_API_KEY",
+        "RESEND_WEBHOOK_SECRET"
+      ],
+      "docsUrl": "https://resend.com/docs/api-reference/introduction",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/email.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "310165665138830ed2b2944068527a0f0a35ea9edcdf4b53bdc7c6ffbbfad797"
+    },
+    {
+      "service": "runway",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "RUNWAYML_API_SECRET",
+        "RUNWAY_API_KEY"
+      ],
+      "aliases": [
+        "runwayml"
+      ],
+      "docsUrl": "https://docs.dev.runwayml.com/api/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "sec",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://www.sec.gov/edgar/sec-api-documentation",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/captures/sec/search.json"
+      ],
+      "status": "verified",
+      "contractHash": "65088c22c1a587983224b34f87fe6fb340b92721dbd6a7c364cb0e47dff5f50f",
+      "verifiedAt": "2026-12-12T06:50:21.789Z",
+      "verifiedEndpoints": [
+        "GET /discovery/sec"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/sec"
+    },
+    {
+      "service": "stripe",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "STRIPE_API_BASE_URL"
+      ],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "stripe-api"
+      ],
+      "docsUrl": "https://docs.stripe.com/api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/stripe.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "315af516b6e233e0988379cddedf499185d93bf02cac324360afc90680585792"
+    },
+    {
+      "service": "surplus",
+      "kind": "llm",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "SURPLUS_BASE_URL",
+      "baseUrlEnvs": [
+        "DEFAULT_SURPLUS_BASE_URL"
+      ],
+      "envVars": [
+        "SURPLUS_API_KEY"
+      ],
+      "aliases": [
+        "default-surplus",
+        "surplusintelligence"
+      ],
+      "docsUrl": "https://api.surplusintelligence.ai/docs",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/llm.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/llm.ts",
+        "node_modules/@vibestack/thenetwork/captures/surplus/chat-completions.json"
+      ],
+      "status": "verified",
+      "contractHash": "6c4f5713d8e1965bc4f0e27d10adb4a659e12897fbb0b1384a7df36d61b0981d",
+      "verifiedAt": "2026-12-14T08:11:17.234Z",
+      "verifiedEndpoints": [
+        "POST /llm/surplus/v1/chat/completions"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/surplus"
+    },
+    {
+      "service": "taskrabbit",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TASKRABBIT_API_BASE_URL",
+      "baseUrlEnvs": [
+        "TASKRABBIT_DEFAULT_BASE_URL"
+      ],
+      "envVars": [
+        "TASKRABBIT_API_TOKEN"
+      ],
+      "aliases": [
+        "taskrabbit-api",
+        "taskrabbit-default"
+      ],
+      "docsUrl": "https://developer.taskrabbit.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2fde1c39fe9379dfabfc57b1667230676070bb6442add4ccddfc440abf8a905c"
+    },
+    {
+      "service": "thumbtack",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "THUMBTACK_API_BASE_URL",
+      "baseUrlEnvs": [
+        "THUMBTACK_DEFAULT_BASE_URL"
+      ],
+      "envVars": [
+        "THUMBTACK_API_TOKEN"
+      ],
+      "aliases": [
+        "thumbtack-api",
+        "thumbtack-default"
+      ],
+      "docsUrl": "https://developers.thumbtack.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/jobs.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2fde1c39fe9379dfabfc57b1667230676070bb6442add4ccddfc440abf8a905c"
+    },
+    {
+      "service": "tiktok",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "TIKTOK_ACCESS_TOKEN",
+        "TIKTOK_ADS_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "tiktok-ads",
+        "tiktokapis"
+      ],
+      "docsUrl": "https://developers.tiktok.com/doc/overview/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ads.ts",
+        "node_modules/@vibestack/thenetwork/services/social.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "d8657ec2378af717eb4d56ed6c7e9e55581a380c8a6a759f35920412fcdbfe25"
+    },
+    {
+      "service": "tremendous",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "baseUrlEnvs": [
+        "TREMENDOUS_API_BASE_URL"
+      ],
+      "envVars": [
+        "TREMENDOUS_API_KEY",
+        "TREMENDOUS_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "tremendous-api"
+      ],
+      "docsUrl": "https://developers.tremendous.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "turnstile",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TURNSTILE_VERIFY_URL",
+      "baseUrlEnvs": [
+        "TURNSTILE_SCRIPT_URL"
+      ],
+      "envVars": [
+        "TURNSTILE_SECRET_KEY"
+      ],
+      "aliases": [
+        "cloudflare"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/turnstile/get-started/server-side-validation/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/turnstile.ts",
+        "node_modules/@vibestack/thenetwork/captures/turnstile/siteverify.json"
+      ],
+      "status": "verified",
+      "contractHash": "a0ce153ee08c253087b262ba5b6e932fce381c7a08c62d2ae6279a569bf0219a",
+      "verifiedAt": "2026-12-14T08:11:17.399Z",
+      "verifiedEndpoints": [
+        "POST /turnstile/v0/siteverify"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/turnstile",
+      "notes": "Keep cloudflare alias for auditExternalServices coverage of challenges.cloudflare.com; Cloudflare Workers AI, R2, and Access are tracked under dedicated entries."
+    },
+    {
+      "service": "twilio",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "TWILIO_VERIFY_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
+        "TWILIO_VERIFY_SERVICE_SID"
+      ],
+      "aliases": [
+        "twilio-verify"
+      ],
+      "docsUrl": "https://www.twilio.com/docs/verify/api",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/twilio.ts",
+        "node_modules/@vibestack/thenetwork/services/twilio-verify.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/twilio-verify.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "5322c591ded602eff9b6db5753f0590c85a12a486fce89d9eeb5c5e358b62074"
+    },
+    {
+      "service": "upwork",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "UPWORK_API_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL",
+        "UPWORK_DEFAULT_GRAPHQL_URL"
+      ],
+      "envVars": [
+        "UPWORK_API_TOKEN"
+      ],
+      "aliases": [
+        "contra",
+        "upwork-api",
+        "upwork-default"
+      ],
+      "docsUrl": "https://www.upwork.com/developer/documentation/graphql/api/docs/index.html",
+      "files": [
+        "node_modules/@vibestack/thenetwork/seeds/growth.ts",
+        "node_modules/@vibestack/thenetwork/services/upwork.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a1dcb0e39fcbed2d4c095574f9b4992bc85723e1a6bb5cd850edc78f9df8117c"
+    },
+    {
+      "service": "wda",
+      "kind": "custom",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "docsUrl": "https://appium.github.io/appium-xcuitest-driver/latest/reference/wda/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/wda.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "fe71947d5ad28887ab134891d7f264a5debc5814fde6640b1afc049812706ec3",
+      "notes": "Stateful WebDriverAgent iOS automation twin."
+    },
+    {
+      "service": "webhooks-sink",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "ALERT_WEBHOOK_URL",
+      "baseUrlEnvs": [
+        "BACKUP_HEARTBEAT_URL",
+        "OPS_HEARTBEAT_URL",
+        "TELEMETRY_SINK_URL"
+      ],
+      "docsUrl": "https://api.slack.com/messaging/webhooks",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ops.ts",
+        "node_modules/@vibestack/thenetwork/services/webhooks-sink.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/webhooks-sink.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "c66fb6352c415e15e584c74d9dc837256f30f4913450b13d6c6f7f6941e5e94c"
+    },
+    {
+      "service": "work-comms",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "WORK_EMAIL_API_URL",
+      "baseUrlEnvs": [
+        "VIDEO_MEETING_API_URL"
+      ],
+      "envVars": [
+        "DAILY_API_KEY",
+        "RESEND_API_KEY",
+        "VIDEO_MEETING_API_KEY",
+        "WORK_EMAIL_API_KEY",
+        "WORK_EMAIL_WEBHOOK_SECRET"
+      ],
+      "aliases": [
+        "daily",
+        "video-meeting",
+        "work-email"
+      ],
+      "docsUrl": "https://docs.daily.co/reference/rest-api/rooms",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/work-comms.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/work-comms.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "3b7ac18fd0dbb750a1e84dda01d8dcd9be2bc685340dffa0e8bde5b6e2d9411c",
+      "notes": "Stateful work-intro email (Resend https://resend.com/docs/api-reference/emails/send-email) and video-meeting (Daily.co) twin."
+    },
+    {
+      "service": "workers-ai",
+      "kind": "image",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CLOUDFLARE_AI_BASE_URL",
+      "envVars": [
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN"
+      ],
+      "aliases": [
+        "cloudflare-ai"
+      ],
+      "docsUrl": "https://developers.cloudflare.com/workers-ai/api/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/workers-ai.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/workers-ai.ts",
+        "node_modules/@vibestack/thenetwork/captures/workers-ai/clef-flash.json"
+      ],
+      "status": "verified",
+      "contractHash": "96ab3c7104777938f8a0a4190faf16c650f2ec5bfc09bac3698bb290ab827fc5",
+      "verifiedAt": "2026-12-06T10:31:14.117Z",
+      "verifiedEndpoints": [
+        "POST /cf/client/v4/accounts/:accountId/ai/run/@cf/cloudflare/clef-flash"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/workers-ai"
+    },
+    {
+      "service": "x",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "X_ADS_ACCESS_TOKEN",
+        "X_API_BEARER_TOKEN",
+        "X_API_USER_ACCESS_TOKEN",
+        "X_OAUTH2_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "x-ads",
+        "x-api-user",
+        "x-oauth2"
+      ],
+      "docsUrl": "https://docs.x.com/x-api/introduction",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/ads.ts",
+        "node_modules/@vibestack/thenetwork/services/social.ts",
+        "node_modules/@vibestack/thenetwork/web/professional.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "bad55e71af7bc909307c1607da205e7aa29b8407f62440d922c58da15053bb03"
+    },
+    {
+      "service": "ycombinator",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "YC_API_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "YC_API_TOKEN"
+      ],
+      "aliases": [
+        "workatastartup",
+        "yc",
+        "yc-api"
+      ],
+      "docsUrl": "https://www.workatastartup.com/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/seeds/growth.ts",
+        "node_modules/@vibestack/thenetwork/services/yc.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "b68ea3e31ff0d90e045e7ee73d810bab609bcc65cd63ed7ce9b8a3888846bda2"
+    },
+    {
+      "service": "yelp",
+      "kind": "maps",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "YELP_API_BASE_URL",
+      "baseUrlEnvs": [
+        "YELP_MCP_URL"
+      ],
+      "envVars": [
+        "YELP_API_KEY",
+        "YELP_MCP_API_KEY"
+      ],
+      "aliases": [
+        "yelp-api",
+        "yelp-mcp"
+      ],
+      "docsUrl": "https://docs.developer.yelp.com/docs/fusion-intro",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/venue-search.ts",
+        "node_modules/@vibestack/thenetwork/services/venues.ts",
+        "node_modules/@vibestack/thenetwork/twins/services/venues.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a411e4d982d35ee5255e4ae9820152fc3a8e83cbd6c621eb7771d9351cf17fdc"
+    },
+    {
+      "service": "youtube",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "envVars": [
+        "YOUTUBE_ACCESS_TOKEN"
+      ],
+      "docsUrl": "https://developers.google.com/youtube/v3",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/discovery.ts",
+        "node_modules/@vibestack/thenetwork/services/social.ts",
+        "node_modules/@vibestack/thenetwork/captures/youtube/rss.json"
+      ],
+      "status": "verified",
+      "contractHash": "f84c88beeff1167277c65de74b1d8c99a4318e6ca8e7209f9c170314e40c3141",
+      "verifiedAt": "2026-12-12T06:50:21.799Z",
+      "verifiedEndpoints": [
+        "GET /discovery/youtube-rss"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/youtube"
+    }
+  ],
+  "ignoredServices": [
+    "astral",
+    "brooklynmuseum",
+    "chatgpt",
+    "claude",
+    "cursor",
+    "friends",
+    "grok",
+    "ntwrk",
+    "opentable",
+    "pages",
+    "peon",
+    "perplexity",
+    "resy",
+    "slop"
+  ],
+  "ignoredFiles": [
+    "packages/core/src/exchange.ts",
+    "packages/platform/src/external-recs/local-exchange.ts"
+  ]
+}

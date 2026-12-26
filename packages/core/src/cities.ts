@@ -105,7 +105,7 @@ const SF_SPEC: CitySpec = {
   anchorZip: "94102",
   aliases: ["sf", "san francisco", "bay area", "san fran"],
   center: { lat: 37.7749, lng: -122.4194 },
-  dateMaxMinutes: 25,
+  loveMaxMinutes: 25,
   groupMaxMinutes: 35,
   kmPerMinute: 0.25,
   baseMinutes: 8,
@@ -392,7 +392,7 @@ const NYC_SPEC: CitySpec = {
   anchorZip: "10003",
   aliases: ["nyc", "new york", "new york city", "manhattan", "brooklyn", "queens", "bronx"],
   center: { lat: 40.7359, lng: -73.9911 },
-  dateMaxMinutes: 25,
+  loveMaxMinutes: 25,
   groupMaxMinutes: 35,
   kmPerMinute: 0.28,
   baseMinutes: 8,
@@ -682,7 +682,7 @@ const LA_SPEC: CitySpec = {
   anchorZip: "90013",
   aliases: ["la", "los angeles", "socal", "dtla", "hollywood", "santa monica", "silver lake"],
   center: { lat: 34.0522, lng: -118.2437 },
-  dateMaxMinutes: 35,
+  loveMaxMinutes: 35,
   groupMaxMinutes: 45,
   kmPerMinute: 0.42,
   baseMinutes: 10,
@@ -920,7 +920,7 @@ const CHICAGO_SPEC: CitySpec = {
   anchorZip: "60607",
   aliases: ["chicago", "chi", "chicagoland", "windy city", "the loop", "west loop", "wicker park", "logan square"],
   center: { lat: 41.8819, lng: -87.6278 },
-  dateMaxMinutes: 30,
+  loveMaxMinutes: 30,
   groupMaxMinutes: 40,
   kmPerMinute: 0.30,
   baseMinutes: 8,
@@ -1149,7 +1149,7 @@ const MIAMI_SPEC: CitySpec = {
   anchorZip: "33131",
   aliases: ["miami", "mia", "south beach", "sobe", "miami beach", "brickell", "wynwood", "coral gables"],
   center: { lat: 25.7781, lng: -80.1918 },
-  dateMaxMinutes: 35,
+  loveMaxMinutes: 35,
   groupMaxMinutes: 45,
   kmPerMinute: 0.40,
   baseMinutes: 10,
@@ -1689,12 +1689,12 @@ export function estimateTravelMinutes(city: CityId, fromArea: string, toArea: st
 export function chooseFairMidpoint(
   city: CityId,
   areas: string[],
-  mode: "date" | "group" = "date"
+  mode: "love" | "group" = "love"
 ): FairMidpointResult | undefined {
   const idx = getCityIndex(city);
   if (!idx || areas.length === 0 || idx.spec.neighborhoods.length === 0) return undefined;
   const { spec } = idx;
-  const baseLimit = mode === "group" ? spec.groupMaxMinutes : spec.dateMaxMinutes;
+  const baseLimit = mode === "group" ? spec.groupMaxMinutes : spec.loveMaxMinutes;
 
   const nAreas = areas.length;
   const resolvedIdx = new Int32Array(nAreas);

@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
-import { MINUTE, SimClock, TAG_ONTOLOGY } from "@thenetwork/core";
+import { publicAppId, MINUTE, SimClock, TAG_ONTOLOGY } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -18,12 +18,12 @@ test.skipIf(!pgAvailable)("my tags lists every saved tag up to the member cap", 
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
   });
   let turnCount = 0;
   const send = async (text: string) => {
     clock.advance(MINUTE);
-    const input: TurnRequest = { app: "friends", text, from: phone, messageId: `tags-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+    const input: TurnRequest = { app: publicAppId("friendship"), text, from: phone, messageId: `tags-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
     const response = await service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
@@ -35,18 +35,18 @@ test.skipIf(!pgAvailable)("my tags lists every saved tag up to the member cap", 
     for (const message of ["friends.help", "Ari, 29", "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"]) {
       await send(message);
     }
-    const [member] = await sql<{ id: string }[]>`select id from network.members where app_id = 'friends'`;
+    const [member] = await sql<{ id: string }[]>`select id from network.members where app_id = 'friendship'`;
     const interests = TAG_ONTOLOGY.filter(tag => tag.facet === "interest" && !tag.sensitive);
     const tags = interests.slice(0, 51);
     expect(tags).toHaveLength(51);
     for (const tag of tags) {
       await sql`insert into network.entity_tags
           (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
-        values ('friends', ${member!.id}, 'member', ${member!.id}, ${tag.id}, ${tag.facet}, 'has', 'soft', 'matchable', 'explicit_user', 1000, true, ${new Date(clock.now())}, ${new Date(clock.now())})
+        values ('friendship', ${member!.id}, 'member', ${member!.id}, ${tag.id}, ${tag.facet}, 'has', 'soft', 'matchable', 'explicit_user', 1000, true, ${new Date(clock.now())}, ${new Date(clock.now())})
         on conflict (app_id, entity_type, entity_id, tag_id, polarity) do nothing`;
     }
     const labelOf = new Map(TAG_ONTOLOGY.map(tag => [tag.id, tag.label]));
-    const savedIds = async () => (await sql<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and entity_type = 'member' and privacy_scope <> 'agent_private' order by tag_id`).map(r => r.tag_id);
+    const savedIds = async () => (await sql<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags where app_id = 'friendship' and member_id = ${member!.id} and entity_type = 'member' and privacy_scope <> 'agent_private' order by tag_id`).map(r => r.tag_id);
     const saved = await savedIds();
     expect(saved.length).toBeGreaterThan(50);
     const outcome = await send("  SHOW   MY TAGS!  ");
@@ -59,7 +59,7 @@ test.skipIf(!pgAvailable)("my tags lists every saved tag up to the member cap", 
     const restReply = rest.replies?.join("\n") ?? "";
     for (const id of saved.slice(50)) expect(restReply).toContain(labelOf.get(id) ?? id);
 
-    const totalIds = async () => (await sql<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and entity_type = 'member' order by tag_id`).map(r => r.tag_id);
+    const totalIds = async () => (await sql<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags where app_id = 'friendship' and member_id = ${member!.id} and entity_type = 'member' order by tag_id`).map(r => r.tag_id);
     const fresh = interests.filter(tag => !saved.includes(tag.id) && !/ and /i.test(tag.label) && /^[a-z][a-z '&/+.-]*$/i.test(tag.label) && tag.label.length < 36);
     expect(fresh.length).toBeGreaterThan(1);
     const overCap = await send(`add tag ${fresh[0]!.label}`);
@@ -68,7 +68,7 @@ test.skipIf(!pgAvailable)("my tags lists every saved tag up to the member cap", 
 
     const keep = (await totalIds()).slice(0, 49);
     for (const id of (await totalIds()).slice(49)) {
-      await sql`delete from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and entity_type = 'member' and tag_id = ${id}`;
+      await sql`delete from network.entity_tags where app_id = 'friendship' and member_id = ${member!.id} and entity_type = 'member' and tag_id = ${id}`;
     }
     expect(await totalIds()).toEqual(keep);
     const candidates = interests.filter(tag => !keep.includes(tag.id) && !/ and /i.test(tag.label) && /^[a-z][a-z '&/+.-]*$/i.test(tag.label) && tag.label.length < 36);

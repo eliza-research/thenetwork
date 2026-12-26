@@ -15,7 +15,7 @@ import {
   type RawExternalCandidate,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,
@@ -162,7 +162,7 @@ export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
 ];
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
-  return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
+  return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
 export function filterExcludedEmployers(
@@ -253,6 +253,10 @@ const HN_MAX_RECENCY_MS = 45 * DAY;
 const HN_HIRING_STORY_RE = /\b(?:who\s+is\s+hiring|who'?s\s+hiring|freelancer|seeking\s+freelancer)\b/i;
 const HN_HIRING_COMMENT_RE = /\b(?:hiring|engineer|developer|designer|manager|remote|onsite|hybrid|full[- ]?time|salary|role|position|apply)\b/i;
 
+function listingText(raw: unknown): string {
+  return stripInlineContacts(cleanExternalSnippet(raw, 8192));
+}
+
 export function extractCareerTags(
   parts: readonly (string | undefined)[],
   fallbackTag: string,
@@ -303,10 +307,19 @@ function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean)
   return isAnnual ? Math.round((dollars * 100) / 12) : Math.round(dollars * 100);
 }
 
+const COMP_AMOUNT = String.raw`\s*([\d,]+(?:\.\d+)?)(?:\s*([km])(?![a-z]))?${COMP_UNIT}`;
+const COMP_RANGE_END = String.raw`\s*(?:-|–|—|to)\s*\$?${COMP_AMOUNT}`;
+const COMP_LABELED = new RegExp(
+  String.raw`\b(?:salary|compensation|budget|payout|reward|pay)\s*:?\s*\$${COMP_AMOUNT}(?:${COMP_RANGE_END})?`,
+  "i",
+);
+const COMP_RANGE = new RegExp(String.raw`\$${COMP_AMOUNT}${COMP_RANGE_END}`, "i");
+const COMP_SINGLE = new RegExp(String.raw`\$${COMP_AMOUNT}`, "i");
+
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
-  const rangeMatch = rangeRe.exec(text);
+  const labeled = COMP_LABELED.exec(text);
+  const rangeMatch = labeled ? (labeled[4] ? labeled : null) : COMP_RANGE.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
@@ -323,8 +336,7 @@ export function parseCompensationCents(text: string): number | undefined {
       impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
-    const singleMatch = singleRe.exec(text);
+    const singleMatch = labeled ?? COMP_SINGLE.exec(text);
     if (singleMatch) {
       const suffix = singleMatch[2]?.toLowerCase();
       const val = parseDollarToken(singleMatch[1]!, suffix);
@@ -468,7 +480,7 @@ function extractAshbyCompSummary(job: Record<string, unknown>): string {
 
 export class PublicAtsJobsProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "public_ats";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -636,9 +648,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         const department = extractDepartmentName(job, categories);
         const compSummary = board.system === "ashby" ? extractAshbyCompSummary(job) : "";
         const rawDescription = job.descriptionPlain ?? job.content ?? job.description ?? "";
-        const descriptionText = stripInlineContacts(
-          cleanExternalSnippet(rawDescription, 400),
-        );
+        const descriptionText = listingText(rawDescription);
         const baseSummary = stripInlineContacts(
           cleanExternalSnippet(job.descriptionPlain ?? job.content ?? (department || `${title} at ${company}${location ? ` (${location})` : ""}`), 200),
         );
@@ -662,7 +672,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
             id: `ats:${board.system}:${board.slug}:${rawId}`,
             provider: this.id,
             kind: "ExtJobOrGig",
-            domain: "business",
+            domain: "career",
             title: `${title} at ${company}`,
             summary,
             url: canonicalUrl,
@@ -698,7 +708,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
  */
 export class IndeedMcpJobsProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "indeed_mcp";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -848,6 +858,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.snippet ?? row.summary ?? row.description ?? "", 220));
+      const fullDesc = [row.description, row.summary, row.snippet].map(listingText).join("\n");
       const comp = stripInlineContacts(cleanExternalSnippet(row.compensation ?? row.salary ?? "", 60));
       const rawUrl = typeof row.url === "string" ? validateExternalUrl(row.url.trim()) : null;
       const canonicalUrl = rawUrl ?? (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
@@ -855,18 +866,18 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
         : (desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`);
-      const priceCents = parseCompensationCents(comp || desc);
+      const priceCents = parseCompensationCents(comp) ?? parseCompensationCents(fullDesc);
       candidates.push({
         id: `indeed-mcp:${rawId}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: company ? `${title} at ${company}` : title,
         summary: summary.slice(0, 240),
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, desc, company], "indeed", "Hire"),
+        tags: extractCareerTags([title, fullDesc, company], "indeed", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -937,29 +948,31 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const companyObj = row.company && typeof row.company === "object" ? (row.company as Record<string, unknown>) : undefined;
       const company = stripInlineContacts(cleanExternalSnippet(companyObj?.display_name ?? row.company ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.description ?? "", 240));
+      const fullDesc = listingText(row.description);
       const redirectUrl = typeof row.redirect_url === "string" ? validateExternalUrl(row.redirect_url) : null;
       const canonicalUrl = redirectUrl ?? (rawId ? `https://www.adzuna.com/details/${encodeURIComponent(rawId)}` : "");
       if (!rawId || !title || !canonicalUrl) continue;
       const salMin = typeof row.salary_min === "number" && Number.isFinite(row.salary_min) && row.salary_min > 0 ? row.salary_min : undefined;
       const salMax = typeof row.salary_max === "number" && Number.isFinite(row.salary_max) && row.salary_max > 0 ? row.salary_max : undefined;
+      const salaryIsPredicted = row.salary_is_predicted === "1" || row.salary_is_predicted === 1 || row.salary_is_predicted === true;
       let structuredPriceCents: number | undefined;
-      if (salMin !== undefined || salMax !== undefined) {
+      if (!salaryIsPredicted && (salMin !== undefined || salMax !== undefined)) {
         const mid = salMin !== undefined && salMax !== undefined ? (salMin + salMax) / 2 : (salMax ?? salMin)!;
         const monthlyCents = Math.round((mid * 100) / 12);
         if (monthlyCents > 0 && monthlyCents <= MAX_EXTERNAL_GIG_PRICE_CENTS) structuredPriceCents = monthlyCents;
       }
-      const priceCents = structuredPriceCents ?? parseCompensationCents(desc);
+      const priceCents = structuredPriceCents ?? parseCompensationCents(fullDesc);
       candidates.push({
         id: `adzuna:${rawId}`,
         provider: "adzuna",
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: company ? `${title} at ${company}` : title,
         summary: desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`,
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, desc, company], "adzuna", "Hire"),
+        tags: extractCareerTags([title, fullDesc, company], "adzuna", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -995,7 +1008,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
 
 export class HnHiringProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "hn_hiring";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1119,6 +1132,7 @@ export class HnHiringProvider implements ExternalRecProvider {
     for (const hit of hits) {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      const fullComment = listingText(hit.comment_text);
       if (!objectId || !comment) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
@@ -1127,21 +1141,21 @@ export class HnHiringProvider implements ExternalRecProvider {
       const storyTitle = typeof hit.story_title === "string" ? hit.story_title.trim() : "";
       if (storyTitle) {
         if (!HN_HIRING_STORY_RE.test(storyTitle)) continue;
-      } else if (!storyId && !comment.includes("|") && !HN_HIRING_COMMENT_RE.test(comment)) {
+      } else if (!storyId && !fullComment.includes("|") && !HN_HIRING_COMMENT_RE.test(fullComment)) {
         continue;
       }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
-      const priceCents = parseCompensationCents(comment);
+      const priceCents = parseCompensationCents(fullComment);
       candidates.push({
         id: `hn-hiring:${objectId}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: firstLine || `HN Who's Hiring (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([firstLine, comment], "hn_hiring", "Hire"),
+        tags: extractCareerTags([firstLine, fullComment], "hn_hiring", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1155,11 +1169,11 @@ export class HnHiringProvider implements ExternalRecProvider {
 /**
  * Partner-API-backed local gigs & services provider for TaskRabbit and Thumbtack.
  * Supports configurable base URLs (`TASKRABBIT_API_BASE_URL`, `THUMBTACK_API_BASE_URL`,
- * or loopback `MARKETING_MOCK_BASE_URL`) for offline Digital Twin verification.
+ * or loopback `MOCK_SERVICES_URL`) for offline Digital Twin verification.
  */
 export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "taskrabbit_thumbtack";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1361,7 +1375,7 @@ const HN_SEEKING_COMMENT_RE = /\b(?:location:|remote:|technologies:|willing\s+to
  */
 export class RentAHumanBountiesProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "rentahuman";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1523,6 +1537,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const rawId = String(row.id ?? row.bountyId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const fullDesc = [row.description, row.summary].map(listingText).join("\n");
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1532,7 +1547,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
           ? Math.round(row.rewardCents)
           : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
             ? Math.round(row.priceCents)
-            : parseCompensationCents(`${title} ${desc}`);
+            : parseCompensationCents(`${title} ${fullDesc}`);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1543,7 +1558,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
         summary: desc || `Paid local task bounty in ${citySpec?.name ?? query.city} via RentAHuman.`,
         url: `https://rentahuman.ai/bounties/${rawId}`,
         ...(budgetCents !== undefined ? { priceCents: budgetCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, location], "rentahuman", "Gig"), "gig", "bounty"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1578,7 +1593,7 @@ const UPWORK_MARKETPLACE_JOBS_QUERY = `query SearchMarketplaceJobs($filter: Mark
 
 export class UpworkGigProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "upwork";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1730,6 +1745,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
       const urlSlug = ciphertext || rawId;
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const fullDesc = [row.description, row.summary].map(listingText).join("\n");
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
       const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
@@ -1739,7 +1755,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
           : parseRawMoneyCents(row.amount) ??
             parseRawMoneyCents(row.hourlyBudgetMax) ??
             parseRawMoneyCents(row.hourlyBudgetMin) ??
-            parseCompensationCents(`${title} ${desc}`);
+            parseCompensationCents(`${title} ${fullDesc}`);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
@@ -1756,7 +1772,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
         url: `https://www.upwork.com/jobs/${urlSlug}`,
         ...(client ? { venue: client } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1769,11 +1785,11 @@ export class UpworkGigProvider implements ExternalRecProvider {
 
 /**
  * YC Work at a Startup & Co-Founder Matching provider (official API / Digital Twin).
- * Strictly 18+ adults only, zero PII egress, ADEA-clean, Slop-firewalled.
+ * Strictly 18+ adults only, zero PII egress, ADEA-clean, Love-firewalled.
  */
 export class YcCofounderAndStartupProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "yc_cofounder";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1856,6 +1872,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
             const rawId = String(row.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
             const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.headline ?? row.role ?? "", 120));
             const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.idea ?? row.bio ?? "", 220));
+            const summaryText = listingText(row.summary ?? row.idea ?? row.bio);
+            const fullDesc = listingText(row.description);
             const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
             if (!rawId || !title) continue;
             if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1863,11 +1881,11 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               id: `yc-cofounder:${rawId}`,
               provider: this.id,
               kind: "ExtJobOrGig",
-              domain: "business",
+              domain: "career",
               title,
               summary: desc || "YC Co-Founder Matching opportunity.",
               url: `https://www.ycombinator.com/cofounder-matching`,
-              tags: [...new Set([...extractCareerTags([title, desc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
+              tags: [...new Set([...extractCareerTags([title, summaryText, fullDesc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
               vettedAllAges: false,
               ttlMs: this.pacing.cacheTtlMs,
             });
@@ -1912,6 +1930,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
               const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
               const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+              const summaryText = listingText(row.summary);
+              const fullDesc = listingText(row.description);
               const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
               if (!rawId || !title) continue;
               if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1931,18 +1951,18 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const priceCents =
                 monthlyFromAnnual !== undefined && monthlyFromAnnual <= MAX_EXTERNAL_GIG_PRICE_CENTS
                   ? monthlyFromAnnual
-                  : parseCompensationCents(`${title} ${desc}`);
+                  : parseCompensationCents(`${title} ${fullDesc}\n${summaryText}`);
               candidates.push({
                 id: `yc-job:${rawId}`,
                 provider: this.id,
                 kind: "ExtJobOrGig",
-                domain: "business",
+                domain: "career",
                 title: company ? `${title} at ${company}` : title,
                 summary: desc || `YC startup role${company ? ` at ${company}` : ""}.`,
                 url: `https://www.workatastartup.com/jobs/${rawId}`,
                 ...(company ? { venue: company } : {}),
                 ...(priceCents !== undefined ? { priceCents } : {}),
-                tags: [...new Set([...extractCareerTags([title, company, desc, location], "yc_cofounder", "Hire"), "startup"])],
+                tags: [...new Set([...extractCareerTags([title, company, summaryText, fullDesc, location], "yc_cofounder", "Hire"), "startup"])],
                 vettedAllAges: false,
                 ttlMs: this.pacing.cacheTtlMs,
               });
@@ -1965,7 +1985,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
  */
 export class GithubPublicTalentProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "github_talent";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -2103,7 +2123,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
         id: `github:${login.toLowerCase()}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: `${displayName} (@${login}) — Open to Work on GitHub`,
         summary: bio || `Public opt-in GitHub profile (${location || (citySpec?.name ?? query.city)}).`,
         url: `https://github.com/${login}`,
@@ -2125,7 +2145,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
  */
 export class HnSeekingWorkProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "hn_seeking";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -2252,6 +2272,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
     for (const hit of hits) {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      const fullComment = listingText(hit.comment_text);
       if (!objectId || !comment) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
@@ -2260,7 +2281,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
       const storyTitle = typeof hit.story_title === "string" ? hit.story_title.trim() : "";
       if (storyTitle) {
         if (!HN_SEEKING_STORY_RE.test(storyTitle)) continue;
-      } else if (!storyId && !HN_SEEKING_COMMENT_RE.test(comment)) {
+      } else if (!storyId && !HN_SEEKING_COMMENT_RE.test(fullComment)) {
         continue;
       }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
@@ -2268,11 +2289,11 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
         id: `hn-seeking:${objectId}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: firstLine || `HN Who Wants to Be Hired (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
-        tags: [...new Set([...extractCareerTags([firstLine, comment], "hn_seeking", "Hire"), "talent", "cofounder"])],
+        tags: [...new Set([...extractCareerTags([firstLine, fullComment], "hn_seeking", "Hire"), "talent", "cofounder"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });

@@ -1,9 +1,9 @@
-// Plans in the simulator (plans v1.1, docs/results/2026-10-08-plans.md "For the simulator owner").
+// Plans in the simulator (plans v1.1, archived 2026-10-08 plans report "For the simulator owner").
 // Hidden-truth models for small group plans: how much a persona likes an activity, whether it says
 // yes to an anonymous, time-specific plan probe, what it answers to the weekly "What's your week
 // like?" check-in, how much it enjoys a plan it went to (the plan oracle), whether it would do it
 // again, and whether it opts in to a crew. The starting point is the engine plans harness
-// (packages/engine/experiments/plansHarness.ts: planYesProb, checkInAnswer, planEnjoyment,
+// (planYesProb, checkInAnswer, planEnjoyment,
 // crewOptIn, DEFAULT_CAPTURE) with the same formulas and draws, so the two agree for the same seed.
 // Only the simulator reads this; the Network under test sees only the persona's words.
 //

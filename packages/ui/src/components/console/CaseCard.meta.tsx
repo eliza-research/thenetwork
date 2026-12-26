@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial } from "../../../../core/src/generated/consoleWorkspace.ts";
+import { initial } from "@thenetwork/core/rules/consoleWorkspace";
 import type { ComponentMeta } from "../../lib/meta.ts";
 import type { CaseCardProps } from "./CaseCard.tsx";
 

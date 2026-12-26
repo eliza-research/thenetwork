@@ -1,9 +1,10 @@
 // spec/landingEntry.md, "The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links"
 import { renderToString } from "react-dom/server";
-import { JoinView, LandingView, landingLinks } from "@thenetwork/ui";
+import { ConnectPageView, JoinView, LandingView, landingLinks, type ConnectPageViewProps } from "@thenetwork/ui/site";
 import { type AppKey, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { JoinPage } from "../../../packages/core/src/generated/browserJoin.ts";
 import type { Landing } from "../../../packages/core/src/generated/landingEntry.ts";
+import { signInStart } from "../../../packages/core/src/generated/oneStepPage.ts";
 
 const ignore = () => {};
 
@@ -23,16 +24,27 @@ export function renderLanding(app: AppKey, state: Landing, options: { textLine: 
 }
 
 /** The join view in a given join state, with no request running. */
-export function renderJoin(page: JoinPage, options: { consentText: string; minJoinAge: number; siteKey: string; homeLabel: string }): string {
+export function renderJoin(
+  page: JoinPage,
+  options: {
+    consentText: string;
+    minJoinAge: number;
+    siteKey: string;
+    homeLabel: string;
+    values?: { firstName: string; birthdate: string; consent: boolean };
+    today?: { year: number; month: number; day: number };
+  },
+): string {
   return renderToString(
     <JoinView
       page={page}
-      values={{ firstName: "", birthdate: "", consent: false }}
+      values={options.values ?? { firstName: "", birthdate: "", consent: false }}
       phone=""
       code=""
       phoneShown=""
       firstName=""
       minJoinAge={options.minJoinAge}
+      today={options.today}
       failure={undefined}
       checkRound={0}
       siteKey={options.siteKey}
@@ -50,6 +62,42 @@ export function renderJoin(page: JoinPage, options: { consentText: string; minJo
       onCheckExpired={ignore}
       consentText={options.consentText}
       homeLabel={options.homeLabel}
+    />,
+  );
+}
+
+/** The `/connect` profile-building hub view in a given screen state. */
+export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): string {
+  const defaultLinks = landingLinks("Ntwrk", { textLine: "+18087881821" });
+  return renderToString(
+    <ConnectPageView
+      screen="Ready"
+      signIn={{ ...signInStart, auth: "SignInOtp" }}
+      siteKey=""
+      busy={false}
+      error={undefined}
+      notice={undefined}
+      sources={[]}
+      phone=""
+      code=""
+      phoneShown=""
+      retryMinutes={0}
+      checkRound={0}
+      onPhoneChange={ignore}
+      onSubmitPhone={ignore}
+      onCodeChange={ignore}
+      onSubmitCode={ignore}
+      onResend={ignore}
+      onChangeNumber={ignore}
+      onContinueWithPhone={ignore}
+      onCheckPassed={ignore}
+      onCheckFailed={ignore}
+      onCheckExpired={ignore}
+      onConnectGoogle={ignore}
+      onDisconnect={ignore}
+      agentPrompt={defaultLinks.prompt}
+      skillUrl={defaultLinks.skillUrl}
+      {...overrides}
     />,
   );
 }

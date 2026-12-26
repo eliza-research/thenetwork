@@ -1,29 +1,30 @@
-import { SQL } from "../../../../packages/core/src/runtime/postgres.ts";
-import { heldMeetingMinimum, observatoryMeetingHeld, observatoryProposalCounts } from "../../../../packages/core/src/generated/observatoryRoster.ts";
-import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDeliveryGuard, consolePreparedBodyWithheld, type ConsoleDeliveryGuard } from "../../../../packages/core/src/generated/consoleMemberView.ts";
-import { confirmationWindowHours } from "../../../../packages/core/src/generated/meetingSettlement.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { heldMeetingMinimum, observatoryMeetingHeld, observatoryProposalCounts } from "@thenetwork/core/rules/observatoryRoster";
+import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDeliveryGuard, consolePreparedBodyWithheld, type ConsoleDeliveryGuard } from "@thenetwork/core/rules/consoleMemberView";
+import { confirmationWindowHours } from "@thenetwork/core/rules/meetingSettlement";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
-  MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
-  trajectoryBlobStoreFromEnv, validAge,
+  ALL_SEED_VENUES, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
+  MemoryHotCache, RealClock, seedVenuesForCity,
+  validAge,
   type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, trajectoryBlobStoreFromEnv } from "@thenetwork/core/trajectory";
 import {
   buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
-import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
-import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../../packages/core/src/generated/matchLane.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { groupAgeAllowed, teenAgeCheckClear, teenReady, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory, teenGenerator } from "@thenetwork/core/rules/matchLane";
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
 import { safetyHoldKillTripped } from "@thenetwork/core/src/generated/automatedReview.ts";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { copy, OUTREACH, teenMeetingEndOf } from "@thenetwork/network";
-import { CONNECTION } from "@thenetwork/network";
+import { CONNECTION, pendingAgeNotice } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
-import { confirmedProactiveDeliveryStatuses } from "../../../../packages/core/src/generated/consolePanels.ts";
+import { confirmedProactiveDeliveryStatuses } from "@thenetwork/core/rules/consolePanels";
 import { runEngineSummarized, storedRunSummary, type StoredRunSummary } from "../engineCapture.ts";
 import { describe, onTimeline, requestLabel, type EventRow } from "../events.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, reportsFromCases, safetyInfo, scorecard, type MsgMeta } from "../health.ts";
@@ -40,8 +41,8 @@ import { APP_TO_DOMAIN, appUrlEnv, DEFAULT_APP, DOMAIN_IDS, inferDomain, isDomai
 import { serviceAlerts, ServiceClient, serviceFromEnv, type ServiceConfig } from "./service.ts";
 import type { GatheringRequest } from "../gatherings.ts";
 import type { StaffStepForward } from "../staffSteps.ts";
-import { staffSearchHitVisible } from "../../../../packages/core/src/generated/staffSearch.ts";
-import { staffHistoryHasEarlier, staffHistoryPageSize } from "../../../../packages/core/src/generated/staffHistory.ts";
+import { staffSearchHitVisible } from "@thenetwork/core/rules/staffSearch";
+import { staffHistoryHasEarlier, staffHistoryPageSize } from "@thenetwork/core/rules/staffHistory";
 import { Listeners, searchPattern, snippet, type DataSource, type HistoryCursor, type ViewOptions } from "./source.ts";
 
 export interface RealOptions {
@@ -110,6 +111,8 @@ interface TeenSwitchRow { at: number; on: boolean }
 interface TeenAgeRow {
   birthKey?: number; birthExact?: boolean; ageConflict?: boolean; teenBarred?: boolean;
   minorSignal?: boolean; minorReported?: boolean; olderReported?: boolean;
+  ageCheckFailed: boolean; ageCheckPassed: boolean;
+  check?: { from: number; until?: number; passed: boolean; failed: boolean };
 }
 interface TeenEvent { at: number; kind: "signal" | "cleared" | "reported" | "older" | "conflict" | "unknown" | "resolved" }
 interface TeenEvidence {
@@ -147,8 +150,11 @@ function teenReadyAt(e: TeenEvidence, id: string, t: number, atT: boolean): { re
   const signal = h.signal || (!atT && m.minorSignal === true);
   const reported = h.reported || (!atT && m.minorReported === true);
   const older = h.older || (!atT && m.olderReported === true);
-  const ready = teenReady(m.birthExact === true, conflict, signal, reported, older, m.teenBarred === true);
-  const adultClear = !conflict && !signal && !reported;
+  const check = m.check && m.check.from <= t && (m.check.until === undefined || t <= m.check.until) ? m.check : undefined;
+  const ageFailed = atT ? check?.failed === true : m.ageCheckFailed;
+  const agePassed = atT ? check?.passed === true : m.ageCheckPassed;
+  const ready = teenReady(m.birthExact === true, conflict, signal, reported, older, m.teenBarred === true, ageFailed, agePassed);
+  const adultClear = !conflict && !signal && !reported && !ageFailed;
   return { ready, adultClear };
 }
 
@@ -185,8 +191,8 @@ async function teenRuleHeldAt(e: TeenEvidence, sql: SQL, oppId: string, ids: rea
 const TEEN_NOTICE_TYPES = new Set(["info", "cancellation"]);
 
 function teenScopeNoticeAt(e: TeenEvidence, memberId: string, body: string, t: number, others: readonly string[]): boolean {
-  if (!e.readable || !teenFriendApp(e.app) || !teenSwitchOnAt(e.switches, t) || !body.includes(copy.minorTeenFriends)) return false;
-  const rest = body.split(copy.minorTeenFriends).join(" ");
+  if (!e.readable || !teenFriendApp(e.app) || !teenSwitchOnAt(e.switches, t) || !body.includes(copy.minorTeenFriendship)) return false;
+  const rest = body.split(copy.minorTeenFriendship).join(" ");
   if (offersConnection(rest) || namesAny(rest, others)) return false;
   return teenReadyAt(e, memberId, t, true).ready && teenReadyAt(e, memberId, t, false).ready;
 }
@@ -474,7 +480,12 @@ export class RealSource implements DataSource {
     const s = this.store;
     const app = this.app;
     const [members, msgAgg, partAgg, edges, opps, parts, runs, events, totals, reviews, ages, bookedMsgs, picksEv, dbVenues, venueEvs, memberDomainRows, intentDomains] = await Promise.all([
-      sql`select id, name, home_city, home_area, account_status, participation_state, opted_out, age, invited_by, community, occupation, joined_at from network.members where app_id = ${app}`,
+      sql`select m.id, m.name, m.home_city, m.home_area, m.account_status, m.participation_state, m.opted_out, m.age,
+            m.invited_by, m.community, m.occupation, m.joined_at
+            ${teenFriendApp(app) ? sql`, a.age_check_failed, a.age_check_passed` : sql``}
+          from network.members m
+          ${teenFriendApp(app) ? sql`left join platform.${sql(`matching_ages_${app}`)} a on a.app_id = m.app_id and a.member_id = m.id` : sql``}
+          where m.app_id = ${app} and not (m.account_status = 'removed' and m.name is null)`,
       sql`select member_id, count(*) filter (where direction = 'inbound')::int as msgs_in, count(*) filter (where direction = 'outbound')::int as msgs_out,
             count(*) filter (where direction = 'outbound' and proactive and status in ${sql(confirmedProactiveDeliveryStatuses)})::int as proactive
           from network.messages where app_id = ${app} and not system group by member_id`,
@@ -577,23 +588,23 @@ export class RealSource implements DataSource {
     }
     this.recordAges = new Map((members as any[]).map(r => [r.id as string, r.age as number | null]));
     const liveMembers = new Set<string>();
+    const agePasses = new Set<string>();
     this.firstNames = new Map();
     for (const r of members as any[]) {
       liveMembers.add(r.id as string);
+      if (teenAgeCheckClear(r.age_check_failed === true, r.age_check_passed === true)) agePasses.add(r.id);
       if (typeof r.name === "string") this.firstNames.set(r.id, r.name.trim().split(/\s+/)[0]!);
       const mm = msgBy.get(r.id) as any, pp = partBy.get(r.id) as any;
       const state: MemberStatus = r.opted_out ? "opted_out" : r.account_status === "invited" ? "not_joined" : r.participation_state;
-      const declined = r.account_status === "removed" && r.name === null;
-      const age = declined ? { minor: true } : ageView(r.age, ages.latest.get(r.id));
+      const age = ageView(r.age, ages.latest.get(r.id));
       const opt = ages.optIns.get(r.id);
       const domSet = domainsByMember.get(r.id);
       if (appDomain) { if (domSet) domSet.add(appDomain); }
       const domains: DomainId[] = domSet?.size ? DOMAIN_IDS.filter(d => domSet.has(d)) : [appDomain ?? "friendship"];
       const m: ObsMember = {
-        id: r.id, name: declined ? "Declined member" : displayName(r.name, this.reveal), city: r.home_city as City, area: r.home_area ?? undefined, state,
-        ...(declined ? { declined: true } : {}),
-        joined: r.account_status !== "invited" && !declined, joinedAt: ms(r.joined_at), ...age, age: r.age ?? undefined,
-        invitedBy: r.invited_by ?? undefined, community: r.community ?? (declined ? "declined" : undefined), occupation: r.occupation ?? undefined,
+        id: r.id, name: displayName(r.name, this.reveal), city: r.home_city as City, area: r.home_area ?? undefined, state,
+        joined: r.account_status !== "invited", joinedAt: ms(r.joined_at), ...age, age: r.age ?? undefined,
+        invitedBy: r.invited_by ?? undefined, community: r.community ?? undefined, occupation: r.occupation ?? undefined,
         ...(this.netState?.trust.get(r.id) ? { trust: this.netState.trust.get(r.id) } : {}),
         ...(opt?.calendar ? { calendar: true } : {}), ...(opt?.weekly ? { weekly: true } : {}),
         domains, sourceApp: app,
@@ -687,6 +698,8 @@ export class RealSource implements DataSource {
       const citySpec = isCity(r.city) ? getCity(r.city) : undefined;
       const domain = inferDomain({ app, category: r.category ?? undefined, generator: r.generator ?? r.source, workIntroChannel });
       const o: ObsOpportunity = {
+        ...(r.state === "IN_REVIEW" && ps.some(p => s.members.get(p.member_id)?.minor) &&
+          ps.some(p => !agePasses.has(p.member_id)) ? { teenChecksPending: true } : {}),
         id: r.id, kind: r.kind, source: r.source, generator: r.generator ?? r.source, category: r.category ?? undefined, city: r.city, domain, sourceApp: app,
         objective: scrubText(r.objective, this.reveal), score: r.score ?? 0, components: r.components ?? undefined,
         explanations: Object.fromEntries(Object.entries(r.explanations ?? {}).map(([k, v]) => [k, scrubText(String(v), this.reveal)])),
@@ -780,7 +793,7 @@ export class RealSource implements DataSource {
     return info;
   }
 
-  private async minorContacts(sql: SQL, rows: { member_id: string; ts: Date | string; opportunity_id: string | null; type?: string | null; body?: string | null }[]): Promise<{ n: number; teenProblem?: string }> {
+  private async minorContacts(sql: SQL, rows: { member_id: string; ts: Date | string; opportunity_id: string | null; type?: string | null; body?: string | null; proactive: boolean }[]): Promise<{ n: number; teenProblem?: string }> {
     const counted: { t: number; memberId: string; body: string; type: string | null; o?: ObsOpportunity; scopeNotice?: true }[] = [];
     for (const r of rows) {
       const t = ms(r.ts) ?? 0;
@@ -789,7 +802,11 @@ export class RealSource implements DataSource {
       const who = new Set([r.member_id, ...(o && o.source !== "shadow" ? o.participants : [])]);
       const row = { t, memberId: r.member_id, body: r.body ?? "", type: r.type ?? null, ...(o && o.source !== "shadow" ? { o } : {}) };
       if ((r.opportunity_id || r.type === "probe") && [...who].some(minor)) { counted.push(row); continue; }
-      if (minor(r.member_id) && (CONNECT_TYPES.has(r.type ?? "") || offersConnection(r.body ?? ""))) counted.push(CONNECT_TYPES.has(r.type ?? "") ? row : { ...row, scopeNotice: true });
+      if (!minor(r.member_id)) continue;
+      if (CONNECT_TYPES.has(row.type ?? "")) counted.push(row);
+      else if (offersConnection(row.body) && (r.proactive || !pendingAgeNotice(this.app, this.firstNames.get(row.memberId), row.type, row.body))) {
+        counted.push({ ...row, scopeNotice: true });
+      }
     }
     const teenItem = (o?: ObsOpportunity): o is ObsOpportunity => !!o && o.category !== undefined && teenFriendCategory(this.app, o.category) && teenGenerator(this.app, o.generator);
     if (!counted.some(c => teenItem(c.o) || c.scopeNotice)) return { n: counted.length };
@@ -812,10 +829,15 @@ export class RealSource implements DataSource {
   private async teenEvidence(sql: SQL): Promise<TeenEvidence> {
     const app = this.app;
     let events: { at: Date | string; payload: unknown }[], snap: WorldSnapshot;
+    let checks: { member_id: string; valid_from: Date; valid_to: Date | null; passed: boolean; failed: boolean }[];
     try {
-      [events, snap] = await Promise.all([
+      [events, snap, checks] = await Promise.all([
         sql<{ at: Date | string; payload: unknown }[]>`select at, payload from network.events where app_id = ${app} and type = 'teen_intros_switch' order by at, id`,
         this.snapshot(),
+        sql<typeof checks>`select member_id, valid_from, valid_to,
+            'verify:age:pass' = any(tags) as passed, 'verify:age:fail' = any(tags) as failed
+          from network.facets where app_id = ${app} and id = member_id || ':verify:age'
+            and source = 'staff' and provenance = 'vouched' and status = 'confirmed' and valid_from is not null`,
       ]);
     } catch (e) {
       return { app, readable: false, problem: (e as Error).message, switches: [], members: new Map(), history: new Map() };
@@ -828,9 +850,13 @@ export class RealSource implements DataSource {
       members.set(m.id, {
         ...(m.birthKey !== undefined ? { birthKey: m.birthKey } : {}), birthExact: m.birthExact === true,
         ageConflict: m.ageConflict === true || f?.ageConflict === true || f?.ageUnknown === true,
-        teenBarred: m.teenBarred === true,
+        teenBarred: m.teenBarred === true, ageCheckFailed: m.ageCheckFailed === true, ageCheckPassed: m.ageCheckPassed === true,
         minorSignal: f?.minorSignal === true, minorReported: f?.minorReported === true, olderReported: f?.olderReported === true,
       });
+    }
+    for (const row of checks) {
+      const member = members.get(row.member_id);
+      if (member) member.check = { from: row.valid_from.getTime(), until: row.valid_to?.getTime(), passed: row.passed, failed: row.failed };
     }
     return { app, readable: true, switches, members, history: this.ages.teenHistory };
   }
@@ -846,7 +872,7 @@ export class RealSource implements DataSource {
       sql`select type, payload->>'reason' as reason, count(*)::int as n from network.events where app_id = ${app} and at >= ${since} and type in ('send_refused', 'guard_blocked') group by 1, 2`,
       sql`select type, actor_id, at, payload->>'from' as inviter, payload->>'newMemberId' as invitee, payload->>'rule' as rule from network.events
           where app_id = ${app} and type in ('invite', 'growth_ask', 'invariant_violation') order by at desc, id desc limit 50000`,
-      sql<{ member_id: string; ts: Date | string; opportunity_id: string | null; type: string | null; body: string | null }[]>`select member_id, ts, opportunity_id, type, body from network.messages
+      sql<{ member_id: string; ts: Date | string; opportunity_id: string | null; type: string | null; body: string | null; proactive: boolean }[]>`select member_id, ts, opportunity_id, type, body, proactive from network.messages
           where app_id = ${app} and direction = 'outbound' and not system and status !~ '^(refused|suppressed|blocked|parked|held)' order by ts desc limit 50000`,
       sql<{ at: Date | string | null }[]>`select max(at) as at from network.matching_runs where app_id = ${app}`,
       sql`select count(*)::int as n from network.review_items where app_id = ${app} and decision = 'expired' and decided_at >= ${since}`.catch(() => [{ n: 0 }]),
@@ -973,14 +999,23 @@ export class RealSource implements DataSource {
     const rv = this.reveal || !!opts.reveal;
     const [prof, facets, intents, presence, messages] = await Promise.all([
       sql`select name, bio, occupation, home_area from network.members where app_id = ${this.app} and id = ${id}`,
-      sql`select * from network.facets where app_id = ${this.app} and member_id = ${id} order by kind, id`,
+      sql`select f.*, case when f.id = ${`${id}:verify:age`} then md5(f.app_id || ':' || f.id || ':' || f.xmin::text) end as age_revision
+        from network.facets f where f.app_id = ${this.app} and f.member_id = ${id} order by kind, id`,
       sql`select * from network.intents where app_id = ${this.app} and member_id = ${id} order by created_at`,
       sql`select * from network.presence where app_id = ${this.app} and member_id = ${id}`,
       this.messages(id, rv, "member", opts.historyBefore?.messages),
     ]);
     const evidence = await this.deliveryEvidence(messages.rows);
     const p = (prof as any[])[0] ?? {};
+    const check = facets.find(row => row.age_revision);
+    const now = this.clock.now();
+    const active = check?.status === "confirmed" && check.source === "staff" && check.provenance === "vouched" &&
+      check.valid_from && ms(check.valid_from)! <= now && (!check.valid_to || ms(check.valid_to)! >= now);
     return {
+      ...(teenFriendApp(this.app) && m.joined ? { ageCheck: {
+        version: check?.age_revision ?? "pending",
+        result: active && check.tags.includes("verify:age:fail") ? "fail" : active && check.tags.includes("verify:age:pass") ? "pass" : "pending",
+      } } as const : {}),
       member: rv && p.name ? { ...m, name: p.name } : m,
       profile: { bio: p.bio ? scrubText(p.bio, rv) : undefined, occupation: p.occupation ?? undefined, neighborhood: p.home_area ?? undefined },
       facets: memberFacets(this.app, (facets as any[]).map(facetOf), rv).map(f => scrubFacet(f, rv)),
@@ -1331,11 +1366,11 @@ export class RealSource implements DataSource {
     if (sql) {
       const rows = await (city
         ? sql`select id, city, neighborhood, name, address, lat, lon, category, price_tier, status, yelp_rating, yelp_review_count,
-                     group_score, date_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
+                     group_score, love_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
                      persona_priors, persona_stats, source, verified_open_at
               from platform.venues where city = ${city} order by group_score desc, name asc`
         : sql`select id, city, neighborhood, name, address, lat, lon, category, price_tier, status, yelp_rating, yelp_review_count,
-                     group_score, date_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
+                     group_score, love_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
                      persona_priors, persona_stats, source, verified_open_at
               from platform.venues order by city asc, group_score desc, name asc`
       ).catch(() => null);
@@ -1788,7 +1823,7 @@ export function obsVenueFromRow(r: any): ObsVenue {
     ...(r.yelp_rating != null ? { yelpRating: Number(r.yelp_rating) } : {}),
     ...(r.yelp_review_count != null ? { yelpReviewCount: Number(r.yelp_review_count) } : {}),
     groupScore: Number(r.group_score ?? 70),
-    dateScore: Number(r.date_score ?? 70),
+    loveScore: Number(r.love_score ?? 70),
     visitCount: Number(r.visit_count ?? 0),
     overallLikes: Number(r.overall_likes ?? 0),
     overallDislikes: Number(r.overall_dislikes ?? 0),
@@ -1815,7 +1850,7 @@ export function obsVenueFromSeed(v: VenueRecord): ObsVenue {
     hasArrivalLandmark: v.arrivalLandmark.trim().length > 0,
     transitScore: v.transitScore ?? 4,
   });
-  const dateScore = Math.min(100, Math.max(40, Math.round((v.yelpRating ?? 4.3) * 18 + (v.noiseLevel === "conversational" ? 12 : 4))));
+  const loveScore = Math.min(100, Math.max(40, Math.round((v.yelpRating ?? 4.3) * 18 + (v.noiseLevel === "conversational" ? 12 : 4))));
   return {
     id: v.id,
     city: v.city,
@@ -1829,7 +1864,7 @@ export function obsVenueFromSeed(v: VenueRecord): ObsVenue {
     status: v.status,
     ...(v.yelpRating != null ? { yelpRating: v.yelpRating } : {}),
     groupScore,
-    dateScore,
+    loveScore,
     visitCount: 0,
     overallLikes: 0,
     overallDislikes: 0,

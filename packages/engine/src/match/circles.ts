@@ -4,6 +4,7 @@ import {
 } from "../../../core/src/generated/groupFormation.ts";
 import type { LaneLimits } from "../../../core/src/generated/matchLane.ts";
 import { parityAllowed } from "../../../core/src/generated/pairValue.ts";
+import type { FeedbackRecord } from "../types.ts";
 import type { World } from "../world.ts";
 import { compareText, type EntityId, type MatchProfile } from "./profile.ts";
 import type { MatchEdge } from "./search.ts";
@@ -20,48 +21,112 @@ export interface CircleOptions {
 const K_SEED_DEGREE = 32;
 const MAX_SWAP_PASSES = 2;
 
-const pastTables = new WeakMap<World, readonly (readonly MemberId[])[]>();
+const repeatByWorld = new WeakMap<World, ReturnType<typeof indexRepeatInterest>>();
+
+export function repeatInterest(w: World) {
+  let index = repeatByWorld.get(w);
+  if (!index) {
+    index = indexRepeatInterest(w);
+    repeatByWorld.set(w, index);
+  }
+  return index;
+}
+
+function indexRepeatInterest(w: World) {
+  const latest = new Map<MemberId, Map<MemberId, FeedbackRecord>>();
+  for (const f of w.feedback) {
+    if (f.from === f.about || f.at > w.now || f.wouldMeetAgain === undefined) continue;
+    let row = latest.get(f.from);
+    if (!row) latest.set(f.from, row = new Map());
+    const prev = row.get(f.about);
+    if (!prev || f.at > prev.at || (f.at === prev.at && !f.wouldMeetAgain)) row.set(f.about, f);
+  }
+  function mutualPlan(a: MemberId, b: MemberId): string | undefined {
+    const x = latest.get(a)?.get(b), y = latest.get(b)?.get(a);
+    return x?.wouldMeetAgain && y?.wouldMeetAgain && x.opportunityId === y.opportunityId ? x.opportunityId : undefined;
+  }
+  const mutualAttendees = (plan: string, ids: readonly MemberId[]) =>
+    ids.filter(a => ids.some(b => b !== a && mutualPlan(a, b) === plan));
+  const declined = (a: MemberId, b: MemberId) =>
+    latest.get(a)?.get(b)?.wouldMeetAgain === false || latest.get(b)?.get(a)?.wouldMeetAgain === false;
+  return { mutualAttendees, mutualPlan, declined };
+}
+
+const meetupOf = (r: World["interactions"][number]) => r.opportunityId ?? r.id.split(":fb:")[0]!;
+
+export function attendance(w: World) {
+  const absent = new Map<string, Set<MemberId>>();
+  for (const r of w.interactions) {
+    if (r.at > w.now) continue;
+    const marks = [...(r.noShowBy ?? []), ...(r.declinedBy ?? [])];
+    if (r.outcome === "no_show") {
+      const marker = r.id.lastIndexOf(":fb:");
+      const author = marker >= 0 ? r.id.slice(marker + 4) : "";
+      if (author && r.participants.includes(author) && !marks.includes(author)) marks.push(author);
+    }
+    if (!marks.length) continue;
+    const k = meetupOf(r);
+    let gone = absent.get(k);
+    if (!gone) absent.set(k, gone = new Set());
+    for (const m of marks) gone.add(m);
+  }
+  return (r: World["interactions"][number]) => {
+    const gone = absent.get(meetupOf(r));
+    return r.participants.filter(id => !gone?.has(id));
+  };
+}
+
+interface RepeatTable { id: string; meetup: string; members: readonly MemberId[] }
+const pastTables = new WeakMap<World, readonly RepeatTable[]>();
+
+export function recentTables(w: World): readonly RepeatTable[] {
+  const cached = pastTables.get(w);
+  if (cached) return cached;
+  const seen = new Set<string>();
+  const attended = attendance(w);
+  const tables = w.interactions
+    .filter(r => r.outcome === "completed" && r.at <= w.now && w.now - r.at < circleRepeatWindowDays * DAY && r.participants.length >= 2)
+    .sort((x, y) => y.at - x.at || compareText(x.id, y.id))
+    .filter(r => !seen.has(meetupOf(r)) && seen.add(meetupOf(r)))
+    .map(r => ({ id: r.id, meetup: meetupOf(r), members: attended(r) }));
+  pastTables.set(w, tables);
+  return tables;
+}
 
 export function repeatTables(w: World, profileIn: (memberId: MemberId) => MatchProfile | undefined): EntityId[][] {
-  let tables = pastTables.get(w);
-  if (!tables) {
-    const again = new Set(w.feedback.filter(f => f.wouldMeetAgain === true && f.opportunityId !== undefined)
-      .map(f => `${f.opportunityId}\u0000${f.from}\u0000${f.about}`));
-    const said = (opportunity: string, a: MemberId, b: MemberId) => again.has(`${opportunity}\u0000${a}\u0000${b}`);
-    const meetupOf = (r: { id: string }) => r.id.split(":fb:")[0]!;
-    const seen = new Set<string>();
-    const absent = new Set(w.interactions.filter(r => r.outcome !== "completed").map(r => r.id));
-    tables = w.interactions
-      .filter(r => r.outcome === "completed" && r.at <= w.now && w.now - r.at < circleRepeatWindowDays * DAY && r.participants.length >= 2)
-      .sort((x, y) => y.at - x.at || compareText(x.id, y.id))
-      .filter(r => !seen.has(meetupOf(r)) && seen.add(meetupOf(r)))
-      .map(r => {
-        const meetup = meetupOf(r);
-        const came = r.participants.filter(a => !absent.has(`${meetup}:fb:${a}`));
-        return came.filter(a => came.some(b => b !== a && said(meetup, a, b) && said(meetup, b, a)));
-      })
-      .filter(ids => ids.length >= 2);
-    pastTables.set(w, tables);
-  }
-  return tables
-    .map(ids => ids.flatMap(id => { const p = profileIn(id); return p ? [p.id] : []; }))
+  const { mutualAttendees } = repeatInterest(w);
+  return recentTables(w)
+    .map(({ meetup, members }) => mutualAttendees(meetup, members.filter(id => profileIn(id))).map(id => profileIn(id)!.id))
     .filter(ids => ids.length >= 2);
 }
 
+const distinctProfiles = (group: readonly MatchProfile[]): MatchProfile[] => {
+  const seen = new Set<string>();
+  return group.filter(p => !seen.has(p.id) && seen.add(p.id));
+};
+const finiteOr0 = (n: number): number => (Number.isFinite(n) ? n : 0);
+
 export function circleEvidence(group: readonly MatchProfile[], valueOf: (a: MatchProfile, b: MatchProfile) => number | undefined): CircleEvidence {
+  // A duplicated profile counted as an extra member and a self-pair; a NaN/Infinity pair
+  // value poisoned lowest/total; an empty group threw in the standing reduce.
+  const members = distinctProfiles(group);
+  if (members.length === 0) {
+    return { size: 0, lowestPairValue: 0, pairValueTotal: 0, pairCount: 0, standingLow: 0, standingHigh: 0, uncertaintyTotal: 0 };
+  }
   let lowestPairValue = Number.MAX_SAFE_INTEGER, pairValueTotal = 0, pairCount = 0;
-  for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-    const value = valueOf(group[i]!, group[j]!);
-    if (value === undefined) continue;
+  for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
+    const value = valueOf(members[i]!, members[j]!);
+    if (value === undefined || !Number.isFinite(value)) continue;
     lowestPairValue = Math.min(lowestPairValue, value);
     pairValueTotal += value;
     pairCount++;
   }
-  const low = lowestStanding(group);
-  const high = highestStanding(group);
+  const low = lowestStanding(members);
+  const high = highestStanding(members);
   return {
-    size: group.length, lowestPairValue: pairCount > 0 ? lowestPairValue : 0, pairValueTotal, pairCount,
-    standingLow: low.standing, standingHigh: high.standing, uncertaintyTotal: low.uncertainty + high.uncertainty,
+    size: members.length, lowestPairValue: pairCount > 0 ? lowestPairValue : 0, pairValueTotal, pairCount,
+    standingLow: finiteOr0(low.standing), standingHigh: finiteOr0(high.standing),
+    uncertaintyTotal: finiteOr0(low.uncertainty) + finiteOr0(high.uncertainty),
   };
 }
 
@@ -69,7 +134,8 @@ export function mfhgCoalitionNsw(
   group: readonly MatchProfile[],
   valueOf: (a: MatchProfile, b: MatchProfile) => number | undefined,
 ): number {
-  const m = group.length;
+  const members = distinctProfiles(group);
+  const m = members.length;
   if (m < 2) return 0;
   const denom = m - 1;
   let logSum = 0;
@@ -77,7 +143,8 @@ export function mfhgCoalitionNsw(
     let sumOther = 0;
     for (let j = 0; j < m; j++) {
       if (i === j) continue;
-      sumOther += Math.max(0, valueOf(group[i]!, group[j]!) ?? 0);
+      const v = valueOf(members[i]!, members[j]!);
+      sumOther += v !== undefined && Number.isFinite(v) ? Math.max(0, v) : 0;
     }
     const u = sumOther / denom;
     logSum += Math.log(Math.max(1, u));

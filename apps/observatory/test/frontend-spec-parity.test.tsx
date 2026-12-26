@@ -70,7 +70,7 @@ test("cross_app_safety-only viewer clicking Close on PersonView exits cleanly to
       id: "xapp", roles: ["cross_app_safety"], grants: [{ role: "cross_app_safety", app: "*" }], via: "token",
       apps: [], crossApp: true, appInfo: [
         { id: "ntwrk", name: "The Network", domain: "ntwrk.party", minJoinAge: 13, minMatchAge: 18, reasons: [], slaHours: 4 },
-        { id: "friends", name: "friends.help", domain: "friends.help", minJoinAge: 13, minMatchAge: 18, reasons: [], slaHours: 4 },
+        { id: "friendship", name: "friends.help", domain: "friends.help", minJoinAge: 13, minMatchAge: 18, reasons: [], slaHours: 4 },
       ],
     };
     store.env = { mode: "real", app: "ntwrk", label: "REAL", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true, staffActions: true } };
@@ -235,7 +235,7 @@ test("approveBlock enforces reviewer role, real-mode teen stop, domain/alternate
     expect(approveBlock(heldTeen)).toBe("Teen introductions are stopped");
     store.teenIntrosStopped = false;
     // Non-friendship domain blocks teen item
-    expect(approveBlock({ ...heldTeen, domain: "dating", category: undefined })).toContain("friendship");
+    expect(approveBlock({ ...heldTeen, domain: "love", category: undefined })).toContain("friendship");
     // Adult alternate blocks teen item
     expect(approveBlock({ ...heldTeen, alternates: ["a21"] })).toContain("19");
     // Unknown participant blocks teen item

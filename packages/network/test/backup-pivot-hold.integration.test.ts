@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -7,7 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { ConsentNetwork, ReviewItem } from "../src/network.ts";
@@ -24,8 +24,8 @@ test.runIf(pgAvailable).each([
   const url = await migratedDb(`backup_pivot_hold_${size}_${backupCapacity}_${closedHours}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = "synthetic-backup-pivot-hold-turn-secret";
   const people = [
     { name: "Ari", e164: "+12125550481" },
@@ -45,7 +45,7 @@ test.runIf(pgAvailable).each([
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6 } },
-    tokens: "reviewer@friends:pivot-reviewer,safety@friends:pivot-safety",
+    tokens: "reviewer@friendship:pivot-reviewer,safety@friendship:pivot-safety",
   });
   let loopback: HttpServer | undefined;
   const runtime = () => service.runtimes.get(networkId)!;
@@ -57,7 +57,7 @@ test.runIf(pgAvailable).each([
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const answer = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -80,7 +80,7 @@ test.runIf(pgAvailable).each([
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.name}`);
       members.push({ id: joined.membership.memberId, name: person.name, age: 30 });
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer pivot-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Backup pivot fixture" }),
       });
@@ -104,9 +104,9 @@ test.runIf(pgAvailable).each([
       n["submitPlan"](plan, now);
     });
     await service.reviewJudgeTick();
-    const [review] = ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+    const [review] = ((await (await request("/apps/friendship/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
     if (!review) throw new Error("The plan did not reach review");
-    expect((await request(`/apps/friends/review/${encodeURIComponent(review.oppId)}`, {
+    expect((await request(`/apps/friendship/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
     for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
@@ -126,9 +126,11 @@ test.runIf(pgAvailable).each([
     if (closedHours) {
       expect(backup.hours.length).toBeGreaterThan(0);
       clock.advance(closedHours * HOUR);
+      await upsertVenue(sql, { ...backup, walkInGroupCapacity: backupCapacity, hours: backup.hours.map(slot => ({ ...slot, closeMin: 13 * 60 })) });
       await runtime().tick();
       expect(pivots).toBe(1);
       expect((await runtime().pg.load())?.opps.find(o => o.id === oppId)).toMatchObject({ venueId: "inwood-hill", backupVenueId: backup.id });
+      await upsertVenue(sql, { ...backup, walkInGroupCapacity: backupCapacity });
       clock.advance(12 * HOUR);
     }
     await runtime().tick();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../src/leaks.ts";
+import { INTERNAL_ID, outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
 
 // Invitation, seed-batch, ban and home-help record ids are internal identifiers
 // like the member/plan/grant ids the gate already withholds: a summary naming

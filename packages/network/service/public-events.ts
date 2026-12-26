@@ -1,6 +1,6 @@
 import { DAY, type City, type NetworkEvent } from "@thenetwork/core";
-import { publicEventCatalogFresh, publicEventFreshDays, publicEventWindowUsable } from "../../core/src/generated/publicEventCatalog.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { publicEventCatalogFresh, publicEventFreshDays, publicEventWindowUsable } from "@thenetwork/core/rules/publicEventCatalog";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 
 interface CatalogRow {
   source: string; source_id: string; city: "nyc";

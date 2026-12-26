@@ -1,7 +1,7 @@
 // Geo models (AppPack.geo). `cityBucketGeo` is the city-bucket model moved verbatim from world.ts
 // (location / overlap) and scoring.ts (shared-area activation cost): members are in a city (home,
 // routine, or a dated trip that overrides home) and can meet when they share enough hours in one
-// run city. The Network and friends.help use it. A radius model (slop.date: within X miles of a zip
+// run city. The Network and Friendship use it. A radius model (Love: within X miles of a zip
 // or point, mutual radius) implements the same interface plus `pairReason`.
 import type { City, MemberId, Presence } from "@thenetwork/core";
 import { HOUR, temporaryPresenceWindow } from "@thenetwork/core";
@@ -40,10 +40,12 @@ export const cityBucketGeo: GeoModel = {
   /** Common availability of all members in one city (prefers `preferred`, else largest overlap). */
   overlap: (w, ids, start, end, preferred) => overlapInMarkets(w, ids, start, end, w.cfg.cities, preferred),
 
-  sharesArea(w, ids, market, window) {
+  sharesArea(w, ids: MemberId[], market, window) {
+    const uniqueIds = [...new Set(ids)];
     if (window) {
       const requested = { from: window.start, to: window.end };
-      if (!market || ids.length < 2 || !presenceWindowValid(requested)) return false;
+      if (!market || uniqueIds.length < 2 || !presenceWindowValid(requested)) return false;
+      ids = uniqueIds;
       const [first, ...others] = ids.map(id => areasDuring(w.get(id)?.presence ?? [], market, requested));
       for (const [area, intervals] of first!) {
         let common = intervals;
@@ -55,16 +57,20 @@ export const cityBucketGeo: GeoModel = {
       }
       return false;
     }
-    const areasOf = (id: MemberId) => new Set(w.get(id)!.presence.filter(p => p.city === market).flatMap(p => p.areas));
-    const areaSets = ids.map(areasOf);
-    return areaSets.length > 1 && [...areaSets[0]!].some(a => areaSets.every(s => s.has(a)));
+    if (!market || uniqueIds.length < 2) return false;
+    const areasOf = (id: MemberId) => new Set((w.get(id)?.presence ?? []).filter(p => p.city === market).flatMap(p => p.areas));
+    const areaSets = uniqueIds.map(areasOf);
+    return [...areaSets[0]!].some(a => areaSets.every(s => s.has(a)));
   },
 };
 
 /** Find shared presence within the markets the pack permits for this proposal. */
 export function overlapInMarkets(w: World, ids: MemberId[], start: number, end: number, markets: readonly City[], preferred?: City): GeoOverlap | null {
-  if (markets.length === 0) return null;
-  const locs = ids.map(id => w.locationCached(id, start, end));
+  const uniqueIds = [...new Set(ids)];
+  // With zero/one distinct members the intersection is the whole window, so a solo (or empty)
+  // proposal "overlapped" with itself; a NaN window produced NaN hours that passed every check.
+  if (markets.length === 0 || uniqueIds.length < 2 || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const locs = uniqueIds.map(id => w.locationCached(id, start, end));
   const required = Math.min(w.cfg.minOverlapHours, ((end - start) / HOUR) * 0.99);
   let best: GeoOverlap | null = null;
   for (const city of markets) {

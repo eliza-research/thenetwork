@@ -3,13 +3,13 @@ import { HOUR, MINUTE, SimClock, type Facet, type Intent, type Member } from "@t
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { businessSeats, gigSeatIdOf, seatIdOf } from "../../engine/src/packs/business/seats.ts";
-import { SAFETY } from "../../engine/src/packs/peon/schema.ts";
+import { careerSeats as businessSeats, gigSeatIdOf, seatIdOf } from "../../engine/src/packs/career/seats.ts";
+import { SAFETY } from "../../engine/src/packs/career/schema.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter, DryRunAdapter, type Delivery, type Outbound } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
-import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { START } from "./mini.ts";
 
 describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
@@ -45,14 +45,14 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
   }
 
   const staff = (path: string, body?: object, token = "adm-tok") =>
-    service!.fetch(new Request(`http://127.0.0.1/apps/peon${path}`, {
+    service!.fetch(new Request(`http://127.0.0.1/apps/career${path}`, {
       method: body ? "POST" : "GET",
       headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }));
 
   async function join(phone: string, line: string) {
-    await turn(phone, `join peon\n${line}`);
+    await turn(phone, `join career\n${line}`);
     return (await service!.memberApps(phone))[0]?.memberId as string;
   }
 
@@ -74,7 +74,7 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
   type ReviewItem = { oppId: string; revision: number; proposal: { participants: string[] } };
 
   async function matchingDay(phones: readonly string[]): Promise<ReviewItem[]> {
-    const rt = service!.runtimeFor("peon")!;
+    const rt = service!.runtimeFor("career")!;
     const queue = (rt.adapter as BlooioAdapter).queue;
     for (const phone of phones) await queue.inbound(phone);
     const day = Math.floor((clock.now() + 24 * HOUR) / (24 * HOUR)) * 24 * HOUR + 19 * HOUR;
@@ -97,12 +97,12 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
       tokens: "admin:adm-tok,safety:saf-tok",
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
       reviewJudge: holdEveryItem.judge,
-      networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "peon:nyc" }],
-      adapter: (_net, rt) => rt.app.id === "peon"
+      networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "career:nyc" }],
+      adapter: (_net, rt) => rt.app.id === "career"
         ? new HoldingCarrier({
           from: "+12125550100",
           clock,
-          app: "peon",
+          app: "career",
           log: () => {},
           provider: { kind: "sim", send: async req => ({ providerMessageId: req.idempotencyKey, status: "sent" }) },
         })
@@ -128,9 +128,9 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
     const candidate = await join(candidatePhone, "My name is Jordan. I am 30 years old.");
     await saveSearch(candidatePhone, "data analyst");
 
-    await db`delete from network.facets where app_id = 'peon' and member_id = ${employer}
-      and exists (select 1 from unnest(tags) t where t like 'peon:openings:%')`;
-    const rt = service!.runtimeFor("peon")!;
+    await db`delete from network.facets where app_id = 'career' and member_id = ${employer}
+      and exists (select 1 from unnest(tags) t where t like 'career:openings:%')`;
+    const rt = service!.runtimeFor("career")!;
 
     const items = await matchingDay([employerPhone, candidatePhone]);
     const item = items.find(i => i.proposal.participants.includes(employer) && i.proposal.participants.includes(candidate));
@@ -144,12 +144,12 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
       select m.member_id as "to", m.type, o.status
       from network.messages m
       left join platform.outbound o on o.app_id = m.app_id and o.id = m.id
-      where m.app_id = 'peon' and m.opportunity_id = ${item!.oppId}
+      where m.app_id = 'career' and m.opportunity_id = ${item!.oppId}
       order by m.ts, m.id`;
     expect(rows).toEqual([expect.objectContaining({ to: candidate, type: "probe", status: "sent" })]);
   }, 120_000);
 
-  test("blocks queued peonHireAdmission when candidate acquires identity-mismatch or scam safety cues or edits search objective", async () => {
+  test("blocks queued careerHireAdmission when candidate acquires identity-mismatch or scam safety cues or edits search objective", async () => {
     holdQueue = true;
     const employerPhone = "+12125550163";
     const candidatePhone = "+12125550164";
@@ -168,13 +168,13 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
 
     const [probe] = await db<{ id: string; body: string }[]>`
       select id, body from network.messages
-      where app_id = 'peon' and opportunity_id = ${item!.oppId} and member_id = ${candidate} and type = 'probe'`;
+      where app_id = 'career' and opportunity_id = ${item!.oppId} and member_id = ${candidate} and type = 'probe'`;
     expect(probe).toBeDefined();
 
-    const rt = service!.runtimeFor("peon")!;
-    const checkAdmission = () => rt.peonHireAdmission(db, {
+    const rt = service!.runtimeFor("career")!;
+    const checkAdmission = () => rt.careerHireAdmission(db, {
       id: probe!.id,
-      app: "peon",
+      app: "career",
       memberId: candidate,
       oppId: item!.oppId,
       text: probe!.body,
@@ -184,18 +184,18 @@ describe.skipIf(!pgAvailable)("peon hire dispatch hardening (Postgres)", () => {
 
     const safetyFacetId = `${candidate}:safety-cue`;
     await db`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-      values ('peon', ${safetyFacetId}, ${candidate}, 'fact', 'Identity mismatch cue', ${db.array([SAFETY.fakeCandidate], "TEXT")}, 'agent_private', 'inferred', 'staff', 1, 'confirmed', ${new Date(clock.now())})`;
-    expect(await checkAdmission()).toEqual({ ok: false, reason: "peon_search_changed" });
+      values ('career', ${safetyFacetId}, ${candidate}, 'fact', 'Identity mismatch cue', ${db.array([SAFETY.fakeCandidate], "TEXT")}, 'agent_private', 'inferred', 'staff', 1, 'confirmed', ${new Date(clock.now())})`;
+    expect(await checkAdmission()).toEqual({ ok: false, reason: "career_search_changed" });
 
-    await db`update network.facets set tags = ${db.array([SAFETY.scam], "TEXT")} where app_id = 'peon' and id = ${safetyFacetId}`;
-    expect(await checkAdmission()).toEqual({ ok: false, reason: "peon_search_changed" });
+    await db`update network.facets set tags = ${db.array([SAFETY.scam], "TEXT")} where app_id = 'career' and id = ${safetyFacetId}`;
+    expect(await checkAdmission()).toEqual({ ok: false, reason: "career_search_changed" });
 
-    await db`delete from network.facets where app_id = 'peon' and id = ${safetyFacetId}`;
+    await db`delete from network.facets where app_id = 'career' and id = ${safetyFacetId}`;
     expect(await checkAdmission()).toEqual({ ok: true });
 
     await db`update network.intents set objective = 'Find work as a principal systems architect'
-      where app_id = 'peon' and member_id = ${candidate} and details = 'peon:search' and status = 'active'`;
-    expect(await checkAdmission()).toEqual({ ok: false, reason: "peon_search_changed" });
+      where app_id = 'career' and member_id = ${candidate} and details = 'career:search' and status = 'active'`;
+    expect(await checkAdmission()).toEqual({ ok: false, reason: "career_search_changed" });
     holdQueue = false;
   }, 120_000);
 });
@@ -216,19 +216,19 @@ describe("peon hire dispatch hardening (pure)", () => {
       { id: "cand", name: "Cand", homeCity: "nyc", state: "normal", age: 29, joinedAt: now - HOUR, unansweredProactive: 0, prefs },
     ];
     const intents: Intent[] = [
-      { id: "job-default", app: "peon", memberId: "mgr", objective: "Hire: Analyst", category: "professional", details: "peon:job", horizonDays: 30, status: "active", createdAt: now - HOUR },
-      { id: "job-multi", app: "peon", memberId: "mgr", objective: "Hire: Engineer", category: "professional", details: "peon:job", horizonDays: 30, status: "active", createdAt: now - HOUR },
-      { id: "gig-default", app: "peon", memberId: "mgr", objective: "Gig: Photographer", category: "professional", details: "peon:gig", horizonDays: 14, status: "active", createdAt: now - HOUR },
-      { id: "search-job", app: "peon", memberId: "cand", objective: "Find Analyst", category: "professional", details: "peon:search", horizonDays: 30, status: "active", createdAt: now - HOUR },
-      { id: "search-gig", app: "peon", memberId: "cand", objective: "Find Gig", category: "professional", details: "peon:gig_search", horizonDays: 30, status: "active", createdAt: now - HOUR },
+      { id: "job-default", app: "career", memberId: "mgr", objective: "Hire: Analyst", category: "professional", details: "career:job", horizonDays: 30, status: "active", createdAt: now - HOUR },
+      { id: "job-multi", app: "career", memberId: "mgr", objective: "Hire: Engineer", category: "professional", details: "career:job", horizonDays: 30, status: "active", createdAt: now - HOUR },
+      { id: "gig-default", app: "career", memberId: "mgr", objective: "Gig: Photographer", category: "professional", details: "career:gig", horizonDays: 14, status: "active", createdAt: now - HOUR },
+      { id: "search-job", app: "career", memberId: "cand", objective: "Find Analyst", category: "professional", details: "career:search", horizonDays: 30, status: "active", createdAt: now - HOUR },
+      { id: "search-gig", app: "career", memberId: "cand", objective: "Find Gig", category: "professional", details: "career:gig_search", horizonDays: 30, status: "active", createdAt: now - HOUR },
     ];
     const facets: Facet[] = [
-      { id: "co", app: "peon", memberId: "mgr", kind: "fact", value: "Acme", tags: ["peon:company:acme", "peon:verified", "peon:gig_established_trust"], scope: "matchable", provenance: "vouched", confidence: 1 },
-      { id: "jf-default", app: "peon", memberId: "mgr", kind: "goal", value: "Analyst", tags: ["peon:posting:job-default", "peon:family:data_analyst", "peon:pay:100-130", "peon:mode:remote"], scope: "matchable", provenance: "said", confidence: 1 },
-      { id: "jf-multi-1", app: "peon", memberId: "mgr", kind: "goal", value: "Engineer", tags: ["peon:posting:job-multi", "peon:family:software_engineer", "peon:pay:140-180", "peon:mode:remote", "peon:openings:1"], scope: "matchable", provenance: "said", confidence: 1 },
-      { id: "jf-multi-2", app: "peon", memberId: "mgr", kind: "fact", value: "Headcount", tags: ["peon:posting:job-multi", "peon:openings:4"], scope: "matchable", provenance: "said", confidence: 1 },
-      { id: "gf-default", app: "peon", memberId: "mgr", kind: "goal", value: "Photo", tags: ["peon:posting:gig-default", "peon:gig_cat:photography", "peon:gig_rate:hourly:6000-8000", "peon:mode:onsite", "peon:area:brooklyn"], scope: "matchable", provenance: "said", confidence: 1 },
-      { id: "cf", app: "peon", memberId: "cand", kind: "goal", value: "Cand", tags: ["peon:entity:candidate", "peon:entity:gig_worker", "peon:family:data_analyst", "peon:gig_cat:photography", "peon:mode:remote"], scope: "matchable", provenance: "said", confidence: 1 },
+      { id: "co", app: "career", memberId: "mgr", kind: "fact", value: "Acme", tags: ["career:company:acme", "career:verified", "career:gig_established_trust"], scope: "matchable", provenance: "vouched", confidence: 1 },
+      { id: "jf-default", app: "career", memberId: "mgr", kind: "goal", value: "Analyst", tags: ["career:posting:job-default", "career:family:data_analyst", "career:pay:100-130", "career:mode:remote"], scope: "matchable", provenance: "said", confidence: 1 },
+      { id: "jf-multi-1", app: "career", memberId: "mgr", kind: "goal", value: "Engineer", tags: ["career:posting:job-multi", "career:family:software_engineer", "career:pay:140-180", "career:mode:remote", "career:openings:1"], scope: "matchable", provenance: "said", confidence: 1 },
+      { id: "jf-multi-2", app: "career", memberId: "mgr", kind: "fact", value: "Headcount", tags: ["career:posting:job-multi", "career:openings:4"], scope: "matchable", provenance: "said", confidence: 1 },
+      { id: "gf-default", app: "career", memberId: "mgr", kind: "goal", value: "Photo", tags: ["career:posting:gig-default", "career:gig_cat:photography", "career:gig_rate:hourly:6000-8000", "career:mode:onsite", "career:area:brooklyn"], scope: "matchable", provenance: "said", confidence: 1 },
+      { id: "cf", app: "career", memberId: "cand", kind: "goal", value: "Cand", tags: ["career:entity:candidate", "career:entity:gig_worker", "career:family:data_analyst", "career:gig_cat:photography", "career:mode:remote"], scope: "matchable", provenance: "said", confidence: 1 },
     ];
     const rawSnap = { members, facets, intents, presence: [], edges: [] };
     const projectedSnap = businessSeats(rawSnap);
@@ -251,17 +251,17 @@ describe("peon hire dispatch hardening (pure)", () => {
     const gigSeat = gigSeatIdOf("gig-1");
     const gigRecords = {
       intents: [
-        { id: "gig-1", app: "peon" as const, memberId: "poster", objective: "Gig: Help", category: "professional" as const, details: "peon:gig", horizonDays: 14, status: "active" as const, createdAt: now - HOUR },
-        { id: "gsearch-1", app: "peon" as const, memberId: "worker", objective: "Find Gig", category: "professional" as const, details: "peon:gig_search", horizonDays: 14, status: "active" as const, createdAt: now - HOUR },
+        { id: "gig-1", app: "career" as const, memberId: "poster", objective: "Gig: Help", category: "professional" as const, details: "career:gig", horizonDays: 14, status: "active" as const, createdAt: now - HOUR },
+        { id: "gsearch-1", app: "career" as const, memberId: "worker", objective: "Find Gig", category: "professional" as const, details: "career:gig_search", horizonDays: 14, status: "active" as const, createdAt: now - HOUR },
       ],
       facets: [
-        { id: "gp", app: "peon" as const, memberId: "poster", kind: "goal" as const, value: "Gig", tags: ["peon:posting:gig-1", "peon:gig_cat:general_task", "peon:gig_rate:fixed:10000-15000", "business:gig_private_home_exempt", "peon:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
-        { id: "gw", app: "peon" as const, memberId: "worker", kind: "goal" as const, value: "Worker", tags: ["peon:entity:gig_worker", "peon:gig_cat:general_task"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
+        { id: "gp", app: "career" as const, memberId: "poster", kind: "goal" as const, value: "Gig", tags: ["career:posting:gig-1", "career:gig_cat:general_task", "career:gig_rate:fixed:10000-15000", "business:gig_private_home_exempt", "career:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
+        { id: "gw", app: "career" as const, memberId: "worker", kind: "goal" as const, value: "Worker", tags: ["career:entity:gig_worker", "career:gig_cat:general_task"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
       ],
     };
     const cleanGigRecords = {
       ...gigRecords,
-      facets: gigRecords.facets.map(f => f.id === "gp" ? { ...f, tags: ["peon:posting:gig-1", "peon:gig_cat:general_task", "peon:gig_rate:fixed:10000-15000", "peon:openings:1"] } : f),
+      facets: gigRecords.facets.map(f => f.id === "gp" ? { ...f, tags: ["career:posting:gig-1", "career:gig_cat:general_task", "career:gig_rate:fixed:10000-15000", "career:openings:1"] } : f),
     };
     const cleanGigEv = readHireEvidence(cleanGigRecords, { id: gigSeat, manager: "poster" }, "worker", now, false);
     const nonPrivateEv = readHireEvidence(gigRecords, { id: gigSeat, manager: "poster" }, "worker", now, false);
@@ -270,20 +270,20 @@ describe("peon hire dispatch hardening (pure)", () => {
 
     const exactPrivateRecords = {
       ...gigRecords,
-      facets: gigRecords.facets.map(f => f.id === "gp" ? { ...f, tags: ["peon:posting:gig-1", "peon:gig_cat:general_task", "peon:gig_rate:fixed:10000-15000", "business:gig_private_home", "peon:openings:1"] } : f),
+      facets: gigRecords.facets.map(f => f.id === "gp" ? { ...f, tags: ["career:posting:gig-1", "career:gig_cat:general_task", "career:gig_rate:fixed:10000-15000", "business:gig_private_home", "career:openings:1"] } : f),
     };
     expect(readHireEvidence(exactPrivateRecords, { id: gigSeat, manager: "poster" }, "worker", now, false).verified).toBe(false);
 
     const jobSeat = seatIdOf("post-1");
     const jobRecords = {
       intents: [
-        { id: "post-1", app: "peon" as const, memberId: "mgr", objective: "Hire: Backend", category: "professional" as const, details: "peon:job", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
-        { id: "search-1", app: "peon" as const, memberId: "cand", objective: "Find Backend", category: "professional" as const, details: "peon:search", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+        { id: "post-1", app: "career" as const, memberId: "mgr", objective: "Hire: Backend", category: "professional" as const, details: "career:job", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+        { id: "search-1", app: "career" as const, memberId: "cand", objective: "Find Backend", category: "professional" as const, details: "career:search", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
       ],
       facets: [
-        { id: "co", app: "peon" as const, memberId: "mgr", kind: "fact" as const, value: "Acme", tags: ["peon:company:acme", "peon:verified"], scope: "matchable" as const, provenance: "vouched" as const, confidence: 1 },
-        { id: "jp", app: "peon" as const, memberId: "mgr", kind: "goal" as const, value: "Backend", tags: ["peon:posting:post-1", "peon:family:backend", "peon:pay:150-190", "peon:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
-        { id: "jc", app: "peon" as const, memberId: "cand", kind: "goal" as const, value: "Cand", tags: ["peon:entity:candidate", "peon:family:backend"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
+        { id: "co", app: "career" as const, memberId: "mgr", kind: "fact" as const, value: "Acme", tags: ["career:company:acme", "career:verified"], scope: "matchable" as const, provenance: "vouched" as const, confidence: 1 },
+        { id: "jp", app: "career" as const, memberId: "mgr", kind: "goal" as const, value: "Backend", tags: ["career:posting:post-1", "career:family:backend", "career:pay:150-190", "career:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
+        { id: "jc", app: "career" as const, memberId: "cand", kind: "goal" as const, value: "Cand", tags: ["career:entity:candidate", "career:family:backend"], scope: "matchable" as const, provenance: "said" as const, confidence: 1 },
       ],
     };
     const baseJobEv = readHireEvidence(jobRecords, { id: jobSeat, manager: "mgr" }, "cand", now, false);
@@ -295,7 +295,7 @@ describe("peon hire dispatch hardening (pure)", () => {
         ...jobRecords,
         facets: [
           ...jobRecords.facets,
-          { id: "cue", app: "peon" as const, memberId: "cand", kind: "fact" as const, value: "Safety", tags: [cue], scope: "agent_private" as const, provenance: "inferred" as const, confidence: 1 },
+          { id: "cue", app: "career" as const, memberId: "cand", kind: "fact" as const, value: "Safety", tags: [cue], scope: "agent_private" as const, provenance: "inferred" as const, confidence: 1 },
         ],
       };
       expect(readHireEvidence(flagged, { id: jobSeat, manager: "mgr" }, "cand", now, false).verified).toBe(false);

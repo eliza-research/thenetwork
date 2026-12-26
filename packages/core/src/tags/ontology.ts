@@ -41,7 +41,7 @@ export const TAG_FACET_SLUGS = [
   "art_type",
   "music_type",
   "rental_category",
-  "dating_preference",
+  "love_preference",
   "lifestyle",
 ] as const;
 
@@ -52,7 +52,7 @@ export type TagProvenance = "explicit_user" | "connected_source" | "inferred_cha
 export type TagPrivacyScope = "matchable" | "shareable" | "agent_private";
 export type TagLaneContext =
   | "Friend"
-  | "Date"
+  | "Love"
   | "Hire"
   | "Gig"
   | "Cofounder"
@@ -103,7 +103,7 @@ export const TAG_FACET_TO_SPEC: Readonly<Record<TagFacetSlug, SpecTagFacet>> = {
   art_type: "FacetArtType",
   music_type: "FacetMusicType",
   rental_category: "FacetRentalCategory",
-  dating_preference: "FacetDatingPreference",
+  love_preference: "FacetLovePreference",
   lifestyle: "FacetLifestyle",
 };
 
@@ -113,7 +113,7 @@ export const SPEC_TO_TAG_FACET: Readonly<Record<SpecTagFacet, TagFacetSlug>> = O
 
 export const TAG_LANE_TO_SPEC: Readonly<Record<TagLaneContext, SpecTagContext>> = {
   Friend: "TagFriend",
-  Date: "TagDate",
+  Love: "TagLove",
   Hire: "TagHire",
   Gig: "TagGig",
   Cofounder: "TagCofounder",
@@ -440,18 +440,18 @@ const RAW_TAGS: readonly RawTagDef[] = [
   { facet: "rental_category", slug: "photo_studio_space", label: "photo studio space", teenAllowed: false, allAgesSafe: false, defaultIdfPm: 740 },
   { facet: "rental_category", slug: "parking_spot", label: "parking spot", teenAllowed: false, allAgesSafe: false, defaultIdfPm: 640 },
 
-  // ---- dating_preference (adult Dating-only; sensitive) ----
-  { facet: "dating_preference", slug: "monogamous", label: "monogamous", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 440 },
-  { facet: "dating_preference", slug: "non_monogamous", label: "non-monogamous", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 680 },
-  { facet: "dating_preference", slug: "open_relationship", label: "open relationship", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 740 },
-  { facet: "dating_preference", slug: "polyamorous", label: "polyamorous", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 760 },
-  { facet: "dating_preference", slug: "casual", label: "casual dating", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 520 },
-  { facet: "dating_preference", slug: "long_term", label: "serious / long-term", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 460 },
-  { facet: "dating_preference", slug: "marriage_minded", label: "marriage-minded", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 600 },
-  { facet: "dating_preference", slug: "wants_kids", label: "wants kids", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 520 },
-  { facet: "dating_preference", slug: "open_to_kids", label: "open to kids", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 520 },
-  { facet: "dating_preference", slug: "has_kids", label: "has kids", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 600 },
-  { facet: "dating_preference", slug: "childfree", label: "childfree", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 600 },
+  // ---- love_preference (adult Love-only; sensitive) ----
+  { facet: "love_preference", slug: "monogamous", label: "monogamous", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 440 },
+  { facet: "love_preference", slug: "non_monogamous", label: "non-monogamous", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 680 },
+  { facet: "love_preference", slug: "open_relationship", label: "open relationship", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 740 },
+  { facet: "love_preference", slug: "polyamorous", label: "polyamorous", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 760 },
+  { facet: "love_preference", slug: "casual", label: "casual dating", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 520 },
+  { facet: "love_preference", slug: "long_term", label: "serious / long-term", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 460 },
+  { facet: "love_preference", slug: "marriage_minded", label: "marriage-minded", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 600 },
+  { facet: "love_preference", slug: "wants_kids", label: "wants kids", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 520 },
+  { facet: "love_preference", slug: "open_to_kids", label: "open to kids", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 520 },
+  { facet: "love_preference", slug: "has_kids", label: "has kids", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 600 },
+  { facet: "love_preference", slug: "childfree", label: "childfree", teenAllowed: false, allAgesSafe: false, sensitive: true, defaultIdfPm: 600 },
 
   // ---- lifestyle ----
   { facet: "lifestyle", slug: "smokes", label: "smokes", teenAllowed: false, allAgesSafe: false, adultSubstance: true, defaultIdfPm: 620 },
@@ -528,7 +528,7 @@ export function listTagsByFacet(facet: TagFacetSlug): readonly TagNode[] {
 }
 
 const HOUSING_RELIGION_DIET_BLOCKED = new Set(["lifestyle:kosher", "lifestyle:halal"]);
-const ADULT_SUBSTANCE_ALLOWED_LANES: ReadonlySet<TagLaneContext> = new Set(["Date", "Housing"]);
+const ADULT_SUBSTANCE_ALLOWED_LANES: ReadonlySet<TagLaneContext> = new Set(["Love", "Housing"]);
 
 export function isTagAllowedInContext(
   tagId: string,

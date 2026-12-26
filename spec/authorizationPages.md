@@ -432,18 +432,18 @@ pure def lawConsentNeverPreTicked(prefilled: bool): bool = not(signupConsentStar
 pure def lawRefusedSignupShowsNoDraftNote(prefilled: bool): bool = not(signupDraftNoteShown(prefilled, true))
 
 pure val dValues = Set(
-  { client: "c1", app: "friends", phone: "+15550100", used: false, expiresAt: 10 },
-  { client: "c1", app: "friends", phone: "+15550100", used: true, expiresAt: 10 },
-  { client: "c2", app: "friends", phone: "+15550100", used: false, expiresAt: 10 },
+  { client: "c1", app: "friendship", phone: "+15550100", used: false, expiresAt: 10 },
+  { client: "c1", app: "friendship", phone: "+15550100", used: true, expiresAt: 10 },
+  { client: "c2", app: "friendship", phone: "+15550100", used: false, expiresAt: 10 },
   { client: "c1", app: "ntwrk", phone: "+15550101", used: false, expiresAt: 5 })
 
 pure val rValues = Set(
-  { client: "c1", app: "friends", phone: "+15550100", asOf: 1, ageAllowed: true },
-  { client: "c1", app: "friends", phone: "+15550100", asOf: 1, ageAllowed: false },
-  { client: "c1", app: "friends", phone: "+15550100", asOf: 10, ageAllowed: true },
-  { client: "c2", app: "friends", phone: "+15550100", asOf: 1, ageAllowed: true },
+  { client: "c1", app: "friendship", phone: "+15550100", asOf: 1, ageAllowed: true },
+  { client: "c1", app: "friendship", phone: "+15550100", asOf: 1, ageAllowed: false },
+  { client: "c1", app: "friendship", phone: "+15550100", asOf: 10, ageAllowed: true },
+  { client: "c2", app: "friendship", phone: "+15550100", asOf: 1, ageAllowed: true },
   { client: "c1", app: "ntwrk", phone: "+15550101", asOf: 1, ageAllowed: true },
-  { client: "c1", app: "friends", phone: "+15550101", asOf: 1, ageAllowed: true })
+  { client: "c1", app: "friendship", phone: "+15550101", asOf: 1, ageAllowed: true })
 
 pure val laterValues = rValues
 ```
@@ -582,15 +582,15 @@ pure def lawScopeTextIsNotTheScopeName(scope: Scope): bool = scopeText(scope) !=
 pure def lawPhotosScopeIsNeverDefault(scope: Scope): bool =
   defaultScopes.includes(scope) implies scope != PhotosUse
 
-pure def scopeOfferedOn(scope: Scope, slopHost: bool): bool = scope != PhotosUse or slopHost
+pure def scopeOfferedOn(scope: Scope, loveHost: bool): bool = scope != PhotosUse or loveHost
 
-pure def lawPhotosScopeOnlyOnSlop(scope: Scope, slopHost: bool): bool =
-  (scope == PhotosUse and scopeOfferedOn(scope, slopHost)) implies slopHost
+pure def lawPhotosScopeOnlyOnLove(scope: Scope, loveHost: bool): bool =
+  (scope == PhotosUse and scopeOfferedOn(scope, loveHost)) implies loveHost
 
-pure def lawSlopOffersEveryScope(scope: Scope): bool = scopeOfferedOn(scope, true)
+pure def lawLoveOffersEveryScope(scope: Scope): bool = scopeOfferedOn(scope, true)
 
-pure def lawDefaultScopesOfferedEverywhere(scope: Scope, slopHost: bool): bool =
-  defaultScopes.includes(scope) implies scopeOfferedOn(scope, slopHost)
+pure def lawDefaultScopesOfferedEverywhere(scope: Scope, loveHost: bool): bool =
+  defaultScopes.includes(scope) implies scopeOfferedOn(scope, loveHost)
 ```
 
 ### Only Allow on a consent page returns a code to the assistant

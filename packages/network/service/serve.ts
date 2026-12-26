@@ -1,11 +1,12 @@
 import type { MemberId } from "@thenetwork/core";
-import { serveHttp } from "../../core/src/runtime/http.ts";
+import { canBeMatched } from "../../core/src/policy.ts";
+import { serveHttp } from "@thenetwork/core/runtime/http";
 // The service's two HTTP servers, its tick loop, and the MCP server mounted on it. Shared by main.ts,
-// the shared backend (deploy/backend/server.ts) and scripts/platform-dev.ts (local dev).
-import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "../../mcp/src/index.ts";
-import { devShortcutsAllowed, type Env } from "../../platform/src/env.ts";
-import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { isAppId, siteHosts, stagingSiteOrigins } from "../../platform/src/apps.ts";
+// the shared backend (apps/backend/server.ts) and apps/backend/dev.ts (local dev).
+import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "@thenetwork/mcp";
+import { devShortcutsAllowed, type Env } from "@thenetwork/platform/env";
+import { turnstileFromEnv } from "@thenetwork/platform/turnstile";
+import { isAppId, siteHosts, stagingSiteOrigins } from "@thenetwork/platform/apps";
 import type { NetworkService } from "./service.ts";
 import { PHOTO_RELAY_TEXT } from "./photoRelayFlow.ts";
 
@@ -106,6 +107,28 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
         ? svc.setMemberRedLines(app, personId, phoneKey, input)
         : Promise.resolve({ ok: false, error: "not_member" })),
       memberDomains: (personId, _app, e164) => svc.memberDomains(personId, e164),
+      googleConnection: async (personId, app, e164) => {
+        if (!isAppId(app)) return undefined;
+        const appInfo = svc.apps[app];
+        if (!appInfo) return undefined;
+        const own = await svc.accounts.activeMembership(appInfo, { e164, personId });
+        if (!own) return undefined;
+        const rt = await svc.runtimeOfMember(app, own.membership.memberId);
+        if (rt && await rt.readState(n => n.trust.level(own.membership.memberId as MemberId) === "hold")) return undefined;
+        if (await svc.accounts.banned(e164, own.person) || await svc.accounts.held(e164)) return undefined;
+        if (await svc.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await svc.people.minorSignalOpen(personId)) return undefined;
+        const known = await svc.accounts.knownAges(e164, own.person);
+        if (!canBeMatched(known.effective)) return undefined;
+        const sources = await svc.connectedSources.listSources(personId).catch(() => []);
+        const google = sources.find(s => s.provider === "google" && s.status === "connected");
+        const connected = Boolean(google);
+        const origin = stageOrigins[app] ?? `https://${appInfo.domain || "ntwrk.party"}`;
+        return {
+          connected,
+          ...(connected && google?.lastSyncedAt ? { lastSyncedAt: new Date(google.lastSyncedAt).toISOString() } : {}),
+          connectUrl: `${origin}/connect`,
+        };
+      },
       manageDomains: async (personId, app, e164, input) => {
         if (!isAppId(app)) return { ok: false, enabledDomains: [], availableDomains: [], blocked: [], error: "not_member" };
         const res = await svc.manageMemberDomains({
@@ -174,6 +197,7 @@ const MAX_PUBLIC_BODY_BYTES = 9 * 1024 * 1024;
 export const isBlooioWebhookPath = (path: string) => path === "/webhooks/blooio" || path.startsWith("/webhooks/blooio/");
 export const isLumaWebhookPath = (path: string) => path === "/webhooks/luma";
 export const isWorkEmailWebhookPath = (path: string) => path === "/webhooks/work-email";
+export const isStripeIdentityWebhookPath = (path: string) => path === "/webhooks/stripe-identity";
 
 function calendarIcsTokenFromPath(pathname: string): string | undefined {
   const match = /^\/cal\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\.ics$/.exec(pathname);
