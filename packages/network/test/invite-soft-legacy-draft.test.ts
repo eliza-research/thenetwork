@@ -67,6 +67,17 @@ describe("soft-vouch answer to a legacy invite draft", () => {
     }
   });
 
+  it("does not misread a reply that clearly starts a new invite as a draft answer", async () => {
+    const w = world([]);
+    await w.onboard("a");
+    await w.say("a", "Invite my friend Shaw");
+    expect(draftOf(w)?.firstName).toBe("Shaw");
+
+    expect(w.net.consumeSimpleInviteTurn("a", "Invite my friend Maya"))
+      .toEqual({ matched: true, friendName: "Maya" });
+    expect(draftOf(w)).toBeUndefined();
+  });
+
   it("does not match once the draft is fifteen minutes old, or with no draft at all", async () => {
     const w = world([]);
     await w.onboard("a");
