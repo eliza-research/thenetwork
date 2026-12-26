@@ -89,7 +89,7 @@ class WorkersAiPhotoScreen implements PhotoScreen {
     const hash = createHash("sha256").update(image.contentType).update("\0").update(image.bytes).digest("hex");
     const cached = this.cacheGet(hash);
     if (cached) return cached;
-    const record = (call: Omit<PhotoScreenCall, "app" | "model">) => this.o.onCall?.({ app, model: PHOTO_SCREEN_MODEL, ...call });
+    const record = (call: Omit<PhotoScreenCall, "app" | "model">) => { try { this.o.onCall?.({ app, model: PHOTO_SCREEN_MODEL, ...call }); } catch { /* an observer error never discards a screen result */ } };
     const data = `data:${image.contentType};base64,${Buffer.from(image.bytes).toString("base64")}`;
     try {
       const result = await clefRun(
