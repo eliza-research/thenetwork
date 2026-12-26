@@ -8027,12 +8027,19 @@ export class NetworkService implements RuntimeHost {
         const appOptOutAt = last.app?.state === "opted_out" ? last.app.at : Number.NEGATIVE_INFINITY;
         const globalOptOutAt = last.global?.state === "opted_out" ? last.global.at : Number.NEGATIVE_INFINITY;
         // A domain turn-off is app-scoped like an app opt-out: a delayed enable
-        // received before the turn-off must not undo it (tie goes to the enable,
-        // matching the app opt-out rule above).
+        // received before the turn-off must not undo it. Tie rules mirror
+        // resolveConsent: an app opt-out or domain turn-off at the same time as
+        // the enable loses to it (the enable's consent event is written later,
+        // and lastEvents breaks ties by entry order), but a global STOP at the
+        // same time wins (spec/carrierConsent.md: a global STOP beats an older
+        // or simultaneous app opt-in), so the global check is strict.
         const row = domainRows.find(d => d.domain === domain);
         const turnedOffAt = row && !row.enabled && row.disabledAt !== undefined ? row.disabledAt : Number.NEGATIVE_INFINITY;
         if (consentAt >= appOptOutAt && consentAt > globalOptOutAt && consentAt >= turnedOffAt) freshDomains.push(domain);
       }
+      // No fresh domain: write nothing. manageMemberDomains would only record
+      // consent/provisioning for an enable, and a stale enable must not record
+      // an opt-in; the reply lists the lanes that are actually active.
       if (!freshDomains.length) {
         const { enabledDomains } = await this.memberDomains(person.id, e164);
         body = `Active lanes: ${formatList(enabledDomains)}.`;
@@ -8042,8 +8049,7 @@ export class NetworkService implements RuntimeHost {
           return "handled" as const;
         });
       }
-      const prevDomains = await this.people.listMemberDomains(person.id);
-      const prevDisabledSet = new Set(prevDomains.filter(d => !d.enabled).map(d => d.domain));
+      const prevDisabledSet = new Set(domainRows.filter(d => !d.enabled).map(d => d.domain));
       const res = await this.manageMemberDomains({
         personId: person.id,
         e164,

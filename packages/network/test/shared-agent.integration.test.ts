@@ -3062,3 +3062,72 @@ test("a delayed rejoin or turn-on older than a newer leave stays paused and opte
   expect(backOn.domains).toContain("love");
   expect(escaped).toBe(before);
 }, 60_000);
+
+test("domain enable tie rules: app opt-out and turn-off lose a tie, global STOP wins it, mixed stale and fresh domains filter per domain", async () => {
+  const phone = "+12125550293", before = escaped;
+  const say = async (id: string, text: string, receivedAt?: number) => {
+    clock.advance(MINUTE);
+    const at = receivedAt ?? clock.now();
+    const response = await post({ ...turn(`${phone}-${id}`, phone, text), receivedAt: at });
+    return { status: response.status, at, body: await response.json().catch(() => ({})) as any };
+  };
+  await say("hello", "hello");
+  expect((await say("join", "Mara, 34")).body).toMatchObject({ app: "ntwrk", reason: "joined" });
+  await say("apps", "dating and friends");
+  const person = (await service.accounts.personFor(phone))!;
+  const laneState = async (app: "love" | "friendship") => ({
+    membership: (await service.people.getMembership(person.id, app))?.state,
+    optedIn: await service.accounts.optedIn(app, phone),
+    domains: (await service.accounts.memberDomains(person.id, phone)).enabledDomains,
+  });
+  expect((await laneState("love")).membership).toBe("active");
+  expect((await laneState("friendship")).membership).toBe("active");
+
+  // Mixed command: dating is stale (enable received before the turn-off),
+  // friendship is fresh. Only friendship is forwarded; dating stays off and
+  // the reply does not claim dating was turned on.
+  const turnOff = await say("turn-off-dating", "turn off dating");
+  expect(turnOff.status).toBe(200);
+  expect((await laneState("love")).domains).not.toContain("love");
+  const mixed = await say("mixed-stale-fresh", "enable dating and friends", turnOff.at - 30_000);
+  expect(mixed.status).toBe(200);
+  const mixedLove = await laneState("love");
+  expect(mixedLove.domains).not.toContain("love");
+  expect(mixedLove.membership).toBe("paused");
+  expect((await laneState("friendship")).domains).toContain("friendship");
+  expect(mixed.body.replies.join(" ")).not.toMatch(/Love (is|are)/);
+
+  // Domain turn-off tie: an enable received at exactly the turn-off time
+  // wins, matching the app opt-out rule (the enable is recorded later).
+  expect((await say("turn-on-dating-tie", "turn on dating", turnOff.at)).status).toBe(200);
+  const tieOn = await laneState("love");
+  expect(tieOn.domains).toContain("love");
+  expect(tieOn.membership).toBe("active");
+
+  // App opt-out tie: an enable received at exactly the leave time wins.
+  const leave = await say("leave-dating", "leave dating");
+  expect(leave.status).toBe(200);
+  expect((await laneState("love")).optedIn).toBe(false);
+  expect((await say("turn-on-dating-leave-tie", "turn on dating", leave.at)).status).toBe(200);
+  const leaveTie = await laneState("love");
+  expect(leaveTie.optedIn).toBe(true);
+  expect(leaveTie.domains).toContain("love");
+  expect(leaveTie.membership).toBe("active");
+
+  // Global STOP tie: an enable received at exactly the STOP time loses
+  // (spec/carrierConsent.md: a global STOP beats a simultaneous app opt-in),
+  // even after a fresh START resumes the routed app.
+  const stop = await say("stop", "STOP");
+  expect(stop.status).toBe(200);
+  expect((await laneState("love")).optedIn).toBe(false);
+  expect((await say("start", "START")).status).toBe(200);
+  const stopTie = await say("turn-on-dating-stop-tie", "turn on dating", stop.at);
+  expect(stopTie.status).toBe(200);
+  const stillStopped = await laneState("love");
+  expect(stillStopped.optedIn).toBe(false);
+  // The domain row stays enabled through a STOP (a fresh START resumes it);
+  // the tie enable must not reactivate the membership or the opt-in.
+  expect(stillStopped.membership).not.toBe("active");
+  expect(stopTie.body.replies.join(" ")).not.toMatch(/Love (is|are)/);
+  expect(escaped).toBe(before);
+}, 60_000);
