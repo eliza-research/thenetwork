@@ -397,9 +397,11 @@ export class VenueManager {
     memberArchetypes: string[],
     feedback: Omit<VenueFeedbackReport, "venueId" | "memberId" | "at"> | VenueFeedbackExtracted,
     nowMs: number,
+    booking?: { attended: boolean },
   ): VenueRecord | undefined {
     const existing = this.catalog.get(venueId);
-    if (!existing) return undefined;
+    if (!existing && !booking) return undefined;
+    const attended = booking?.attended ?? true;
 
     let report: VenueFeedbackReport;
     let shouldReject = false;
@@ -415,18 +417,16 @@ export class VenueManager {
         outcome,
         reportedClosed: feedback.venueClosed,
       };
-      shouldReject =
-        feedback.notInterested ||
-        feedback.venueClosed ||
+      shouldReject = feedback.notInterested || feedback.venueClosed || (attended && (
         feedback.venueIssues.length > 0 ||
-        feedback.venueSentiment === "disliked";
+        feedback.venueSentiment === "disliked"));
     }
 
-    const updated = applyVenueFeedback(existing, memberArchetypes, report, nowMs);
-    this.putCatalog(updated);
+    const updated = existing && applyVenueFeedback(existing, memberArchetypes, report, nowMs);
+    if (updated) this.putCatalog(updated);
     if (shouldReject) this.recordRejection(memberId, venueId);
-    else this.recordVisit(memberId, venueId);
-    return cloneVenue(updated);
+    else if (attended) this.recordVisit(memberId, venueId);
+    return updated ? cloneVenue(updated) : undefined;
   }
 
   quarantineVenue(
