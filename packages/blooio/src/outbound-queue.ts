@@ -1023,14 +1023,22 @@ export class OutboundQueue {
   /**
    * Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it.
    * An event naming another line (an org-wide subscription also delivers sibling lines'
-   * events) changes nothing here; an event naming no line, or a non-phone channel
-   * address, keeps the current behaviour so a genuine restriction is never dropped.
+   * events) changes nothing here. When the named line cannot be proved to be this line
+   * (a non-phone channel address, or this line itself does not parse as a phone number),
+   * a restriction still applies so a genuine one is never dropped, but an all-clear does
+   * not: clearing on an unidentified sibling's say-so would resume sends on a restricted
+   * line, while a restriction kept by mistake is lifted by a human. An event naming no
+   * line keeps the current behaviour (direct callers clear through it).
    */
   async setLineSafety(action: string | undefined, eventType?: string, line?: string): Promise<void> {
-    const named = line ? toE164(line) : null;
-    const own = toE164(this.line);
-    if (named && own && named !== own) return;
-    if (!action || action === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
+    const clearing = !action || action === "none";
+    if (line && normalizeAddress(line) !== this.line) {
+      const named = toE164(line);
+      const own = toE164(this.line);
+      if (named && own) { this.o.onAlert?.(this.line, "line_safety_other_line_ignored"); return; }
+      if (clearing) { this.o.onAlert?.(this.line, "line_safety_unidentified_clear_ignored"); return; }
+    }
+    if (clearing) { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
     await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
       on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;
   }
