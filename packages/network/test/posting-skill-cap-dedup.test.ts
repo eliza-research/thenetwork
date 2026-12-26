@@ -12,6 +12,17 @@ test("a skill repeated across two labelled sections does not count twice toward 
   const posting = postingFromDraft({ ...draft, id: "job-1" }, "mgr", 1);
   expect(posting).toBeDefined();
   expect(postingProblem(posting!)).toBeUndefined();
+  expect(posting!.must).toHaveLength(7);
+});
+
+test("a repeated skill is stored once, at the highest stated level", () => {
+  const posting = postingFromDraft({
+    ...parsePosting("We're hiring a data analyst, $90k-$120k, remote."), id: "job-1",
+    must: [{ skill: "sql", level: 2 }, { skill: "python", level: 3 }, { skill: "sql", level: 4 }, { skill: "sql", level: 1 }],
+    nice: ["dbt", "looker", "dbt"],
+  }, "mgr", 1);
+  expect(posting!.must).toEqual([{ skill: "sql", level: 4 }, { skill: "python", level: 3 }]);
+  expect(posting!.nice).toEqual(["dbt", "looker"]);
 });
 
 test("thirteen genuinely distinct must-have skills parsed from text is still invalid_skills", () => {

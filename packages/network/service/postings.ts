@@ -20,7 +20,7 @@ import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { isCareerDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { GIG_INTENT, careerCompanyKey, type CareerJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/career/schema.ts";
 import { gigFacts, gigFromFacts, gigProblem, type GigPosting } from "../src/gigs.ts";
-import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
+import { postingFacts, postingFromFacts, postingProblem, uniqueSkills, type JobPosting } from "../src/jobs.ts";
 import type { AuditEntry, StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
 import { readCappedText } from "@thenetwork/core/body";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -157,8 +157,8 @@ const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
     if (typeof skill !== "string" || !/^[a-z0-9_]{1,40}$/.test(skill) || !Number.isInteger(level)) return undefined;
     out.push({ skill, level });
   }
-  if (new Set(out.map(s => s.skill)).size > 12) return undefined;
-  return out;
+  const unique = uniqueSkills(out);
+  return unique.length > 12 ? undefined : unique;
 };
 
 /**

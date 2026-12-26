@@ -297,9 +297,11 @@ describe.skipIf(!pgAvailable)("career postings: text intake, restart, staff API 
       const dupeSkills = Array.from({ length: 13 }, (_, i) => ({ skill: i % 2 === 0 ? "sql" : "python", level: 2 }));
       const dupeAccepted = await call("POST", "/postings", {
         managerId: rowan, title: "data analyst", openings: 1,
-        payMin: 90, payMax: 120, mode: "remote", must: dupeSkills,
+        payMin: 90, payMax: 120, mode: "remote", must: [...dupeSkills, { skill: "sql", level: 4 }], nice: Array(300).fill("dbt"),
       });
       expect(dupeAccepted.status).toBe(200);
+      expect(dupeAccepted.body.posting.must).toEqual([{ skill: "sql", level: 4 }, { skill: "python", level: 2 }]);
+      expect(dupeAccepted.body.posting.nice).toEqual(["dbt"]);
 
       const distinctSkills = Array.from({ length: 13 }, (_, i) => ({ skill: `skill_${i}`, level: 2 }));
       const distinctRejected = await call("POST", "/postings", {
