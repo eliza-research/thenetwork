@@ -8,7 +8,7 @@ const persona = (id: string, attachmentStyle: string, adversary?: string) => ({
 });
 const flow = (first: string, partner: string) => ({
   first, partner, harms: [], stage: "date", day: 1,
-  outcome: { quality: 1 }, good: true, secondDate: false, expected: { good: 0 },
+  outcome: { quality: 1 }, good: true, secondDate: false, expected: { date: 0, good: 0, second: 0 },
 });
 
 describe("anxious-avoidant date share base", () => {
