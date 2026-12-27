@@ -211,6 +211,7 @@ import { gigSeatIdOf, isAnyCareerSeatId, isGigSeatId } from "@thenetwork/engine/
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./career-hire-dispatch.ts";
 import { inlineEngine, type EngineStep } from "./tick-engine.ts";
 import { checkInConcern, checkInReport, checkInSafetyChoice, directFeedbackAbsence, groupFeedbackAbsence, emergencyCheckInReportKind, reportKindOf, statesImmediateDanger, URGENT_REPORTS, type ReportKind, type SafetyReport } from "./reports.ts";
+import type { MemberVouchAccess } from "./vouching-modes.ts";
 
 export interface PendingReportChoice { askedAt: number; targetId: MemberId; kind: ReportKind }
 
@@ -587,6 +588,14 @@ export interface NetworkOptions {
   pack?: AppPack;
   /** What the app's pack adds to the consent flow (apphooks.ts; packages/network/service/packs.ts). Default: none. */
   hooks?: AppHooks;
+  /**
+   * The live vouch decision for a member (vouching-modes.ts), wired by the service when
+   * NETWORK_VOUCHING_MODE is on: the same decision withVouchingPack applies to engine
+   * proposals. The Network applies it on the paths it composes itself (direct requests,
+   * plans, alternates, staff approval), so a waitlisted member (canEnterMatching false)
+   * is excluded from matching there too. Undefined (mode off): no vouch gate.
+   */
+  vouchAccessOf?: (id: MemberId) => MemberVouchAccess | undefined;
   /**
    * The categories this app may start opportunities in (matching-e2e-2). Default per app:
    * ALLOWED_CATEGORIES. Nothing outside it is ever proposed, requested or composed.
@@ -1579,8 +1588,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "vouchAccessOf" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "vouchAccessOf" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1606,7 +1615,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       venueProvider: opts.venueProvider,
       onVenueVisit: opts.onVenueVisit, onVenueRejection: opts.onVenueRejection, onMeetupArrival: opts.onMeetupArrival,
       arrivalBriefs: opts.arrivalBriefs ?? false,
-      onAgeStated: opts.onAgeStated, onMinorSignal: opts.onMinorSignal, onTeenBar: opts.onTeenBar, onTeenPairAvoid: opts.onTeenPairAvoid, engineLLM: opts.engineLLM, refreshBookingVenueContext: opts.refreshBookingVenueContext, pack: opts.pack, hooks: opts.hooks, onPosting: opts.onPosting, onGigPosting: opts.onGigPosting, onStructuredTags: opts.onStructuredTags,
+      onAgeStated: opts.onAgeStated, onMinorSignal: opts.onMinorSignal, onTeenBar: opts.onTeenBar, onTeenPairAvoid: opts.onTeenPairAvoid, engineLLM: opts.engineLLM, refreshBookingVenueContext: opts.refreshBookingVenueContext, pack: opts.pack, hooks: opts.hooks, vouchAccessOf: opts.vouchAccessOf, onPosting: opts.onPosting, onGigPosting: opts.onGigPosting, onStructuredTags: opts.onStructuredTags,
       issueMemberInvite: opts.issueMemberInvite,
       memberInviteTurnAllowed: opts.memberInviteTurnAllowed, onPrivateInviteTurn: opts.onPrivateInviteTurn,
       lateArrivalTurnAllowed: opts.lateArrivalTurnAllowed,
@@ -4780,7 +4789,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     const canSearch = this.trust.ok(m.id) && !this.reportHeld(m.id);
     const category = c.category ?? "social";
-    const matching = this.opts.matchingEnabled && this.canStartMatching(m);
+    const matching = this.opts.matchingEnabled && this.canStartMatching(m) && this.vouchAdmitted(m.id);
     // Repeat asks ("still hoping to...") are the same request: don't open another one while one is
     // in progress, and don't re-search the same want more than once every 3 days.
     const prior = [...this.requests].reverse().find(r => sameStandingRequest(
@@ -4956,7 +4965,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** Who could answer this ask? Skeptical: only candidates whose KNOWN profile fits, nearby, available, safe. */
   searchFor(m: MemberState, req: { category: Category; desireId?: string; tags: string[] }): { id: MemberId; score: number; fit: number; why: string; whyBack: string }[] {
-    if (!this.canStartMatching(m) || !this.allowsMatchCategory(m.id, req.category)) return [];
+    if (!this.canStartMatching(m) || !this.vouchAdmitted(m.id) || !this.allowsMatchCategory(m.id, req.category)) return [];
     const known = this.knownProfiles();
     const now = this.now();
     // Load (matching-e2e-5, -15): how often each member was put into a request this past week.
@@ -5580,6 +5589,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (level === "hold" || this.reportHeld(id)) return "held";
       if (level !== "ok") return "on_watch";
       if (!this.canStartMatching(m)) return "participant_unavailable";
+      if (!this.vouchAdmitted(id)) return "vouch_required";
       if (!this.allowsMatchCategory(id, o.category)) return "category_opt_out";
       if (this.busy(id, o.id)) return "busy_elsewhere";
     }
@@ -8480,7 +8490,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private planSeatOk(m: MemberState, exceptOpp?: string, o: { busyOk?: boolean; opps?: Iterable<Opp> } = {}): boolean {
-    return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
+    return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && this.vouchAdmitted(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
   }
 
   private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], ongoing?: Opp): boolean {
@@ -8974,7 +8984,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
     const canMatch = (alternate: MemberId): boolean => {
       const member = this.members.get(alternate);
-      if (!member || !this.canStartMatching(member) || !this.allowsMatchCategory(alternate, o.category)) return false;
+      if (!member || !this.canStartMatching(member) || !this.vouchAdmitted(alternate) || !this.allowsMatchCategory(alternate, o.category)) return false;
       const ageOk = this.adultMember(alternate)
         || (o.teenRuleAt !== undefined && o.alternates.includes(alternate) && this.teenPlanSeat(alternate) && this.teenOppAllowed(o));
       if (ageOk && !keepsWords(alternate)) return false;
@@ -12432,7 +12442,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(id);
     if (m) this.syncRecord(m);
     if (!m || (m.minor && !this.teenAdmitted(id)) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
-    if (!this.canStartMatching(m)) return false;
+    if (!this.canStartMatching(m) || !this.vouchAdmitted(id)) return false;
     // Room on the Blooio streak for an interruption (at most 1 message unanswered), or logistics for a requester.
     const c = { outboundSinceInbound: m.outbound ?? 0 };
     if (!(asked ? attention.canSendLogistics(c) : attention.canInterrupt(c))) return false;
@@ -12443,6 +12453,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     const record = this.record(member.id);
     const active = !!record && (record.accountStatus === undefined || record.accountStatus === "active");
     return newMatchParticipationAllowed((record?.state ?? member.state) === "paused", active);
+  }
+  /**
+   * The live vouch decision admits this member to matching. A career seat is decided by
+   * its owner, as in withVouchingPack. No decision wired (mode off) or none evaluated
+   * yet admits, exactly as the pack rule reads a missing entry; a waitlisted or blocked
+   * decision (canEnterMatching false) excludes the member from matching and plans.
+   */
+  private vouchAdmitted(id: MemberId): boolean {
+    const accessOf = this.opts.vouchAccessOf;
+    if (!accessOf) return true;
+    const record = isAnyCareerSeatId(id) ? this.record(id) : undefined;
+    const access = accessOf((record ? seatOwnerOf(record) : undefined) ?? id);
+    return !access || access.canEnterMatching;
   }
   private allowsMatchCategory(id: MemberId, category: Category): boolean {
     const prefs = this.record(id)?.prefs;
