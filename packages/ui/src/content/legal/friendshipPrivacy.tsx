@@ -6,7 +6,7 @@ import { SupportEmail } from "./parts.tsx";
 export const friendshipPrivacy: LegalText = {
   title: "Privacy policy",
   effective: "Effective November 22, 2026.",
-  intro: "friends.help offers friend-finding by text: small groups and plans at public places. Adults 18 and older can be matched and join groups, and members aged 13 to 17 can receive friendship introductions and join small all-ages groups with people aged 13 to 18 born at most 2 years apart. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
+  intro: "friends.help offers friend-finding by text: small groups and plans at public places. Only adults 18 and older can join. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {
       heading: "What we collect",
@@ -14,7 +14,7 @@ export const friendshipPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check that you are 18 or older and to update your age on your birthday. Profiles, review packets and other members never see your birth date.</li>
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the friends.help agent</strong> by text.</li>
             <li><strong>Plans and availability</strong>: the kinds of plans you like, the times you are usually free, and plans you accepted or skipped.</li>
@@ -37,7 +37,7 @@ export const friendshipPrivacy: LegalText = {
     },
     {
       heading: "Who can see what",
-      body: <p>Other members see only what you agree to share, and only a coarse area, never your exact location. Your phone number is shared with another member only when you both agree. An automated review judge (gpt-6-luna, with a stricter rubric whenever a minor is included) checks every proposed introduction before anyone is contacted. Staff do not read approved introductions; staff only review items that the automated judge holds as exceptions, without your phone number.</p>,
+      body: <p>Other members see only what you agree to share, and only a coarse area, never your exact location. Your phone number is shared with another member only when you both agree. An automated review judge (gpt-6-luna) checks every proposed introduction before anyone is contacted. Staff do not read approved introductions; staff only review items that the automated judge holds as exceptions, without your phone number.</p>,
     },
     {
       heading: "Kept apart from our other services",
@@ -63,7 +63,7 @@ export const friendshipPrivacy: LegalText = {
     },
     {
       heading: "Age",
-      body: <p>You must be 13 or older to join. Members aged 13 to 17 can use the agent for their own ideas, questions, public events and plans. They are never matched on dates or for work. On friends.help, members aged 13 to 17 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. We ask for your birth date or your age at signup to apply these rules. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
+      body: <p>You must be 18 or older to join. We ask for your birth date or your age at signup to apply this rule. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
     },
     {
       heading: "Security and changes",

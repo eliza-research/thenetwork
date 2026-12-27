@@ -11,7 +11,7 @@ export const careerTerms: LegalText = {
   sections: [
     {
       heading: "Who can join",
-      body: <p>You must be 13 or older to join. Only adults 18 and older are matched or introduced on peon.biz. Members aged 13 to 17 are never matched for work. Give your real first name and your real birth date or age, and keep your phone number current. One person, one membership.</p>,
+      body: <p>You must be 18 or older to join. Give your real first name and your real birth date or age, and keep your phone number current. One person, one membership.</p>,
     },
     {
       sms: {
