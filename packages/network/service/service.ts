@@ -2267,7 +2267,7 @@ export class NetworkService implements RuntimeHost {
         report_held: boolean | null;
       })[]>`
         select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
-          ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing,
+          ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
           m.home_area, m.joined_at, m.prefs,
           a.minor_signal_at, a.banned, a.staff_held, a.report_held,
           (greatest(a.birth_lower, a.floor_birth_lower) is not null
@@ -2893,7 +2893,7 @@ export class NetworkService implements RuntimeHost {
         await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
         return tx<(AgeRow & { id: string; person_id: string | null; age: number | null; age_conflict: boolean | null })[]>`
           select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
-            ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing,
+            ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
             (greatest(a.birth_lower, a.floor_birth_lower) is not null
               and least(a.birth_upper, a.floor_birth_upper) is not null
               and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,

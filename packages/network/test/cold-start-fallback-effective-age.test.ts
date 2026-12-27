@@ -118,7 +118,7 @@ describe("cold-start external fallback and shared-event peer notices enforce eff
       kind: "ExtPublicMunicipalEvent",
     }]);
     expect(h.getTicketCalls()).toBe(0);
-    expect(h.queries.some(q => q.includes("age_missing"))).toBe(true);
+    expect(h.queries.some(q => q.includes("age_missing") && q.includes("not coalesce(a.signup_age_observed, false)"))).toBe(true);
   });
 
   test("birth readings indicating age 16 override stale adult row age", async () => {
@@ -228,7 +228,7 @@ describe("cold-start external fallback and shared-event peer notices enforce eff
     ])();
     expect(mixedCount).toBe(0);
     expect(notified).toEqual([]);
-    expect(queries.some(q => q.includes("age_missing"))).toBe(true);
+    expect(queries.some(q => q.includes("age_missing") && q.includes("not coalesce(a.signup_age_observed, false)"))).toBe(true);
 
     const adultCount = await makePeerRunner([
       {
