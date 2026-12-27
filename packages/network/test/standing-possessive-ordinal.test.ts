@@ -8,6 +8,7 @@ describe("standingIntentCommand possessive ordinal targets", () => {
     expect(standingIntentCommand("resume my 3rd intent")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 3 } });
     expect(standingIntentCommand("keep my second standing intent")).toEqual({ kind: "KeepIntent", target: { kind: "position", position: 2 } });
     expect(standingIntentCommand("pause my 2nd")).toEqual({ kind: "PauseIntent", target: { kind: "position", position: 2 } });
+    expect(standingIntentCommand("unpause my second one")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 2 } });
   });
 
   it("still reads the plain forms", () => {
