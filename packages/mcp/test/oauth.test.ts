@@ -427,6 +427,26 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
     expect(calls).toEqual([personId]);
   });
 
+  test("my_photos drops a photo whose addedOn day does not exist on the calendar, keeping a real leap day", async () => {
+    const env = setup({
+      photoHoldings: async () => ({
+        text: "You have 2 photos with me.",
+        photos: [
+          { number: 1, name: "beach", addedOn: "2024-02-29", sharedWith: [] },
+          { number: 2, name: null, addedOn: "2026-02-30", sharedWith: [] },
+          { number: 3, name: null, addedOn: "2026-04-31", sharedWith: [] },
+        ],
+      }),
+    });
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { token } = await connect(env, LOVE, PHONE_A, { scope: PHOTOS });
+    const r = await call(env, `${origin(LOVE)}/mcp`, "my_photos", {}, { token: token.access_token });
+    expect(r.res.status).toBe(200);
+    expect((r.body!.result.structuredContent as { photos: unknown[] }).photos).toEqual([
+      { number: 1, name: "beach", addedOn: "2024-02-29", sharedWith: [] },
+    ]);
+  });
+
   test("a slop.date member under 18 gets no photo list, and the platform is never asked", async () => {
     const calls: string[] = [];
     const env = setup({ photoHoldings: holdings(calls) });
