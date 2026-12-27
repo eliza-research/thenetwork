@@ -1232,9 +1232,16 @@ export class Accounts {
   /** Project a durable chat observation. The write's owner survives a change of phone number. */
   async projectRecordedAge(recorded: RecordedMemberAge): Promise<void> {
     const person = recorded.personId ? await this.store.getPerson(recorded.personId) : undefined;
-    if (person?.deletedAt === null && validAge(person.lowestAge)) {
-      await this.revokeRestrictedDomainsForAge(person.id, person.lowestAge);
-      await this.hooks.onAgeLowered?.({ personId: person.id, age: person.lowestAge });
+    if (person?.deletedAt === null) {
+      const effective = effectiveAgeAt(await this.store.ageStanding(person.id, recorded.phoneHash), this.now());
+      const age = lowestAge(
+        validAge(effective) ? effective : undefined,
+        validAge(person.lowestAge) ? person.lowestAge : undefined,
+      );
+      if (age !== undefined) {
+        await this.revokeRestrictedDomainsForAge(person.id, age);
+        await this.hooks.onAgeLowered?.({ personId: person.id, age });
+      }
     }
     await this.ageRecorded(recorded.phoneHash);
   }
