@@ -26,6 +26,8 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
+  // A phone written with letter O/l/i for digits: "212-555-O1O2", "2l2-555-0102", "+1 212-555-O1O2", "555-O1O2".
+  { re: /(?<![\w])(?:(?:\+?\d{1,3}[ .\-]?)?(?:\([0-9OoIl]{3}\)[ .\-]?|[0-9OoIl]{3}[ .\-]?)[0-9OoIl]{3}[ .\-]?[0-9OoIl]{4}|(?:\+?\d{1,3}[ .\-]?)?[0-9OoIl]{3}[ .\-][0-9OoIl]{4})(?![\w])/g, label: "[phone]", when: (m: string) => /[OoIl]/.test(m) && (m.match(/\d/g)?.length ?? 0) >= 5 },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
