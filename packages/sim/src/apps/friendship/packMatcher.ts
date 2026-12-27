@@ -29,7 +29,8 @@ export function slotIndexOf(t: number, tz = NYC_TZ): number {
   const lp = localParts(t, tz);
   const day = (lp.weekday + 1) % 7;
   let best = -1, bd = Infinity;
-  SLOTS.forEach((s, k) => { const st = SLOT_TIME[s]; if (st.day !== day) return; const d = Math.abs(st.hour * 60 - (lp.hour * 60 + lp.minute)); if (d < bd) { bd = d; best = k; } });
+  const secondOfMinute = ((t / 1000) % 60 + 60) % 60;
+  SLOTS.forEach((s, k) => { const st = SLOT_TIME[s]; if (st.day !== day) return; const d = Math.abs(st.hour * 3600 - (lp.hour * 3600 + lp.minute * 60 + secondOfMinute)); if (d < bd) { bd = d; best = k; } });
   return best;
 }
 
