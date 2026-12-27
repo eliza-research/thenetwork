@@ -11,7 +11,7 @@ const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_addr
 const NUM_WORD = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|\\d{1,4})";
 /** A run of number words and digit groups is a phone when it holds 7 or more digits and at least one word. */
 const spelledPhone = (run: string) => {
-  const parts = run.split(/[\s,.\-]+/).filter(Boolean);
+  const parts = run.split(/[\s,.\-\u2010-\u2015\u2212]+/).filter(Boolean);
   const digits = parts.reduce((n, p) => n + (/^\d+$/.test(p) ? p.length : 1), 0);
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
@@ -24,10 +24,12 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b[a-z0-9._%+-]+[-~/+]at[-~/+](?:[a-z0-9-]+(?:[-~/+]dot[-~/+][a-z]{2,})+|gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail)\b/gi, label: "[email]" },
   // A bracket-dot domain: "example[.]com/x".
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
+  // A phone grouped with unicode dashes (en/em/figure dash, minus): "212–555–0102", "+1 – 212 – ...".
+  { re: /\b(?:\+?\d{1,3}[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*)?\d{3}[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*\d{3}[ \t\u00a0]*[\u2010-\u2015\u2212][ \t\u00a0]*\d{4}\b/g, label: "[phone]" },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
-  { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
+  { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-\\u2010-\\u2015\\u2212]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
   { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
   // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose".
@@ -37,7 +39,9 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));
 const CANARY_REF = /\(ref [^)]+\)/g;
 
-const SEPARATOR = "(?:[ \\t\\u00a0]*(?:[-.]|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
+// ASCII hyphen/dot plus the unicode dashes a document autocorrects them to (en, em, figure, minus).
+const DASHES = "[-.\\u2010-\\u2015\\u2212]";
+const SEPARATOR = "(?:[ \\t\\u00a0]*(?:" + DASHES + "|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
 const OVERLAPPING_MASKS = [
   { re: new RegExp("\\b(?:\\d" + SEPARATOR + "?){12,18}\\d\\b|\\b\\d{4}(?:\\.\\d{4}){2}\\b", "g"), label: "[card]" },
   { re: new RegExp("\\b\\d{3}" + SEPARATOR + "\\d{2}" + SEPARATOR + "\\d{4}\\b", "g"), label: "[ssn]" },
