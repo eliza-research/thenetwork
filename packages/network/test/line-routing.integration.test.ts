@@ -72,7 +72,7 @@ const activeApps = async (e164: string) => (await sql<{ app_id: string }[]>`sele
 const memberIdOf = async (app: AppId, e164: string) => (await sql<{ id: string }[]>`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
   where m.app_id = ${app} and ph.e164 = ${e164}`)[0]!.id;
 
-async function metInLove(s: NetworkService, clock: SimClock) {
+async function metInLove(s: NetworkService, clock: SimClock, withFriends = true) {
   const ana = newPhone(), ben = newPhone();
   expect(await text(s, clock, ben, "slop.date")).toBe("join_asked");
   expect(await text(s, clock, ben, "Ben, 32")).toBe("joined");
@@ -89,9 +89,11 @@ async function metInLove(s: NetworkService, clock: SimClock) {
     state.interactions.push({ id: "routing-met", kind: "group", category: "social", at: clock.now() - DAY, outcome: "completed", participants: [anaLove, benLove] });
     n.importState(state);
   });
-  expect(await text(s, clock, ana, "friends.help")).toBe("join_asked");
-  expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
-  expect(await activeApps(ana)).toEqual(["friendship", "love"]);
+  if (withFriends) {
+    expect(await text(s, clock, ana, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
+  }
+  expect(await activeApps(ana)).toEqual(withFriends ? ["friendship", "love"] : ["love"]);
   return { ana, anaLove, benLove };
 }
 
@@ -186,7 +188,7 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await text(s, clock, member, "slop.date")).toBe("join_asked");
     expect(await text(s, clock, member, "Rae, 33")).toBe("joined");
     expect(await text(s, clock, member, "friends.help")).toBe("join_asked");
-    expect(await text(s, clock, member, "Rae, 33")).toBe("joined");
+    expect(await text(s, clock, member, "yes")).toBe("joined");
     expect(await activeApps(member)).toEqual(["friendship", "love"]);
     expect(await text(s, clock, member, "leave slop.date")).toBe("left");
     expect(await activeApps(member)).toEqual(["friendship"]);
@@ -237,19 +239,47 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
-  test("a join answer with an age for a third app joins that app and leaves the waiting \"Who do you mean?\" alone", async () => {
+  test("a yes answers the newest question: the report is filed first, then the waiting app offer still needs its own yes", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
     const { ana, anaLove, benLove } = await metInLove(s, clock);
     expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
     await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "yes")).toBe("handled");
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benLove })]);
+    expect(await activeApps(ana)).toEqual(["friendship", "love"]);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
+    expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
+  }, T);
+
+  test("a yes to the safety question files the report for a member of one app while an offer of a second app waits", async () => {
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    await s.start();
+    const { ana, anaLove, benLove } = await metInLove(s, clock, false);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "yes")).toBe("handled");
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benLove })]);
+    expect(await activeApps(ana)).toEqual(["love"]);
+  }, T);
+
+  test("a yes to a newer offer of a third app joins that app and leaves the waiting \"Who do you mean?\" alone", async () => {
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    await s.start();
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
     expect(await text(s, clock, ana, "Ana, 30, 2010-03-15")).toBe("join_asked");
     expect(await activeApps(ana)).toEqual(["friendship", "love"]);
-    expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
     expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
     expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))
       .toMatchObject({ verb: "report", targets: [benLove] });
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
   test("an answer to \"what are you looking for?\": each app wanted, refused or absent, then only the apps not refused", async () => {

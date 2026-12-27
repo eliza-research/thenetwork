@@ -4660,18 +4660,12 @@ export class NetworkService implements RuntimeHost {
     const answerCompletesPendingJoin = pendingAnswer !== undefined
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
-    const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
-    if (!safetyApp && e164 && pending && !alreadyInPendingApp) {
-      const pendingLane = this.pendingLaneConsents.get(`${this.phoneKey(e164)}:${pending.app}`);
-      if (
-        pendingLane
-        && this.clock.now() - pendingLane.at < PENDING_MS
-        && /^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|turn it on|enable it|go ahead|no|nope|nah|cancel|skip|never ?mind)\b/i.test(ev.text.trim())
-        && !mine.some(x => x.lastItem !== null && x.lastItem > pendingLane.at)
-      ) {
-        return shared(pending.app);
-      }
-    }
+    const offered = e164 && pending && !alreadyInPendingApp ? this.pendingLaneConsents.get(`${this.phoneKey(e164)}:${pending.app}`) : undefined;
+    const pendingLane = offered && this.clock.now() - offered.at < PENDING_MS ? offered : undefined;
+    const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge, pendingLane?.at ?? -1);
+    if (!safetyApp && pending && pendingLane
+      && /^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|turn it on|enable it|go ahead|no|nope|nah|cancel|skip|never ?mind)\b/i.test(ev.text.trim())
+      && !mine.some(x => x.lastItem !== null && x.lastItem > pendingLane.at)) return shared(pending.app);
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
       answerCompletesPendingJoin, hasOpenItem: mine.some(x => x.lastItem !== null),
@@ -4718,10 +4712,10 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
-  private async safetyRoute(mine: { app: AppId; memberId: MemberId; lastOut: number | null }[], text: string, joinAnswerWithAge: boolean): Promise<AppId | undefined> {
+  private async safetyRoute(mine: { app: AppId; memberId: MemberId; lastOut: number | null }[], text: string, joinAnswerWithAge: boolean, newestOfferAt: number): Promise<AppId | undefined> {
     const kind = classify(text.trim()).kind;
     const safetyCommand = kind === "block" || kind === "report";
-    if (!safetyRouteReadNeeded(mine.length, safetyCommand, text.trim().split(/\s+/).length)) return undefined;
+    if (!safetyRouteReadNeeded(mine.length + (newestOfferAt >= 0 ? 1 : 0), safetyCommand, text.trim().split(/\s+/).length)) return undefined;
     let lead: { app: AppId; at: number } | undefined;
     for (const { app, memberId } of mine) {
       const rt = await this.runtimeOfMember(app, memberId);
@@ -4729,7 +4723,7 @@ export class NetworkService implements RuntimeHost {
       const questionStored = !safetyCommand && await this.safetyQuestionStored(rt, memberId);
       if (!safetyAppReadNeeded(safetyCommand, questionStored)) continue;
       const facts = await rt.readState(n => n.safetyRouteFacts(memberId, text));
-      const newestOtherMessageAt = Math.max(-1, ...mine.filter(x => x.app !== app).map(x => x.lastOut ?? -1));
+      const newestOtherMessageAt = Math.max(newestOfferAt, ...mine.filter(x => x.app !== app).map(x => x.lastOut ?? -1));
       const claims = safetyCommand ? safetyCommandClaims(facts.meetingAt) : safetyAnswerClaims(facts.pendingSafetyAt, newestOtherMessageAt, joinAnswerWithAge);
       const at = safetyCommand ? facts.meetingAt : facts.pendingSafetyAt;
       if (safetyClaimLeads(claims, at, lead?.at ?? -1)) lead = { app, at };
@@ -4738,8 +4732,8 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async safetyQuestionStored(rt: NetworkRuntime, memberId: MemberId): Promise<boolean> {
-    const waiting = JSON.stringify([{ id: memberId, pendingSafety: {} }]);
-    const [row] = await rt.scoped(tx => tx`select (state->'members') @> ${waiting}::jsonb as waiting from network.network_state where id = ${rt.pg.id}`);
+    const waiting = [{ id: memberId, pendingSafety: {} }];
+    const [row] = await rt.scoped(tx => tx`select (state->'members') @> ${tx.json(waiting)}::jsonb as waiting from network.network_state where id = ${rt.pg.id}`);
     return row?.waiting === true;
   }
 
@@ -7434,6 +7428,7 @@ export class NetworkService implements RuntimeHost {
             await this.people.putPending({ phoneHash: key, kind: "share", app: app.id, name: null, age: null, at: t });
             return "joined";
           }
+          this.pendingLaneConsents.set(draftKey, { ...freshPending, at: t });
           await this.direct(askRt, ev.from, `Reply yes to turn on ${app.name}, or no to cancel.`, `sys:${rowId}`, "reply");
           return "join_asked";
         }

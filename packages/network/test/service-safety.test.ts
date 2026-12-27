@@ -355,7 +355,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const contacts = [["love", ben, 32, otherNames?.[0]], ["career", careerContact, 31, otherNames?.[1]]] as const;
     for (const [app, contact, age, name] of contacts) {
       expect(await text(s, clock, ari, app)).toBe("join_asked");
-      expect(await text(s, clock, ari, "Ari, 30")).toBe("joined");
+      expect(await text(s, clock, ari, app === "love" ? "Ari, 30" : "yes")).toBe("joined");
       if (name) {
         const web = site(s, clock, otp);
         await web.login(app, contact);
