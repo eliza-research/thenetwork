@@ -6,14 +6,16 @@ import { svcSign } from "@thenetwork/core/svc/svc-auth";
 import { readCapped } from "@thenetwork/core/body";
 
 function resolveCloudDelegationApiBase(raw: string | undefined, env: DevLoopbackEnv): string {
-  const exactOrigin = devLoopbackOrigin(raw, env);
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed.includes("?") || trimmed.includes("#")) return "https://api.eliza.app";
+  const exactOrigin = devLoopbackOrigin(trimmed, env);
   if (exactOrigin) return exactOrigin;
   if (isSimulationLoopbackAllowed(env)) {
-    const loopbackWithPath = devLoopbackUrl(raw, env);
+    const loopbackWithPath = devLoopbackUrl(trimmed, env);
     if (loopbackWithPath) {
       const parsed = new URL(loopbackWithPath);
-      if (parsed.pathname === "/" || parsed.pathname === "/cloud") {
-        return loopbackWithPath;
+      if (!parsed.search && !parsed.hash && (parsed.pathname === "/" || parsed.pathname === "/cloud")) {
+        return parsed.pathname === "/" ? parsed.origin : `${parsed.origin}/cloud`;
       }
     }
   }
