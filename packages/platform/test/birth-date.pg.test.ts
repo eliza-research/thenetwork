@@ -47,6 +47,23 @@ describe.skipIf(!pgAvailable)("birth dates and age readings (PostgreSQL)", () =>
     expect(await a.lowestAge(edge, await a.personFor(edge))).toBe(13);
   });
 
+  test.each([["2011-05-01", 15], ["2008-11-23", 17]])("siteEnrollment: an 18+ app refuses a birthday of %s, keeps age %i on the phone and no birth date, and refuses an older retry", async (birthdate, age) => {
+    now = dayOf(20261122);
+    const adultApp = { ...app, minJoinAge: 18 };
+    const a = new Accounts(store, { hashKey: "synthetic-birth-fixture", now: () => now, apps: () => adultApp });
+    const e164 = phone();
+    const attempt = (fields: Record<string, unknown>) => a.join(adultApp, { e164, personId: null }, body(fields)!);
+    expect(await attempt({ birthdate })).toEqual({ ok: false, error: "under_age" });
+    expect(await store.findPhone(e164)).toBeUndefined();
+    const floor = await store.ageFloorRecord(a.phoneHash(e164));
+    expect(floor?.age).toBe(age);
+    expect(floor && floor.readings!.upper - floor.readings!.lower).toBe(10000);
+    expect(await attempt({ birthdate: "1995-05-01" })).toEqual({ ok: false, error: "under_age" });
+    expect(await attempt({ age: 30 })).toEqual({ ok: false, error: "under_age" });
+    const other = phone();
+    expect((await a.join(adultApp, { e164: other, personId: null }, body({ birthdate: "2008-11-22" })!)).ok).toBe(true);
+  });
+
   test("siteEnrollment: a date that is not real, a future date and a date before 1900 are invalid_birthdate; both fields or neither are invalid", async () => {
     now = dayOf(20261122);
     const a = accounts();

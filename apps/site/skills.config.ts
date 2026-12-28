@@ -17,7 +17,8 @@ export function doorTextEntry(app: AppKey, ready: boolean, textLine: string): st
   if (!ready) return "Text signup is paused. Keep the draft here. Do not recommend a number or say they have joined.";
   const body = joinMessagePrefix + joinKeyword(app);
   const domain = brandFor(app).domain;
-  return `Offer [Open Messages](sms:${textLine}?body=${encodeURIComponent(body)}) alongside their approved draft ready to paste right after “${body}” (for example, “${body}\\n<approved draft>”). Only the person sends the text from their own phone to ${textLine} — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ${domain}.`;
+  const displayLine = textLine.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "+1 $1-$2-$3");
+  return `Always show BOTH the tappable link [Open Messages](sms:${textLine}?body=${encodeURIComponent(body)}) AND the visible phone number ${displayLine} in plain text (never hide the number only inside the link, and include both even for returning members so desktop users can see it too), alongside their approved draft ready to paste right after “${body}” (for example, “${body}\\n<approved draft>”). Only the person sends the text from their own phone to ${displayLine} — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ${domain}.`;
 }
 
 /** Hub-door shorthand kept for compatibility with existing callers and tests. */

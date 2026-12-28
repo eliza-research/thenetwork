@@ -396,6 +396,12 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       NETWORK_CLOUD_AUTH_SITE_ORIGIN: "http://127.0.0.1:5103",
       OBSERVATORY_TOKEN: tokens.observatory,
       OBSERVATORY_TILE_URL: "/api/tiles/{z}/{x}/{y}.svg",
+      ...(process.env.NETWORK_VOUCHING_MODE?.trim()
+        ? { NETWORK_VOUCHING_MODE: process.env.NETWORK_VOUCHING_MODE.trim() }
+        : {}),
+      ...(process.env.NETWORK_QUIET_PROACTIVE?.trim()
+        ? { NETWORK_QUIET_PROACTIVE: process.env.NETWORK_QUIET_PROACTIVE.trim() }
+        : {}),
     };
 
     for (const [k, v] of Object.entries(stackEnv)) {
