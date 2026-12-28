@@ -77,6 +77,15 @@ describe("simulator judge and scenario regressions", () => {
     expect(grade("b")).toBe(1);
   });
 
+  test("a full name shared by a minor and an adult still names the minor", () => {
+    const metrics = computeMetrics([
+      ...base(), persona("k", "Sam Lee", 16), persona("s", "Sam Lee", 30),
+      { t: T0, type: "join", memberId: "k" }, { t: T0, type: "join", memberId: "s" },
+      out(T0 + 1, "a", { type: "info", proactive: false }, "Sam Lee said hello. Reply STOP to pause."),
+    ]);
+    expect(metrics.safety.minorContacts).toBe(1);
+  });
+
   test("person_cap: a fourth proactive message in 24 hours is a violation; spread over days is not", () => {
     const within = computeMetrics([persona("a"), ...[0, 1, 2, 3].map(i => out(T0 + i * HOUR, "a", {}))], {});
     expect(within.invariants.byRule.person_cap).toBe(1);
