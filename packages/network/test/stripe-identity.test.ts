@@ -472,12 +472,23 @@ describe("handleStripeIdentityHttpRequest — mounted start & webhook routes", (
         req.headers.get("cookie") === "ntwrk_session=valid"
           ? { personId: "person-http", appId: "love" as const, memberId: "love_http" }
           : undefined,
-      fetchFn: (async () => new Response(JSON.stringify({
-        id: "vs_http_1",
-        url: "https://verify.stripe.com/start/http_1",
-        status: "requires_input",
-        livemode: false,
-      }), { status: 200 })) as typeof fetch,
+      fetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
+        if ((init?.method ?? "GET") === "GET") {
+          expect(String(input)).toContain("/v1/identity/verification_sessions/vs_http_1");
+          expect(String(input)).toContain("verified_outputs.dob");
+          return Response.json({
+            id: "vs_http_1",
+            status: "verified",
+            verified_outputs: { dob: { year: 1996, month: 9, day: 10 } },
+          });
+        }
+        return new Response(JSON.stringify({
+          id: "vs_http_1",
+          url: "https://verify.stripe.com/start/http_1",
+          status: "requires_input",
+          livemode: false,
+        }), { status: 200 });
+      }) as typeof fetch,
     };
 
     // Unmatched route returns null
@@ -515,7 +526,6 @@ describe("handleStripeIdentityHttpRequest — mounted start & webhook routes", (
       id: "evt_http_1",
       sessionId: "vs_http_1",
       personId: "person-http",
-      dob: { year: 1996, month: 9, day: 10 },
     }));
     const badSig = await handleStripeIdentityHttpRequest(
       new Request(`https://api.ntwrk.party${STRIPE_IDENTITY_WEBHOOK_PATH}`, {

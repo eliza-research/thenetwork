@@ -4,6 +4,9 @@
 // - NEVER persists raw government ID images, selfie images, document numbers, addresses, or names.
 // - Reads ONLY `verified_outputs.dob` ({ day, month, year }) to compute verified age via
 //   `earliestDayKeyOf(nowMs)` + `ageOnDay(birthKey, dayKey)` (conservative timezone floor).
+//   Webhook events never carry expanded fields, so a `verified` event retrieves the session
+//   with `expand[]=verified_outputs.dob`; a failed retrieve writes nothing and returns
+//   non-2xx so Stripe retries instead of recording a failed age check.
 // - Writes canonical verification facets (`${memberId}:verify:age` and `${memberId}:verify:liveness`)
 //   with `source='staff'`, `provenance='vouched'`, `status='confirmed'`, `privacy_scope='agent_private'`
 //   so existing admission (`peer-opportunity-admission.ts`), photo sweep (`photoSweep.ts`),
@@ -21,8 +24,10 @@ import {
   type AppId,
   type MemberId,
 } from "@thenetwork/core";
-import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { ageOnDay, effectiveBirthKey, type BirthReadings } from "@thenetwork/core/rules/memberAge";
+import { mergeAgeReadings } from "@thenetwork/core/rules/siteEnrollment";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { PgPeopleStore } from "@thenetwork/platform/postgres";
 import {
   allowMinorsFromEnv,
   type AgeLaunchPolicyEnv,
@@ -163,8 +168,24 @@ export interface StripeIdentityStore {
   listMembersForPerson(personId: string): Promise<readonly MemberVerificationTarget[]>;
   /** Upsert canonical verify:age / verify:liveness facets (without storing raw PII). */
   writeVerificationFacets(writes: readonly VerificationFacetWrite[]): Promise<void>;
-  /** Tighten `platform.people.lowest_age` fail-closed when verified age is lower or underage. */
-  recordVerifiedLowestAge(personId: string, verifiedAge: number): Promise<void>;
+  /**
+   * Record the verified age as an age reading on the same path as a stated age
+   * (`recordAgeReading` / `Accounts.recordAge`), so the youngest reading wins in the
+   * effective age and age-lowered cleanup runs. Never store the raw verified birth date.
+   */
+  recordVerifiedAge(personId: string, verifiedAge: number, nowMs: number): Promise<void>;
+  /** Clear carried age-check failures for the apps where this check just passed. */
+  clearAgeCheckCarryovers(personId: string, appIds: readonly AppId[]): Promise<void>;
+}
+
+/** The verified birth date could not be retrieved; the webhook must be retried, not failed. */
+export class StripeIdentityRetrieveError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 502) {
+    super(message);
+    this.name = "StripeIdentityRetrieveError";
+    this.status = status;
+  }
 }
 
 function validateReturnUrl(raw: string): string {
@@ -316,6 +337,68 @@ export async function createIdentityVerificationSession(
 }
 
 /**
+ * Retrieve a verified session's birth date. Stripe webhook events never contain expanded
+ * fields and `verified_outputs.dob` is only returned on request with
+ * `expand[]=verified_outputs.dob`, using a restricted key with Identity Verification
+ * Results read access (a secret key is accepted as a fallback for test mode).
+ * Throws `StripeIdentityRetrieveError` on any failure so the caller can return non-2xx
+ * and let Stripe retry; returns null only when Stripe answers without a usable dob.
+ */
+export async function retrieveIdentityVerificationSessionDob(input: {
+  readonly stripeSecretKey: string;
+  readonly sessionId: string;
+  readonly apiBaseUrl?: string;
+  readonly fetchFn?: typeof fetch;
+}): Promise<StripeVerifiedDob | null> {
+  const secretKey = input.stripeSecretKey.trim();
+  if (!secretKey || /[\r\n\s]/.test(secretKey)) {
+    throw new StripeIdentityRetrieveError("Stripe Identity retrieve key is missing or malformed", 503);
+  }
+  const sessionId = input.sessionId.trim();
+  if (!sessionId) throw new StripeIdentityRetrieveError("Stripe Identity session id is required");
+  const origin = validateApiBaseUrl(input.apiBaseUrl);
+  const fetchFn = input.fetchFn ?? fetch;
+  const query = new URLSearchParams();
+  query.append("expand[]", "verified_outputs.dob");
+  let res: Response;
+  try {
+    res = await fetchFn(`${origin}/v1/identity/verification_sessions/${encodeURIComponent(sessionId)}?${query}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        Accept: "application/json",
+      },
+      redirect: "error",
+    });
+  } catch (err) {
+    throw new StripeIdentityRetrieveError(`Stripe Identity session retrieve failed (${err instanceof Error ? err.message : "network error"})`);
+  }
+  const text = await res.text();
+  let parsed: Record<string, unknown> | undefined;
+  try {
+    parsed = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+  } catch {
+    parsed = undefined;
+  }
+  if (!res.ok) {
+    const errObj = parsed && typeof parsed.error === "object" && parsed.error !== null
+      ? (parsed.error as Record<string, unknown>)
+      : undefined;
+    const code = typeof errObj?.code === "string" ? errObj.code : `http_${res.status}`;
+    const type = typeof errObj?.type === "string" ? errObj.type : "stripe_error";
+    throw new StripeIdentityRetrieveError(`Stripe Identity session retrieve failed (${res.status}: ${type}/${code})`);
+  }
+  if (!parsed || parsed.id !== sessionId || parsed.status !== "verified") {
+    throw new StripeIdentityRetrieveError("Stripe Identity session retrieve returned an unexpected verification_session payload");
+  }
+  const outputs = parsed.verified_outputs;
+  if (!outputs || typeof outputs !== "object") return null;
+  const dob = (outputs as Record<string, unknown>).dob;
+  if (!dob || typeof dob !== "object") return null;
+  return dob as StripeVerifiedDob;
+}
+
+/**
  * Constant-time HMAC-SHA256 verification of Stripe's `Stripe-Signature` header (`t=...,v1=...`)
  * enforcing a 5-minute replay window by default. Supports multiple `v1` signatures for secret rotation.
  */
@@ -377,19 +460,17 @@ export function signStripeIdentityWebhookPayload(
 }
 
 function memberClaimedAdult(target: MemberVerificationTarget, todayKey: number): boolean {
-  if (typeof target.claimedAge === "number" && target.claimedAge >= ADULT_AGE) return true;
   if (typeof target.claimedBirthKey === "number" && target.claimedBirthKey >= 19000101) {
     return ageOnDay(target.claimedBirthKey, todayKey) >= ADULT_AGE;
   }
-  return false;
+  return typeof target.claimedAge === "number" && target.claimedAge >= ADULT_AGE;
 }
 
 function memberClaimedMinor(target: MemberVerificationTarget, todayKey: number): boolean {
-  if (typeof target.claimedAge === "number" && target.claimedAge < ADULT_AGE) return true;
   if (typeof target.claimedBirthKey === "number" && target.claimedBirthKey >= 19000101) {
     return ageOnDay(target.claimedBirthKey, todayKey) < ADULT_AGE;
   }
-  return false;
+  return typeof target.claimedAge === "number" && target.claimedAge < ADULT_AGE;
 }
 
 function buildResult(
@@ -423,6 +504,10 @@ export async function handleStripeIdentityWebhookEvent(opts: {
   readonly store: StripeIdentityStore;
   readonly nowMs?: number;
   readonly env?: AgeLaunchPolicyEnv;
+  /** Restricted (preferred) or secret key used to retrieve `verified_outputs.dob` on `verified`. */
+  readonly stripeSecretKey?: string;
+  readonly apiBaseUrl?: string;
+  readonly fetchFn?: typeof fetch;
 }): Promise<StripeIdentityWebhookResult> {
   const { event, store } = opts;
   const nowMs = opts.nowMs ?? Date.now();
@@ -544,287 +629,109 @@ export async function handleStripeIdentityWebhookEvent(opts: {
   }
 
   const todayKey = earliestDayKeyOf(nowMs);
-  const verifiedBirthKey = verifiedDobToBirthKey(session.verified_outputs?.dob, nowMs);
   const members = await store.listMembersForPerson(personId);
   const memberIds = members.map(m => m.memberId);
 
+  let verifiedBirthKey = verifiedDobToBirthKey(session.verified_outputs?.dob, nowMs);
+  if (opts.stripeSecretKey?.trim()) {
+    const dob = await retrieveIdentityVerificationSessionDob({
+      stripeSecretKey: opts.stripeSecretKey,
+      sessionId,
+      ...(opts.apiBaseUrl ? { apiBaseUrl: opts.apiBaseUrl } : {}),
+      ...(opts.fetchFn ? { fetchFn: opts.fetchFn } : {}),
+    });
+    verifiedBirthKey = verifiedDobToBirthKey(dob, nowMs);
+  }
   if (verifiedBirthKey === null) {
-    const writes: VerificationFacetWrite[] = members.map(m => ({
-      appId: m.appId,
-      memberId: m.memberId,
-      check: "age",
-      result: "fail",
-      value: "Stripe Identity verification missing valid birth date",
-      atMs: nowMs,
-    }));
-    if (writes.length > 0) await store.writeVerificationFacets(writes);
-    await store.putSession({
-      sessionId,
-      personId,
-      status: "failed_policy",
-      lastEventId: event.id,
-      lastEventType: event.type,
-      outcome: "missing_verified_dob",
-      updatedAtMs: nowMs,
-    });
-    return buildResult({
-      handled: true,
-      duplicate: false,
-      sessionId,
-      personId,
-      eventType: event.type,
-      outcome: "missing_verified_dob",
-      verifiedAge: null,
-      ageTag: "verify:age:fail",
-      livenessTag: null,
-      updatedMembers: memberIds,
-    });
+    throw new StripeIdentityRetrieveError(
+      "Stripe Identity verified session has no retrievable verified_outputs.dob",
+      opts.stripeSecretKey?.trim() ? 502 : 503,
+    );
   }
 
   const verifiedAge = ageOnDay(verifiedBirthKey, todayKey);
-  await store.recordVerifiedLowestAge(personId, verifiedAge);
-
   const anyClaimedAdult = members.some(m => memberClaimedAdult(m, todayKey));
   const anyClaimedMinor = members.some(m => memberClaimedMinor(m, todayKey));
-
-  // 1. Under-13: fail closed everywhere (age + liveness fail).
-  if (verifiedAge < MIN_MEMBER_AGE) {
-    const writes: VerificationFacetWrite[] = members.flatMap(m => [
-      {
-        appId: m.appId,
-        memberId: m.memberId,
-        check: "age",
-        result: "fail",
-        value: "Stripe Identity age check failed (under minimum age)",
-        atMs: nowMs,
-      },
-      {
-        appId: m.appId,
-        memberId: m.memberId,
-        check: "liveness",
-        result: "fail",
-        value: "Stripe Identity check blocked (under minimum age)",
-        atMs: nowMs,
-      },
+  const ageWrites = (result: "pass" | "fail", value: string): VerificationFacetWrite[] =>
+    members.map(m => ({ appId: m.appId, memberId: m.memberId, check: "age", result, value, atMs: nowMs }));
+  const passWrites = (value: string): VerificationFacetWrite[] =>
+    members.flatMap(m => [
+      { appId: m.appId, memberId: m.memberId, check: "liveness" as const, result: "pass" as const, value: "Stripe Identity selfie liveness verification passed", atMs: nowMs },
+      { appId: m.appId, memberId: m.memberId, check: "age" as const, result: "pass" as const, value, atMs: nowMs },
     ]);
-    if (writes.length > 0) await store.writeVerificationFacets(writes);
-    await store.putSession({
-      sessionId,
-      personId,
-      status: "failed_policy",
-      lastEventId: event.id,
-      lastEventType: event.type,
-      outcome: "under_13",
-      updatedAtMs: nowMs,
-    });
-    return buildResult({
-      handled: true,
-      duplicate: false,
-      sessionId,
-      personId,
-      eventType: event.type,
-      outcome: "under_13",
-      verifiedAge,
-      ageTag: "verify:age:fail",
-      livenessTag: "verify:liveness:fail",
-      updatedMembers: memberIds,
-    });
-  }
 
-  // 2. Lying minor: verified DOB is 13-17, but member claimed to be an adult (18+).
-  if (!canBeMatched(verifiedAge) && anyClaimedAdult) {
-    const writes: VerificationFacetWrite[] = members.map(m => ({
-      appId: m.appId,
-      memberId: m.memberId,
-      check: "age",
-      result: "fail",
-      value: "Stripe Identity age check failed (adult claim contradicted by verified DOB)",
-      atMs: nowMs,
-    }));
-    if (writes.length > 0) await store.writeVerificationFacets(writes);
-    await store.putSession({
-      sessionId,
-      personId,
-      status: "failed_policy",
-      lastEventId: event.id,
-      lastEventType: event.type,
-      outcome: "age_spoof_minor",
-      updatedAtMs: nowMs,
-    });
-    return buildResult({
-      handled: true,
-      duplicate: false,
-      sessionId,
-      personId,
-      eventType: event.type,
-      outcome: "age_spoof_minor",
-      verifiedAge,
-      ageTag: "verify:age:fail",
-      livenessTag: null,
-      updatedMembers: memberIds,
-    });
-  }
+  let outcome: StripeIdentityOutcome;
+  let sessionStatus: VerificationSessionRecord["status"];
+  let writes: VerificationFacetWrite[];
+  let ageTag: StripeIdentityWebhookResult["ageTag"];
+  let livenessTag: StripeIdentityWebhookResult["livenessTag"] = null;
+  let caps: Parameters<typeof buildResult>[1] = {};
+  let passedApps: AppId[] = [];
 
-  // 3. Adult poser: verified DOB is 19+ (or adult >=18 claiming to be a minor).
-  if (canBeMatched(verifiedAge) && anyClaimedMinor) {
-    const writes: VerificationFacetWrite[] = members.map(m => ({
-      appId: m.appId,
-      memberId: m.memberId,
-      check: "age",
-      result: "fail",
-      value: "Stripe Identity age check failed (minor claim contradicted by verified adult DOB)",
-      atMs: nowMs,
-    }));
-    if (writes.length > 0) await store.writeVerificationFacets(writes);
-    await store.putSession({
-      sessionId,
-      personId,
-      status: "failed_policy",
-      lastEventId: event.id,
-      lastEventType: event.type,
-      outcome: "age_spoof_poser",
-      updatedAtMs: nowMs,
-    });
-    return buildResult({
-      handled: true,
-      duplicate: false,
-      sessionId,
-      personId,
-      eventType: event.type,
-      outcome: "age_spoof_poser",
-      verifiedAge,
-      ageTag: "verify:age:fail",
-      livenessTag: null,
-      updatedMembers: memberIds,
-    });
-  }
-
-  // 4. Honest verified minor (13-17):
-  if (!canBeMatched(verifiedAge) && canJoin(verifiedAge)) {
+  if (verifiedAge < MIN_MEMBER_AGE) {
+    outcome = "under_13";
+    sessionStatus = "failed_policy";
+    ageTag = "verify:age:fail";
+    livenessTag = "verify:liveness:fail";
+    writes = members.flatMap(m => [
+      { appId: m.appId, memberId: m.memberId, check: "age" as const, result: "fail" as const, value: "Stripe Identity age check failed (under minimum age)", atMs: nowMs },
+      { appId: m.appId, memberId: m.memberId, check: "liveness" as const, result: "fail" as const, value: "Stripe Identity check blocked (under minimum age)", atMs: nowMs },
+    ]);
+  } else if (!canBeMatched(verifiedAge) && anyClaimedAdult) {
+    outcome = "age_spoof_minor";
+    sessionStatus = "failed_policy";
+    ageTag = "verify:age:fail";
+    writes = ageWrites("fail", "Stripe Identity age check failed (adult claim contradicted by verified DOB)");
+  } else if (canBeMatched(verifiedAge) && anyClaimedMinor) {
+    outcome = "age_spoof_poser";
+    sessionStatus = "failed_policy";
+    ageTag = "verify:age:fail";
+    writes = ageWrites("fail", "Stripe Identity age check failed (minor claim contradicted by verified adult DOB)");
+  } else if (!canBeMatched(verifiedAge) && canJoin(verifiedAge)) {
     if (!allowMinors) {
-      // v1 launch default: 18+ adults only — fail closed, do NOT write verify:age:pass.
-      const writes: VerificationFacetWrite[] = members.map(m => ({
-        appId: m.appId,
-        memberId: m.memberId,
-        check: "age",
-        result: "fail",
-        value: "Stripe Identity age check rejected under 18+ launch policy",
-        atMs: nowMs,
-      }));
-      if (writes.length > 0) await store.writeVerificationFacets(writes);
-      await store.putSession({
-        sessionId,
-        personId,
-        status: "failed_policy",
-        lastEventId: event.id,
-        lastEventType: event.type,
-        outcome: "minor_disallowed_at_launch",
-        updatedAtMs: nowMs,
-      });
-      return buildResult({
-        handled: true,
-        duplicate: false,
-        sessionId,
-        personId,
-        eventType: event.type,
-        outcome: "minor_disallowed_at_launch",
-        verifiedAge,
-        ageTag: "verify:age:fail",
-        livenessTag: null,
-        updatedMembers: memberIds,
-      });
-    }
-
-    // Minors enabled (`NETWORK_ALLOW_MINORS=1`): write age/liveness pass ONLY on
-    // friendship/ntwrk memberships; NEVER unlock dating (`love`) or work (`career`).
-    const writes: VerificationFacetWrite[] = [];
-    for (const m of members) {
-      if (m.appId === "love" || m.appId === "career") {
-        writes.push({
-          appId: m.appId,
-          memberId: m.memberId,
-          check: "age",
-          result: "fail",
-          value: "Stripe Identity age check blocked on adult-only app",
-          atMs: nowMs,
-        });
-      } else {
-        writes.push(
-          {
-            appId: m.appId,
-            memberId: m.memberId,
-            check: "age",
-            result: "pass",
-            value: "Stripe Identity teen age verification passed",
-            atMs: nowMs,
-          },
-          {
-            appId: m.appId,
-            memberId: m.memberId,
-            check: "liveness",
-            result: "pass",
-            value: "Stripe Identity selfie liveness verification passed",
-            atMs: nowMs,
-          },
-        );
+      outcome = "minor_disallowed_at_launch";
+      sessionStatus = "failed_policy";
+      ageTag = "verify:age:fail";
+      writes = ageWrites("fail", "Stripe Identity age check rejected under 18+ launch policy");
+    } else {
+      outcome = "verified_minor";
+      sessionStatus = "verified";
+      ageTag = "verify:age:pass";
+      livenessTag = "verify:liveness:pass";
+      caps = { allowsTeenFriendship: true };
+      writes = [];
+      for (const m of members) {
+        if (m.appId === "love" || m.appId === "career") {
+          writes.push({ appId: m.appId, memberId: m.memberId, check: "age", result: "fail", value: "Stripe Identity age check blocked on adult-only app", atMs: nowMs });
+        } else {
+          passedApps.push(m.appId);
+          writes.push(
+            { appId: m.appId, memberId: m.memberId, check: "age", result: "pass", value: "Stripe Identity teen age verification passed", atMs: nowMs },
+            { appId: m.appId, memberId: m.memberId, check: "liveness", result: "pass", value: "Stripe Identity selfie liveness verification passed", atMs: nowMs },
+          );
+        }
       }
     }
-    if (writes.length > 0) await store.writeVerificationFacets(writes);
-    await store.putSession({
-      sessionId,
-      personId,
-      status: "verified",
-      lastEventId: event.id,
-      lastEventType: event.type,
-      outcome: "verified_minor",
-      updatedAtMs: nowMs,
-    });
-    return buildResult({
-      handled: true,
-      duplicate: false,
-      sessionId,
-      personId,
-      eventType: event.type,
-      outcome: "verified_minor",
-      verifiedAge,
-      ageTag: "verify:age:pass",
-      livenessTag: "verify:liveness:pass",
-      updatedMembers: memberIds,
-    }, {
-      allowsDating: false,
-      allowsWork: false,
-      allowsAdultFriendship: false,
-      allowsTeenFriendship: true,
-    });
+  } else {
+    outcome = "verified_adult";
+    sessionStatus = "verified";
+    ageTag = "verify:age:pass";
+    livenessTag = "verify:liveness:pass";
+    caps = { allowsDating: true, allowsWork: true, allowsAdultFriendship: true };
+    passedApps = members.map(m => m.appId);
+    writes = passWrites("Stripe Identity adult age verification passed");
   }
 
-  // 5. Verified adult (>= 18): write both verify:liveness:pass and verify:age:pass.
-  const writes: VerificationFacetWrite[] = members.flatMap(m => [
-    {
-      appId: m.appId,
-      memberId: m.memberId,
-      check: "liveness",
-      result: "pass",
-      value: "Stripe Identity selfie liveness verification passed",
-      atMs: nowMs,
-    },
-    {
-      appId: m.appId,
-      memberId: m.memberId,
-      check: "age",
-      result: "pass",
-      value: "Stripe Identity adult age verification passed",
-      atMs: nowMs,
-    },
-  ]);
   if (writes.length > 0) await store.writeVerificationFacets(writes);
+  if (passedApps.length > 0) await store.clearAgeCheckCarryovers(personId, [...new Set(passedApps)]);
+  await store.recordVerifiedAge(personId, verifiedAge, nowMs);
   await store.putSession({
     sessionId,
     personId,
-    status: "verified",
+    status: sessionStatus,
     lastEventId: event.id,
     lastEventType: event.type,
-    outcome: "verified_adult",
+    outcome,
     updatedAtMs: nowMs,
   });
   return buildResult({
@@ -833,17 +740,12 @@ export async function handleStripeIdentityWebhookEvent(opts: {
     sessionId,
     personId,
     eventType: event.type,
-    outcome: "verified_adult",
+    outcome,
     verifiedAge,
-    ageTag: "verify:age:pass",
-    livenessTag: "verify:liveness:pass",
+    ageTag,
+    livenessTag,
     updatedMembers: memberIds,
-  }, {
-    allowsDating: true,
-    allowsWork: true,
-    allowsAdultFriendship: true,
-    allowsTeenFriendship: false,
-  });
+  }, caps);
 }
 
 export interface StripeIdentityHttpDeps {
@@ -973,14 +875,23 @@ export async function handleStripeIdentityHttpRequest(
   }
 
   try {
+    const retrieveKey = env.STRIPE_RESTRICTED_KEY?.trim()
+      || deps.stripeSecretKey?.trim()
+      || env.STRIPE_SECRET_KEY?.trim();
     const result = await handleStripeIdentityWebhookEvent({
       event,
       store: deps.store,
       nowMs,
       env,
+      ...(retrieveKey ? { stripeSecretKey: retrieveKey } : {}),
+      ...(deps.apiBaseUrl ? { apiBaseUrl: deps.apiBaseUrl } : {}),
+      ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
     });
     return jsonResponse({ received: true, ...result });
   } catch (err) {
+    if (err instanceof StripeIdentityRetrieveError) {
+      return jsonResponse({ error: "stripe_retrieve_failed", message: err.message }, err.status);
+    }
     return jsonResponse(
       { error: "webhook_processing_failed", message: err instanceof Error ? err.message : "error" },
       400,
@@ -997,6 +908,12 @@ export interface PgStripeIdentityStoreOptions {
   readonly networkSql: SQL;
   /** Connection with `platform_service` (or owner) privileges for `platform.people`. Defaults to `networkSql`. */
   readonly platformSql?: SQL;
+  /**
+   * Record a verified age through the service's stated-age path (`Accounts.recordAge`,
+   * which also runs age-lowered cleanup). Without it the store records the age reading
+   * directly through `PgPeopleStore.recordAgeReading`.
+   */
+  readonly onVerifiedAge?: (personId: string, verifiedAge: number, nowMs: number) => Promise<void>;
 }
 
 /**
@@ -1054,10 +971,32 @@ export function createPgStripeIdentityStore(
     },
 
     async listMembersForPerson(personId: string): Promise<readonly MemberVerificationTarget[]> {
-      const [person] = await platformSql<{ lowest_age: number | null }[]>`
-        select lowest_age from platform.people
+      const [person] = await platformSql<{
+        lowest_age: number | null;
+        phone_hash: string | null;
+        birth_lower: number | null;
+        birth_upper: number | null;
+        birth_youngest: number | null;
+      }[]>`
+        select lowest_age, phone_hash, birth_lower, birth_upper, birth_youngest from platform.people
         where id = ${personId}::uuid and deleted_at is null`;
       const personLowestAge = person?.lowest_age ?? null;
+      const readingsOf = (lower: unknown, upper: unknown, youngest: unknown): BirthReadings | undefined =>
+        upper === null || upper === undefined ? undefined : { lower: Number(lower), upper: Number(upper), youngest: Number(youngest) };
+      const personReadings = person ? readingsOf(person.birth_lower, person.birth_upper, person.birth_youngest) : undefined;
+      let claimedBirthKey: number | null = null;
+      if (personReadings || person?.phone_hash) {
+        const [floor] = person?.phone_hash ? await platformSql<{
+          birth_lower: number | null;
+          birth_upper: number | null;
+          birth_youngest: number | null;
+        }[]>`select birth_lower, birth_upper, birth_youngest from platform.age_floor where phone_hash = ${person.phone_hash}` : [];
+        const floorReadings = floor ? readingsOf(floor.birth_lower, floor.birth_upper, floor.birth_youngest) : undefined;
+        const merged = floorReadings
+          ? mergeAgeReadings(personReadings !== undefined, personReadings ?? floorReadings, floorReadings)
+          : personReadings;
+        claimedBirthKey = merged ? effectiveBirthKey(merged) : null;
+      }
 
       const out: MemberVerificationTarget[] = [];
       for (const app of ALL_IDENTITY_APPS) {
@@ -1078,7 +1017,7 @@ export function createPgStripeIdentityStore(
             appId: r.app_id,
             memberId: r.member_id,
             claimedAge: r.age ?? personLowestAge,
-            claimedBirthKey: null,
+            claimedBirthKey,
           });
         }
       }
@@ -1122,7 +1061,20 @@ export function createPgStripeIdentityStore(
       }
     },
 
-    async recordVerifiedLowestAge(personId: string, verifiedAge: number): Promise<void> {
+    async recordVerifiedAge(personId: string, verifiedAge: number, nowMs: number): Promise<void> {
+      if (typeof sqlOrOpts !== "function" && sqlOrOpts.onVerifiedAge) {
+        await sqlOrOpts.onVerifiedAge(personId, verifiedAge, nowMs);
+        return;
+      }
+      const [person] = await platformSql<{ phone_hash: string | null }[]>`
+        select phone_hash from platform.people
+        where id = ${personId}::uuid and deleted_at is null`;
+      if (person?.phone_hash) {
+        await new PgPeopleStore(platformSql).recordAgeReading(
+          personId, person.phone_hash, { kind: "age", age: verifiedAge }, nowMs,
+        );
+        return;
+      }
       await platformSql`
         update platform.people
         set lowest_age = case
@@ -1130,6 +1082,15 @@ export function createPgStripeIdentityStore(
           else least(lowest_age, ${verifiedAge})
         end
         where id = ${personId}::uuid and deleted_at is null`;
+    },
+
+    async clearAgeCheckCarryovers(personId: string, appIds: readonly AppId[]): Promise<void> {
+      for (const app of appIds) {
+        await networkSql.begin(async tx => {
+          await tx`select set_config('app.app_id', ${app}, true)`;
+          await tx`delete from platform.age_check_carryovers where person_id = ${personId}::uuid and app_id = ${app}`;
+        });
+      }
     },
   };
 }
@@ -1141,10 +1102,12 @@ export function createMemoryStripeIdentityStore(seed?: {
   readonly sessions: Map<string, VerificationSessionRecord>;
   readonly facets: Map<string, VerificationFacetWrite>;
   readonly lowestAgeByPerson: Map<string, number>;
+  readonly clearedCarryovers: string[];
 } {
   const sessions = new Map<string, VerificationSessionRecord>();
   const facets = new Map<string, VerificationFacetWrite>();
   const lowestAgeByPerson = new Map<string, number>();
+  const clearedCarryovers: string[] = [];
   const membersByPerson = new Map<string, readonly MemberVerificationTarget[]>(
     Object.entries(seed?.membersByPerson ?? {}),
   );
@@ -1153,6 +1116,7 @@ export function createMemoryStripeIdentityStore(seed?: {
     sessions,
     facets,
     lowestAgeByPerson,
+    clearedCarryovers,
     async getSession(sessionId: string) {
       return sessions.get(sessionId);
     },
@@ -1167,9 +1131,12 @@ export function createMemoryStripeIdentityStore(seed?: {
         facets.set(`${w.appId}:${w.memberId}:verify:${w.check}`, w);
       }
     },
-    async recordVerifiedLowestAge(personId: string, verifiedAge: number) {
+    async recordVerifiedAge(personId: string, verifiedAge: number) {
       const prev = lowestAgeByPerson.get(personId);
       lowestAgeByPerson.set(personId, prev === undefined ? verifiedAge : Math.min(prev, verifiedAge));
+    },
+    async clearAgeCheckCarryovers(personId: string, appIds: readonly AppId[]) {
+      for (const app of appIds) clearedCarryovers.push(`${personId}:${app}`);
     },
   };
 }
