@@ -311,6 +311,12 @@ describe.each(SITES)("$domain", (s) => {
     }
   });
 
+  test("the page for a person under the join age says that the age stays with the phone number", () => {
+    const js = readdirSync(out(s)).filter((f) => f.endsWith(".js") && f !== "_worker.js").map((f) => read(s, f)).join("\n");
+    expect(js).toContain("We keep your age with your phone number, so this rule still works if you try again.");
+    expect(js).not.toContain("We did not save your details");
+  });
+
   test("scripts call only same-origin /api paths (and load only the Turnstile script)", () => {
     // _worker.js is the server-side router (Cloudflare Pages advanced mode), not a page script: it names the backend.
     // A page script may name the Turnstile origin (the one script it loads), the agent links a tile opens (a

@@ -39,7 +39,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "@thenetwork/core/rules/boundedHelp";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "@thenetwork/core/rules/invitationJoinProjection";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
-import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, isBirthChoiceReply, type UnclearBirthDate, unclearBirthDateAnswer } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, birthDateStated, birthYearAge, classify, extractRedLineTags, isBirthChoiceReply, type UnclearBirthDate, unclearBirthDateAnswer } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
@@ -185,7 +185,7 @@ import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
 import { ledgerOptedOut, PgPeopleStore } from "@thenetwork/platform/postgres";
 import { staffAgeCheckCurrent } from "@thenetwork/core/rules/consoleMemberView";
-import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "@thenetwork/core/rules/memberAge";
+import { ageOnDay, confirmedUnderage, minMemberAge, recordedChatAge, textUseAllowedAtAge } from "@thenetwork/core/rules/memberAge";
 import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "@thenetwork/platform/store";
 import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "@thenetwork/platform/api";
 import { otpProviderFromEnv } from "@thenetwork/platform/otp";
@@ -619,6 +619,8 @@ const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutco
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
 type SharedReportReply = SharedReportChoiceOwner | "ambiguous";
+/** An offer to turn on one more app for a member. */
+interface LaneOffer { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }
 interface Route { app: AppId; shared: boolean; reportReply?: SharedReportReply }
 
 const lower = (s: string) => s.normalize("NFKC").toLowerCase();
@@ -1092,7 +1094,7 @@ export class NetworkService implements RuntimeHost {
   private signupAttributionTableExists?: boolean;
   private readonly pendingJoinDrafts = new Map<string, { app: AppId; draft: string; at: number }>();
   private readonly pendingJoinGeo = new Map<string, { zip?: string; neighborhood?: string; at: number }>();
-  private readonly pendingLaneConsents = new Map<string, { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }>();
+  private readonly pendingLaneConsents = new Map<string, LaneOffer>();
 
   /** Clear in-memory pending signup/lane maps for a phone (either one app on `leave` or all apps on global STOP / underage decline). */
   private clearPendingPhoneMaps(phoneKey: string, appId?: AppId): void {
@@ -4660,7 +4662,8 @@ export class NetworkService implements RuntimeHost {
     const answerCompletesPendingJoin = pendingAnswer !== undefined
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
-    const offered = e164 && pending && !alreadyInPendingApp ? this.pendingLaneConsents.get(`${this.phoneKey(e164)}:${pending.app}`) : undefined;
+    const offered = e164 && pending && !alreadyInPendingApp
+      ? this.pendingLaneConsents.get(`${this.phoneKey(e164)}:${pending.app}`) ?? await this.savedLaneOffer(e164, pending) : undefined;
     const pendingLane = offered && this.clock.now() - offered.at < PENDING_MS ? offered : undefined;
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge, pendingLane?.at ?? -1);
     if (!safetyApp && pending && pendingLane
@@ -7177,6 +7180,32 @@ export class NetworkService implements RuntimeHost {
   }
 
   /**
+   * The open offer after a restart, from the saved join. A saved join that is older than a membership of the person
+   * is a sign-up that still waits, and no offer.
+   */
+  private async savedLaneOffer(e164: string, saved: PendingText): Promise<LaneOffer | undefined> {
+    const person = await this.accounts.personFor(e164);
+    if (!person || saved.name === null || saved.age === null) return undefined;
+    const joined = (await this.people.memberships(person.id)).filter(m => m.app !== saved.app && m.state !== "removed" && m.state !== "invited");
+    if (!joined.length || joined.some(m => m.joinedAt === null || m.joinedAt > saved.at)) return undefined;
+    return { app: saved.app, firstName: saved.name, age: saved.age, ...(saved.homeCity ? { homeCity: saved.homeCity } : {}), at: saved.at };
+  }
+
+  /** Store the age that a text states about its sender, with the readers and the limits of the chat. Returns that age. */
+  private async recordOwnAge(e164: string, person: Person, text: string): Promise<number | undefined> {
+    const dayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const birthDate = birthDateStated(text, dayKey);
+    const birthAge = birthDate === undefined ? undefined : ageOnDay(birthDate, dayKey);
+    const stated = agesStated(text);
+    const { effective } = await this.accounts.knownAges(e164, person);
+    const age = lowestAge(birthAge, stated.age, birthYearAge(text, dayKey, [effective, birthAge, stated.age]));
+    if (birthDate !== undefined && birthdayRecorded(birthDate, dayKey)) await this.accounts.recordBirthDate(e164, person, birthDate);
+    if (age === undefined || !profileAgeCounts(age === birthAge || age === stated.explicit, false, canBeMatched(age))) return undefined;
+    await this.accounts.recordAge(e164, person, recordedChatAge(age, minMemberAge, false));
+    return age;
+  }
+
+  /**
    * Someone who is not a member of this app wrote to it. An invite-only app on its own site or line:
    * one short reply a day, nothing stored. Otherwise (every app on the shared line, The Network
    * included when no keyword named an app): ask for first name and age; when both came and the age
@@ -7230,8 +7259,10 @@ export class NetworkService implements RuntimeHost {
         const askRt = resumedSharedOther
           ? ((await this.runtimeOfMember(resumedSharedOther.app, resumedSharedOther.memberId)) ?? this.runtimeFor(resumedSharedOther.app) ?? rt)
           : rt;
+        // spec/textEnrollment.md, "Confirm age before creating a member": the age in this text counts before the offer is made or answered.
+        const ownAge = await this.recordOwnAge(e164, person, ev.text);
         const knownExisting = await this.accounts.knownAges(e164, person);
-        const existingAge = knownExisting.effective;
+        const existingAge = lowestAge(knownExisting.effective, ownAge);
         const sharedBase = await collectSharedBaseProfile(this.unifiedProfileDeps(), person.id, app.id);
         const knownName = sharedBase.firstName;
         const suppressed = await this.people.isSuppressed(key);
@@ -7241,15 +7272,17 @@ export class NetworkService implements RuntimeHost {
         const effectiveForApp = existingAge !== undefined && minorSignal && existingAge >= ADULT_AGE ? ADULT_AGE - 1 : existingAge;
         const waitlistOnly = !sharedBase.homeCity
           && otherActive.some(m => typeof m.profile.waitlistCity === "string" && m.profile.waitlistCity.trim().length > 0);
+        const ageRefused = effectiveForApp !== undefined && !joinAgeCheck(effectiveForApp, effectiveForApp, app).ok;
+        if (ageRefused && (appLeaveOptOut || ownAge !== undefined)) {
+          if (suppressed || phoneHeld || safetyHeld) return "held";
+          await this.people.deletePending(key, "join");
+          this.clearPendingPhoneMaps(key);
+          const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
+          if (sendAgeDecline(ownAge !== undefined, !ok)) await this.sendAgeRefusal(rt, ev.from, rowId);
+          return "under_age";
+        }
         if (appLeaveOptOut) {
           if (suppressed || phoneHeld || safetyHeld) return "held";
-          if (effectiveForApp !== undefined && !joinAgeCheck(effectiveForApp, effectiveForApp, app).ok) {
-            await this.people.deletePending(key, "join");
-            this.clearPendingPhoneMaps(key);
-            const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
-            if (sendAgeDecline(false, !ok)) await this.sendAgeRefusal(rt, ev.from, rowId);
-            return "under_age";
-          }
           if (waitlistOnly && app.id !== "ntwrk") return "held";
           if (!this.isExplicitAppRejoin(ev.text, app.id)) {
             // Non-rejoin text (e.g. unrelated "yes"/"hi") never reactivates a left app; stopHint sends leftHint.
@@ -7325,30 +7358,33 @@ export class NetworkService implements RuntimeHost {
             return "joined";
           }
         }
-        if (effectiveForApp !== undefined && knownName && joinAgeCheck(effectiveForApp, effectiveForApp, app).ok) {
+        if (effectiveForApp !== undefined && knownName && !ageRefused) {
           if (suppressed || phoneHeld || safetyHeld) return "held";
-          const pendingLane = this.pendingLaneConsents.get(draftKey);
+          const saved = await this.pendingOf(e164, "join", app.id);
+          const pendingLane = this.pendingLaneConsents.get(draftKey) ?? (saved && await this.savedLaneOffer(e164, saved));
           const freshPending = pendingLane && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
+          const keepOffer = async (offer: Omit<LaneOffer, "at">) => {
+            this.pendingLaneConsents.set(draftKey, { ...offer, at: t });
+            await this.people.putPending({
+              phoneHash: key,
+              kind: "join",
+              app: app.id,
+              name: offer.firstName,
+              age: offer.age,
+              ...(offer.homeCity ? { homeCity: offer.homeCity } : {}),
+              at: t,
+            });
+          };
           if (!freshPending) {
             if (resumedSharedOther && !this.isExplicitAppRejoin(ev.text, app.id)) {
               return "join_asked";
             }
-            this.pendingLaneConsents.set(draftKey, {
+            await keepOffer({
               app: app.id,
               firstName: knownName,
               age: effectiveForApp,
               homeCity: sharedBase.homeCity,
               ...(activeJoinDraft ? { draft: activeJoinDraft } : {}),
-              at: t,
-            });
-            await this.people.putPending({
-              phoneHash: key,
-              kind: "join",
-              app: app.id,
-              name: knownName,
-              age: effectiveForApp,
-              ...(sharedBase.homeCity ? { homeCity: sharedBase.homeCity } : {}),
-              at: t,
             });
             await this.direct(askRt, ev.from, `You already have a Network account as ${knownName}. Reply yes to turn on ${app.name}: ${app.consent.text}`, `sys:${rowId}`, "reply");
             return "join_asked";
@@ -7428,7 +7464,7 @@ export class NetworkService implements RuntimeHost {
             await this.people.putPending({ phoneHash: key, kind: "share", app: app.id, name: null, age: null, at: t });
             return "joined";
           }
-          this.pendingLaneConsents.set(draftKey, { ...freshPending, at: t });
+          await keepOffer({ ...freshPending, age: effectiveForApp });
           await this.direct(askRt, ev.from, `Reply yes to turn on ${app.name}, or no to cancel.`, `sys:${rowId}`, "reply");
           return "join_asked";
         }

@@ -282,6 +282,50 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
+  test("after a restart a yes still goes to the newest question: the newer app offer joins, and an older offer leaves the report first", async () => {
+    const clock = new SimClock(START);
+    const restart = async (s: NetworkService) => {
+      await s.close();
+      open.splice(open.indexOf(s), 1);
+      const next = service(clock).s;
+      await next.start();
+      return next;
+    };
+    let { s } = service(clock);
+    await s.start();
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
+    s = await restart(s);
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
+    expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
+
+    const { ana: bea, anaLove: beaLove, benLove: calLove } = await metInLove(s, clock);
+    expect(await text(s, clock, bea, "peon.biz")).toBe("join_asked");
+    await askWhoInLove(s, clock, bea, beaLove, calLove);
+    s = await restart(s);
+    expect(await text(s, clock, bea, "yes")).toBe("handled");
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: calLove })]);
+    expect(await activeApps(bea)).toEqual(["friendship", "love"]);
+  }, T);
+
+  test("a signup that waits from before the first membership is no app offer: a yes stays in the member's app, and the app name gets the offer first", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const from = newPhone();
+    expect(await text(s, clock, from, "slop.date")).toBe("join_asked");
+    expect(await text(s, clock, from, "Ana, 30")).toBe("joined");
+    await s.people.putPending({ phoneHash: s.accounts.phoneHash(from), kind: "join", app: "career", name: "Ana", age: 30, at: START - MINUTE });
+    expect(await text(s, clock, from, "yes")).toBe("handled");
+    expect(await activeApps(from)).toEqual(["love"]);
+    expect(await text(s, clock, from, "peon.biz")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("Reply yes to turn on");
+    expect(await text(s, clock, from, "yes")).toBe("joined");
+    expect(await activeApps(from)).toEqual(["career", "love"]);
+  }, T);
+
   test("an answer to \"what are you looking for?\": each app wanted, refused or absent, then only the apps not refused", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
