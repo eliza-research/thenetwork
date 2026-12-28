@@ -42,6 +42,12 @@ export type Event = {
     type: "recordDelivery";
     accepted: boolean;
 };
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) */
 export declare const alertPostWindowMs: number;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) */

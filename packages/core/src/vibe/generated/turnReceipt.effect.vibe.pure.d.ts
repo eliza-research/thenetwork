@@ -1,6 +1,13 @@
 // Generated from spec/turnReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { TurnReceipt, Event } from "./turnReceipt.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 export declare const initial: TurnReceipt;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -76,3 +83,5 @@ export declare function snapshot_cache_set_turnReceipt<S>(cache: Map<string, {
 export declare function adapter_prove_turnReceipt<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "turnReceipt", B>;
+/** @throws {never} */
+export declare function adapter_stringify_turnReceipt(value: unknown): string;

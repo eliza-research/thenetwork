@@ -1,6 +1,7 @@
 // Generated from spec/backendHealth.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/backendHealth.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/backendHealth.md", "transitions": { "checkAdmission": "Story: Tell operators when a backend cannot serve / Admit the check before reading the database", "checkDatabase": "Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping", "checkTicks": "Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping" }, "guards": { "checkAdmission": "Story: Tell operators when a backend cannot serve / Admit the check before reading the database", "checkDatabase": "Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping", "checkTicks": "Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping" }, "schemas": { "HealthStatus": "Story: Tell operators when a backend cannot serve / Admit the check before reading the database", "BackendHealth": "Story: Tell operators when a backend cannot serve / Admit the check before reading the database" } };
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
 export const initial = { tag: "CheckingAdmission" };
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -70,6 +71,10 @@ export function sometimesReportsDatabaseDown(s) {
 //@ pure
 export function sometimesReportsLateTick(s) {
     return reportsStatus(s, "TickLate");
+}
+function adapter_field_backendHealth(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
 }
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
@@ -144,22 +149,22 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_BackendHealth = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") {
-            if (Object.keys(o0).length !== 1)
+            return undefined; const o0 = v; const tag0 = adapter_field_backendHealth(o0, "tag"); if (tag0 === "CheckingAdmission") {
+            if (Reflect.ownKeys(o0).length !== 1)
                 return undefined;
             return { tag: "CheckingAdmission" };
         } if (tag0 === "CheckingDatabase") {
-            if (Object.keys(o0).length !== 1)
+            if (Reflect.ownKeys(o0).length !== 1)
                 return undefined;
             return { tag: "CheckingDatabase" };
         } if (tag0 === "CheckingTicks") {
-            if (Object.keys(o0).length !== 1)
+            if (Reflect.ownKeys(o0).length !== 1)
                 return undefined;
             return { tag: "CheckingTicks" };
         } if (tag0 === "Reported") {
-            if (Object.keys(o0).length !== 2)
+            if (Reflect.ownKeys(o0).length !== 2)
                 return undefined;
-            const a0_3_r0 = Object.hasOwn(o0, "status") ? o0["status"] : undefined;
+            const a0_3_r0 = adapter_field_backendHealth(o0, "status");
             const a0_3_v0 = (a0_3_r0 === "Ready" || a0_3_r0 === "Draining" || a0_3_r0 === "DatabaseDown" || a0_3_r0 === "TickLate") ? a0_3_r0 : undefined;
             if (a0_3_v0 === undefined)
                 return undefined;

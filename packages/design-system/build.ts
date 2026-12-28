@@ -16,7 +16,7 @@ import {
   stateColors,
   stateToken,
 } from "../core/src/generated/brandIdentity.ts"
-import { buildTokenProject, checkTokenProject, writeTextIfChanged } from "../../.vibestack/vibestack/design/project.ts"
+import { buildTokenProject, checkTokenProject, writeTextIfChanged } from "../../.vibestack/packages/vibestack/src/design/project.ts"
 import { type BrandId, brandIds } from "./src/brands.ts"
 
 const root = dirname(fileURLToPath(import.meta.url))

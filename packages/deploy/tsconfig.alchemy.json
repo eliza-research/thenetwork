@@ -18,6 +18,6 @@
     "../../apps/site/deploy/sites.alchemy.ts",
     "../../apps/site/deploy/worker.test.ts",
     "../../apps/site/deploy/vitest.config.ts",
-    "../../.vibestack/vibestack/alchemy.ts"
+    "../../.vibestack/packages/vibestack/src/alchemy.ts"
   ]
 }

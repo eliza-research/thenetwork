@@ -1,6 +1,8 @@
 // Generated from spec/opsAlertDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./opsAlertDispatch.js";
 import * as adapter_runtime from "./_machine.js";
+/** @throws {never} */
+export const adapter_rules = M.adapter_rules;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
 export const alertPostWindowMs = M.alertPostWindowMs;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
@@ -174,8 +176,8 @@ export function snapshot_in_opsAlertDispatch(value) {
     if (!Array.isArray(value)) {
         const keys = Object.keys(value);
         let flat = true;
-        for (let i = 0; i < keys.length; i++) {
-            const item = value[keys[i]];
+        for (const key of keys) {
+            const item = value[key];
             if (item !== null && typeof item === "object" && !snapshot_frozen_opsAlertDispatch.has(item)) {
                 flat = false;
                 break;
@@ -183,8 +185,7 @@ export function snapshot_in_opsAlertDispatch(value) {
         }
         if (flat) {
             const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
-            for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
+            for (const key of keys) {
                 const item = value[key];
                 if (key === "__proto__")
                     Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
@@ -210,3 +211,5 @@ export function snapshot_cache_set_opsAlertDispatch(cache, key, raw, state) {
 }
 /** @throws {never} */
 export function adapter_prove_opsAlertDispatch(state, event) { return adapter_runtime.prove("opsAlertDispatch", state, event); }
+/** @throws {never} */
+export function adapter_stringify_opsAlertDispatch(value) { return JSON.stringify(value); }

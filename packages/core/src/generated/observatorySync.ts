@@ -16,6 +16,8 @@ export type Event =
   | { type: "failLoad"; generation: number }
   | { type: "acceptDelta"; version: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/observatorySync.md","transitions":{"changeView":"Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads","startLoad":"Story: See the selected app and mode / Only the current load can publish or fail a snapshot","publishSnapshot":"Story: See the selected app and mode / Only the current load can publish or fail a snapshot","failLoad":"Story: See the selected app and mode / Only the current load can publish or fail a snapshot","acceptDelta":"Story: Follow live updates without replaying changes / Only the next data version can change the view"},"guards":{"changeView":"Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads","publishSnapshot":"Story: See the selected app and mode / Only the current load can publish or fail a snapshot","failLoad":"Story: See the selected app and mode / Only the current load can publish or fail a snapshot","acceptDelta":"Story: Follow live updates without replaying changes / Only the next data version can change the view"},"schemas":{"SnapshotPhase":"Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads","ObservatorySync":"Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads","DeltaAction":"Story: Follow live updates without replaying changes / Only the next data version can change the view"}};
+
 /** Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads (spec/observatorySync.md) */
 export const initial: ObservatorySync = { appName: "ntwrk", viewMode: "game", generation: 0, phase: "Unsynced", version: 0 };
 
@@ -125,6 +127,11 @@ export function acceptsFeedItem(hasTail: boolean, tailSeq: number, itemSeq: numb
   return !hasTail || itemSeq > tailSeq;
 }
 
+function adapter_field_observatorySync(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ObservatorySync, event: Event): boolean {
@@ -180,7 +187,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ObservatorySync | undefined {
   try {
-    const parse_ObservatorySync = (v: unknown): ObservatorySync | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "appName") ? o0["appName"] : undefined; const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "viewMode") ? o0["viewMode"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "generation") ? o0["generation"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v3 = (f0_r3 === "Unsynced" || f0_r3 === "Loading" || f0_r3 === "Live") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "version") ? o0["version"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; return { appName: f0_v0, viewMode: f0_v1, generation: f0_v2, phase: f0_v3, version: f0_v4 }; };
+    const parse_ObservatorySync = (v: unknown): ObservatorySync | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 5) return undefined; const f0_r0 = adapter_field_observatorySync(o0, "appName"); const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_observatorySync(o0, "viewMode"); const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_observatorySync(o0, "generation"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_observatorySync(o0, "phase"); const f0_v3 = (f0_r3 === "Unsynced" || f0_r3 === "Loading" || f0_r3 === "Live") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = adapter_field_observatorySync(o0, "version"); const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; return { appName: f0_v0, viewMode: f0_v1, generation: f0_v2, phase: f0_v3, version: f0_v4 }; };
     const parsed: ObservatorySync | undefined = parse_ObservatorySync(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -196,6 +203,6 @@ export function initialHolds(): ObservatorySync {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_observatorySync(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

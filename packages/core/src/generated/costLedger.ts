@@ -6,6 +6,8 @@ export type OtpCostBasis = "OtpUnmetered" | "OtpSmsEstimate" | "OtpVerifyEstimat
 /** Story: Know the cost of paid service work / Relay classification charges only a provider attempt (spec/costLedger.md) */
 export type RelayCostBasis = "RelayUnmetered" | "RelayFixedPrice" | "RelayTokenPrice";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/costLedger.md","transitions":{},"guards":{},"schemas":{"OtpCostBasis":"Story: Know the cost of paid service work / Charge code sends, photo tries, and priced model attempts","RelayCostBasis":"Story: Know the cost of paid service work / Relay classification charges only a provider attempt"}};
+
 /** Story: Know the cost of paid service work / Use the configured rates and the existing defaults (spec/costLedger.md) */
 export const costMicrosPerUsd: number = 1000000;
 /** Story: Know the cost of paid service work / Use the configured rates and the existing defaults (spec/costLedger.md) */

@@ -101,7 +101,7 @@ interface VibestackEvidenceModule {
 // Load the pinned vibestack/qa/evidence.ts dynamically so root `tsc --noEmit -p .` does not pull
 // `.vibestack`'s separate dependency graph (`@informalsystems/quint`, `vibelang`) when
 // `.vibestack/node_modules` is not installed.
-const evidenceModuleUrl = pathToFileURL(resolve(REPO_ROOT, ".vibestack/vibestack/qa/evidence.ts")).href;
+const evidenceModuleUrl = pathToFileURL(resolve(REPO_ROOT, ".vibestack/packages/vibestack/src/qa/evidence.ts")).href;
 const evidenceMod = (await import(evidenceModuleUrl)) as VibestackEvidenceModule;
 
 export const attachQaProbes = evidenceMod.attachQaProbes;

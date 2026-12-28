@@ -1,6 +1,8 @@
 // Generated from spec/cloudSignIn.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./cloudSignIn.js";
 import * as adapter_runtime from "./_machine.js";
+/** @throws {never} */
+export const adapter_rules = M.adapter_rules;
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
 export const initial = M.initial;
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
@@ -134,8 +136,8 @@ export function snapshot_in_cloudSignIn(value) {
     if (!Array.isArray(value)) {
         const keys = Object.keys(value);
         let flat = true;
-        for (let i = 0; i < keys.length; i++) {
-            const item = value[keys[i]];
+        for (const key of keys) {
+            const item = value[key];
             if (item !== null && typeof item === "object" && !snapshot_frozen_cloudSignIn.has(item)) {
                 flat = false;
                 break;
@@ -143,8 +145,7 @@ export function snapshot_in_cloudSignIn(value) {
         }
         if (flat) {
             const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
-            for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
+            for (const key of keys) {
                 const item = value[key];
                 if (key === "__proto__")
                     Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
@@ -170,3 +171,5 @@ export function snapshot_cache_set_cloudSignIn(cache, key, raw, state) {
 }
 /** @throws {never} */
 export function adapter_prove_cloudSignIn(state, event) { return adapter_runtime.prove("cloudSignIn", state, event); }
+/** @throws {never} */
+export function adapter_stringify_cloudSignIn(value) { return JSON.stringify(value); }

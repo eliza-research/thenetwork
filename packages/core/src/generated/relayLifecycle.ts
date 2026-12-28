@@ -15,6 +15,8 @@ export type Event =
   | { type: "recordVerdict"; verdict: RelayVerdict }
   | { type: "recordDelivery"; delivery: DeliveryResult };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/relayLifecycle.md","transitions":{"recordVerdict":"Story: Decide and deliver a selected relay item / A first decision blocks or admits an item","recordDelivery":"Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item"},"guards":{"recordVerdict":"Story: Decide and deliver a selected relay item / A first decision blocks or admits an item","recordDelivery":"Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item"},"schemas":{"RelayPhase":"Story: Decide and deliver a selected relay item / A first decision blocks or admits an item","DeliveryResult":"Story: Decide and deliver a selected relay item / A first decision blocks or admits an item","RelayVerdict":"Story: Decide and deliver a selected relay item / A first decision blocks or admits an item","RelayLifecycle":"Story: Decide and deliver a selected relay item / A first decision blocks or admits an item"}};
+
 /** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
 export const initial: RelayLifecycle = { phase: "AwaitingVerdict", cleared: false };
 
@@ -82,6 +84,11 @@ export function sometimesSent(relay: RelayLifecycle): boolean {
   return relay.phase === "Sent";
 }
 
+function adapter_field_relayLifecycle(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RelayLifecycle, event: Event): boolean {
@@ -128,7 +135,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): RelayLifecycle | undefined {
   try {
-    const parse_RelayLifecycle = (v: unknown): RelayLifecycle | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingVerdict" || f0_r0 === "Blocked" || f0_r0 === "ReadyToSend" || f0_r0 === "Sent" || f0_r0 === "Deferred" || f0_r0 === "SendRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "cleared") ? o0["cleared"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, cleared: f0_v1 }; };
+    const parse_RelayLifecycle = (v: unknown): RelayLifecycle | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_relayLifecycle(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingVerdict" || f0_r0 === "Blocked" || f0_r0 === "ReadyToSend" || f0_r0 === "Sent" || f0_r0 === "Deferred" || f0_r0 === "SendRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_relayLifecycle(o0, "cleared"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, cleared: f0_v1 }; };
     const parsed: RelayLifecycle | undefined = parse_RelayLifecycle(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

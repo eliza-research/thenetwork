@@ -28,6 +28,12 @@ export type Event = {
 } | {
     type: "recordBackendClose";
 };
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
 export declare const initial: BackendLifecycle;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */

@@ -14,6 +14,8 @@ export type Event =
   | { type: "requireReviewNote" }
   | { type: "settleReview"; cardKey: string; revision: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/staffReview.md","transitions":{"bindCard":"Story: Review the opportunity I selected / A changed card or revision starts a fresh draft","changeReviewMode":"Story: Review the opportunity I selected / A mode change applies only to a bound card","requireReviewNote":"Story: Review the opportunity I selected / A mode change applies only to a bound card","settleReview":"Story: Review the opportunity I selected / An old response cannot clear or move a newer selection"},"guards":{"bindCard":"Story: Review the opportunity I selected / A changed card or revision starts a fresh draft","changeReviewMode":"Story: Review the opportunity I selected / A mode change applies only to a bound card","requireReviewNote":"Story: Review the opportunity I selected / A mode change applies only to a bound card","settleReview":"Story: Review the opportunity I selected / An old response cannot clear or move a newer selection"},"schemas":{"ReviewMode":"Story: Review the opportunity I selected / A changed card or revision starts a fresh draft","ReviewCtl":"Story: Review the opportunity I selected / A changed card or revision starts a fresh draft"}};
+
 /** Story: Review the opportunity I selected / A changed card or revision starts a fresh draft (spec/staffReview.md) */
 export const initial: ReviewCtl = { cardKey: "", revision: 0, mode: "IdleReview", noteNeeded: false };
 
@@ -142,6 +144,11 @@ export function lawOlderPlanPreviewCannotEnableApproval(app: string, id: string,
   return !planPreviewMatchesCard(app, app, id, id, exact_staffReview(revision + 1), revision, deadline, deadline);
 }
 
+function adapter_field_staffReview(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReviewCtl, event: Event): boolean {
@@ -194,7 +201,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ReviewCtl | undefined {
   try {
-    const parse_ReviewCtl = (v: unknown): ReviewCtl | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "cardKey") ? o0["cardKey"] : undefined; const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "revision") ? o0["revision"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "mode") ? o0["mode"] : undefined; const f0_v2 = (f0_r2 === "IdleReview" || f0_r2 === "RejectReview" || f0_r2 === "EditReview" || f0_r2 === "RerollReview") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "noteNeeded") ? o0["noteNeeded"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { cardKey: f0_v0, revision: f0_v1, mode: f0_v2, noteNeeded: f0_v3 }; };
+    const parse_ReviewCtl = (v: unknown): ReviewCtl | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_staffReview(o0, "cardKey"); const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_staffReview(o0, "revision"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_staffReview(o0, "mode"); const f0_v2 = (f0_r2 === "IdleReview" || f0_r2 === "RejectReview" || f0_r2 === "EditReview" || f0_r2 === "RerollReview") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_staffReview(o0, "noteNeeded"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { cardKey: f0_v0, revision: f0_v1, mode: f0_v2, noteNeeded: f0_v3 }; };
     const parsed: ReviewCtl | undefined = parse_ReviewCtl(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -210,12 +217,12 @@ export function initialHolds(): ReviewCtl {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_staffReview(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
 /** An element of a list, which must hold it. */
 export function nth_staffReview<T>(xs: T[], i: number): T {
-  if (!(0 <= i && i < xs.length)) throw new RangeError(`a list of ${xs.length} has no element ${i}`);
-  return xs[i];
+  if (!(0 <= i && i < xs.length)) throw new RangeError("the list index is outside the bounds of the list");
+  return xs[i] as T;
 }

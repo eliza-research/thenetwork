@@ -17,6 +17,8 @@ export type Event =
   | { type: "recordAction" }
   | { type: "recordSave" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/runtimeUnit.md","transitions":{"recordLoad":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","recordRestore":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","recordAction":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","recordSave":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success"},"guards":{"recordLoad":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","recordRestore":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","recordAction":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","recordSave":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success"},"schemas":{"UnitPhase":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","RuntimeUnit":"Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success","EvidenceOwner":"Story: Work from the latest saved network state / A prepared engine result commits only for members whose evidence did not change","StartupPlan":"Story: Work from the latest saved network state / Runtime follow-up depends on the adapter and whether the tick ran"}};
+
 /** Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success (spec/runtimeUnit.md) */
 export const initial: RuntimeUnit = { phase: "LoadingSnapshot" };
 /** Story: Work from the latest saved network state / The engine runs on a snapshot outside the store lock (spec/runtimeUnit.md) */
@@ -207,6 +209,11 @@ export function tickRunsFollowup(ran: boolean, hookConfigured: boolean): boolean
   return ran && hookConfigured;
 }
 
+function adapter_field_runtimeUnit(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RuntimeUnit, event: Event): boolean {
@@ -259,7 +266,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): RuntimeUnit | undefined {
   try {
-    const parse_RuntimeUnit = (v: unknown): RuntimeUnit | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LoadingSnapshot" || f0_r0 === "RestoringSnapshot" || f0_r0 === "RunningAction" || f0_r0 === "SavingState" || f0_r0 === "StateSaved") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_RuntimeUnit = (v: unknown): RuntimeUnit | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_runtimeUnit(o0, "phase"); const f0_v0 = (f0_r0 === "LoadingSnapshot" || f0_r0 === "RestoringSnapshot" || f0_r0 === "RunningAction" || f0_r0 === "SavingState" || f0_r0 === "StateSaved") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: RuntimeUnit | undefined = parse_RuntimeUnit(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

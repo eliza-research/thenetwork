@@ -26,6 +26,8 @@ export interface LovePackPair { cheap: LovePackCheap; activityMiss: boolean; tas
 /** Story: Skip partners whose pack value cannot reach the floor / A partner class has a cap that is at least the pair bound of every partner in it (spec/lovePackValue.md) */
 export interface LovePackClass { goal: LoveGoal; unstated: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/lovePackValue.md","transitions":{},"guards":{},"schemas":{"LoveGoal":"Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table","LoveHabit":"Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table","LoveKids":"Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table","LovePolitics":"Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table","LovePackAnswers":"Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table","LoveBodyFit":"Story: Value a first date from stated answers / Shared interests, the planned activity, logistics and body type give factors from fixed tables","LoveSlots":"Story: Value a first date from stated answers / Shared interests, the planned activity, logistics and body type give factors from fixed tables","LovePackSeeker":"Story: Value a first date from stated answers / A measured factor counts only up to the seeker's ceiling","LovePackFactors":"Story: Value a first date from stated answers / The factors multiply in a fixed order with a fixed rounding rule","LovePackCheap":"Story: Value a first date from stated answers / The directed pack value is the product of the factors of one pair","LovePackPair":"Story: Value a first date from stated answers / The directed pack value is the product of the factors of one pair","LovePackClass":"Story: Skip partners whose pack value cannot reach the floor / A partner class has a cap that is at least the pair bound of every partner in it"}};
+
 /** Story: Value a first date from stated answers / Each stated answer gives a factor from a fixed table (spec/lovePackValue.md) */
 export const lovePackScale: number = 1000;
 /** Story: Value a first date from stated answers / A measured factor counts only up to the seeker's ceiling (spec/lovePackValue.md) */
@@ -312,7 +314,7 @@ export function lawLovePackClassCap(seeker: LovePackSeeker, partner: LovePackAns
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_lovePackValue(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -320,6 +322,6 @@ export function exact_lovePackValue(n: number): number {
 //@ pure
 export function quotient_lovePackValue(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

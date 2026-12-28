@@ -15,6 +15,8 @@ export type Event =
   | { type: "finishRubric"; deepOption: PassOption }
   | { type: "finishDeepReview" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/judgmentRun.md","transitions":{"configureRun":"Story: Review the strongest possible matches in order / The rubric pass enables the run","finishScreen":"Story: Review the strongest possible matches in order / Each completed pass advances the run once","finishRubric":"Story: Review the strongest possible matches in order / Each completed pass advances the run once","finishDeepReview":"Story: Review the strongest possible matches in order / Each completed pass advances the run once"},"guards":{"configureRun":"Story: Review the strongest possible matches in order / The rubric pass enables the run","finishScreen":"Story: Review the strongest possible matches in order / Each completed pass advances the run once","finishRubric":"Story: Review the strongest possible matches in order / Each completed pass advances the run once","finishDeepReview":"Story: Review the strongest possible matches in order / Each completed pass advances the run once"},"schemas":{"JudgmentPhase":"Story: Review the strongest possible matches in order / The rubric pass enables the run","PassOption":"Story: Review the strongest possible matches in order / The rubric pass enables the run","JudgmentRun":"Story: Review the strongest possible matches in order / The rubric pass enables the run"}};
+
 /** Story: Review the strongest possible matches in order / The rubric pass enables the run (spec/judgmentRun.md) */
 export const initial: JudgmentRun = { phase: "AwaitingSetup", deepAllowed: false };
 
@@ -126,6 +128,11 @@ export function sometimesComplete(review: JudgmentRun): boolean {
   return review.phase === "Complete";
 }
 
+function adapter_field_judgmentRun(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: JudgmentRun, event: Event): boolean {
@@ -179,7 +186,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): JudgmentRun | undefined {
   try {
-    const parse_JudgmentRun = (v: unknown): JudgmentRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingSetup" || f0_r0 === "Screening" || f0_r0 === "Rubric" || f0_r0 === "DeepReview" || f0_r0 === "Complete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "deepAllowed") ? o0["deepAllowed"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, deepAllowed: f0_v1 }; };
+    const parse_JudgmentRun = (v: unknown): JudgmentRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_judgmentRun(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingSetup" || f0_r0 === "Screening" || f0_r0 === "Rubric" || f0_r0 === "DeepReview" || f0_r0 === "Complete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_judgmentRun(o0, "deepAllowed"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, deepAllowed: f0_v1 }; };
     const parsed: JudgmentRun | undefined = parse_JudgmentRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

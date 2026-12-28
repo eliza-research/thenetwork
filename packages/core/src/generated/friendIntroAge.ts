@@ -5,6 +5,8 @@ import { type FractionalAgeEvidence as memberAge_FractionalAgeEvidence, type Bir
 /** Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule (spec/friendIntroAge.md) */
 export interface AgeSide { adult: boolean; ready: boolean; birthKey: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/friendIntroAge.md","transitions":{},"guards":{},"schemas":{"AgeSide":"Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule"}};
+
 /** Story: Introduce a minor for friendship only to people close in age / A teen partner is 13 to 18 on every day of the introduction (spec/friendIntroAge.md) */
 export const teenFriendMinAge: number = 13;
 /** Story: Introduce a minor for friendship only to people close in age / A teen partner is 13 to 18 on every day of the introduction (spec/friendIntroAge.md) */
@@ -500,6 +502,6 @@ export function lawAgreeingMinorStatementOpensNothing(recordKnownMinor: boolean)
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_friendIntroAge(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

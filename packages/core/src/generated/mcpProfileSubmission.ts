@@ -6,6 +6,8 @@ export type ProfileClaim = "ProfileClaimRefused" | "ProfileClaimStart" | "Profil
 /** Story: Recover an agent profile submission without sending it again / The Network keeps no copy of the agent's profile text (spec/mcpProfileSubmission.md) */
 export type InboundBody = "InboundBodyAgentProfile" | "InboundBodyFeedback" | "InboundBodyText";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/mcpProfileSubmission.md","transitions":{},"guards":{},"schemas":{"ProfileClaim":"Story: Recover an agent profile submission without sending it again / Only the first claim can invoke intake for the exact profile and grant","InboundBody":"Story: Recover an agent profile submission without sending it again / The Network keeps no copy of the agent's profile text"}};
+
 
 /** Story: Recover an agent profile submission without sending it again / Only the first claim can invoke intake for the exact profile and grant (spec/mcpProfileSubmission.md) @throws {never} */
 //@ pure

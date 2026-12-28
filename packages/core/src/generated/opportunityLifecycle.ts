@@ -16,6 +16,8 @@ export type Event =
   | { type: "complete"; feedbackDue: boolean }
   | { type: "close" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/opportunityLifecycle.md","transitions":{"startProbing":"Story: Review a proposal before contacting anyone / An opportunity starts in review","reroll":"Story: Review a proposal before contacting anyone / An opportunity starts in review","book":"Story: Book and conclude a proposal that comes together / Only an approved proposal with enough consent can book","complete":"Story: Book and conclude a proposal that comes together / A scheduled opportunity is done when feedback becomes due","close":"Story: Book and conclude a proposal that comes together / A scheduled opportunity is done when feedback becomes due"},"guards":{"startProbing":"Story: Review a proposal before contacting anyone / An opportunity starts in review","reroll":"Story: Review a proposal before contacting anyone / An opportunity starts in review","book":"Story: Book and conclude a proposal that comes together / Only an approved proposal with enough consent can book","complete":"Story: Book and conclude a proposal that comes together / A scheduled opportunity is done when feedback becomes due","close":"Story: Book and conclude a proposal that comes together / A scheduled opportunity is done when feedback becomes due"},"schemas":{"OpportunityPhase":"Story: Review a proposal before contacting anyone / An opportunity starts in review","OpportunityLifecycle":"Story: Review a proposal before contacting anyone / An opportunity starts in review","UnlinkedCancellation":"Story: Book and conclude a proposal that comes together / An explicit cancellation selects the named upcoming meeting"}};
+
 /** Story: Review a proposal before contacting anyone / An opportunity starts in review (spec/opportunityLifecycle.md) */
 export const initial: OpportunityLifecycle = { phase: "InReview", approved: false };
 
@@ -414,6 +416,11 @@ export function lawRequesterCloseReleasesOnlyAContactedAcceptor(before: Opportun
   return !releasesOnRequesterClose(before, contacted, accepted, requester) || (contacted && accepted);
 }
 
+function adapter_field_opportunityLifecycle(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: OpportunityLifecycle, event: Event): boolean {
@@ -469,7 +476,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): OpportunityLifecycle | undefined {
   try {
-    const parse_OpportunityLifecycle = (v: unknown): OpportunityLifecycle | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "InReview" || f0_r0 === "Probing" || f0_r0 === "Scheduled" || f0_r0 === "Done" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "approved") ? o0["approved"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, approved: f0_v1 }; };
+    const parse_OpportunityLifecycle = (v: unknown): OpportunityLifecycle | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_opportunityLifecycle(o0, "phase"); const f0_v0 = (f0_r0 === "InReview" || f0_r0 === "Probing" || f0_r0 === "Scheduled" || f0_r0 === "Done" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_opportunityLifecycle(o0, "approved"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, approved: f0_v1 }; };
     const parsed: OpportunityLifecycle | undefined = parse_OpportunityLifecycle(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

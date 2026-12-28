@@ -21,6 +21,8 @@ export type Event =
   | { type: "redeemSeedInvitation"; recipient: SeedRecipientFacts; redemption: SeedRedemptionFacts }
   | { type: "closeSeedInvitation"; now: number; exactDecline: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/seedInvitation.md","transitions":{"issueSeedInvitation":"Story: Create the first cohort's invitations / A retry can return only the original live batch","redeemSeedInvitation":"Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation","closeSeedInvitation":"Story: Decide whether to join the cohort / Decline and expiry close the invitation"},"guards":{"issueSeedInvitation":"Story: Create the first cohort's invitations / A retry can return only the original live batch","redeemSeedInvitation":"Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation","closeSeedInvitation":"Story: Decide whether to join the cohort / Decline and expiry close the invitation"},"schemas":{"SeedInvitationPhase":"Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch","SeedInvitation":"Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch","SeedBatchDecision":"Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch","SeedBatchFacts":"Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch","SeedRecipientFacts":"Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation","SeedRedemptionFacts":"Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation"}};
+
 /** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
 export const initial: SeedInvitation = { phase: "SeedUnissued", issuedAt: 0, vouchRetained: false };
 /** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
@@ -247,6 +249,11 @@ export function sometimesSeedInvitationClosed(invite: SeedInvitation): boolean {
   return invite.phase === "SeedClosed";
 }
 
+function adapter_field_seedInvitation(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SeedInvitation, event: Event): boolean {
@@ -299,7 +306,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SeedInvitation | undefined {
   try {
-    const parse_SeedInvitation = (v: unknown): SeedInvitation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "SeedUnissued" || f0_r0 === "SeedIssued" || f0_r0 === "SeedRedeemed" || f0_r0 === "SeedClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "issuedAt") ? o0["issuedAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "vouchRetained") ? o0["vouchRetained"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, issuedAt: f0_v1, vouchRetained: f0_v2 }; };
+    const parse_SeedInvitation = (v: unknown): SeedInvitation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 3) return undefined; const f0_r0 = adapter_field_seedInvitation(o0, "phase"); const f0_v0 = (f0_r0 === "SeedUnissued" || f0_r0 === "SeedIssued" || f0_r0 === "SeedRedeemed" || f0_r0 === "SeedClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_seedInvitation(o0, "issuedAt"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_seedInvitation(o0, "vouchRetained"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, issuedAt: f0_v1, vouchRetained: f0_v2 }; };
     const parsed: SeedInvitation | undefined = parse_SeedInvitation(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -315,7 +322,7 @@ export function initialHolds(): SeedInvitation {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_seedInvitation(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

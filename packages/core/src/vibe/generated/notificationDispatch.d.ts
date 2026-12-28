@@ -26,6 +26,12 @@ export type Event = {
     anyExpired: boolean;
     anyUnseen: boolean;
 };
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) */
 export declare const initial: DigestFlow;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */

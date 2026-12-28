@@ -1,6 +1,13 @@
 // Generated from spec/backendHealth.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { HealthStatus, BackendHealth, Event } from "./backendHealth.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) @throws {never} */
 export declare const initial: BackendHealth;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -50,3 +57,5 @@ export declare function snapshot_cache_set_backendHealth<S>(cache: Map<string, {
 export declare function adapter_prove_backendHealth<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "backendHealth", B>;
+/** @throws {never} */
+export declare function adapter_stringify_backendHealth(value: unknown): string;

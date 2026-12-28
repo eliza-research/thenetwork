@@ -10,6 +10,8 @@ export type StandingIntentSuppliesEvidenceStandingIntentPhase = Extract<Standing
 /** Story: Match only on a current standing intent / A fresh statement can replace an expired copy (spec/standingIntent.md) */
 export type StandingIntentBlocksLearnedCopyStandingIntentPhase = Extract<StandingIntentPhase, "IntentLive" | "IntentPaused" | "IntentClosed" | "IntentInactive">;
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/standingIntent.md","transitions":{},"guards":{},"schemas":{"StandingIntentPhase":"Story: Match only on a current standing intent / A standing intent expires at its recorded deadline","StandingPresencePhase":"Story: Match only on a current standing intent / Changed matching evidence starts another standing intent search","StandingIntentSuppliesEvidenceStandingIntentPhase":"Story: Match only on a current standing intent / A standing intent expires at its recorded deadline","StandingIntentBlocksLearnedCopyStandingIntentPhase":"Story: Match only on a current standing intent / A fresh statement can replace an expired copy"}};
+
 /** Story: Match only on a current standing intent / A fresh statement can replace an expired copy (spec/standingIntent.md) */
 export const learnedIntentDays: number = 60;
 /** Story: Match only on a current standing intent / One renewal question before a searched want lapses (spec/standingIntent.md) */
@@ -189,6 +191,6 @@ export function lawRefusedAskWaitsADay(live: boolean, searching: boolean, daysLe
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_standingIntent(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

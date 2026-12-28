@@ -6,6 +6,8 @@ import { type QualityBand as qualityAndLeague_QualityBand, type ReliabilityTier 
 /** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/careerGig.md) */
 export type GigRateUnit = "GigFixed" | "GigHourly" | "GigDaily";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/careerGig.md","transitions":{},"guards":{},"schemas":{"GigRateUnit":"Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count"}};
+
 /** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/careerGig.md) */
 export const gigFixedMinCents: number = 2500;
 /** Story: Match verified adults to paid short-term gigs safely / Every gig states a paid rate within unit bounds and a valid slot count (spec/careerGig.md) */
@@ -108,6 +110,6 @@ export function lawPrivateHomeGigRequiresEstablishedTrust(age: number, phoneVeri
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_careerGig(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

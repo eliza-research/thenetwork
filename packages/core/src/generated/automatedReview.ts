@@ -34,6 +34,8 @@ export type Event =
   | { type: "expireReview"; late: boolean }
   | { type: "closeReview" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/automatedReview.md","transitions":{"recordJudgment":"Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read","holdUnjudged":"Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff","staffDecide":"Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item","staffReroll":"Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item","stopApproved":"Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal","expireReview":"Story: Contact a member only after a recorded approval / An open review closes unsent","closeReview":"Story: Contact a member only after a recorded approval / An open review closes unsent"},"guards":{"recordJudgment":"Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read","holdUnjudged":"Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff","staffDecide":"Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item","staffReroll":"Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item","stopApproved":"Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal","expireReview":"Story: Contact a member only after a recorded approval / An open review closes unsent","closeReview":"Story: Contact a member only after a recorded approval / An open review closes unsent"},"schemas":{"JudgeVerdict":"Story: Contact a member only after a recorded approval / An approval names its approver","VerdictWord":"Story: Contact a member only after a recorded approval / An approval names its approver","Rubric":"Story: Contact a member only after a recorded approval / An approval names its approver","Approver":"Story: Contact a member only after a recorded approval / An approval names its approver","ReviewPhase":"Story: Contact a member only after a recorded approval / An approval names its approver","AutomatedReview":"Story: Contact a member only after a recorded approval / An approval names its approver","JudgeCall":"Story: Contact a member only after a recorded approval / An approval names its approver","JudgeClaim":"Story: Contact a member only after a recorded approval / An approval names its approver","SimStaffAction":"Story: Contact a member only after a recorded approval / An approval names its approver","ModelTier":"Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds","HoldCategory":"Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds"}};
+
 /** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
 export const initial: AutomatedReview = { phase: "AwaitingJudge", revision: 0, approver: "NoApprover" };
 /** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
@@ -593,6 +595,11 @@ export function lawApprovalIsNeverHeld(isCapacityReason: boolean): boolean {
   return holdCategoryForVerdict("JudgeApproves", isCapacityReason) === "NoHold";
 }
 
+function adapter_field_automatedReview(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AutomatedReview, event: Event): boolean {
@@ -654,7 +661,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AutomatedReview | undefined {
   try {
-    const parse_AutomatedReview = (v: unknown): AutomatedReview | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "HeldForStaff" || f0_r0 === "ReviewApproved" || f0_r0 === "ReviewStopped" || f0_r0 === "ReviewRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "ReviewInvalidated") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "revision") ? o0["revision"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "approver") ? o0["approver"] : undefined; const f0_v2 = (f0_r2 === "NoApprover" || f0_r2 === "JudgeApprover" || f0_r2 === "StaffApprover") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, revision: f0_v1, approver: f0_v2 }; };
+    const parse_AutomatedReview = (v: unknown): AutomatedReview | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 3) return undefined; const f0_r0 = adapter_field_automatedReview(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "HeldForStaff" || f0_r0 === "ReviewApproved" || f0_r0 === "ReviewStopped" || f0_r0 === "ReviewRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "ReviewInvalidated") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_automatedReview(o0, "revision"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_automatedReview(o0, "approver"); const f0_v2 = (f0_r2 === "NoApprover" || f0_r2 === "JudgeApprover" || f0_r2 === "StaffApprover") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, revision: f0_v1, approver: f0_v2 }; };
     const parsed: AutomatedReview | undefined = parse_AutomatedReview(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -670,7 +677,7 @@ export function initialHolds(): AutomatedReview {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_automatedReview(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -693,7 +700,7 @@ export function equal_automatedReview(a: unknown, b: unknown): boolean {
 //@ pure
 export function quotient_automatedReview(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }
 
@@ -701,5 +708,5 @@ export function quotient_automatedReview(a: number, b: number): number {
 //@ pure
 export function remainder_automatedReview(a: number, b: number): number {
   //@ requires b !== 0
-  return a - b * quotient_automatedReview(a, b);
+  return a - b * quotient_automatedReview(a, b) + 0;
 }

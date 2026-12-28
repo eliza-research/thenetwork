@@ -2,9 +2,9 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./webhookInbox.ts";
 import type * as T from "./webhookInbox.ts";
-import type * as adapter_runtime from "./_machine.ts";
-import { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState } from "./webhookInbox.effect.vibe.pure.js";
-export { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.ts";
+import { adapter_rules, webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState } from "./webhookInbox.effect.vibe.pure.js";
+export { adapter_rules, webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 /**
  * A Schema for each type of gen/webhookInbox.ts, by the type's name: a value of that type as `parseEvent` and `parseState`

@@ -28,6 +28,8 @@ export type Event =
   | { type: "keepAccess" }
   | { type: "confirmRemoval"; removal: RemoveReply; grants: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/connectedAssistants.md","transitions":{"load":"Story: See which assistants can use my account / The page lists live grants only for a signed-in session","reloadPage":"Story: See which assistants can use my account / A page without a session offers no sign-in control","chooseRemoval":"Story: Remove an assistant's access / Removal needs a confirmation","keepAccess":"Story: Remove an assistant's access / Removal needs a confirmation","confirmRemoval":"Story: Remove an assistant's access / A confirmed removal shows its result"},"guards":{"load":"Story: See which assistants can use my account / The page lists live grants only for a signed-in session","reloadPage":"Story: See which assistants can use my account / A page without a session offers no sign-in control","chooseRemoval":"Story: Remove an assistant's access / Removal needs a confirmation","keepAccess":"Story: Remove an assistant's access / Removal needs a confirmation","confirmRemoval":"Story: Remove an assistant's access / A confirmed removal shows its result"},"schemas":{"ConsentsView":"Story: See which assistants can use my account / The page lists live grants only for a signed-in session","LoadReply":"Story: See which assistants can use my account / The page lists live grants only for a signed-in session","ConsentsPage":"Story: See which assistants can use my account / The page lists live grants only for a signed-in session","BrowserGrantVisibility":"Story: See which assistants can use my account / The page lists live grants only for a signed-in session","AssistantLabel":"Story: See which assistants can use my account / A grant card names the assistant as its claim and shows its date and scopes","GrantCard":"Story: See which assistants can use my account / A grant card names the assistant as its claim and shows its date and scopes","ConsentsOffers":"Story: See which assistants can use my account / A page without a session offers no sign-in control","PageChrome":"Story: See which assistants can use my account / A page without a session offers no sign-in control","RemoveReply":"Story: Remove an assistant's access / A confirmed removal shows its result"}};
+
 /** Story: See which assistants can use my account / The page lists live grants only for a signed-in session (spec/connectedAssistants.md) */
 export const initial: ConsentsPage = { view: "Loading", grants: 0, signedIn: false, notice: false };
 /** Story: See which assistants can use my account / A page without a session offers no sign-in control (spec/connectedAssistants.md) */
@@ -379,6 +381,11 @@ export function sometimesLastAccessRemoved(page: ConsentsPage): boolean {
   return page.view === "EmptyView" && page.notice;
 }
 
+function adapter_field_connectedAssistants(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ConsentsPage, event: Event): boolean {
@@ -434,7 +441,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ConsentsPage | undefined {
   try {
-    const parse_ConsentsPage = (v: unknown): ConsentsPage | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "view") ? o0["view"] : undefined; const f0_v0 = (f0_r0 === "Loading" || f0_r0 === "SignInFirstView" || f0_r0 === "RetryLaterView" || f0_r0 === "NotAllowedView" || f0_r0 === "ListView" || f0_r0 === "EmptyView" || f0_r0 === "ConfirmingRemoval") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "grants") ? o0["grants"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "signedIn") ? o0["signedIn"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "notice") ? o0["notice"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { view: f0_v0, grants: f0_v1, signedIn: f0_v2, notice: f0_v3 }; };
+    const parse_ConsentsPage = (v: unknown): ConsentsPage | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_connectedAssistants(o0, "view"); const f0_v0 = (f0_r0 === "Loading" || f0_r0 === "SignInFirstView" || f0_r0 === "RetryLaterView" || f0_r0 === "NotAllowedView" || f0_r0 === "ListView" || f0_r0 === "EmptyView" || f0_r0 === "ConfirmingRemoval") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_connectedAssistants(o0, "grants"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_connectedAssistants(o0, "signedIn"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_connectedAssistants(o0, "notice"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { view: f0_v0, grants: f0_v1, signedIn: f0_v2, notice: f0_v3 }; };
     const parsed: ConsentsPage | undefined = parse_ConsentsPage(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -450,7 +457,7 @@ export function initialHolds(): ConsentsPage {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_connectedAssistants(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

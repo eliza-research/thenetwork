@@ -17,8 +17,8 @@ describe("quint-check cache key", () => {
     expect(baseline).toMatch(/^[0-9a-f]{24}$/);
     expect(modelCacheKey(text, false, false, Number.POSITIVE_INFINITY)).toBe(baseline);
 
-    const simChanged = modelCacheKey(text, false, false, Number.POSITIVE_INFINITY, mutatedReader(".vibestack/vibestack/simulator.ts"));
-    const runChanged = modelCacheKey(text, false, false, Number.POSITIVE_INFINITY, mutatedReader(".vibestack/vibestack/run.ts"));
+    const simChanged = modelCacheKey(text, false, false, Number.POSITIVE_INFINITY, mutatedReader(".vibestack/packages/vibestack/src/simulator.ts"));
+    const runChanged = modelCacheKey(text, false, false, Number.POSITIVE_INFINITY, mutatedReader(".vibestack/packages/vibestack/src/run.ts"));
     const checkerChanged = modelCacheKey(text, false, false, Number.POSITIVE_INFINITY, mutatedReader("packages/scripts/quint-check.ts"));
     const unrelatedChanged = modelCacheKey(text, false, false, Number.POSITIVE_INFINITY, mutatedReader("package.json"));
 

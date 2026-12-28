@@ -19,6 +19,8 @@ export type Event =
   | { type: "checkGrantDelegation"; delegationBound: boolean }
   | { type: "checkGrantOwner"; ownerCurrent: boolean; phoneEligible: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/cloudAuthority.md","transitions":{"useLocalSession":"Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked","checkSiteProof":"Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked","finishCloudCheck":"Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache","checkGrantEnvelope":"Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud","checkGrantDelegation":"Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud","checkGrantOwner":"Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud"},"guards":{"useLocalSession":"Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked","checkSiteProof":"Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked","finishCloudCheck":"Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache","checkGrantEnvelope":"Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud","checkGrantDelegation":"Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud","checkGrantOwner":"Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud"},"schemas":{"CheckPhase":"Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked","AuthorityCheck":"Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked","CloudResponse":"Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache","CloudCachePublication":"Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache"}};
+
 /** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
 export const initial: AuthorityCheck = { phase: "AwaitingProof", fromCache: false };
 
@@ -222,6 +224,11 @@ export function lawExpiredGrantIsInvalid(envelopeValid: boolean): boolean {
   return checkGrantEnvelope(initial, envelopeValid, false).phase === "AuthorityInvalid";
 }
 
+function adapter_field_cloudAuthority(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AuthorityCheck, event: Event): boolean {
@@ -280,7 +287,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AuthorityCheck | undefined {
   try {
-    const parse_AuthorityCheck = (v: unknown): AuthorityCheck | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingProof" || f0_r0 === "AwaitingDelegation" || f0_r0 === "AwaitingGrantOwner" || f0_r0 === "AwaitingCloud" || f0_r0 === "AuthorityValid" || f0_r0 === "AuthorityInvalid" || f0_r0 === "AuthorityUnavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "fromCache") ? o0["fromCache"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, fromCache: f0_v1 }; };
+    const parse_AuthorityCheck = (v: unknown): AuthorityCheck | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_cloudAuthority(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingProof" || f0_r0 === "AwaitingDelegation" || f0_r0 === "AwaitingGrantOwner" || f0_r0 === "AwaitingCloud" || f0_r0 === "AuthorityValid" || f0_r0 === "AuthorityInvalid" || f0_r0 === "AuthorityUnavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_cloudAuthority(o0, "fromCache"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, fromCache: f0_v1 }; };
     const parsed: AuthorityCheck | undefined = parse_AuthorityCheck(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

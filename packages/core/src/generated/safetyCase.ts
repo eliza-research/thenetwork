@@ -23,6 +23,8 @@ export type Event =
   | { type: "markCaseLifted" }
   | { type: "closeCase" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/safetyCase.md","transitions":{"recordCaseEvent":"Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record","markCaseHeld":"Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case","markCaseLifted":"Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case","closeCase":"Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case"},"guards":{"recordCaseEvent":"Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record","markCaseHeld":"Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case","markCaseLifted":"Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case","closeCase":"Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case"},"schemas":{"CasePhase":"Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record","SafetyCase":"Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record","StaffActionResult":"Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record","ReportPhase":"Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report","ReportDecision":"Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report","SharedReportRoute":"Story: Resolve a report with its own disposition / A unique offered report name routes back to its app"}};
+
 /** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) */
 export const initial: SafetyCase = { phase: "NoCase" };
 
@@ -379,7 +381,7 @@ export function safetyReplyAfterExclusion(competingPrompt: boolean, replacementS
 //@ pure
 export function lawSafetyReplacementSendsOnlySeparateReply(competingPrompt: boolean, reply: string, separateReply: string): boolean {
   //@ ensures \result === true
-  return safetyReplyAfterExclusion(competingPrompt, true, reply, separateReply) === (competingPrompt ? separateReply : "");
+  return (safetyReplyAfterExclusion(competingPrompt, true, reply, separateReply) as string) === (competingPrompt ? separateReply : "");
 }
 
 /** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
@@ -625,6 +627,11 @@ export function lawNoCancellationBeforeABooking(actorKnown: boolean, isActor: bo
   return !pairBlockCancellationGoesTo(false, actorKnown, isActor);
 }
 
+function adapter_field_safetyCase(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SafetyCase, event: Event): boolean {
@@ -677,7 +684,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SafetyCase | undefined {
   try {
-    const parse_SafetyCase = (v: unknown): SafetyCase | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoCase" || f0_r0 === "CaseOpen" || f0_r0 === "CaseHeld" || f0_r0 === "CaseLifted" || f0_r0 === "CaseClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_SafetyCase = (v: unknown): SafetyCase | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_safetyCase(o0, "phase"); const f0_v0 = (f0_r0 === "NoCase" || f0_r0 === "CaseOpen" || f0_r0 === "CaseHeld" || f0_r0 === "CaseLifted" || f0_r0 === "CaseClosed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: SafetyCase | undefined = parse_SafetyCase(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

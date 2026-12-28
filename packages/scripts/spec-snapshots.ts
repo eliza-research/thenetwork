@@ -12,7 +12,9 @@ if (args.length !== Number(check)) throw new Error("Usage: node packages/scripts
 
 const generatedPath = "packages/core/src/generated";
 const vibePath = "packages/core/src/vibe";
-const toolkitModules = join(root, ".vibestack/node_modules");
+const toolkitModules = existsSync(join(root, ".vibestack/packages/vibestack/node_modules"))
+  ? join(root, ".vibestack/packages/vibestack/node_modules")
+  : join(root, ".vibestack/node_modules");
 const compiler = join(toolkitModules, "vibelang/bin/vibelang");
 const files = formalFiles();
 const staging = mkdtempSync(join(tmpdir(), "thenetwork-spec-"));
@@ -68,7 +70,7 @@ function compileVibeShells(generated: string): Map<string, string> {
   if (existsSync(join(output, "generated"))) {
     for (const file of readdirSync(join(output, "generated"))) {
       const source = file.startsWith("_machine.") || file.startsWith("machine.")
-        ? ".vibestack/vibestack/machine.ts via Vibestack and VibeLang"
+        ? ".vibestack/packages/vibestack/src/machine.ts via Vibestack and VibeLang"
         : `spec/${file.split(".")[0]}.md via Vibestack and VibeLang`;
       emit(`generated/${file}`, source);
     }

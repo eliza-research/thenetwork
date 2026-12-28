@@ -19,6 +19,8 @@ export interface ReceiptJourneyStep { state: ReceiptJourney; out: ReceiptJourney
 export type Event =
   | { type: "reportDelivery"; report: DeliveryReport };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/turnReceiptJourney.md","transitions":{"reportDelivery":"Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged"},"guards":{"reportDelivery":"Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged"},"schemas":{"DeliveryReport":"Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together","ReceiptObservation":"Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together","ReceiptJourneyResult":"Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together","ReceiptJourney":"Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together","ReceiptJourneyStep":"Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together"}};
+
 /** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
 export const initial: ReceiptJourney = { receipt: ({ tag: "NoReceipt" } as ReceiptObservation), replyStatus: "collected" };
 
@@ -98,6 +100,11 @@ export function stepAStoredFinalReportStays(before: ReceiptJourney, after: Recei
   return !(hasReceipt(before.receipt) && !receiptIs(before.receipt, "UnknownReport")) || equal_turnReceiptJourney(after, before);
 }
 
+function adapter_field_turnReceiptJourney(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReceiptJourney, event: Event): boolean {
@@ -141,8 +148,8 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ReceiptJourney | undefined {
   try {
-    const parse_ReceiptObservation = (v: unknown): ReceiptObservation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "NoReceipt") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "NoReceipt" }; } if (tag0 === "SavedReceipt") { if (Object.keys(o0).length !== 2) return undefined; const a0_1_r0 = Object.hasOwn(o0, "report") ? o0["report"] : undefined; const a0_1_v0 = (a0_1_r0 === "UnknownReport" || a0_1_r0 === "AcceptedReport" || a0_1_r0 === "AlternativeAcceptance" || a0_1_r0 === "RejectedReport") ? a0_1_r0 : undefined; if (a0_1_v0 === undefined) return undefined; return { tag: "SavedReceipt", report: a0_1_v0 }; } return undefined; };
-    const parse_ReceiptJourney = (v: unknown): ReceiptJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "receipt") ? o0["receipt"] : undefined; const f0_v0 = parse_ReceiptObservation(f0_r0); if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "replyStatus") ? o0["replyStatus"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { receipt: f0_v0, replyStatus: f0_v1 }; };
+    const parse_ReceiptObservation = (v: unknown): ReceiptObservation | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const tag0 = adapter_field_turnReceiptJourney(o0, "tag"); if (tag0 === "NoReceipt") { if (Reflect.ownKeys(o0).length !== 1) return undefined; return { tag: "NoReceipt" }; } if (tag0 === "SavedReceipt") { if (Reflect.ownKeys(o0).length !== 2) return undefined; const a0_1_r0 = adapter_field_turnReceiptJourney(o0, "report"); const a0_1_v0 = (a0_1_r0 === "UnknownReport" || a0_1_r0 === "AcceptedReport" || a0_1_r0 === "AlternativeAcceptance" || a0_1_r0 === "RejectedReport") ? a0_1_r0 : undefined; if (a0_1_v0 === undefined) return undefined; return { tag: "SavedReceipt", report: a0_1_v0 }; } return undefined; };
+    const parse_ReceiptJourney = (v: unknown): ReceiptJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_turnReceiptJourney(o0, "receipt"); const f0_v0 = parse_ReceiptObservation(f0_r0); if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_turnReceiptJourney(o0, "replyStatus"); const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { receipt: f0_v0, replyStatus: f0_v1 }; };
     const parsed: ReceiptJourney | undefined = parse_ReceiptJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

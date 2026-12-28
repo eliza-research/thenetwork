@@ -8,6 +8,8 @@ export interface FriendshipPlanWindowCheck { valid: boolean; previousStart: numb
 /** Story: Choose a time privately with my activity partner / Only explicit picks from the delivered invitation count (spec/friendshipPlanTimeChoice.md) */
 export type FriendshipPlanTimeReply = "AcceptTimeChoices" | "DeclineTimeChoices" | "ClarifyTimeChoices";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/friendshipPlanTimeChoice.md","transitions":{},"guards":{},"schemas":{"FriendshipPlanWindow":"Story: Choose a time privately with my activity partner / Review fixes the available windows","FriendshipPlanWindowCheck":"Story: Choose a time privately with my activity partner / Review fixes the available windows","FriendshipPlanTimeReply":"Story: Choose a time privately with my activity partner / Only explicit picks from the delivered invitation count"}};
+
 /** Story: Choose a time privately with my activity partner / Review fixes the available windows (spec/friendshipPlanTimeChoice.md) */
 export const noFriendshipPlanWindow: FriendshipPlanWindow = { start: -1, end: -1 };
 /** Story: Choose a time privately with my activity partner / Review fixes the available windows (spec/friendshipPlanTimeChoice.md) */

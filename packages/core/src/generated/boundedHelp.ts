@@ -21,6 +21,8 @@ export type Event =
   | { type: "closeHomeHelp"; now: number; revision: number; authorized: boolean }
   | { type: "expireHomeHelp"; now: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/boundedHelp.md","transitions":{"submitHomeHelp":"Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service","setHomeHelpRoster":"Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval","reviseHomeHelp":"Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval","approveHomeHelp":"Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval","closeHomeHelp":"Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan","expireHomeHelp":"Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan"},"guards":{"submitHomeHelp":"Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service","setHomeHelpRoster":"Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval","reviseHomeHelp":"Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval","approveHomeHelp":"Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval","closeHomeHelp":"Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan","expireHomeHelp":"Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan"},"schemas":{"BoundedHelpRoute":"Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers","HomeHelpTask":"Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service","HomeHelpAlternative":"Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service","HomeHelpPhase":"Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service","HomeHelpPlan":"Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service"}};
+
 /** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
 export const initial: HomeHelpPlan = { phase: "NotSubmitted", revision: 0, expiresAt: 0, rosterKey: "" };
 
@@ -282,6 +284,11 @@ export function sometimesHomeHelpCanBeApproved(plan: HomeHelpPlan): boolean {
   return plan.phase === "Approved";
 }
 
+function adapter_field_boundedHelp(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: HomeHelpPlan, event: Event): boolean {
@@ -340,7 +347,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): HomeHelpPlan | undefined {
   try {
-    const parse_HomeHelpPlan = (v: unknown): HomeHelpPlan | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotSubmitted" || f0_r0 === "AwaitingHelpers" || f0_r0 === "AwaitingReview" || f0_r0 === "Approved" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "revision") ? o0["revision"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "rosterKey") ? o0["rosterKey"] : undefined; const f0_v3 = typeof f0_r3 === "string" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, revision: f0_v1, expiresAt: f0_v2, rosterKey: f0_v3 }; };
+    const parse_HomeHelpPlan = (v: unknown): HomeHelpPlan | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_boundedHelp(o0, "phase"); const f0_v0 = (f0_r0 === "NotSubmitted" || f0_r0 === "AwaitingHelpers" || f0_r0 === "AwaitingReview" || f0_r0 === "Approved" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_boundedHelp(o0, "revision"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_boundedHelp(o0, "expiresAt"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_boundedHelp(o0, "rosterKey"); const f0_v3 = typeof f0_r3 === "string" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, revision: f0_v1, expiresAt: f0_v2, rosterKey: f0_v3 }; };
     const parsed: HomeHelpPlan | undefined = parse_HomeHelpPlan(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -356,6 +363,6 @@ export function initialHolds(): HomeHelpPlan {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_boundedHelp(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

@@ -18,6 +18,8 @@ export type Event =
   | { type: "recordJudgment"; approve: boolean; atDeadline: boolean }
   | { type: "staffDecideHeld"; approve: boolean; atDeadline: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/reviewContactJourney.md","transitions":{"runServiceTick":"Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe","recordJudgment":"Story: Ask about an introduction only after a recorded approval / A timely judge approval permits one anonymous probe to the requester","staffDecideHeld":"Story: Ask about an introduction only after a recorded approval / Staff approve only an item that the judge held"},"guards":{"runServiceTick":"Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe","recordJudgment":"Story: Ask about an introduction only after a recorded approval / A timely judge approval permits one anonymous probe to the requester","staffDecideHeld":"Story: Ask about an introduction only after a recorded approval / Staff approve only an item that the judge held"},"schemas":{"ContactReview":"Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe","ReviewReply":"Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe","ReviewContactJourney":"Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe","ReviewContactStep":"Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe"}};
+
 /** Story: Ask about an introduction only after a recorded approval / A pending proposal sends no probe (spec/reviewContactJourney.md) */
 export const initial: ReviewContactJourney = { review: "AwaitingJudge", probeCount: 0 };
 
@@ -58,7 +60,7 @@ export function recordJudgment(s: ReviewContactJourney, approve: boolean, atDead
 /** Story: Ask about an introduction only after a recorded approval / A timely judge approval permits one anonymous probe to the requester (spec/reviewContactJourney.md) @throws {never} */
 //@ pure
 export function alwaysContactRequiresReview(s: ReviewContactJourney): boolean {
-  return s.probeCount === (s.review === "JudgeApproved" || s.review === "StaffApproved" ? 1 : 0);
+  return (s.probeCount as number) === (s.review === "JudgeApproved" || s.review === "StaffApproved" ? 1 : 0);
 }
 
 /** Story: Ask about an introduction only after a recorded approval / A timely judge approval permits one anonymous probe to the requester (spec/reviewContactJourney.md) @throws {never} */
@@ -111,6 +113,11 @@ export function sometimesHeldItemExpires(s: ReviewContactJourney): boolean {
   return s.review === "HeldExpired";
 }
 
+function adapter_field_reviewContactJourney(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReviewContactJourney, event: Event): boolean {
@@ -160,7 +167,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ReviewContactJourney | undefined {
   try {
-    const parse_ReviewContactJourney = (v: unknown): ReviewContactJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "review") ? o0["review"] : undefined; const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "JudgeApproved" || f0_r0 === "HeldForStaff" || f0_r0 === "StaffApproved" || f0_r0 === "ReviewerRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "HeldExpired") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "probeCount") ? o0["probeCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { review: f0_v0, probeCount: f0_v1 }; };
+    const parse_ReviewContactJourney = (v: unknown): ReviewContactJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_reviewContactJourney(o0, "review"); const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "JudgeApproved" || f0_r0 === "HeldForStaff" || f0_r0 === "StaffApproved" || f0_r0 === "ReviewerRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "HeldExpired") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_reviewContactJourney(o0, "probeCount"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { review: f0_v0, probeCount: f0_v1 }; };
     const parsed: ReviewContactJourney | undefined = parse_ReviewContactJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

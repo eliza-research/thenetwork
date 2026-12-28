@@ -24,6 +24,8 @@ export type GatheringConfirmationClosesGatheringWriteFollowUp = Extract<Gatherin
 /** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
 export type GatheringListReadGatheringWriteFollowUp = Extract<GatheringWriteFollowUp, "GatheringWriteConflict">;
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/monthlyGathering.md","transitions":{},"guards":{},"schemas":{"GatheringPhase":"Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members","GatheringReviewDecision":"Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members","GatheringReviewOutcome":"Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members","GatheringWriteFollowUp":"Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time","GatheringError":"Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time","MonthlyGatheringReviewOfferedGatheringPhase":"Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering","GatheringDraftFormShownPanelAnswer":"Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time","GatheringConfirmationClosesGatheringWriteFollowUp":"Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time","GatheringListReadGatheringWriteFollowUp":"Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time"}};
+
 /** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) */
 export const gatheringMinDurationMs: number = 1800000;
 /** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) */
@@ -190,6 +192,6 @@ export function lawOnlyAConflictReadsTheListAgain(saved: boolean, status: number
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_monthlyGathering(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

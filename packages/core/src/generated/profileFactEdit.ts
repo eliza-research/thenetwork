@@ -21,6 +21,8 @@ export type Event =
   | { type: "closeProfileFact"; now: number; exactCancellation: boolean }
   | { type: "replayProfileFact"; direct: boolean; ownerCurrent: boolean; exactReceipt: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/profileFactEdit.md","transitions":{"stageProfileFact":"Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact","confirmProfileFact":"Story: Review my facts and approve a specific change / Confirmation must match the current draft and the unchanged saved fact","closeProfileFact":"Story: Review my facts and approve a specific change / Cancellation, expiry and replay cannot make another change","replayProfileFact":"Story: Review my facts and approve a specific change / Cancellation, expiry and replay cannot make another change"},"guards":{"stageProfileFact":"Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact","confirmProfileFact":"Story: Review my facts and approve a specific change / Confirmation must match the current draft and the unchanged saved fact","closeProfileFact":"Story: Review my facts and approve a specific change / Cancellation, expiry and replay cannot make another change","replayProfileFact":"Story: Review my facts and approve a specific change / Cancellation, expiry and replay cannot make another change"},"schemas":{"ProfileFactEditOperation":"Story: Review my facts and approve a specific change / The policy for the current fact decides which edits the owner can propose","ProfileFactEditPhase":"Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact","ProfileFactEdit":"Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact","ProfileFactEditStageFacts":"Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact","ProfileFactEditApplyFacts":"Story: Review my facts and approve a specific change / Confirmation must match the current draft and the unchanged saved fact","ProfileFactEditDisablesSourceReplayProfileFactEditOperation":"Story: Review my facts and approve a specific change / Confirmation must match the current draft and the unchanged saved fact"}};
+
 /** Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact (spec/profileFactEdit.md) */
 export const initial: ProfileFactEdit = { phase: "NoProfileFactDraft", operation: "CorrectFact", stagedAt: 0 };
 /** Story: Review my facts and approve a specific change / An explicit command stages one exact draft without writing the fact (spec/profileFactEdit.md) */
@@ -251,6 +253,11 @@ export function sometimesProfileFactDraftClosed(draft: ProfileFactEdit): boolean
   return draft.phase === "ClosedProfileFactDraft";
 }
 
+function adapter_field_profileFactEdit(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ProfileFactEdit, event: Event): boolean {
@@ -305,7 +312,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ProfileFactEdit | undefined {
   try {
-    const parse_ProfileFactEdit = (v: unknown): ProfileFactEdit | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NoProfileFactDraft" || f0_r0 === "AwaitingProfileFactConfirmation" || f0_r0 === "AppliedProfileFactEdit" || f0_r0 === "ClosedProfileFactDraft") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "operation") ? o0["operation"] : undefined; const f0_v1 = (f0_r1 === "CorrectFact" || f0_r1 === "RemoveFact" || f0_r1 === "ChangeFactScope") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "stagedAt") ? o0["stagedAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, operation: f0_v1, stagedAt: f0_v2 }; };
+    const parse_ProfileFactEdit = (v: unknown): ProfileFactEdit | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 3) return undefined; const f0_r0 = adapter_field_profileFactEdit(o0, "phase"); const f0_v0 = (f0_r0 === "NoProfileFactDraft" || f0_r0 === "AwaitingProfileFactConfirmation" || f0_r0 === "AppliedProfileFactEdit" || f0_r0 === "ClosedProfileFactDraft") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_profileFactEdit(o0, "operation"); const f0_v1 = (f0_r1 === "CorrectFact" || f0_r1 === "RemoveFact" || f0_r1 === "ChangeFactScope") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_profileFactEdit(o0, "stagedAt"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, operation: f0_v1, stagedAt: f0_v2 }; };
     const parsed: ProfileFactEdit | undefined = parse_ProfileFactEdit(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -321,7 +328,7 @@ export function initialHolds(): ProfileFactEdit {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_profileFactEdit(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

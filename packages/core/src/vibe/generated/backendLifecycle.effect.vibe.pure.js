@@ -1,6 +1,8 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./backendLifecycle.js";
 import * as adapter_runtime from "./_machine.js";
+/** @throws {never} */
+export const adapter_rules = M.adapter_rules;
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -114,8 +116,8 @@ export function snapshot_in_backendLifecycle(value) {
     if (!Array.isArray(value)) {
         const keys = Object.keys(value);
         let flat = true;
-        for (let i = 0; i < keys.length; i++) {
-            const item = value[keys[i]];
+        for (const key of keys) {
+            const item = value[key];
             if (item !== null && typeof item === "object" && !snapshot_frozen_backendLifecycle.has(item)) {
                 flat = false;
                 break;
@@ -123,8 +125,7 @@ export function snapshot_in_backendLifecycle(value) {
         }
         if (flat) {
             const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
-            for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
+            for (const key of keys) {
                 const item = value[key];
                 if (key === "__proto__")
                     Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
@@ -150,3 +151,5 @@ export function snapshot_cache_set_backendLifecycle(cache, key, raw, state) {
 }
 /** @throws {never} */
 export function adapter_prove_backendLifecycle(state, event) { return adapter_runtime.prove("backendLifecycle", state, event); }
+/** @throws {never} */
+export function adapter_stringify_backendLifecycle(value) { return JSON.stringify(value); }

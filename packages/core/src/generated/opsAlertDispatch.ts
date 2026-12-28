@@ -24,6 +24,8 @@ export type Event =
   | { type: "prepareDispatch"; noticeCount: number; postsLastHour: number; hourlyLimit: number }
   | { type: "recordDelivery"; accepted: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/opsAlertDispatch.md","transitions":{"prepareDispatch":"Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour","recordDelivery":"Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour"},"guards":{"prepareDispatch":"Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour","recordDelivery":"Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour"},"schemas":{"FiringPlan":"Story: Receive useful operations alerts without duplicate notices / An alert sends when it starts, gets worse, or reaches its repeat time","FiringEvidence":"Story: Receive useful operations alerts without duplicate notices / An alert sends when it starts, gets worse, or reaches its repeat time","MissingPlan":"Story: Receive useful operations alerts without duplicate notices / An absent alert resolves after a successful notice","DispatchPhase":"Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour","AlertDispatch":"Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour","RoundReport":"Story: Report the result of each operations round / A completed round reports the post separately from its heartbeat","TurnWatchCondition":"Story: Hear when a shared-line turn may have reached nobody / Each unconfirmed turn condition becomes overdue after its threshold","TurnWatchReceipt":"Story: Hear when a shared-line turn may have reached nobody / Each unconfirmed turn condition becomes overdue after its threshold"}};
+
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) */
 export const alertPostWindowMs: number = 3600000;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) */
@@ -339,6 +341,11 @@ export function lawTenCannotRunIsQuiet(cannotRun: number): boolean {
   return !(cannotRun <= judgeCannotRunAlertAbove) || !judgeDownRaises(cannotRun);
 }
 
+function adapter_field_opsAlertDispatch(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AlertDispatch, event: Event): boolean {
@@ -385,7 +392,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AlertDispatch | undefined {
   try {
-    const parse_AlertDispatch = (v: unknown): AlertDispatch | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingNotices" || f0_r0 === "NoNotices" || f0_r0 === "HeldByLimit" || f0_r0 === "PostingNotices" || f0_r0 === "NoticesAccepted" || f0_r0 === "PostRejected") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_AlertDispatch = (v: unknown): AlertDispatch | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_opsAlertDispatch(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingNotices" || f0_r0 === "NoNotices" || f0_r0 === "HeldByLimit" || f0_r0 === "PostingNotices" || f0_r0 === "NoticesAccepted" || f0_r0 === "PostRejected") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: AlertDispatch | undefined = parse_AlertDispatch(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -401,6 +408,6 @@ export function initialHolds(): AlertDispatch {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_opsAlertDispatch(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

@@ -8,6 +8,8 @@ export type Brand = "NtwrkBrand" | "LoveBrand" | "CareerBrand" | "FriendshipBran
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) */
 export type DomainRequiresCareerFirewallDomain = Extract<Domain, "Career">;
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/memberDomains.md","transitions":{},"guards":{},"schemas":{"Domain":"Story: Enable domains safely by brand and age / Each brand maps to its default set of domains","Brand":"Story: Enable domains safely by brand and age / Each brand maps to its default set of domains","DomainRequiresCareerFirewallDomain":"Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business"}};
+
 
 /** Story: Enable domains safely by brand and age / Each brand maps to its default set of domains (spec/memberDomains.md) @throws {never} */
 //@ pure

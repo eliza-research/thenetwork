@@ -14,6 +14,8 @@ export type Event =
   | { type: "issueUploadLink"; holder: UploadLinkHolder; at: number }
   | { type: "redeemUploadLink"; holder: UploadLinkHolder; sameApp: boolean; at: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/photoUploadLink.md","transitions":{"issueUploadLink":"Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held","redeemUploadLink":"Story: Add my photos with a private one-time link / A link uploads once, before it expires, on its own app, for a holder who is still eligible"},"guards":{"issueUploadLink":"Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held","redeemUploadLink":"Story: Add my photos with a private one-time link / A link uploads once, before it expires, on its own app, for a holder who is still eligible"},"schemas":{"UploadLinkPhase":"Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held","PhotoUploadLink":"Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held","UploadLinkHolder":"Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held"}};
+
 /** Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held (spec/photoUploadLink.md) */
 export const photoUploadLinkTtlMs: number = 900000;
 /** Story: Add my photos with a private one-time link / A link is issued only to an adult live member of a photo app who is not banned or held (spec/photoUploadLink.md) */
@@ -149,6 +151,11 @@ export function uploadLinkBatchAllowed(count: number, largestBytes: number, tota
   return count >= 1 && count <= photoPolicy_ratingMaxPhotos && largestBytes >= 1 && largestBytes <= photoPolicy_ratingMaxBytes && totalBytes >= largestBytes && totalBytes <= photoPolicy_uploadMaxBytes;
 }
 
+function adapter_field_photoUploadLink(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotoUploadLink, event: Event): boolean {
@@ -196,7 +203,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotoUploadLink | undefined {
   try {
-    const parse_PhotoUploadLink = (v: unknown): PhotoUploadLink | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "UploadLinkNone" || f0_r0 === "UploadLinkOpen" || f0_r0 === "UploadLinkSpent" || f0_r0 === "UploadLinkRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "issuedAt") ? o0["issuedAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, issuedAt: f0_v1, expiresAt: f0_v2 }; };
+    const parse_PhotoUploadLink = (v: unknown): PhotoUploadLink | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 3) return undefined; const f0_r0 = adapter_field_photoUploadLink(o0, "phase"); const f0_v0 = (f0_r0 === "UploadLinkNone" || f0_r0 === "UploadLinkOpen" || f0_r0 === "UploadLinkSpent" || f0_r0 === "UploadLinkRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_photoUploadLink(o0, "issuedAt"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_photoUploadLink(o0, "expiresAt"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, issuedAt: f0_v1, expiresAt: f0_v2 }; };
     const parsed: PhotoUploadLink | undefined = parse_PhotoUploadLink(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -212,6 +219,6 @@ export function initialHolds(): PhotoUploadLink {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_photoUploadLink(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

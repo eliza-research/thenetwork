@@ -38,7 +38,7 @@ build does not read this prose. To change a token, write the change as a list in
 [{ "path": "color.light.primary", "value": "oklch(0.2 0 0)", "reason": "softer ink" }]
 ```
 
-- `node ../../../../.vibestack/vibestack/design/cli.ts apply changes.json`, run in this directory,
+- `node ../../../../.vibestack/packages/vibestack/src/design/cli.ts apply changes.json`, run in this directory,
   refuses an unknown path, an invalid value or a pair below AA. It prints each token before and after.
 - Add `--write` to update `tokens.json`, the CSS and the table.
 - Change a non-color token in all four brands. `node build.ts check` in the package fails when the key

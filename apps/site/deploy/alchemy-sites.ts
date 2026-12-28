@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
-import { makeBucketState } from "alchemy/State/BucketState";
+import { makeBucketState, type BucketObjects } from "alchemy/State/BucketState";
 import { State, StateStoreError } from "alchemy/State/State";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,7 +17,7 @@ import {
   makeR2BucketObjects,
   resolveStage,
   type StageTarget,
-} from "../../../.vibestack/vibestack/alchemy.ts";
+} from "../../../.vibestack/packages/vibestack/src/alchemy.ts";
 import { RUN_WORKER_FIRST } from "./router.ts";
 import { smoke } from "./smoke.ts";
 
@@ -130,6 +130,9 @@ export function resolveStateLayer(prefix: string) {
           ...(config.accountId ? { accountId: config.accountId } : {}),
         });
       }
+      // Vibestack v0.7.0 resolves type-only `effect@4.1.6` in `.vibestack`, while this workspace
+      // pins `effect@4.1.1` in lockstep with `eliza.lock.json`. `makeR2BucketObjects` is pure JS
+      // and passes through our `Effect.tryPromise` instances unchanged at runtime.
       const objects = makeR2BucketObjects<StateStoreError>(
         {
           kind: "s3",
@@ -139,7 +142,8 @@ export function resolveStateLayer(prefix: string) {
           secretAccessKey: config.secretAccessKey,
         },
         {
-          tryPromise: Effect.tryPromise,
+          tryPromise: ((opts: { readonly try: () => Promise<unknown>; readonly catch: (cause: unknown) => StateStoreError }) =>
+            Effect.tryPromise(opts)) as unknown as Parameters<typeof makeR2BucketObjects<StateStoreError>>[1]["tryPromise"],
           makeError: ({ message, cause, status }) =>
             new StateStoreError({
               message,
@@ -147,7 +151,7 @@ export function resolveStateLayer(prefix: string) {
               ...(status !== undefined ? { http: { status } } : {}),
             }),
         },
-      );
+      ) as unknown as BucketObjects;
       return Layer.effect(
         State,
         Effect.gen(function* () {

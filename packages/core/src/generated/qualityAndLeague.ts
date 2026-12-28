@@ -16,6 +16,8 @@ export type ConfirmBeforeCommitRequiredReliabilityTier = Extract<ReliabilityTier
 /** Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check (spec/qualityAndLeague.md) */
 export type FirewalledLaneLeagueLane = Extract<LeagueLane, "LeagueHire" | "LeagueGig" | "LeagueExchange">;
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/qualityAndLeague.md","transitions":{},"guards":{},"schemas":{"QualityBand":"Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count","ReliabilityTier":"Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances","VampireTier":"Story: Throttle extractive network vampires and pitch-slappers without harming newcomers / Vampire tiers use rolling 90-day reciprocity, pitch signals, and distinct self-promotion reports","LeagueLane":"Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check","LeagueAxisProfile":"Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check","ConfirmBeforeCommitRequiredReliabilityTier":"Story: Escalate repeat no-shows and late cancellations fairly across all apps / Weighted strikes preserve first-no-show grace and decay after two clean attendances","FirewalledLaneLeagueLane":"Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check"}};
+
 /** Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count (spec/qualityAndLeague.md) */
 export const qualityHighThreshold: number = 70;
 /** Story: Curate member signal quality without penalizing terse high-status members / Signal quality depends on provenance, specificity, hygiene, and completion rather than word count (spec/qualityAndLeague.md) */
@@ -262,7 +264,7 @@ export function lawAestheticWalledToDateOnly(lane: LeagueLane, a: LeagueAxisProf
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_qualityAndLeague(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -270,6 +272,6 @@ export function exact_qualityAndLeague(n: number): number {
 //@ pure
 export function quotient_qualityAndLeague(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

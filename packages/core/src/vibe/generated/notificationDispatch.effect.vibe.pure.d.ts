@@ -1,6 +1,13 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { DigestFlow, Event } from "./notificationDispatch.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} */
 export declare const initial: DigestFlow;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -82,3 +89,5 @@ export declare function snapshot_cache_set_notificationDispatch<S>(cache: Map<st
 export declare function adapter_prove_notificationDispatch<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "notificationDispatch", B>;
+/** @throws {never} */
+export declare function adapter_stringify_notificationDispatch(value: unknown): string;

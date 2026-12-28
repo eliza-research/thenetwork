@@ -14,6 +14,8 @@ export type Event =
   | { type: "readQueuedDigest"; sameDigest: boolean }
   | { type: "revalidateQueuedItems"; allPresent: boolean; anyExpired: boolean; anyUnseen: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/notificationDispatch.md","transitions":{"rereadItems":"Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest","recordDigest":"Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest","enqueueDigest":"Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest","readQueuedDigest":"Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part","revalidateQueuedItems":"Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part"},"guards":{"rereadItems":"Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest","recordDigest":"Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest","enqueueDigest":"Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest","readQueuedDigest":"Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part","revalidateQueuedItems":"Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part"},"schemas":{"DigestPhase":"Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest","DigestFlow":"Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest"}};
+
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) */
 export const initial: DigestFlow = { phase: "DigestStarting" };
 
@@ -201,6 +203,11 @@ export function lawForeignQueuedDigestCannotSend(threadCopy: boolean, boundLink:
   return !queuedDigestClaimAllowed(false, threadCopy, boundLink, appScoped, referenceLive, allAssistantsReadable);
 }
 
+function adapter_field_notificationDispatch(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: DigestFlow, event: Event): boolean {
@@ -256,7 +263,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): DigestFlow | undefined {
   try {
-    const parse_DigestFlow = (v: unknown): DigestFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "DigestStarting" || f0_r0 === "ReusingDigest" || f0_r0 === "RebuildingDigest" || f0_r0 === "EnqueueingDigest" || f0_r0 === "DigestQueued" || f0_r0 === "DigestCancelled" || f0_r0 === "ReadingQueuedItems" || f0_r0 === "QueuedDigestNeeded" || f0_r0 === "QueuedDigestObsolete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_DigestFlow = (v: unknown): DigestFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_notificationDispatch(o0, "phase"); const f0_v0 = (f0_r0 === "DigestStarting" || f0_r0 === "ReusingDigest" || f0_r0 === "RebuildingDigest" || f0_r0 === "EnqueueingDigest" || f0_r0 === "DigestQueued" || f0_r0 === "DigestCancelled" || f0_r0 === "ReadingQueuedItems" || f0_r0 === "QueuedDigestNeeded" || f0_r0 === "QueuedDigestObsolete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: DigestFlow | undefined = parse_DigestFlow(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -272,6 +279,6 @@ export function initialHolds(): DigestFlow {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_notificationDispatch(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

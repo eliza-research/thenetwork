@@ -14,6 +14,8 @@ export type Event =
   | { type: "cancelDetails" }
   | { type: "finishDetail"; readTicket: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/consoleMemberView.md","transitions":{"beginDetail":"Story: Read details for the current subject / Only an outstanding read in the current view can publish","cancelDetails":"Story: Read details for the current subject / Only an outstanding read in the current view can publish","finishDetail":"Story: Read details for the current subject / Only an outstanding read in the current view can publish"},"guards":{"finishDetail":"Story: Read details for the current subject / Only an outstanding read in the current view can publish"},"schemas":{"DetailGate":"Story: Read details for the current subject / Only an outstanding read in the current view can publish","ConsoleDeliveryGuard":"Story: Read details for the current subject / The timeline shows recorded delivery and leak evidence for the exact message","StaffPhotoView":"Story: Open Love photos for a verified adult / Photo access requires the current member and staff permission"}};
+
 /** Story: Read details for the current subject / Only an outstanding read in the current view can publish (spec/consoleMemberView.md) */
 export const initial: DetailGate = { lastTicket: 0, closedThrough: 0 };
 
@@ -206,6 +208,11 @@ export function lawGalleryNeedsPermission(allowedRead: boolean, loaded: boolean)
   return !(staffPhotoView(allowedRead, loaded) === "ShowGallery") || (allowedRead && loaded);
 }
 
+function adapter_field_consoleMemberView(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: DetailGate, event: Event): boolean {
@@ -255,7 +262,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): DetailGate | undefined {
   try {
-    const parse_DetailGate = (v: unknown): DetailGate | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "lastTicket") ? o0["lastTicket"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "closedThrough") ? o0["closedThrough"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { lastTicket: f0_v0, closedThrough: f0_v1 }; };
+    const parse_DetailGate = (v: unknown): DetailGate | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_consoleMemberView(o0, "lastTicket"); const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_consoleMemberView(o0, "closedThrough"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { lastTicket: f0_v0, closedThrough: f0_v1 }; };
     const parsed: DetailGate | undefined = parse_DetailGate(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -271,6 +278,6 @@ export function initialHolds(): DetailGate {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_consoleMemberView(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

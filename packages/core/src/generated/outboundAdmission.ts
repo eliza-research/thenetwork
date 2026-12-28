@@ -10,6 +10,8 @@ export type DispatchFailure = "RetryDispatch" | "ParkDispatch";
 /** Story: Recheck a queued message at send time / A claim needs the Network state that its checks read (spec/outboundAdmission.md) */
 export type ViewCheck = "ViewCurrent" | "ViewChanged";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/outboundAdmission.md","transitions":{},"guards":{},"schemas":{"Admission":"Story: Recheck a queued message at send time / A current row needs a delivering line and the recipient's eligibility","ConversationAdmission":"Story: Recheck a queued message at send time / Replies, quiet hours and unanswered messages limit when a send can go out","DispatchFailure":"Story: Recheck a queued message at send time / A check that cannot answer delays the row and never sends it","ViewCheck":"Story: Recheck a queued message at send time / A claim needs the Network state that its checks read"}};
+
 /** Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan (spec/outboundAdmission.md) */
 export const bookedCancellationPrefix: string = "booked-cancellation:";
 /** Story: Recheck a queued message at send time / A still-on drop notice needs a current seat in a continuing group (spec/outboundAdmission.md) */

@@ -1,18 +1,17 @@
 import { createHash, X509Certificate } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { EMULATOR_MANIFEST, REPO_ROOT } from "./vibestack-emulate.ts";
+import { auditThenetworkExternalServices, EMULATOR_MANIFEST, REPO_ROOT } from "./vibestack-emulate.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
   assertNoSecrets,
-  auditExternalServices,
   captureExchange,
   diffShapes,
   extractShape,
-  manifestStatus,
-  readManifest,
+  loadManifest,
+  resolveManifestStatus,
   verifyEmulatorParity,
-} from "../../../.vibestack/vibestack/emulate/index.ts";
+} from "../../../.vibestack/packages/vibestack/src/emulate/index.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
 import { webhookPoster } from "../../../apps/backend/ops.ts";
 import { assertBucketPrivate } from "../../../apps/backup/lib.ts";
@@ -217,9 +216,9 @@ const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
   packetHash: "b".repeat(64),
 });
 
-test("packages/test/emulation/emulators/manifest.json passes readManifest, manifestStatus, and auditExternalServices", () => {
-  const manifest = readManifest(REPO_ROOT, EMULATOR_MANIFEST);
-  const status = manifestStatus(REPO_ROOT, EMULATOR_MANIFEST);
+test("packages/test/emulation/emulators/manifest.json passes loadManifest, resolveManifestStatus, and auditExternalServices", () => {
+  const manifest = loadManifest(REPO_ROOT, EMULATOR_MANIFEST);
+  const status = resolveManifestStatus(REPO_ROOT, manifest, EMULATOR_MANIFEST);
 
   expect(status.exists).toBe(true);
   expect(status.summary.stale).toBe(0);
@@ -238,7 +237,7 @@ test("packages/test/emulation/emulators/manifest.json passes readManifest, manif
     expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
   }
 
-  const audit = auditExternalServices(REPO_ROOT, { manifestPath: EMULATOR_MANIFEST });
+  const audit = auditThenetworkExternalServices(REPO_ROOT, { manifestPath: EMULATOR_MANIFEST });
   expect(audit.uncovered).toEqual([]);
   expect(audit.ok).toBe(true);
 });

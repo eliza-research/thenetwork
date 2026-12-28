@@ -26,6 +26,8 @@ export type RetiredRouteSiteRoute = Extract<SiteRoute, "RefuseRetired" | "Redire
 /** Story: Old links never open a retired page / An unknown path shows the not-found page and every served page exists (spec/sitePages.md) */
 export type ServesPageSiteRoute = Extract<SiteRoute, "ServeLanding" | "ServePrivacy" | "ServeTerms" | "ServeJoin" | "ServeUpdateHandoff" | "ServeNotFound" | "ServePhone" | "ServeLanes" | "ServeConnect" | "ServeHomeHelp" | "ServePhotosAdd" | "ServePhotosCheck" | "ServePhotosMine" | "ServePhotosView">;
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/sitePages.md","transitions":{},"guards":{},"schemas":{"SitePage":"Story: Read the pages of the site / Every site serves public pages and each special page has one site","SmsTermsItem":"Story: Read the pages of the site / The terms page has a text messaging section that a link can open","PathKind":"Story: Old links never open a retired page / A request routes by its path kind, the site and the method","RequestMethod":"Story: Old links never open a retired page / A request routes by its path kind, the site and the method","SiteRoute":"Story: Old links never open a retired page / A request routes by its path kind, the site and the method","SiteAnswer":"Story: Old links never open a retired page / A retired path answers with no page and is never cached","OptInWay":"Story: Old links never open a retired page / The terms name the join page as a way to opt in only where the site serves it","SkillDoc":"Story: Let my agent read the signup skill from the site / Skill files are plain text that any origin can read","OneStepPageSitePage":"Story: Read the pages of the site / Each one-step page is on the sites that can do its step","RetiredRouteSiteRoute":"Story: Old links never open a retired page / A retired path answers with no page and is never cached","ServesPageSiteRoute":"Story: Old links never open a retired page / An unknown path shows the not-found page and every served page exists"}};
+
 /** Story: Read the pages of the site / Every site serves public pages and each special page has one site (spec/sitePages.md) */
 export const sitePageList: SitePage[] = ["LandingPage", "PrivacyPage", "TermsPage", "NotFoundPage", "JoinPage", "UpdateHandoffPage", "PhonePage", "LanesPage", "ConnectPage", "HomeHelpPage", "PhotosAddPage", "PhotosCheckPage", "PhotosMinePage", "PhotosViewPage"];
 /** Story: Read the pages of the site / Every page links the privacy policy and the terms in its footer (spec/sitePages.md) */
@@ -352,5 +354,5 @@ export function lawRetiredPathsNeverReachTheBackend(app: brandIdentity_AppKey, m
 /** The element at index `i`, or `otherwise` if outside the list. @throws {never} */
 //@ pure
 export function nthOr0_sitePages(xs: SitePage[], i: number, otherwise: SitePage): SitePage {
-  return 0 <= i && i < xs.length ? xs[i] : otherwise;
+  return 0 <= i && i < xs.length ? (xs[i] as SitePage) : otherwise;
 }

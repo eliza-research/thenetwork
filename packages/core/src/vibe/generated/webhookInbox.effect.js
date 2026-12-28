@@ -7,8 +7,9 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState, snapshot_webhookInbox, snapshot_in_webhookInbox, snapshot_cache_set_webhookInbox, adapter_prove_webhookInbox } from "./webhookInbox.effect.vibe.pure.js";
-export { webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.js";
+import { adapter_rules, webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState, snapshot_webhookInbox, snapshot_in_webhookInbox, snapshot_cache_set_webhookInbox, adapter_prove_webhookInbox, adapter_stringify_webhookInbox } from "./webhookInbox.effect.vibe.pure.js";
+export { adapter_rules, webhookScanLimit, initial, webhookAttemptLimit, inv, webhookArrival, chooseWebhook, lawComplianceGoesFirst, canStartWebhook, startWebhook, canRecordHandled, recordHandled, canRecordCompletion, recordCompletion, stepDoneRequiresCompletion, sometimesCanCompleteWebhook, earlierWebhookCancellable, lawNeverCancelCompliance, canRecordFailure, recordFailure, alwaysStopNeverDropped, lawStopNeverDrops, sometimesCanRetryWebhook, webhookAnswer, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
 const adapter_schema_ArrivalResult = adapter_codec.Literals(["DrainSender", "DuplicateWebhook"]);
@@ -168,7 +169,10 @@ export function stored(key, start = initial) {
                     return { raw: found, state: cached.state };
                 }
                 cache.delete(key);
-                const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
+                const parsed = adapter_runtime.readWireJson(found);
+                if (parsed === undefined)
+                    return yield* Effect_1.fail(new NotAState({ input: found }));
+                const decoded = yield* decodeState(parsed);
                 snapshot_cache_set_webhookInbox(cache, key, found, decoded);
                 return { raw: found, state: decoded };
             });
@@ -190,7 +194,7 @@ export function stored(key, start = initial) {
                 const cached = cache.get(key);
                 if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
-                const raw = JSON.stringify(next);
+                const raw = adapter_stringify_webhookInbox(next);
                 if (loadedRaw !== undefined && loadedRaw === raw) {
                     snapshot_cache_set_webhookInbox(cache, key, raw, next);
                     return;

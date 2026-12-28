@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Monorepo story-driven QA runner for The Network, wrapping
- * `.vibestack/vibestack/qa/{stories,cache,evidence,cli}.ts`.
+ * `.vibestack/packages/vibestack/src/qa/{stories,cache,evidence,cli}.ts`.
  *
  * Enhancements over single-package `vibestack/qa`:
  * - Uses `spec.exclude: ["models", "product"]` (from root `package.json#vibestack`).
@@ -18,9 +18,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { EMULATOR_MANIFEST } from "../test/emulation/vibestack-emulate.ts";
-import { loadConfig } from "../../.vibestack/vibestack/config.ts";
-import { heading, isKind, isStd, readSpecs, specFiles, type Spec } from "../../.vibestack/vibestack/parse.ts";
-import { writeWhole } from "../../.vibestack/vibestack/run.ts";
+import { loadConfig } from "../../.vibestack/packages/vibestack/src/config.ts";
+import { heading, isKind, isStd, readSpecs, specFiles, type Spec } from "../../.vibestack/packages/vibestack/src/parse.ts";
+import { writeWhole } from "../../.vibestack/packages/vibestack/src/run.ts";
 import {
   citations,
   codeDirs,
@@ -29,7 +29,7 @@ import {
   owner,
   workspacePackages,
   type Citation,
-} from "../../.vibestack/vibestack/util.ts";
+} from "../../.vibestack/packages/vibestack/src/util.ts";
 import {
   clearQaCache,
   computeStoryFingerprint,
@@ -46,10 +46,10 @@ import {
   type QaReceiptStatus,
   type QaReceiptStore,
   type QaStoryPlanStatus,
-} from "../../.vibestack/vibestack/qa/cache.ts";
-import { QA_USAGE, type QaCliIo } from "../../.vibestack/vibestack/qa/cli.ts";
-import { writeEvidenceBundle } from "../../.vibestack/vibestack/qa/evidence.ts";
-import { findStories, slugifyStory, type QaStory } from "../../.vibestack/vibestack/qa/stories.ts";
+} from "../../.vibestack/packages/vibestack/src/qa/cache.ts";
+import { QA_USAGE, type QaCliIo } from "../../.vibestack/packages/vibestack/src/qa/cli.ts";
+import { writeEvidenceBundle } from "../../.vibestack/packages/vibestack/src/qa/evidence.ts";
+import { findStories, slugifyStory, type QaStory } from "../../.vibestack/packages/vibestack/src/qa/stories.ts";
 
 const STORY_HEADING = /^Story:\s*/i;
 const QA_FILE_PATTERN = /(?:^|\/)(?:qa|e2e|capture)\/|(?:\.qa(?:\.test)?|\.flow)\.[^/.]+$/;
@@ -456,6 +456,14 @@ export function discoverMonorepoStories(root: string, options: { specs?: readonl
         srcFiles,
         testFiles,
         qaFiles,
+        citationHeadings: [story.title, ...storyRules.map((rule) => heading(rule))],
+        bindings: [],
+        prototypeFiles: [],
+        uiFiles: [],
+        journeyFiles: qaFiles.length > 0 ? qaFiles : testFiles,
+        supportFiles: [],
+        driverFiles: [],
+        traceFiles: [],
         coverage: testFiles.length > 0 || qaFiles.length > 0 ? "covered" : "uncovered",
       });
     }

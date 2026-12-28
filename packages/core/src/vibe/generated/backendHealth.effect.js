@@ -7,8 +7,9 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState, snapshot_backendHealth, snapshot_in_backendHealth, snapshot_cache_set_backendHealth, adapter_prove_backendHealth } from "./backendHealth.effect.vibe.pure.js";
-export { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.js";
+import { adapter_rules, initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState, snapshot_backendHealth, snapshot_in_backendHealth, snapshot_cache_set_backendHealth, adapter_prove_backendHealth, adapter_stringify_backendHealth } from "./backendHealth.effect.vibe.pure.js";
+export { adapter_rules, initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 const adapter_schema_HealthStatus = adapter_codec.Literals(["Ready", "Draining", "DatabaseDown", "TickLate"]);
 const adapter_schema_BackendHealth = adapter_codec.Union([adapter_codec.Struct({ tag: adapter_codec.Literal("CheckingAdmission") }), adapter_codec.Struct({ tag: adapter_codec.Literal("CheckingDatabase") }), adapter_codec.Struct({ tag: adapter_codec.Literal("CheckingTicks") }), adapter_codec.Struct({ tag: adapter_codec.Literal("Reported"), status: adapter_schema_HealthStatus })]);
@@ -164,7 +165,10 @@ export function stored(key, start = initial) {
                     return { raw: found, state: cached.state };
                 }
                 cache.delete(key);
-                const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
+                const parsed = adapter_runtime.readWireJson(found);
+                if (parsed === undefined)
+                    return yield* Effect_1.fail(new NotAState({ input: found }));
+                const decoded = yield* decodeState(parsed);
                 snapshot_cache_set_backendHealth(cache, key, found, decoded);
                 return { raw: found, state: decoded };
             });
@@ -186,7 +190,7 @@ export function stored(key, start = initial) {
                 const cached = cache.get(key);
                 if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
-                const raw = JSON.stringify(next);
+                const raw = adapter_stringify_backendHealth(next);
                 if (loadedRaw !== undefined && loadedRaw === raw) {
                     snapshot_cache_set_backendHealth(cache, key, raw, next);
                     return;

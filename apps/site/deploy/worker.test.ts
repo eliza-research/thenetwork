@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as HttpClient from "effect/http/HttpClient";
 import { verifyProxyHeaders } from "../../../packages/platform/src/proxy.ts";
-import { hashAssetDirectory } from "../../../.vibestack/vibestack/alchemy.ts";
+import { hashAssetDirectory } from "../../../.vibestack/packages/vibestack/src/alchemy.ts";
 import {
   createWranglerWarmup,
   dnsStageSlug,

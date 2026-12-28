@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   computeStoryFingerprint,
   recordQaReceipt,
-} from "../../../.vibestack/vibestack/qa/cache.ts";
+} from "../../../.vibestack/packages/vibestack/src/qa/cache.ts";
 import {
   attachQaProbes,
   defineStoryFlow,
@@ -18,8 +18,8 @@ import {
   type QaProbeHandle,
   type QaProbeOptions,
   type StoryFlow,
-} from "../../../.vibestack/vibestack/qa/evidence.ts";
-import { discoverStories, findStories, slugifyStory } from "../../../.vibestack/vibestack/qa/stories.ts";
+} from "../../../.vibestack/packages/vibestack/src/qa/evidence.ts";
+import { discoverStories, findStories, slugifyStory } from "../../../.vibestack/packages/vibestack/src/qa/stories.ts";
 import { EMULATOR_MANIFEST } from "../emulation/vibestack-emulate.ts";
 import { discoverMonorepoStories, getRepoDefaultBranch } from "../../scripts/vibestack-qa.ts";
 

@@ -16,6 +16,8 @@ export type Event =
   | { type: "reserveQuestion"; memberId: string; adult: boolean; supportedMarket: boolean }
   | { type: "publishQuestions" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/engineAsks.md","transitions":{"setAvailability":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market","reserveQuestion":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market","publishQuestions":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market"},"guards":{"setAvailability":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market","reserveQuestion":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market","publishQuestions":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market"},"schemas":{"QuestionPhase":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market","AskRun":"Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market","LoveQuestionTrack":"Story: Ask for the information needed to find a match / Love finishes required questions before proposing optional ones"}};
+
 /** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
 export const initial: AskRun = { phase: "AwaitingOptions", counts: mapNew_engineAsks<string, number>() };
 /** Story: Ask for the information needed to find a match / Love finishes required questions before proposing optional ones (spec/engineAsks.md) */
@@ -175,6 +177,11 @@ export function lawEngineQuestionNeedsOpenTurn(memberEligible: boolean, askedAt:
   return !queuedEngineQuestionAllowed(false, memberEligible, askedAt, now);
 }
 
+function adapter_field_engineAsks(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AskRun, event: Event): boolean {
@@ -235,7 +242,7 @@ export function parseLegacyState(x: unknown): AskRun | undefined {
 //@ skip
 function adapter_state_engineAsks(x: unknown, legacyMapKeys: boolean): AskRun | undefined {
   try {
-    const parse_AskRun = (v: unknown): AskRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingOptions" || f0_r0 === "PlanningQuestions" || f0_r0 === "QuestionsPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "counts") ? o0["counts"] : undefined; const f0_v1 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, counts: f0_v1 }; };
+    const parse_AskRun = (v: unknown): AskRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_engineAsks(o0, "phase"); const f0_v0 = (f0_r0 === "AwaitingOptions" || f0_r0 === "PlanningQuestions" || f0_r0 === "QuestionsPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_engineAsks(o0, "counts"); const f0_v1 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); if (Object.getPrototypeOf(o1) !== null && Object.getPrototypeOf(o1) !== Object.prototype) return undefined; for (const k1 of Reflect.ownKeys(o1)) { if (typeof k1 !== "string") return undefined; if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = adapter_field_engineAsks(o1, k1); const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, counts: f0_v1 }; };
     const parsed: AskRun | undefined = parse_AskRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -270,7 +277,7 @@ export function encodeStoredState(current: AskRun): string {
 //@ pure
 export function lookup0_engineAsks(m: Record<string, number>, k: string, otherwise: number): number {
   const key = k;
-  return Object.hasOwn(m, key) ? m[key] : otherwise;
+  return Object.hasOwn(m, key) ? (m[key] as number) : otherwise;
 }
 
 /** A prototype-free map holding the given entries, safe for any string key including `__proto__` and `constructor`. @throws {never} */
@@ -281,7 +288,7 @@ export function mapNew_engineAsks<K extends string | number, V>(entries?: readon
 }
 
 /** Copy a map with one key set, keeping a null prototype so no key can touch `Object.prototype`. @throws {never} */
-export function mapPut_engineAsks<K extends string | number, V>(m: Record<K, V>, k: K, v: V): Record<K, V> {
+export function mapPut_engineAsks<K extends string | number, V>(m: Record<K, V>, k: NoInfer<K>, v: NoInfer<V>): Record<K, V> {
   const next = Object.assign(Object.create(null), m) as Record<K, V>;
   next[k] = v;
   return next;
@@ -289,7 +296,7 @@ export function mapPut_engineAsks<K extends string | number, V>(m: Record<K, V>,
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_engineAsks(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

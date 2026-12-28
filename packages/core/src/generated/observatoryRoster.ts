@@ -22,7 +22,7 @@ export function lawReplacementPrefersRecorded(outgoingSeat: boolean, incomingAlr
 //@ pure
 export function lawLegacyBackfillAddsOnce(incomingAlreadyListed: boolean): boolean {
   //@ ensures \result === true
-  return replacementRosterMode(false, false, incomingAlreadyListed) === (incomingAlreadyListed ? "retain" : "append");
+  return (replacementRosterMode(false, false, incomingAlreadyListed) as string) === (incomingAlreadyListed ? "retain" : "append");
 }
 
 /** Story: F35 — Inspect a member's experience as staff / A probe closure keeps the final alternate evidence (spec/observatoryRoster.md) @throws {never} */

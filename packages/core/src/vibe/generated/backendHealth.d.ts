@@ -23,6 +23,12 @@ export type Event = {
     type: "checkTicks";
     late: boolean;
 };
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
 export declare const initial: BackendHealth;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */

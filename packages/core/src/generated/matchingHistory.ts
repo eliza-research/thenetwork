@@ -6,6 +6,8 @@ export type MatchingHistoryOutcome = "HistoryCompleted" | "HistoryNoShow" | "His
 /** Story: Use what each invitee did / Preserve a booked or held group and record individual refusals (spec/matchingHistory.md) */
 export type MatchingPairHistory = "HistoryRecordedPair" | "HistoryRefusedPair" | "HistoryOmittedPair";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/matchingHistory.md","transitions":{},"guards":{},"schemas":{"MatchingHistoryOutcome":"Story: Use what each invitee did / Preserve a booked or held group and record individual refusals","MatchingPairHistory":"Story: Use what each invitee did / Preserve a booked or held group and record individual refusals"}};
+
 
 /** Story: Use what each invitee did / Preserve a booked or held group and record individual refusals (spec/matchingHistory.md) @throws {never} */
 //@ pure

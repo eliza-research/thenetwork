@@ -13,6 +13,8 @@ export interface OtherParticipantFacts { blocked: boolean; avoided: boolean; pre
 /** Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait (spec/recipientEligibility.md) */
 export type RecipientTiming = "TimingNow" | "TimingLogistics" | "TimingSlot";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/recipientEligibility.md","transitions":{},"guards":{},"schemas":{"RecipientVerdict":"Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order","RecipientFacts":"Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order","RecipientSend":"Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order","OtherParticipantFacts":"Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order","RecipientTiming":"Story: Contact only a member who can get this message now / Quiet hours hold every send that can wait"}};
+
 /** Story: Contact only a member who can get this message now / Check the recipient's own state in a fixed order (spec/recipientEligibility.md) */
 export const okOther: OtherParticipantFacts = { blocked: false, avoided: false, present: true, verifiedInvitee: false, notAdult: false, restricted: false, matchingStopped: false, declinedAtJoin: false, reportHeld: false, watched: false };
 

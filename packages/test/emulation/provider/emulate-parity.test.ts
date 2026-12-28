@@ -8,16 +8,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveDevLoopbackUrl, SimClock } from "../../../core/src/index.ts";
 import { DEFAULT_CLOUD_STAGING_TOKEN } from "@vibestack/thenetwork/services/cloud-auth.ts";
 import { createServer as createObservatoryServer } from "../../../../apps/observatory/src/server.ts";
-import { EMULATOR_MANIFEST, auditThenetworkExternalServices, REPO_ROOT } from "../vibestack-emulate.ts";
+import { EMULATOR_MANIFEST, auditThenetworkExternalServices, readManifestEntryExtras, REPO_ROOT } from "../vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../../platform/src/external-recs/events.ts";
 import { parseMunicipalOpenDataRows, MunicipalOpenDataProvider } from "../../../platform/src/external-recs/municipal.ts";
 import { YelpMcpVenueProvider } from "../../../platform/src/venue-provider.ts";
 import { TwinFleet } from "@vibestack/thenetwork/twins/fleet.ts";
-import { extractWavTranscriptTag } from "../../../../.vibestack/vibestack/emulate/fixtures.ts";
+import { extractWavTranscriptTag } from "../../../../.vibestack/packages/vibestack/src/emulate/fixtures.ts";
 import {
   loadManifest,
   resolveManifestStatus,
-} from "../../../../.vibestack/vibestack/emulate/registry.ts";
+} from "../../../../.vibestack/packages/vibestack/src/emulate/registry.ts";
 import {
   assertNoSecrets,
   diffShapes,
@@ -27,7 +27,7 @@ import {
   validateCapturedExchange,
   verifyEmulatorParity,
   type CapturedExchange,
-} from "../../../../.vibestack/vibestack/emulate/verify.ts";
+} from "../../../../.vibestack/packages/vibestack/src/emulate/verify.ts";
 import {
   buildMockServicesEnv,
   createTwinFetch,
@@ -96,9 +96,10 @@ it("loads packages/test/emulation/emulators/manifest.json with zero stale/missin
   // Ensure zero overlapping service vs alias collisions across the manifest
   const serviceIds = new Set(manifest.entries.map((e) => e.service));
   expect(serviceIds.has("channels")).toBe(true);
+  const entryExtras = readManifestEntryExtras(REPO_ROOT, EMULATOR_MANIFEST);
   const aliasCollisions: string[] = [];
   for (const entry of manifest.entries) {
-    for (const alias of entry.aliases ?? []) {
+    for (const alias of entryExtras.get(entry.service)?.aliases ?? []) {
       if (serviceIds.has(alias)) {
         aliasCollisions.push(`${entry.service}.aliases contains ${alias}`);
       }
@@ -2080,6 +2081,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         record: {
           slot: "1",
           account: "operator@ntwrk.local",
+          from: "operator@ntwrk.local",
           threadId: "thr_1",
           to: ["prospect@example.test"],
           subject: "Parity",
@@ -2160,7 +2162,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
           "GET",
           "https://tile.openstreetmap.org/12/1205/1539.svg",
           200,
-          "<svg></svg>",
+          { kind: "binary", contentType: "image/svg+xml", byteLength: 11, sha256: "0".repeat(64) },
           "image/svg+xml; charset=utf-8",
         ),
         emulatorOrigin: obsServer.url,

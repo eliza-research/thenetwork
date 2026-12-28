@@ -1,6 +1,7 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/backendLifecycle.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/backendLifecycle.md", "transitions": { "reserveTick": "Story: Run one tick per worker at a time / Reserve each tick worker before starting its work", "releaseTick": "Story: Run one tick per worker at a time / Reserve each tick worker before starting its work", "startTimer": "Story: Run one tick per worker at a time / A timer start records when tick monitoring began", "beginShutdown": "Story: Drain work before closing the backend / The grace period covers listener and work drain", "recordListenerDrain": "Story: Drain work before closing the backend / The grace period covers listener and work drain", "settleWorkDrain": "Story: Drain work before closing the backend / The grace period covers listener and work drain", "recordBackendClose": "Story: Drain work before closing the backend / The grace period covers listener and work drain" }, "guards": { "reserveTick": "Story: Run one tick per worker at a time / Reserve each tick worker before starting its work", "releaseTick": "Story: Run one tick per worker at a time / Reserve each tick worker before starting its work", "startTimer": "Story: Run one tick per worker at a time / A timer start records when tick monitoring began", "beginShutdown": "Story: Drain work before closing the backend / The grace period covers listener and work drain", "recordListenerDrain": "Story: Drain work before closing the backend / The grace period covers listener and work drain", "settleWorkDrain": "Story: Drain work before closing the backend / The grace period covers listener and work drain", "recordBackendClose": "Story: Drain work before closing the backend / The grace period covers listener and work drain" }, "schemas": { "BackendPhase": "Story: Run one tick per worker at a time / Reserve each tick worker before starting its work", "BackendLifecycle": "Story: Run one tick per worker at a time / Reserve each tick worker before starting its work" } };
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
 export const initial = { phase: "Serving", ticking: [], timerStarted: false, ticksFrom: 0 };
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -156,6 +157,10 @@ export function sometimesClosesCleanly(s) {
 export function sometimesClosesAfterGrace(s) {
     return s.phase === "ClosedTimedOut";
 }
+function adapter_field_backendLifecycle(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -258,13 +263,11 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_BackendLifecycle = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 4)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Serving" || f0_r0 === "StoppingListeners" || f0_r0 === "WaitingForWork" || f0_r0 === "ClosingClean" || f0_r0 === "ClosingTimedOut" || f0_r0 === "ClosedClean" || f0_r0 === "ClosedTimedOut") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; const f0_r1 = Object.hasOwn(o0, "ticking") ? o0["ticking"] : undefined; const f0_v1 = ((v1) => { if (!Array.isArray(v1))
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 4)
+            return undefined; const f0_r0 = adapter_field_backendLifecycle(o0, "phase"); const f0_v0 = (f0_r0 === "Serving" || f0_r0 === "StoppingListeners" || f0_r0 === "WaitingForWork" || f0_r0 === "ClosingClean" || f0_r0 === "ClosingTimedOut" || f0_r0 === "ClosedClean" || f0_r0 === "ClosedTimedOut") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = adapter_field_backendLifecycle(o0, "ticking"); const f0_v1 = ((v1) => { if (!Array.isArray(v1))
             return undefined; const out1 = new Array(v1.length); const seen1 = new Set(); for (let i1 = 0; i1 < v1.length; i1++) {
-            if (!(i1 in v1))
-                return undefined;
-            const r1 = v1[i1];
+            const r1 = adapter_field_backendLifecycle(v1, i1);
             const item1 = typeof r1 === "string" ? r1 : undefined;
             if (item1 === undefined)
                 return undefined;
@@ -273,8 +276,8 @@ export function parseState(x) {
             seen1.add(item1);
             out1[i1] = item1;
         } return out1; })(f0_r1); if (f0_v1 === undefined)
-            return undefined; const f0_r2 = Object.hasOwn(o0, "timerStarted") ? o0["timerStarted"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
-            return undefined; const f0_r3 = Object.hasOwn(o0, "ticksFrom") ? o0["ticksFrom"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined)
+            return undefined; const f0_r2 = adapter_field_backendLifecycle(o0, "timerStarted"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
+            return undefined; const f0_r3 = adapter_field_backendLifecycle(o0, "ticksFrom"); const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined)
             return undefined; return { phase: f0_v0, ticking: f0_v1, timerStarted: f0_v2, ticksFrom: f0_v3 }; };
         const parsed = parse_BackendLifecycle(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;

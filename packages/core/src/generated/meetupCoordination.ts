@@ -10,6 +10,8 @@ export interface FollowupSlot { localHour: number; localMinute: number; nextDay:
 /** Story: Protect anchor failover, quorum cutoffs, and follow-up limits / Schedule follow-ups outside quiet hours and enforce opt-out and daily caps (spec/meetupCoordination.md) */
 export interface FollowupSendInput { optedOut: boolean; inQuietHours: boolean; localHour: number; dailyProactiveCount: number; remindersSent: number; alreadyResponded: boolean }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/meetupCoordination.md","transitions":{},"guards":{},"schemas":{"ArrivalRelaySafeInput":"Story: Coordinate safe on-site arrivals and backup pivots / Halt arrival relay immediately on panic, block, or any minor in the event","AnchorFailoverInput":"Story: Protect anchor failover, quorum cutoffs, and follow-up limits / Promote a co-anchor or cancel cleanly on anchor drop or low T-24h quorum","FollowupSlot":"Story: Protect anchor failover, quorum cutoffs, and follow-up limits / Schedule follow-ups outside quiet hours and enforce opt-out and daily caps","FollowupSendInput":"Story: Protect anchor failover, quorum cutoffs, and follow-up limits / Schedule follow-ups outside quiet hours and enforce opt-out and daily caps"}};
+
 
 /** Story: Coordinate safe on-site arrivals and backup pivots / Map relative meetup minutes to lifecycle phases (spec/meetupCoordination.md) @throws {never} */
 //@ pure
@@ -163,6 +165,6 @@ export function lawFollowupNeverDuringQuietHoursOrOverCap(f: FollowupSendInput):
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_meetupCoordination(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

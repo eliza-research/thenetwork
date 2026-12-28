@@ -7,8 +7,9 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, canCheckTurn, checkTurn, canCheckAuthority, checkAuthority, canReadPrevious, readPrevious, canCheckScope, checkScope, canCheckDelivery, checkDelivery, receiptReplyIdsMatch, noHistoryAllowed, lawReceiptRequiresExactOrder, lawAccountBoundReceiptNeedsHistory, canRecordReceipt, recordReceipt, receiptAccepted, bindReplyParents, lawAmbiguousReceiptHasNoParent, lawAcceptedSingleReplyKeepsParent, receiptFinal, receiptMessageStatus, stepReceiptNeedsAdmission, sometimesCanStoreReceipt, sometimesCanReplayReceipt, enabled, step, parseEvent, parseState, snapshot_turnReceipt, snapshot_in_turnReceipt, snapshot_cache_set_turnReceipt, adapter_prove_turnReceipt } from "./turnReceipt.effect.vibe.pure.js";
-export { initial, inv, canCheckTurn, checkTurn, canCheckAuthority, checkAuthority, canReadPrevious, readPrevious, canCheckScope, checkScope, canCheckDelivery, checkDelivery, receiptReplyIdsMatch, noHistoryAllowed, lawReceiptRequiresExactOrder, lawAccountBoundReceiptNeedsHistory, canRecordReceipt, recordReceipt, receiptAccepted, bindReplyParents, lawAmbiguousReceiptHasNoParent, lawAcceptedSingleReplyKeepsParent, receiptFinal, receiptMessageStatus, stepReceiptNeedsAdmission, sometimesCanStoreReceipt, sometimesCanReplayReceipt, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.js";
+import { adapter_rules, initial, inv, canCheckTurn, checkTurn, canCheckAuthority, checkAuthority, canReadPrevious, readPrevious, canCheckScope, checkScope, canCheckDelivery, checkDelivery, receiptReplyIdsMatch, noHistoryAllowed, lawReceiptRequiresExactOrder, lawAccountBoundReceiptNeedsHistory, canRecordReceipt, recordReceipt, receiptAccepted, bindReplyParents, lawAmbiguousReceiptHasNoParent, lawAcceptedSingleReplyKeepsParent, receiptFinal, receiptMessageStatus, stepReceiptNeedsAdmission, sometimesCanStoreReceipt, sometimesCanReplayReceipt, enabled, step, parseEvent, parseState, snapshot_turnReceipt, snapshot_in_turnReceipt, snapshot_cache_set_turnReceipt, adapter_prove_turnReceipt, adapter_stringify_turnReceipt } from "./turnReceipt.effect.vibe.pure.js";
+export { adapter_rules, initial, inv, canCheckTurn, checkTurn, canCheckAuthority, checkAuthority, canReadPrevious, readPrevious, canCheckScope, checkScope, canCheckDelivery, checkDelivery, receiptReplyIdsMatch, noHistoryAllowed, lawReceiptRequiresExactOrder, lawAccountBoundReceiptNeedsHistory, canRecordReceipt, recordReceipt, receiptAccepted, bindReplyParents, lawAmbiguousReceiptHasNoParent, lawAcceptedSingleReplyKeepsParent, receiptFinal, receiptMessageStatus, stepReceiptNeedsAdmission, sometimesCanStoreReceipt, sometimesCanReplayReceipt, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 const adapter_schema_ReceiptPhase = adapter_codec.Literals(["ReadingTurn", "CheckingAuthority", "CheckingPrevious", "CheckingScope", "CheckingDelivery", "AwaitingEmptyWrite", "AwaitingReplyWrite", "Stored", "Replayed", "TurnUnavailable", "AuthorityInvalid", "Conflict", "ScopeInvalid", "DeliveryInvalid"]);
 const adapter_schema_TurnReceipt = adapter_codec.Struct({ phase: adapter_schema_ReceiptPhase });
@@ -164,7 +165,10 @@ export function stored(key, start = initial) {
                     return { raw: found, state: cached.state };
                 }
                 cache.delete(key);
-                const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
+                const parsed = adapter_runtime.readWireJson(found);
+                if (parsed === undefined)
+                    return yield* Effect_1.fail(new NotAState({ input: found }));
+                const decoded = yield* decodeState(parsed);
                 snapshot_cache_set_turnReceipt(cache, key, found, decoded);
                 return { raw: found, state: decoded };
             });
@@ -186,7 +190,7 @@ export function stored(key, start = initial) {
                 const cached = cache.get(key);
                 if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
-                const raw = JSON.stringify(next);
+                const raw = adapter_stringify_turnReceipt(next);
                 if (loadedRaw !== undefined && loadedRaw === raw) {
                     snapshot_cache_set_turnReceipt(cache, key, raw, next);
                     return;

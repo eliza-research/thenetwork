@@ -13,6 +13,8 @@ export type Event =
   | { type: "completeWrite" }
   | { type: "failAttempt" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/judgmentAttempt.md","transitions":{"readCache":"Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request","receiveVerdict":"Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage","completeWrite":"Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage","failAttempt":"Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage"},"guards":{"readCache":"Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request","receiveVerdict":"Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage","completeWrite":"Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage","failAttempt":"Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage"},"schemas":{"AttemptPhase":"Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request","JudgmentAttempt":"Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request"}};
+
 /** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
 export const initial: JudgmentAttempt = { phase: "LookupCache" };
 
@@ -128,6 +130,11 @@ export function sometimesAttemptFailed(a: JudgmentAttempt): boolean {
   return a.phase === "AttemptFailed";
 }
 
+function adapter_field_judgmentAttempt(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: JudgmentAttempt, event: Event): boolean {
@@ -180,7 +187,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): JudgmentAttempt | undefined {
   try {
-    const parse_JudgmentAttempt = (v: unknown): JudgmentAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_JudgmentAttempt = (v: unknown): JudgmentAttempt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_judgmentAttempt(o0, "phase"); const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: JudgmentAttempt | undefined = parse_JudgmentAttempt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

@@ -1,6 +1,8 @@
 // Generated from spec/runtimeUnit.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./runtimeUnit.js";
 import * as adapter_runtime from "./_machine.js";
+/** @throws {never} */
+export const adapter_rules = M.adapter_rules;
 /** Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success (spec/runtimeUnit.md) @throws {never} */
 export const initial = M.initial;
 /** Story: Work from the latest saved network state / The engine runs on a snapshot outside the store lock (spec/runtimeUnit.md) @throws {never} */
@@ -124,8 +126,8 @@ export function snapshot_in_runtimeUnit(value) {
     if (!Array.isArray(value)) {
         const keys = Object.keys(value);
         let flat = true;
-        for (let i = 0; i < keys.length; i++) {
-            const item = value[keys[i]];
+        for (const key of keys) {
+            const item = value[key];
             if (item !== null && typeof item === "object" && !snapshot_frozen_runtimeUnit.has(item)) {
                 flat = false;
                 break;
@@ -133,8 +135,7 @@ export function snapshot_in_runtimeUnit(value) {
         }
         if (flat) {
             const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
-            for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
+            for (const key of keys) {
                 const item = value[key];
                 if (key === "__proto__")
                     Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
@@ -160,3 +161,5 @@ export function snapshot_cache_set_runtimeUnit(cache, key, raw, state) {
 }
 /** @throws {never} */
 export function adapter_prove_runtimeUnit(state, event) { return adapter_runtime.prove("runtimeUnit", state, event); }
+/** @throws {never} */
+export function adapter_stringify_runtimeUnit(value) { return JSON.stringify(value); }

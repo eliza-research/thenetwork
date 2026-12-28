@@ -16,6 +16,8 @@ export type Event =
   | { type: "checkDatabase"; reachable: boolean }
   | { type: "checkTicks"; late: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/backendHealth.md","transitions":{"checkAdmission":"Story: Tell operators when a backend cannot serve / Admit the check before reading the database","checkDatabase":"Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping","checkTicks":"Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping"},"guards":{"checkAdmission":"Story: Tell operators when a backend cannot serve / Admit the check before reading the database","checkDatabase":"Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping","checkTicks":"Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping"},"schemas":{"HealthStatus":"Story: Tell operators when a backend cannot serve / Admit the check before reading the database","BackendHealth":"Story: Tell operators when a backend cannot serve / Admit the check before reading the database"}};
+
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
 export const initial: BackendHealth = ({ tag: "CheckingAdmission" } as BackendHealth);
 
@@ -100,6 +102,11 @@ export function sometimesReportsLateTick(s: BackendHealth): boolean {
   return reportsStatus(s, "TickLate");
 }
 
+function adapter_field_backendHealth(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: BackendHealth, event: Event): boolean {
@@ -149,7 +156,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): BackendHealth | undefined {
   try {
-    const parse_BackendHealth = (v: unknown): BackendHealth | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingAdmission" }; } if (tag0 === "CheckingDatabase") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingDatabase" }; } if (tag0 === "CheckingTicks") { if (Object.keys(o0).length !== 1) return undefined; return { tag: "CheckingTicks" }; } if (tag0 === "Reported") { if (Object.keys(o0).length !== 2) return undefined; const a0_3_r0 = Object.hasOwn(o0, "status") ? o0["status"] : undefined; const a0_3_v0 = (a0_3_r0 === "Ready" || a0_3_r0 === "Draining" || a0_3_r0 === "DatabaseDown" || a0_3_r0 === "TickLate") ? a0_3_r0 : undefined; if (a0_3_v0 === undefined) return undefined; return { tag: "Reported", status: a0_3_v0 }; } return undefined; };
+    const parse_BackendHealth = (v: unknown): BackendHealth | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const tag0 = adapter_field_backendHealth(o0, "tag"); if (tag0 === "CheckingAdmission") { if (Reflect.ownKeys(o0).length !== 1) return undefined; return { tag: "CheckingAdmission" }; } if (tag0 === "CheckingDatabase") { if (Reflect.ownKeys(o0).length !== 1) return undefined; return { tag: "CheckingDatabase" }; } if (tag0 === "CheckingTicks") { if (Reflect.ownKeys(o0).length !== 1) return undefined; return { tag: "CheckingTicks" }; } if (tag0 === "Reported") { if (Reflect.ownKeys(o0).length !== 2) return undefined; const a0_3_r0 = adapter_field_backendHealth(o0, "status"); const a0_3_v0 = (a0_3_r0 === "Ready" || a0_3_r0 === "Draining" || a0_3_r0 === "DatabaseDown" || a0_3_r0 === "TickLate") ? a0_3_r0 : undefined; if (a0_3_v0 === undefined) return undefined; return { tag: "Reported", status: a0_3_v0 }; } return undefined; };
     const parsed: BackendHealth | undefined = parse_BackendHealth(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

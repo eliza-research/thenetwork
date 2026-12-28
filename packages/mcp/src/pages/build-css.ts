@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, optimize } from "@tailwindcss/node";
-import { writeTextIfChanged } from "../../../../.vibestack/vibestack/design/project.ts";
+import { writeTextIfChanged } from "../../../../.vibestack/packages/vibestack/src/design/project.ts";
 import { allSamples } from "./samples.ts";
 import { connectorCssFile } from "./styles.ts";
 

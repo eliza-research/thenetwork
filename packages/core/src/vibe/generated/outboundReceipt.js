@@ -1,6 +1,7 @@
 // Generated from spec/outboundReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/outboundReceipt.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/outboundReceipt.md", "transitions": { "recordAcceptance": "Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read", "applyReceipt": "Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read", "holdUnrecordedReceipt": "Story: Know whether a queued message reached the provider / An uncertain send waits for a receipt instead of sending again", "confirmNeverAdmitted": "Story: Know whether a queued message reached the provider / An uncertain send waits for a receipt instead of sending again", "expireUnknown": "Story: Know whether a queued message reached the provider / An uncertain send waits for a receipt instead of sending again", "recordProviderError": "Story: Know whether a queued message reached the provider / A provider failure either waits or ends the send" }, "guards": { "recordAcceptance": "Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read", "applyReceipt": "Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read", "holdUnrecordedReceipt": "Story: Know whether a queued message reached the provider / An uncertain send waits for a receipt instead of sending again", "confirmNeverAdmitted": "Story: Know whether a queued message reached the provider / An uncertain send waits for a receipt instead of sending again", "expireUnknown": "Story: Know whether a queued message reached the provider / An uncertain send waits for a receipt instead of sending again", "recordProviderError": "Story: Know whether a queued message reached the provider / A provider failure either waits or ends the send" }, "schemas": { "ReceiptPhase": "Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read", "ReceiptLifecycle": "Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read", "FailureKind": "Story: Know whether a queued message reached the provider / A provider failure either waits or ends the send", "ReturnsPersonSlotReceiptPhase": "Story: Know whether a queued message reached the provider / A send that may have reached the person keeps its person-cap slot" } };
 /** Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read (spec/outboundReceipt.md) */
 export const initial = { phase: "Sending" };
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -236,6 +237,10 @@ export function lawExpiredGatewayReplyKeepsSlot(pastLimit) {
     //@ ensures \result === true
     return !returnsPersonSlot(gatewayReplyPhase(pastLimit));
 }
+function adapter_field_outboundReceipt(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -341,8 +346,8 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_ReceiptLifecycle = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 1)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Sending" || f0_r0 === "QueuedBeforeAcceptance" || f0_r0 === "ProviderAccepted" || f0_r0 === "ProviderSent" || f0_r0 === "ProviderDelivered" || f0_r0 === "ProviderRead" || f0_r0 === "ProviderFailed" || f0_r0 === "AcceptanceUnknown" || f0_r0 === "AcceptanceExpired" || f0_r0 === "RetryScheduled" || f0_r0 === "WaitingForReply" || f0_r0 === "ProviderBlocked" || f0_r0 === "OutsideReceipt") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 1)
+            return undefined; const f0_r0 = adapter_field_outboundReceipt(o0, "phase"); const f0_v0 = (f0_r0 === "Sending" || f0_r0 === "QueuedBeforeAcceptance" || f0_r0 === "ProviderAccepted" || f0_r0 === "ProviderSent" || f0_r0 === "ProviderDelivered" || f0_r0 === "ProviderRead" || f0_r0 === "ProviderFailed" || f0_r0 === "AcceptanceUnknown" || f0_r0 === "AcceptanceExpired" || f0_r0 === "RetryScheduled" || f0_r0 === "WaitingForReply" || f0_r0 === "ProviderBlocked" || f0_r0 === "OutsideReceipt") ? f0_r0 : undefined; if (f0_v0 === undefined)
             return undefined; return { phase: f0_v0 }; };
         const parsed = parse_ReceiptLifecycle(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;

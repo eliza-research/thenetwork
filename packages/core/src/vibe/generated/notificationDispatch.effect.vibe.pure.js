@@ -1,6 +1,8 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./notificationDispatch.js";
 import * as adapter_runtime from "./_machine.js";
+/** @throws {never} */
+export const adapter_rules = M.adapter_rules;
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -122,8 +124,8 @@ export function snapshot_in_notificationDispatch(value) {
     if (!Array.isArray(value)) {
         const keys = Object.keys(value);
         let flat = true;
-        for (let i = 0; i < keys.length; i++) {
-            const item = value[keys[i]];
+        for (const key of keys) {
+            const item = value[key];
             if (item !== null && typeof item === "object" && !snapshot_frozen_notificationDispatch.has(item)) {
                 flat = false;
                 break;
@@ -131,8 +133,7 @@ export function snapshot_in_notificationDispatch(value) {
         }
         if (flat) {
             const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {};
-            for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
+            for (const key of keys) {
                 const item = value[key];
                 if (key === "__proto__")
                     Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
@@ -158,3 +159,5 @@ export function snapshot_cache_set_notificationDispatch(cache, key, raw, state) 
 }
 /** @throws {never} */
 export function adapter_prove_notificationDispatch(state, event) { return adapter_runtime.prove("notificationDispatch", state, event); }
+/** @throws {never} */
+export function adapter_stringify_notificationDispatch(value) { return JSON.stringify(value); }

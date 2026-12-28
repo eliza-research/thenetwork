@@ -13,6 +13,8 @@ export type Event =
   | { type: "reservePlan"; invited: string[]; limit: number }
   | { type: "publishPlans" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/planFormation.md","transitions":{"reservePlan":"Story: Give each invited member one plan per city run / Reserve ranked plans until the city limit is reached","publishPlans":"Story: Give each invited member one plan per city run / Publish alternates after all invitations are reserved"},"guards":{"reservePlan":"Story: Give each invited member one plan per city run / Reserve ranked plans until the city limit is reached","publishPlans":"Story: Give each invited member one plan per city run / Publish alternates after all invitations are reserved"},"schemas":{"PlanRunPhase":"Story: Give each invited member one plan per city run / Reserve ranked plans until the city limit is reached","CityPlanRun":"Story: Give each invited member one plan per city run / Reserve ranked plans until the city limit is reached","WeeklyCheckinEvidence":"Story: Use the same activity window for availability and a proposal / The member's latest weekly answer takes precedence"}};
+
 /** Story: Give each invited member one plan per city run / Reserve ranked plans until the city limit is reached (spec/planFormation.md) */
 export const initial: CityPlanRun = { phase: "ReservingPlans", count: 0, occupied: mapNew_planFormation<string, boolean>() };
 /** Story: Use the same activity window for availability and a proposal / The member's latest weekly answer takes precedence (spec/planFormation.md) */
@@ -252,6 +254,11 @@ export function lawCurrentExcludedWindowStopsPlan(statedAt: number, statedUntil:
   return !(statedAt <= now && statedUntil > slotStart) || !statedPlanWindowAllows(statedAt, statedUntil, now, slotStart, false);
 }
 
+function adapter_field_planFormation(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: CityPlanRun, event: Event): boolean {
@@ -281,7 +288,7 @@ export function parseEvent(x: unknown): Event | undefined {
     if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
     const raw = x as Record<string, unknown>;
     const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
-    if (type === "reservePlan") { const r0 = Object.hasOwn(raw, "invited") ? raw["invited"] : undefined; const p0 = ((v0: unknown): string[] | undefined => { if (!Array.isArray(v0)) return undefined; const out0: string[] = new Array(v0.length); for (let i0 = 0; i0 < v0.length; i0++) { if (!(i0 in v0)) return undefined; const r0 = v0[i0]; const item0 = typeof r0 === "string" ? r0 : undefined; if (item0 === undefined) return undefined; out0[i0] = item0; } return out0; })(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "limit") ? raw["limit"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "reservePlan", invited: p0, limit: p1 }; }
+    if (type === "reservePlan") { const r0 = Object.hasOwn(raw, "invited") ? raw["invited"] : undefined; const p0 = ((v0: unknown): string[] | undefined => { if (!Array.isArray(v0)) return undefined; const out0: string[] = new Array(v0.length); for (let i0 = 0; i0 < v0.length; i0++) { if (!Object.hasOwn(v0, i0)) return undefined; const r0 = v0[i0]; const item0 = typeof r0 === "string" ? r0 : undefined; if (item0 === undefined) return undefined; out0[i0] = item0; } return out0; })(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "limit") ? raw["limit"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "reservePlan", invited: p0, limit: p1 }; }
     if (type === "publishPlans") return { type: "publishPlans" };
     return undefined;
   } catch {
@@ -309,7 +316,7 @@ export function parseLegacyState(x: unknown): CityPlanRun | undefined {
 //@ skip
 function adapter_state_planFormation(x: unknown, legacyMapKeys: boolean): CityPlanRun | undefined {
   try {
-    const parse_CityPlanRun = (v: unknown): CityPlanRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReservingPlans" || f0_r0 === "PlansPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "count") ? o0["count"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "occupied") ? o0["occupied"] : undefined; const f0_v2 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r2); if (f0_v2 === undefined) return undefined; return { phase: f0_v0, count: f0_v1, occupied: f0_v2 }; };
+    const parse_CityPlanRun = (v: unknown): CityPlanRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 3) return undefined; const f0_r0 = adapter_field_planFormation(o0, "phase"); const f0_v0 = (f0_r0 === "ReservingPlans" || f0_r0 === "PlansPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_planFormation(o0, "count"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_planFormation(o0, "occupied"); const f0_v2 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); if (Object.getPrototypeOf(o1) !== null && Object.getPrototypeOf(o1) !== Object.prototype) return undefined; for (const k1 of Reflect.ownKeys(o1)) { if (typeof k1 !== "string") return undefined; if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = adapter_field_planFormation(o1, k1); const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r2); if (f0_v2 === undefined) return undefined; return { phase: f0_v0, count: f0_v1, occupied: f0_v2 }; };
     const parsed: CityPlanRun | undefined = parse_CityPlanRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -348,20 +355,20 @@ export function mapNew_planFormation<K extends string | number, V>(entries?: rea
 }
 
 /** Copy a map with one key set, keeping a null prototype so no key can touch `Object.prototype`. @throws {never} */
-export function mapPut_planFormation<K extends string | number, V>(m: Record<K, V>, k: K, v: V): Record<K, V> {
+export function mapPut_planFormation<K extends string | number, V>(m: Record<K, V>, k: NoInfer<K>, v: NoInfer<V>): Record<K, V> {
   const next = Object.assign(Object.create(null), m) as Record<K, V>;
   next[k] = v;
   return next;
 }
 
 /** Whether a map holds `k` as an own key. @throws {never} */
-export function mapHas_planFormation<K extends string | number, V>(m: Record<K, V>, k: K): boolean {
+export function mapHas_planFormation<K extends string | number, V>(m: Record<K, V>, k: NoInfer<K>): boolean {
   return Object.hasOwn(m, k);
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_planFormation(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

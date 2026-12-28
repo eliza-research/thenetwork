@@ -4,6 +4,8 @@
 /** Story: Use my request as the purpose of the introduction / One request can open one lane (spec/networkIntentLane.md) */
 export type NetworkIntentRoute = "NoRoute" | "FriendRoute" | "IntroRoute" | "CofounderRoute" | "MentorOfferRoute" | "MentorSeekRoute" | "InvestOfferRoute" | "InvestSeekRoute";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/networkIntentLane.md","transitions":{},"guards":{},"schemas":{"NetworkIntentRoute":"Story: Use my request as the purpose of the introduction / One request can open one lane"}};
+
 
 /** Story: Use my request as the purpose of the introduction / One request can open one lane (spec/networkIntentLane.md) @throws {never} */
 //@ pure
@@ -22,7 +24,7 @@ export function lawExplicitNetworkIntentKeepsItsRoute(specific: NetworkIntentRou
 //@ pure
 export function lawNetworkIntentDefaultsOnlyWithNoSpecificRoute(professional: boolean): boolean {
   //@ ensures \result === true
-  return networkIntentRoute(true, "NoRoute", professional) === (professional ? "IntroRoute" : "FriendRoute");
+  return (networkIntentRoute(true, "NoRoute", professional) as NetworkIntentRoute) === (professional ? "IntroRoute" : "FriendRoute");
 }
 
 /** Story: Use my request as the purpose of the introduction / One request can open one lane (spec/networkIntentLane.md) @throws {never} */

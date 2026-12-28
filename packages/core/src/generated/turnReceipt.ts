@@ -15,6 +15,8 @@ export type Event =
   | { type: "checkDelivery"; accepted: boolean; providerIds: boolean; history: boolean; accountFree: boolean }
   | { type: "recordReceipt" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/turnReceipt.md","transitions":{"checkTurn":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","checkAuthority":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","readPrevious":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","checkScope":"Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected","checkDelivery":"Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected","recordReceipt":"Story: Record the gateway's delivery result once / Update the turn and the reply history together"},"guards":{"checkTurn":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","checkAuthority":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","readPrevious":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","checkScope":"Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected","checkDelivery":"Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected","recordReceipt":"Story: Record the gateway's delivery result once / Update the turn and the reply history together"},"schemas":{"ReceiptPhase":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority","TurnReceipt":"Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority"}};
+
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
 export const initial: TurnReceipt = { phase: "ReadingTurn" };
 
@@ -184,6 +186,11 @@ export function sometimesCanReplayReceipt(receipt: TurnReceipt): boolean {
   return receipt.phase === "Replayed";
 }
 
+function adapter_field_turnReceipt(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: TurnReceipt, event: Event): boolean {
@@ -242,7 +249,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): TurnReceipt | undefined {
   try {
-    const parse_TurnReceipt = (v: unknown): TurnReceipt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_TurnReceipt = (v: unknown): TurnReceipt | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_turnReceipt(o0, "phase"); const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: TurnReceipt | undefined = parse_TurnReceipt(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

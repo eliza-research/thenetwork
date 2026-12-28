@@ -14,6 +14,8 @@ export type Event =
   | { type: "acceptReply" }
   | { type: "rejectReply"; terminal: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/chatRetry.md","transitions":{"configure":"Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start","stopBeforeAttempt":"Story: Finish a structured request within its budget / Caller cancellation wins over a deadline","preflight":"Story: Finish a structured request within its budget / Caller cancellation wins over a deadline","acceptReply":"Story: Finish a structured request within its budget / A validated reply completes the request","rejectReply":"Story: Finish a structured request within its budget / Terminal errors stop the retry loop"},"guards":{"configure":"Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start","stopBeforeAttempt":"Story: Finish a structured request within its budget / Caller cancellation wins over a deadline","preflight":"Story: Finish a structured request within its budget / Caller cancellation wins over a deadline","acceptReply":"Story: Finish a structured request within its budget / A validated reply completes the request","rejectReply":"Story: Finish a structured request within its budget / Terminal errors stop the retry loop"},"schemas":{"RetryPhase":"Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start","RetryRun":"Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start"}};
+
 /** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) */
 export const initial: RetryRun = { phase: "Unconfigured", attemptLimit: 0, unbounded: false, attemptsStarted: 0 };
 
@@ -174,6 +176,11 @@ export function sometimesExhaustedAfterRequest(r: RetryRun): boolean {
   return r.phase === "Exhausted" && r.attemptsStarted > 0;
 }
 
+function adapter_field_chatRetry(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RetryRun, event: Event): boolean {
@@ -229,7 +236,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): RetryRun | undefined {
   try {
-    const parse_RetryRun = (v: unknown): RetryRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unconfigured" || f0_r0 === "Ready" || f0_r0 === "Requesting" || f0_r0 === "Accepted" || f0_r0 === "CallbackStopped" || f0_r0 === "Aborted" || f0_r0 === "Expired" || f0_r0 === "TerminalFailure" || f0_r0 === "Exhausted") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "attemptLimit") ? o0["attemptLimit"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "unbounded") ? o0["unbounded"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "attemptsStarted") ? o0["attemptsStarted"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, attemptLimit: f0_v1, unbounded: f0_v2, attemptsStarted: f0_v3 }; };
+    const parse_RetryRun = (v: unknown): RetryRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_chatRetry(o0, "phase"); const f0_v0 = (f0_r0 === "Unconfigured" || f0_r0 === "Ready" || f0_r0 === "Requesting" || f0_r0 === "Accepted" || f0_r0 === "CallbackStopped" || f0_r0 === "Aborted" || f0_r0 === "Expired" || f0_r0 === "TerminalFailure" || f0_r0 === "Exhausted") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_chatRetry(o0, "attemptLimit"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_chatRetry(o0, "unbounded"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_chatRetry(o0, "attemptsStarted"); const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, attemptLimit: f0_v1, unbounded: f0_v2, attemptsStarted: f0_v3 }; };
     const parsed: RetryRun | undefined = parse_RetryRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -245,6 +252,6 @@ export function initialHolds(): RetryRun {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_chatRetry(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

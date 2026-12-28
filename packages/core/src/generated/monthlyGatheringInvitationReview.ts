@@ -4,6 +4,8 @@
 /** Story: Approve invitations to an upcoming monthly gathering / The first decision fixes the exact selection for that revision (spec/monthlyGatheringInvitationReview.md) */
 export type GatheringSelectionReplay = "FirstGatheringReview" | "ExactGatheringReview" | "ConflictingGatheringReview";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/monthlyGatheringInvitationReview.md","transitions":{},"guards":{},"schemas":{"GatheringSelectionReplay":"Story: Approve invitations to an upcoming monthly gathering / The first decision fixes the exact selection for that revision"}};
+
 
 /** Story: Approve invitations to an upcoming monthly gathering / A fresh review records only the current ordered eligible selection (spec/monthlyGatheringInvitationReview.md) @throws {never} */
 //@ pure

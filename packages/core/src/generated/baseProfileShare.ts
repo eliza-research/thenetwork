@@ -6,6 +6,8 @@ export type BaseProfileField = "BaseFirstName" | "BaseCity" | "BaseInterest";
 /** Story: Reuse my approved basics in a second app / A shared value never replaces what the person told this app (spec/baseProfileShare.md) */
 export type BaseFieldCopy = "KeepAppValue" | "AddSharedValue" | "NothingToShare";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/baseProfileShare.md","transitions":{},"guards":{},"schemas":{"BaseProfileField":"Story: Reuse my approved basics in a second app / A shared value never replaces what the person told this app","BaseFieldCopy":"Story: Reuse my approved basics in a second app / A shared value never replaces what the person told this app"}};
+
 /** Story: Reuse my approved basics in a second app / An interest is shared only when the member confirmed it and it is not private (spec/baseProfileShare.md) */
 export const baseInterestLimit: number = 20;
 /** Story: Reuse my approved basics in a second app / An interest is shared only when the member confirmed it and it is not private (spec/baseProfileShare.md) */

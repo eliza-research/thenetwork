@@ -4,6 +4,8 @@
 /** Story: Set how often Eliza can offer opportunities / A member's state sets the default initial invite cap (spec/participationBudgets.md) */
 export interface OutreachBudget { limit: number; periodDays: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/participationBudgets.md","transitions":{},"guards":{},"schemas":{"OutreachBudget":"Story: Set how often Eliza can offer opportunities / A member's state sets the default initial invite cap"}};
+
 /** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) */
 export const minorInitialInviteBudget: OutreachBudget = { limit: 1, periodDays: 7 };
 /** Story: Receive separately budgeted plans and check-ins / Each separate lane has its own weekly cap (spec/participationBudgets.md) */
@@ -65,7 +67,7 @@ export function lawMinorNeverAboveOneInvite(participation: string): boolean {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_participationBudgets(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 

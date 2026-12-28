@@ -1,6 +1,7 @@
 // Generated from spec/oauthGrantIssuance.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/oauthGrantIssuance.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/oauthGrantIssuance.md", "transitions": { "beginApproval": "Story: Connect my agent after I approve access / An expired request cannot begin issuance", "checkGrantAuthority": "Story: Connect my agent after I approve access / Authority is checked before the consent request is locked", "checkLockedApproval": "Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines", "recordCommit": "Story: Connect my agent after I approve access / A successful response follows one atomic commit", "recordStorageFailure": "Story: Connect my agent after I approve access / A successful response follows one atomic commit" }, "guards": { "beginApproval": "Story: Connect my agent after I approve access / An expired request cannot begin issuance", "checkGrantAuthority": "Story: Connect my agent after I approve access / Authority is checked before the consent request is locked", "checkLockedApproval": "Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines", "recordCommit": "Story: Connect my agent after I approve access / A successful response follows one atomic commit", "recordStorageFailure": "Story: Connect my agent after I approve access / A successful response follows one atomic commit" }, "schemas": { "IssuancePhase": "Story: Connect my agent after I approve access / An expired request cannot begin issuance", "AuthorityResult": "Story: Connect my agent after I approve access / An expired request cannot begin issuance", "Issuance": "Story: Connect my agent after I approve access / An expired request cannot begin issuance", "LockedApproval": "Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines" } };
 /** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) */
 export const initial = { phase: "StartApproval", authorityAccepted: false, sameOwner: false, requestLive: false, grantLive: false };
 /** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) */
@@ -117,6 +118,10 @@ export function sometimesDeniesAuthority(issuance) {
 export function sometimesExpiresApproval(issuance) {
     return issuance.phase === "ExpiredApproval";
 }
+function adapter_field_oauthGrantIssuance(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -212,12 +217,12 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_Issuance = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 5)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "StartApproval" || f0_r0 === "AwaitingAuthority" || f0_r0 === "RetryAuthority" || f0_r0 === "DeniedAuthority" || f0_r0 === "ExpiredApproval" || f0_r0 === "AwaitingApproval" || f0_r0 === "AwaitingCommit" || f0_r0 === "RetryIssuance" || f0_r0 === "GrantIssued") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; const f0_r1 = Object.hasOwn(o0, "authorityAccepted") ? o0["authorityAccepted"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined)
-            return undefined; const f0_r2 = Object.hasOwn(o0, "sameOwner") ? o0["sameOwner"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
-            return undefined; const f0_r3 = Object.hasOwn(o0, "requestLive") ? o0["requestLive"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined)
-            return undefined; const f0_r4 = Object.hasOwn(o0, "grantLive") ? o0["grantLive"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 5)
+            return undefined; const f0_r0 = adapter_field_oauthGrantIssuance(o0, "phase"); const f0_v0 = (f0_r0 === "StartApproval" || f0_r0 === "AwaitingAuthority" || f0_r0 === "RetryAuthority" || f0_r0 === "DeniedAuthority" || f0_r0 === "ExpiredApproval" || f0_r0 === "AwaitingApproval" || f0_r0 === "AwaitingCommit" || f0_r0 === "RetryIssuance" || f0_r0 === "GrantIssued") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = adapter_field_oauthGrantIssuance(o0, "authorityAccepted"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined)
+            return undefined; const f0_r2 = adapter_field_oauthGrantIssuance(o0, "sameOwner"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
+            return undefined; const f0_r3 = adapter_field_oauthGrantIssuance(o0, "requestLive"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined)
+            return undefined; const f0_r4 = adapter_field_oauthGrantIssuance(o0, "grantLive"); const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined)
             return undefined; return { phase: f0_v0, authorityAccepted: f0_v1, sameOwner: f0_v2, requestLive: f0_v3, grantLive: f0_v4 }; };
         const parsed = parse_Issuance(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;

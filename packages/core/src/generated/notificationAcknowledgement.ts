@@ -15,6 +15,8 @@ export type Event =
   | { type: "selectShownSubjects"; hasVisibleItems: boolean }
   | { type: "recordInboxSeen" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/notificationAcknowledgement.md","transitions":{"selectInboxRead":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","resolveInboxReadToken":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","selectShownSubjects":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","recordInboxSeen":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding"},"guards":{"selectInboxRead":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","resolveInboxReadToken":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","selectShownSubjects":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","recordInboxSeen":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding"},"schemas":{"NetworkTextProjection":"Story: See my own updates on the surface I am using / A delivered text can appear only once and its opportunity must still be current","AcknowledgementPhase":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding","AcknowledgementFlow":"Story: See my own updates on the surface I am using / A read marks the selected items seen before responding"}};
+
 /** Story: See my own updates on the surface I am using / A signed Updates reply reads a bounded page in the member's current text thread (spec/notificationAcknowledgement.md) */
 export const threadUpdateCommand: string = "updates";
 /** Story: See my own updates on the surface I am using / A signed Updates reply reads a bounded page in the member's current text thread (spec/notificationAcknowledgement.md) */
@@ -257,6 +259,11 @@ export function lawDeliveryAtCutoffRemainsPending(pending: boolean, cutoff: numb
   return !pendingDeliveryMayExpire(pending, cutoff, cutoff);
 }
 
+function adapter_field_notificationAcknowledgement(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AcknowledgementFlow, event: Event): boolean {
@@ -309,7 +316,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): AcknowledgementFlow | undefined {
   try {
-    const parse_AcknowledgementFlow = (v: unknown): AcknowledgementFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AcknowledgementStarting" || f0_r0 === "AwaitingReadToken" || f0_r0 === "MarkingInboxSeen" || f0_r0 === "InboxSeen" || f0_r0 === "NoInboxRead") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_AcknowledgementFlow = (v: unknown): AcknowledgementFlow | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_notificationAcknowledgement(o0, "phase"); const f0_v0 = (f0_r0 === "AcknowledgementStarting" || f0_r0 === "AwaitingReadToken" || f0_r0 === "MarkingInboxSeen" || f0_r0 === "InboxSeen" || f0_r0 === "NoInboxRead") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: AcknowledgementFlow | undefined = parse_AcknowledgementFlow(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

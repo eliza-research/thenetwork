@@ -4,6 +4,8 @@
 /** Story: Score venues with mode-specific weights / Compute a bounded 0..100 score with capped niche-hobby bonus on dates (spec/suggestionFlow.md) */
 export interface ModeVenueScoreInput { scoreMode: string; activityFit: number; groupRubric: number; loveVibeFit: number; personaScore: number; travelScore: number; budgetFit: number; safetyAcoustics: number; bothShareHighHobbyAffinity: boolean; bothOptedIntoActivityDates: boolean; nicheHobbyBonus: number; midpointBonus: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/suggestionFlow.md","transitions":{},"guards":{},"schemas":{"ModeVenueScoreInput":"Story: Score venues with mode-specific weights / Compute a bounded 0..100 score with capped niche-hobby bonus on dates"}};
+
 /** Story: Bound suggestion pivots and prevent repeats / Allow a suggestion pivot only below three pivots and for unvisited, unrejected venues (spec/suggestionFlow.md) */
 export const maxSuggestionPivots: number = 3;
 
@@ -137,7 +139,7 @@ export function lawModeVenueScoreBounded(m: ModeVenueScoreInput): boolean {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_suggestionFlow(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -145,6 +147,6 @@ export function exact_suggestionFlow(n: number): number {
 //@ pure
 export function quotient_suggestionFlow(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

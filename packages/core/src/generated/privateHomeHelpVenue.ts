@@ -4,6 +4,8 @@
 /** Story: Control who can read my home-help address / The conversation points each participant to the private page (spec/privateHomeHelpVenue.md) */
 export type HomeHelpAddressStep = "AddressStepClosed" | "RequesterAddsAddress" | "RequesterAddressSaved" | "HelperReadsAddress";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/privateHomeHelpVenue.md","transitions":{},"guards":{},"schemas":{"HomeHelpAddressStep":"Story: Control who can read my home-help address / The conversation points each participant to the private page"}};
+
 
 /** Story: Control who can read my home-help address / The requester supplies one address after everyone accepts this revision (spec/privateHomeHelpVenue.md) @throws {never} */
 //@ pure

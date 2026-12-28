@@ -33,6 +33,8 @@ export type Event =
   | { type: "endOffer" }
   | { type: "reportOffer"; byReceiver: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/photoRelayItem.md","transitions":{"askReceiver":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","answerYes":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","answerNo":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","lapseAnswer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","settleReview":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","revokeOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","endOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","reportOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back"},"guards":{"askReceiver":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","answerYes":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","answerNo":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","lapseAnswer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","settleReview":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","revokeOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","endOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","reportOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back"},"schemas":{"PhotoPick":"Story: Send my photo to my match / A reference names only the sender's own photos and never guesses between two","PhotoPickResult":"Story: Send my photo to my match / A reference names only the sender's own photos and never guesses between two","DraftReply":"Story: Send my photo to my match / A yes counts only for the proposal the member was just shown","OfferAdmission":"Story: Send my photo to my match / A photo offer goes to one adult match who has room for it","OfferPhase":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","PhotoOffer":"Story: Send my photo to my match / The receiver answers, an automatic check clears each photo, and the view stays open until the photo is taken back","OfferNotice":"Story: Send my photo to my match / The sender learns only sent, not taken, not approved or timed out","PhotoSenderView":"Story: Send my photo to my match / The sender learns only sent, not taken, not approved or timed out","PhotoTakeBack":"Story: Send my photo to my match / The sender learns only sent, not taken, not approved or timed out","AskAnswer":"Story: Send my photo to my match / Only a yes or no to the newest ask answers it"}};
+
 /** Story: Send my photo to my match / A reference names only the sender's own photos and never guesses between two (spec/photoRelayItem.md) */
 export const photoSlotsMax: number = 6;
 /** Story: Send my photo to my match / A reference names only the sender's own photos and never guesses between two (spec/photoRelayItem.md) */
@@ -689,6 +691,11 @@ export function lawUnlistedPhotoShareCannotBeTakenBack(requestedShare: string, l
   return !(requestedShare !== listedShare || !ownsPhoto || !currentMatch) || !photoMineShareMatches(requestedShare, listedShare, ownsPhoto, currentMatch);
 }
 
+function adapter_field_photoRelayItem(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotoOffer, event: Event): boolean {
@@ -753,7 +760,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhotoOffer | undefined {
   try {
-    const parse_PhotoOffer = (v: unknown): PhotoOffer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Asking" || f0_r0 === "Reviewing" || f0_r0 === "Ready" || f0_r0 === "Declined" || f0_r0 === "Lapsed" || f0_r0 === "Rejected" || f0_r0 === "CheckTimedOut" || f0_r0 === "Revoked" || f0_r0 === "Ended" || f0_r0 === "Reported") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "answerBy") ? o0["answerBy"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, answerBy: f0_v1 }; };
+    const parse_PhotoOffer = (v: unknown): PhotoOffer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_photoRelayItem(o0, "phase"); const f0_v0 = (f0_r0 === "Asking" || f0_r0 === "Reviewing" || f0_r0 === "Ready" || f0_r0 === "Declined" || f0_r0 === "Lapsed" || f0_r0 === "Rejected" || f0_r0 === "CheckTimedOut" || f0_r0 === "Revoked" || f0_r0 === "Ended" || f0_r0 === "Reported") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_photoRelayItem(o0, "answerBy"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, answerBy: f0_v1 }; };
     const parsed: PhotoOffer | undefined = parse_PhotoOffer(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -769,7 +776,7 @@ export function initialHolds(): PhotoOffer {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_photoRelayItem(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -792,7 +799,7 @@ export function equal_photoRelayItem(a: unknown, b: unknown): boolean {
 //@ pure
 export function quotient_photoRelayItem(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }
 
@@ -800,5 +807,5 @@ export function quotient_photoRelayItem(a: number, b: number): number {
 //@ pure
 export function remainder_photoRelayItem(a: number, b: number): number {
   //@ requires b !== 0
-  return a - b * quotient_photoRelayItem(a, b);
+  return a - b * quotient_photoRelayItem(a, b) + 0;
 }

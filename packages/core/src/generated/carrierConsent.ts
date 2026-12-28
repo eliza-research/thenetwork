@@ -6,6 +6,8 @@ export type StopConjunct = "ExplicitStop" | "CompleteNegation" | "IncompleteNega
 /** Story: Stop texts across apps and resume an app / An independent STOP joined to a negation still takes effect (spec/carrierConsent.md) */
 export type CoordinatedStop = "FirstStops" | "LastStops" | "NeitherStops";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/carrierConsent.md","transitions":{},"guards":{},"schemas":{"StopConjunct":"Story: Stop texts across apps and resume an app / An independent STOP joined to a negation still takes effect","CoordinatedStop":"Story: Stop texts across apps and resume an app / An independent STOP joined to a negation still takes effect"}};
+
 
 /** Story: Stop texts across apps and resume an app / Courtesy or urgency can accompany a whole-message STOP command (spec/carrierConsent.md) @throws {never} */
 //@ pure

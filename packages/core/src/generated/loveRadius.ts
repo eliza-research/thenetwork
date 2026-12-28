@@ -4,6 +4,8 @@
 /** Story: Find a date within both travel limits / Both members' current dating limits apply until reveal (spec/loveRadius.md) */
 export interface CurrentLovePair { adults: boolean; optedIn: boolean; safetyClear: boolean; complete: boolean; seeksMutually: boolean; agesFit: boolean; dealbreakersClear: boolean; radiusFits: boolean }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/loveRadius.md","transitions":{},"guards":{},"schemas":{"CurrentLovePair":"Story: Find a date within both travel limits / Both members' current dating limits apply until reveal"}};
+
 /** Story: Find a date within both travel limits / Date planning uses the matched members' canonical profiles (spec/loveRadius.md) */
 export const maxMemberAliasHops: number = 8;
 

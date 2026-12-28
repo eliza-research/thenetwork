@@ -10,6 +10,8 @@ export interface ReplyFacts { phase: PlanStage; pendingMember: boolean; accepted
 /** Story: Choose a fallback for a plan that cannot proceed / Two acceptances for a group require new partner consent (spec/planDecision.md) */
 export type FallbackShape = "SmallerGroup" | "FreshPartnerPlan" | "OtherFallback";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/planDecision.md","transitions":{},"guards":{},"schemas":{"PlanStage":"Story: Confirm a plan after enough members accept / Only a pending member can change an open plan","ReplyChoice":"Story: Confirm a plan after enough members accept / Only a pending member can change an open plan","ReplyFacts":"Story: Confirm a plan after enough members accept / Only a pending member can change an open plan","FallbackShape":"Story: Choose a fallback for a plan that cannot proceed / Two acceptances for a group require new partner consent"}};
+
 
 /** Story: Confirm a plan after enough members accept / Only a pending member can change an open plan (spec/planDecision.md) @throws {never} */
 //@ pure

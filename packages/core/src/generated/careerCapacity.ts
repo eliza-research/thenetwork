@@ -11,6 +11,8 @@ export type Event =
   | { type: "observeCandidate"; candidate: string; occupies: boolean }
   | { type: "publishLedger" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/careerCapacity.md","transitions":{"observeCandidate":"Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening","publishLedger":"Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening"},"guards":{"observeCandidate":"Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening","publishLedger":"Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening"},"schemas":{"LedgerPhase":"Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening","SeatLedger":"Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening"}};
+
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/careerCapacity.md) */
 export const initial: SeatLedger = { phase: "Collecting", occupied: ([] as string[]) };
 
@@ -234,6 +236,11 @@ export function lawCareerProbationCountsPriorAndReserved(limit: number, sent: nu
   return !(reserved >= 0 && exact_careerCapacity(sent + reserved) >= limit) || careerProbationRemaining(limit, sent, reserved) === 0;
 }
 
+function adapter_field_careerCapacity(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SeatLedger, event: Event): boolean {
@@ -280,7 +287,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SeatLedger | undefined {
   try {
-    const parse_SeatLedger = (v: unknown): SeatLedger | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Collecting" || f0_r0 === "Published") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "occupied") ? o0["occupied"] : undefined; const f0_v1 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); const seen1 = new Set<string>(); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; if (seen1.has(item1)) return undefined; seen1.add(item1); out1[i1] = item1; } return out1; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, occupied: f0_v1 }; };
+    const parse_SeatLedger = (v: unknown): SeatLedger | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_careerCapacity(o0, "phase"); const f0_v0 = (f0_r0 === "Collecting" || f0_r0 === "Published") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_careerCapacity(o0, "occupied"); const f0_v1 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); const seen1 = new Set<string>(); for (let i1 = 0; i1 < v1.length; i1++) { const r1 = adapter_field_careerCapacity(v1, i1); const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; if (seen1.has(item1)) return undefined; seen1.add(item1); out1[i1] = item1; } return out1; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, occupied: f0_v1 }; };
     const parsed: SeatLedger | undefined = parse_SeatLedger(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -302,6 +309,6 @@ export function union0_careerCapacity(a: string[], b: string[]): string[] {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_careerCapacity(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

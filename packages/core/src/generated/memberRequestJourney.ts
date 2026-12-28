@@ -18,6 +18,8 @@ export type Event =
   | { type: "textWithdrawal" }
   | { type: "restartJourney" };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/memberRequestJourney.md","transitions":{"textRequest":"Story: Keep control of my request for an introduction / A repeat ask keeps the current request","candidateArrives":"Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review","textWithdrawal":"Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart","restartJourney":"Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart"},"guards":{"textRequest":"Story: Keep control of my request for an introduction / A repeat ask keeps the current request","candidateArrives":"Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review","textWithdrawal":"Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart","restartJourney":"Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart"},"schemas":{"RequestView":"Story: Keep control of my request for an introduction / A repeat ask keeps the current request","MemberRequestJourney":"Story: Keep control of my request for an introduction / A repeat ask keeps the current request","RequestEffect":"Story: Keep control of my request for an introduction / A repeat ask keeps the current request","RequestUpdate":"Story: Keep control of my request for an introduction / A repeat ask keeps the current request"}};
+
 /** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
 export const initial: MemberRequestJourney = { candidateAvailable: false, request: "NoRequest", requestCount: 0, attempts: 0 };
 
@@ -145,6 +147,11 @@ export function stepAWithdrawnRequestNeedsNewAsk(before: MemberRequestJourney, v
   return !(before.request === "WithdrawnRequest" && after.request !== "WithdrawnRequest") || via === "textRequest";
 }
 
+function adapter_field_memberRequestJourney(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MemberRequestJourney, event: Event): boolean {
@@ -197,7 +204,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): MemberRequestJourney | undefined {
   try {
-    const parse_MemberRequestJourney = (v: unknown): MemberRequestJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "candidateAvailable") ? o0["candidateAvailable"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "request") ? o0["request"] : undefined; const f0_v1 = (f0_r1 === "NoRequest" || f0_r1 === "WaitingForCandidate" || f0_r1 === "PendingReview" || f0_r1 === "WithdrawnRequest") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "requestCount") ? o0["requestCount"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "attempts") ? o0["attempts"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { candidateAvailable: f0_v0, request: f0_v1, requestCount: f0_v2, attempts: f0_v3 }; };
+    const parse_MemberRequestJourney = (v: unknown): MemberRequestJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_memberRequestJourney(o0, "candidateAvailable"); const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_memberRequestJourney(o0, "request"); const f0_v1 = (f0_r1 === "NoRequest" || f0_r1 === "WaitingForCandidate" || f0_r1 === "PendingReview" || f0_r1 === "WithdrawnRequest") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_memberRequestJourney(o0, "requestCount"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_memberRequestJourney(o0, "attempts"); const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { candidateAvailable: f0_v0, request: f0_v1, requestCount: f0_v2, attempts: f0_v3 }; };
     const parsed: MemberRequestJourney | undefined = parse_MemberRequestJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -213,6 +220,6 @@ export function initialHolds(): MemberRequestJourney {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_memberRequestJourney(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
