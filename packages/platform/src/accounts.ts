@@ -1354,6 +1354,7 @@ export class Accounts {
     const ageCheck = stepEnrollment(membershipCheck, { type: "checkJoinAge", ageEligible: age.ok, memberMissing });
     if (ageCheck.phase === "BelowJoinAge") {
       // Nothing is stored for this app: only the age, on the phone's age floor (and the person, if any).
+      if (signupBirth) await this.recordAge(who.e164, person, statedAge);
       if (age.effective !== undefined && declineEndsUnboundAccess(age.effective)) {
         await this.endUnderageJoin(who.e164, person, at);
       } else if (!person) await this.store.forgetPersonlessSessions(who.e164);

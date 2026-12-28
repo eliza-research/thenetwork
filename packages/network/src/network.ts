@@ -170,7 +170,7 @@ import { currentPairAllowed } from "@thenetwork/core/rules/currentPairRestrictio
 import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "@thenetwork/core/rules/newMatchParticipation";
 import { allDesireById, DESIRES, INTERESTS, skillDefByTag, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
-import { againDeclineForCounterpart, ageAnswer, agesStated, asksForPhotoCompany, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, asksForPhotoCompany, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, birthYearAge, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -1954,6 +1954,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       c = { ...c, statedAge: lowestAge(birthAge, c.statedAge) ?? birthAge, explicitAge: lowestAge(birthAge, c.explicitAge) ?? birthAge,
         oldestAge: Math.max(birthAge, c.oldestAge ?? birthAge), minorSignal: c.minorSignal || isMinor(birthAge) };
     }
+    const yearAge = this.birthYearAge(m, body, birthAge, c.statedAge);
+    if (yearAge !== undefined) {
+      c = { ...c, statedAge: lowestAge(yearAge, c.statedAge) ?? yearAge, oldestAge: Math.max(yearAge, c.oldestAge ?? yearAge), minorSignal: c.minorSignal || isMinor(yearAge) };
+    }
     const statedBefore = statedAgeOn(m, minDay);
     if (c.statedAge !== undefined && (statedBefore === undefined || c.statedAge < statedBefore)) { m.statedAge = c.statedAge; m.statedAgeDay = minDay; }
     const wasMinor = m.minor;
@@ -2993,6 +2997,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (statedNow === undefined || age < statedNow) { m.statedAge = age; m.statedAgeDay = day; }
     this.opts.onAgeStated?.(m.id, age, { explicit, declined: false });
     this.noteAgeConflict(m, attested);
+  }
+
+  /** The age from a birth year in the member's own words, beside the ages on record and in the same message. */
+  private birthYearAge(m: MemberState, body: string, ...said: (number | undefined)[]): number | undefined {
+    return birthYearAge(body, earliestDayKeyOf(this.now()), [this.youngestAgeOnRecord(m), ...said]);
   }
 
   private noteAgeConflict(m: MemberState, attested: number | undefined) {
@@ -13456,7 +13465,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       observeSenderAge: (id, text) => {
         const m = this.members.get(id);
         if (!m || this.declinedIds.has(id)) return false;
-        const { age, explicit } = agesStated(text, { directOnly: true });
+        const { age: stated, explicit } = agesStated(text, { directOnly: true });
+        const age = lowestAge(stated, this.birthYearAge(m, text, stated));
         if (!validAge(age) || canBeMatched(age)) return false;
         const onRecord = this.youngestAgeOnRecord(m);
         this.rememberStatedAge(m, age, age === explicit, this.attestedAge(m));
@@ -13483,7 +13493,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       saysYounger: (id, text) => {
         const m = this.members.get(id);
         if (!m || this.declinedIds.has(id) || !m.minor || !this.teenSubject(id)) return false;
-        const stated = statedAge(text), onRecord = this.youngestAgeOnRecord(m);
+        const said = statedAge(text), stated = lowestAge(said, this.birthYearAge(m, text, said)), onRecord = this.youngestAgeOnRecord(m);
         return stated !== undefined && onRecord !== undefined && stated < onRecord;
       },
       minorSignal: (id, saysYounger) => this.relayMinorSignal(id, saysYounger),

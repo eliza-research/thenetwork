@@ -175,6 +175,26 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(parseJoinText(text, [], true, DAY_KEY).age).toBe(13);
   });
 
+  // spec/memberAge.md, "Each age statement is a range of possible birth dates": the birth year reader of the chat does not change a join answer.
+  test.each([
+    ["Sam, artist, 1994, 10012", { name: "Sam", age: 31, homeCity: "nyc", zip: "10012", neighborhood: "SoHo / NoHo" }],
+    ["Sam, 1994, moved here in 2015", { name: "Sam", age: 31 }],
+    ["Sam, 29, born 1997", { name: "Sam", age: 28 }],
+    ["Sam, 1994 and 1995", { name: "Sam" }],
+    ["Ana, 29. I love hiking", { name: "Ana" }],
+    ["Leo, I was born in 2011", { name: "Leo", age: 14 }],
+  ])("the join answer %j keeps its reading", (answer, reading) => {
+    expect(parseJoinText(answer, [], true, DAY_KEY)).toEqual(reading);
+  });
+
+  // The year of another event gives no age in a join answer either, so the person is asked for it.
+  test.each([
+    ["Ana, 29. I was born in Ohio. In 2010 I moved here", { name: "Ana" }],
+    ["Ana, opened a bakery in 2010", { name: "Ana" }],
+  ])("the event year in %j gives no age", (answer, reading) => {
+    expect(parseJoinText(answer, [], true, DAY_KEY)).toEqual(reading);
+  });
+
   test("prefixedAppDomain routes explicit domain prefixes without false positives on ordinary sentences", () => {
     expect(prefixedAppDomain("peon.biz hello")).toEqual({ app: "career", rest: "hello" });
     expect(prefixedAppDomain("slop.date: hey there")).toEqual({ app: "love", rest: "hey there" });

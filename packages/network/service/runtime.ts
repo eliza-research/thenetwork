@@ -463,7 +463,7 @@ export class NetworkRuntime {
       },
       onAgeStated: (memberId, age, o) => {
         if (profileAgeCounts(o.explicit, o.declined, canBeMatched(age))) {
-          this.unit.ages.push({ memberId, age: recordedChatAge(age, this.app.minJoinAge, o.declined), ...(o.birthDate !== undefined ? { birthDate: o.birthDate } : {}) });
+          this.unit.ages.push({ memberId, age: recordedChatAge(age, minMemberAge, o.declined), ...(o.birthDate !== undefined ? { birthDate: o.birthDate } : {}) });
         }
       },
       onMinorSignal: memberId => { this.unit.minorSignals.push({ memberId, at: this.clock.now() }); },
