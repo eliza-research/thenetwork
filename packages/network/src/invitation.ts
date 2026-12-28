@@ -29,6 +29,8 @@ const personalRelationships = {
   friend: "friend", "best friend": "friend", "close friend": "friend", "old friend": "friend", "childhood friend": "friend", "good friend": "friend", "dear friend": "friend", "longtime friend": "friend", "long-time friend": "friend", "long time friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", "co-worker": "coworker", colleague: "coworker", roommate: "roommate", housemate: "roommate", "house-mate": "roommate", flatmate: "roommate", "flat-mate": "roommate",
   cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
   parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
+  "great-great-grandmother": "family", "great-great-grandfather": "family", "great-great-grandma": "family", "great-great-grandpa": "family",
+  "great great grandmother": "family", "great great grandfather": "family", "great great grandma": "family", "great great grandpa": "family",
   "great-grandmother": "family", "great-grandfather": "family", "great-grandma": "family", "great-grandpa": "family",
   "great grandmother": "family", "great grandfather": "family", "great grandma": "family", "great grandpa": "family",
   "great-aunt": "family", "great-uncle": "family", "great aunt": "family", "great uncle": "family",
