@@ -123,7 +123,7 @@ const individualDepths = [
 ] as const;
 
 const negatedAttainment =
-  /\b(?:(?:nowhere|not\s+anywhere)\s+(?:near|close\s+to)|(?:has|have)(?:n['’]t|\s+not)\s+(?:(?:even|quite|yet|really)\s+)?(?:been|hit|reached|passed|made\s+it\s+to)|yet\s+to\s+(?:reach|hit|pass|make\s+it\s+to))(?:\s+(?:even|quite))?\s*$/i;
+  /\b(?:(?:nowhere|not\s+anywhere)\s+(?:near|close\s+to)|(?:has|have)(?:n['’]t|\s+not)\s+(?:(?:even|quite|yet|really)\s+)?(?:been|hit|reached|passed|made\s+it\s+to)|never\s+(?:been|hit|reached|passed|made\s+it\s+to)|yet\s+to\s+(?:even\s+)?(?:reach|hit|pass|make\s+it\s+to))(?:\s+(?:even|quite))?\s*$/i;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {

@@ -15,6 +15,8 @@ describe("inviteVouchEvidence lowers negated-attainment durations (#29752)", () 
     "we have not yet reached a month, close",
     "yet to reach a month, close",
     "yet to hit a month, close",
+    "yet to even reach a month, close",
+    "never reached a month, close",
   ])("records below a month and triggers weak-vouch hold: %s", body => {
     const evidence = inviteVouchEvidence(body);
     expect(evidence).toEqual({ durationMonths: 0, depth: "well" });
