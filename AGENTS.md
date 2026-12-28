@@ -63,6 +63,9 @@ accepted merges and pays after maintainer review. There is no escrow.
 [CONTRIBUTING.md](CONTRIBUTING.md) defines the full workflow.
 
 - Star and fork first. Work from the fork.
+- Check [submission limits](CONTRIBUTING.md#33-submission-limits-and-automation)
+  before starting work and before opening a PR. Add related fixes to the existing PR.
+  Never run a custom submission prompt or scheduled PR loop.
 - Stay within the launch scope in the [product specification](spec/product/README.md). Get written maintainer approval for new scope.
 - Accepted: reproduced bugs, matching-algorithm and simulation validation, measured hill-climbing, security, and tests that prove real behavior (CONTRIBUTING.md section 3).
 - Not accepted: UI, style or copy changes, preference refactors, speculative features, busywork tests, mock-only proof, placeholders or TODOs, unverified claims, duplicates and secrets.
@@ -86,7 +89,7 @@ accepted merges and pays after maintainer review. There is no escrow.
   [evidence policy](CONTRIBUTING.md#evidence).
 - Maintainers close submissions that fail to prove a useful change or add
   complexity to unlikely paths without proof of reachability and material impact.
-  Eligible Slop.cash submissions incur a Points debit under the published policy.
+  Only eligible, confirmed violations can incur a [Slop Points debit](CONTRIBUTING.md#evidence).
 - Write in ASD-STE100 Simplified Technical English (CONTRIBUTING.md section 13).
 
 **Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `apps/backend/backend.test.ts`, `apps/site/deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.

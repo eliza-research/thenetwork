@@ -420,12 +420,18 @@ export class PgPeopleStore implements PeopleStore {
       });
     }
     if (!derived.size && ntwrkMembership) {
-      const enabled = ntwrkMembership.state !== "paused";
-      const enabledAt = ntwrkMembership.joinedAt ?? 0;
-      derived.set("friendship", {
-        domain: "friendship", enabled, originBrand: "ntwrk", source: "membership_fallback", enabledAt,
-        ...(enabled ? {} : { disabledAt: enabledAt }),
-      });
+      const hasHomeCity = typeof ntwrkMembership.profile.homeCity === "string" && ntwrkMembership.profile.homeCity.trim().length > 0;
+      const isWaitlistCity = !hasHomeCity
+        && typeof ntwrkMembership.profile.waitlistCity === "string"
+        && ntwrkMembership.profile.waitlistCity.trim().length > 0;
+      if (!isWaitlistCity) {
+        const enabled = ntwrkMembership.state !== "paused";
+        const enabledAt = ntwrkMembership.joinedAt ?? 0;
+        derived.set("friendship", {
+          domain: "friendship", enabled, originBrand: "ntwrk", source: "membership_fallback", enabledAt,
+          ...(enabled ? {} : { disabledAt: enabledAt }),
+        });
+      }
     }
     return DOMAIN_IDS.flatMap(d => { const rec = derived.get(d); return rec ? [rec] : []; });
   }

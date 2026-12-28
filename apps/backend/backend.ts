@@ -22,6 +22,7 @@ import { CALENDAR_SCHEDULING_MAX_BODY } from "../../packages/core/src/svc/calend
 import { GTM_BRIDGE_PATH_LIST, GTM_BRIDGE_PATHS } from "../../packages/core/src/svc/gtm-bridge.ts";
 import { GTM_BRIDGE_SUPPRESSIONS_MAX_BODY, GTM_BRIDGE_TELEMETRY_MAX_BODY } from "../../packages/network/service/gtm-bridge.ts";
 import type { NetworkRuntime } from "../../packages/network/service/runtime.ts";
+import { vouchingModeFromEnv, type NetworkVouchingModeSetting } from "../../packages/network/src/vouching-modes.ts";
 
 export { PROXY_HEADERS };
 export { serviceLoginProblem } from "../../packages/network/service/line-staff-boot.ts";
@@ -67,6 +68,7 @@ export interface BackendConfig {
   ops: OpsConfig;
   leakLabelKey?: string;
   photoStorage: boolean;
+  vouchingMode: NetworkVouchingModeSetting;
   warnings: string[];
 }
 
@@ -184,6 +186,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     return x;
   };
   const tickMs = ms("TICK_MS", 60_000, 1);
+  const vouchingMode = vouchingModeFromEnv(e);
   const ops = opsConfigFromEnv(e, { env, build, deployed, warn: line => warnings.push(line) });
   if (deployed && !ops.webhookUrl) warnings.push("ALERT_WEBHOOK_URL is not set: alerts are log lines only");
 
@@ -202,6 +205,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     ops,
     ...(leakLabelKey ? { leakLabelKey } : {}),
     photoStorage: photoStorage === "PhotoStorageReady",
+    vouchingMode,
     warnings,
   };
 }
@@ -404,6 +408,8 @@ export function createBackend(d: BackendDeps) {
         else res = json(200, await track(d.ops.metrics()));
       } else if (!backendAcceptsWork(lifecycle)) {
         res = json(503, { ok: false, error: "shutting_down" });
+      } else if (path === "/ops/unmet-asks") {
+        res = req.method !== "GET" ? json(405, { ok: false, error: "method_not_allowed" }) : await track(svc.fetch(req));
       } else if (path === "/api" || path.startsWith("/api/")) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);
         app = n.app;

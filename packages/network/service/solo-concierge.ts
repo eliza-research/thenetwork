@@ -193,7 +193,7 @@ export async function readSoloConciergePlan(
   const recentBodies = request.another ? await recentSoloBodies(tx, app, id, now, excludeMessageId) : [];
   if (app === "ntwrk" && binding.confirmedCity !== member.home_city && !member.home_area && !statedArea) {
     const noCityIdeas = [
-      "I don’t have a confirmed home city for local listings. Try a daylight photo walk on a familiar public route. Look for three details in the same color.",
+      "I don’t have a confirmed home city for local listings. Tell me your city for live local events, or try a relaxed solo hour at a nearby neighborhood cafe, park, or museum.",
       "I don’t have a confirmed home city for local listings. Try a quiet solo hour at a nearby public library or neighborhood park with a notebook or book.",
     ];
     const body = request.another && recentBodies[0] === noCityIdeas[0] ? noCityIdeas[1]! : noCityIdeas[0]!;

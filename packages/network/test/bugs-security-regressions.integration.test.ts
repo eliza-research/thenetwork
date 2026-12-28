@@ -177,7 +177,8 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
     expect(declineRes.status).toBe(200);
     const declinedBody = await declineRes.json() as { reason: string; replies: string[] };
     expect(declinedBody.reason).toBe("membership_status");
-    expect(declinedBody.replies[0]).toMatch(/didn.t sign you up for another service/i);
+    expect(declinedBody.replies[0]).toMatch(/no lane turned on yet/i);
+    expect(declinedBody.replies[0]).not.toMatch(/solo idea|another service/i);
     expect(await service.people.getPending(service.accounts.phoneHash(declinePhone), "looking_for")).toBeUndefined();
   }, T);
 
@@ -187,17 +188,34 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
       clock.advance(MINUTE);
       const res = await postTurn(turn(id, phone, text));
       expect(res.status).toBe(200);
-      return res.json() as Promise<{ app: string; reason: string; replies: string[] }>;
+      return res.json() as Promise<{ app: string; outcome: string; reason?: string; replies?: string[] }>;
     };
     await say("both-1", "JOIN NETWORK");
     await say("both-2", "Devon, 29, New York");
     await say("both-3", "No thanks, not now.");
-    // Start Network interview ("small groups or one-on-one?"), then answer "both"
+    // After skipping, member is onboarded (active) and bare "both" never hijacks into service-choice blurb
     await say("both-4", "I live in Brooklyn and like running and coffee.");
     await say("both-5", "Tuesday evenings");
-    const interviewAnswer = await say("both-6", "both");
+    const afterSkip = await say("both-6", "both");
+    expect(afterSkip.reason).not.toBe("membership_status");
+    expect((afterSkip.replies ?? []).join(" ")).not.toMatch(/Friends is for hangouts|Friendship is for activities/i);
+
+    // Also verify bare "both" inside an active lane interview ("small groups or one-on-one?") answers cleanly
+    const phone2 = "+12125558113";
+    const say2 = async (id: string, text: string) => {
+      clock.advance(MINUTE);
+      const res = await postTurn(turn(id, phone2, text));
+      expect(res.status).toBe(200);
+      return res.json() as Promise<{ app: string; outcome: string; reason?: string; replies?: string[] }>;
+    };
+    await say2("both-a1", "JOIN NETWORK");
+    await say2("both-a2", "Alex, 29, New York");
+    await say2("both-a3", "friends");
+    await say2("both-a4", "I live in Brooklyn and like running and coffee.");
+    await say2("both-a5", "Tuesday evenings");
+    const interviewAnswer = await say2("both-a6", "both");
     expect(interviewAnswer.reason).not.toBe("membership_status");
-    expect(interviewAnswer.replies.join(" ")).not.toMatch(/Friendship is for activities, Love is for dating/i);
+    expect((interviewAnswer.replies ?? []).join(" ")).not.toMatch(/Friends is for hangouts|Friendship is for activities/i);
   }, T);
 
   test("3. PLAN FOR ME and ANOTHER PLAN use real solo-concierge engine and do not repeat the last plan", async () => {

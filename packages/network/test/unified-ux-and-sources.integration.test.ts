@@ -435,7 +435,7 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     });
     expect(dbSource!.last_synced_at).not.toBeNull();
 
-    // GET /api/sources now returns connected source + staged pending batch
+    // GET /api/sources now returns connected source and ZERO pending checkboxes (items auto-saved directly to network.facets!)
     const listed = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as {
       sources: Array<{ id: string; status: string; syncMode: string }>;
       pendingBatches: Array<{ batchId: string; pendingCount: number }>;
@@ -443,49 +443,19 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(listed.sources).toHaveLength(1);
     expect(listed.sources[0]!.status).toBe("connected");
     expect(listed.sources[0]!.syncMode).toBe("continuous_proposals");
-    expect(listed.pendingBatches).toHaveLength(1);
-    expect(listed.pendingBatches[0]!.batchId).toBe(completed.batchId);
-    expect(listed.pendingBatches[0]!.pendingCount).toBe(2);
-
-    const batchId = completed.batchId!;
-    const fetchedBatch = await (await apiReq("GET", `/api/profile-suggestions/${batchId}`, undefined, sid))!.json() as {
-      batch: { id: string; revision: number; suggestions: Array<{ id: string; source: string; value: string }> };
-    };
-    expect(fetchedBatch.batch.suggestions).toHaveLength(2);
-    const ceramicsSug = fetchedBatch.batch.suggestions.find(s => s.value.includes("ceramics"))!;
-    const availSug = fetchedBatch.batch.suggestions.find(s => s.source === "gmail")!;
-    expect(ceramicsSug).toBeDefined();
-    expect(availSug).toBeDefined();
-
-    // Stale revision -> 409 conflict
-    const stale = (await apiReq("POST", `/api/profile-suggestions/${batchId}/decide`, {
-      revision: 99,
-      decisions: [{ suggestionId: ceramicsSug.id, action: "accept" }],
-    }, sid))!;
-    expect(stale.status).toBe(409);
-
-    // Valid revision -> 200 & writes real network.facets row
-    const acceptedRes = (await apiReq("POST", `/api/profile-suggestions/${batchId}/decide`, {
-      revision: 1,
-      decisions: [
-        { suggestionId: ceramicsSug.id, action: "accept", scope: "matchable" },
-        { suggestionId: availSug.id, action: "reject" },
-      ],
-    }, sid))!;
-    expect(acceptedRes.status).toBe(200);
-    const acceptedJson = await acceptedRes.json() as { accepted: string[]; rejected: string[] };
-    expect(acceptedJson.accepted).toEqual([ceramicsSug.id]);
-    expect(acceptedJson.rejected).toEqual([availSug.id]);
+    expect(listed.pendingBatches).toHaveLength(0);
 
     const savedFacets = await sql.begin(async tx => {
       await tx`select set_config('app.app_id', 'ntwrk', true)`;
-      return tx<{ id: string; value: string; source: string }[]>`
-        select id, value, source from network.facets where app_id = 'ntwrk' and id = ${`source-suggestion:${ceramicsSug.id}`}`;
+      return tx<{ id: string; value: string; source: string; status: string }[]>`
+        select id, value, source, status from network.facets
+        where app_id = 'ntwrk' and id like 'source-suggestion:%'
+        order by value`;
     });
-    expect(savedFacets).toHaveLength(1);
-    expect(savedFacets[0]!.value).toBe("Weekly Wednesday evening ceramics class");
+    expect(savedFacets).toHaveLength(2);
+    expect(savedFacets.some(f => f.value === "Weekly Wednesday evening ceramics class" && f.status === "confirmed")).toBe(true);
 
-    // Re-syncing identical items dedupes against confirmed facets & prior rejected suggestions (0 new items staged)
+    // Re-syncing identical items dedupes against confirmed facets (0 new items saved)
     const dedupSyncRes = (await apiReq("POST", "/api/sources/google/sync", { timezone: "America/New_York" }, sid))!;
     expect(dedupSyncRes.status).toBe(200);
     const dedupSync = await dedupSyncRes.json() as { ok: boolean; status: string; suggestionCount: number; batchId: string | null };
@@ -499,22 +469,27 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(errSync).toMatchObject({ ok: true, status: "connected", scanError: "scan_unavailable" });
     expect(errSync.source.status).toBe("connected");
 
-    // Bounded daily background refresh stages newly surfaced items once >= 24h has passed
+    // Bounded daily background refresh auto-saves newly surfaced items once >= 24h has passed
     googleScanBehavior = "new_item";
     clock.advance(25 * HOUR);
     const bgRefresh = await service.connectedSources.refreshDueContinuousGoogleSources();
     expect(bgRefresh).toEqual({ scanned: 1, staged: 1 });
-    const afterBg = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as {
-      pendingBatches: Array<{ batchId: string; pendingCount: number }>;
-    };
-    expect(afterBg.pendingBatches).toHaveLength(1);
-    expect(afterBg.pendingBatches[0]!.pendingCount).toBe(1);
+    const afterBgFacets = await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      return tx<{ value: string }[]>`select value from network.facets where app_id = 'ntwrk' and id like 'source-suggestion:%'`;
+    });
+    expect(afterBgFacets).toHaveLength(3);
 
-    // Disconnect revokes source, notifies cloud with persisted cloudConnectionId, and purges suggestion batches/derived facets
+    // Disconnect revokes source, notifies cloud with persisted cloudConnectionId, and purges ALL auto-saved derived facets via trigger
     const delRes = (await apiReq("DELETE", `/api/sources/${started.source.id}`, undefined, sid))!;
     expect(delRes.status).toBe(200);
     const afterDisconnect = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as { sources: unknown[] };
     expect(afterDisconnect.sources).toEqual([]);
+    const facetsAfterDisconnect = await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      return tx<{ id: string }[]>`select id from network.facets where app_id = 'ntwrk' and id like 'source-suggestion:%'`;
+    });
+    expect(facetsAfterDisconnect).toHaveLength(0);
     expect(googleCloudCalls.some(c =>
       c.url === "https://api-staging.eliza.app/api/internal/network/google/connect/disconnect"
       && c.body.phoneNumber === phone
