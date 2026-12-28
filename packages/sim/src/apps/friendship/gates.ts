@@ -72,7 +72,10 @@ export function trackedMetrics(p: FriendshipMetrics[], r: FriendshipMetrics[]): 
 }
 
 export function opennessGroups(p: FriendshipMetrics[]): GateResult {
-  return { id: "t_openness_groups", gate: "Members proposed at least once by stated friendship openness (target: lowest group >= 0.8x anyone)", value: Object.entries(p[0]?.proposedByOpenness ?? {}).map(([g]) => `${g} ${pct(M(p, m => m.proposedByOpenness[g]?.share ?? 0))} (n ${M(p, m => m.proposedByOpenness[g]?.n ?? 0).toFixed(0)})`).join(", "), pass: Math.min(...Object.keys(p[0]?.proposedByOpenness ?? {}).map(g => M(p, m => m.proposedByOpenness[g]?.share ?? 0))) >= 0.8 * M(p, m => m.proposedByOpenness.anyone?.share ?? 0) };
+  const groups = Object.keys(p[0]?.proposedByOpenness ?? {});
+  const anyone = M(p, m => m.proposedByOpenness.anyone?.share ?? 0);
+  const lowest = groups.length ? Math.min(...groups.map(g => M(p, m => m.proposedByOpenness[g]?.share ?? 0))) : NaN;
+  return { id: "t_openness_groups", gate: "Members proposed at least once by stated friendship openness (target: lowest group >= 0.8x anyone)", value: Object.entries(p[0]?.proposedByOpenness ?? {}).map(([g]) => `${g} ${pct(M(p, m => m.proposedByOpenness[g]?.share ?? 0))} (n ${M(p, m => m.proposedByOpenness[g]?.n ?? 0).toFixed(0)})`).join(", "), pass: groups.length > 0 && anyone > 0 && lowest >= 0.8 * anyone };
 }
 
 /** The first proposed gate set (historical; not the launch criteria). */
