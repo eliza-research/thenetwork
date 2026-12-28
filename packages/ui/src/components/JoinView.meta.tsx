@@ -23,7 +23,7 @@ export const meta: ComponentMeta<JoinViewProps> = {
     consentText,
     homeLabel: "Back to peon.biz",
     blockedMessages: {
-      UnderAge: "You must be 18 or older to join peon.biz. We did not save your details.",
+      UnderAge: "You must be 18 or older to join peon.biz. We keep your age with your phone number, so this rule still works if you try again.",
       InviteOnly: "peon.biz is not open to new members right now. Please try again later.",
     },
   },

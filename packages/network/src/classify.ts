@@ -814,6 +814,61 @@ export function birthDateStated(body: string, dayKey: number): number | undefine
   return latest;
 }
 
+const BORN_ADVERB = `(?:(?:actually|really|literally|honestly|technically|basically|just|only) )*`;
+/** A birthplace of one word before the year: "born in brooklyn in 2011". "Born in Christ" is no birth. */
+const BORN_PLACE = ` (?:in|at|en) (?!(?:christ|cristo|jesus|love|faith|spirit|recovery)\\b)[a-záéíóúüñ'-]+(?= (?:back )?(?:in|on|around|en)\\b)`;
+/** The comma or the full stop inside a date: "may 5, 2011", "dec. 2010". The date goes on right after it. */
+const DATE_GOES_ON = `(?= ?(?:\\d|of\\b|del?\\b)(?!\\d{3} (?:was|is)\\b))`;
+const BIRTH_MONTH = `(?:(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.,?${DATE_GOES_ON}|(?:${MONTH_NAME})(?:,${DATE_GOES_ON})?)`;
+const SEASON = "spring|summer|fall|autumn|winter";
+const BEFORE_BIRTH_YEAR = `(?: (?:back|in|on|around|early|late|the|year|${SEASON}|of|en|el|año|del?|${BIRTH_MONTH}|\\d{1,2}(?:st|nd|rd|th)?(?:,${DATE_GOES_ON})?))*`;
+const BIRTH_YEAR = ` ?(?<![\\w/.-])(?<year>(?:19|20)\\d{2})(?![\\w/-]|\\.\\d)${NO_APPROXIMATE_MEASUREMENT}`;
+const YEAR_WORD = `(?:yob|birth ?year|year (?:of birth|born)|born year)`;
+/** A birth year is the sender's own only behind their own words: "I was born in", "my birth year is", or a whole message such as "born 2011". */
+const OWN_BIRTH_YEAR_RX = [
+  new RegExp(`\\b(?:i was|${ME}) ${BORN_ADVERB}born(?:${BORN_PLACE})?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
+  new RegExp(`\\bmy (?:(?:real|actual|true) )?(?:${YEAR_WORD}(?: (?:is|was))?|${BIRTH_WORD} is) ?[:=-]?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
+  new RegExp(`\\b${ME} a (?<year>(?:19|20)\\d{2}) (?:baby|kid)(?![\\w'])`, "g"),
+  new RegExp(`\\bmy (?:mom|mum|mother) had me${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
+  new RegExp(`\\bnac[ií](?:${BORN_PLACE})?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
+  new RegExp(`^\\W*(?:(?:hi|hey|hello|yo|yes|yeah|yep|yup|no|nah|ok|okay|well|oh|lol|actually|btw|sorry)[\\s,!.]+)*(?:born|${YEAR_WORD}|${BIRTH_WORD})(?: is)? ?[:=-]?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}(?: actually)?${SHORT_AGE_END}`, "g"),
+];
+/** With a day, a month or a season before the year, or behind "a 2011 baby", "my birthday is" or "had me", the next words can change what the year is for, so the statement has to end there. */
+const NEEDS_AN_END = new RegExp(`\\d(?:st|nd|rd|th)?\\b.*\\d{4}|\\b(?:${MONTH_NAME}|${SEASON})\\b|\\b(?:baby|kid)$|${BIRTH_WORD}|had me`);
+const ENDS_HERE = new RegExp(`^(?:${SHORT_AGE_END}|(?! [\\p{L}\\d]))`, "u");
+/** Behind a place the year is often the year of the next event, so nothing may follow it in the sentence. */
+const WITH_PLACE = new RegExp(BORN_PLACE), SENTENCE_ENDS = new RegExp(`^(?:${SHORT_AGE_END}|\\s*[.!\\n])`);
+/** The statement opens its own clause: "ok so I was born in 2011". So does one passed on to a match, or behind the name of an app: "tell Bo I was born in 2011", "friends.help I was born in 2011". Behind other words it can be a joke, a denial or what somebody else says. */
+const OPENS_CLAUSE = /(?:^|^tell (?!me\b)\S+(?: that)?(?= )|^[a-z\d-]+\.[a-z]{2,}(?= )|[.,;:!?¡¿()\n]|\b(?:and|but|so|because|cause|cuz|bc|though|although|however|y|pero|porque))\s*(?:(?:hi|hey|hello|yo|yes|yeah|yep|yup|ok|okay|well|oh|lol|lmao|haha|actually|really|honestly|btw|sorry|tbh|ngl|fr|so|um|uh|wait|(?:the )?truth is(?: that)?|real talk|just so you know|i lied(?: about my age)?|i should tell you(?: that)?|my (?:(?:real|actual|true) )?age is \d{1,2}|i(?:'?m| am) not \d{1,2}|sí|hola|pues|la verdad|en realidad)[\s,!.]+)*$/;
+/** Under this age a year is a slip, such as this year's birthday. */
+const YOUNGEST_WRITER = 5;
+
+/** The birth year the sender states for themselves, as the ages it leaves open on the day. Of several, the latest year counts. */
+export function birthYearStated(body: string, dayKey: number): { worstAge: number; bestAge: number } | undefined {
+  // One space or one line break for each gap. A line break ends a statement, as a full stop does.
+  const t = normText(body).replace(/\s+/g, gap => /[\r\n\u2028\u2029]/.test(gap) ? "\n" : " ");
+  let youngest: { worstAge: number; bestAge: number } | undefined;
+  for (const rx of OWN_BIRTH_YEAR_RX) {
+    for (const m of t.matchAll(rx)) {
+      const end = m.index + m[0].length;
+      if (notNowBefore(t, m.index) || !OPENS_CLAUSE.test(m.index > 60 ? `x${t.slice(m.index - 60, m.index)}` : t.slice(0, m.index)) || !unquotedOwnAgeEvidence(t, m.index, end)) continue;
+      if (NEEDS_AN_END.test(m[0]) && !ENDS_HERE.test(t.slice(end))) continue;
+      if (WITH_PLACE.test(m[0]) && !SENTENCE_ENDS.test(t.slice(end))) continue;
+      const year = Number(m.groups!.year);
+      const worstAge = ageOnDay(year * 10000 + 1231, dayKey), bestAge = ageOnDay(year * 10000 + 101, dayKey);
+      if (bestAge >= YOUNGEST_WRITER && validAge(bestAge) && (!youngest || worstAge < youngest.worstAge)) youngest = { worstAge, bestAge };
+    }
+  }
+  return youngest;
+}
+
+/** The age that the sender's own birth year adds: the lower of its two ages, or nothing when an age we already have fits the year. */
+export function birthYearAge(body: string, dayKey: number, known: readonly (number | undefined)[]): number | undefined {
+  const year = birthYearStated(body, dayKey);
+  if (!year) return undefined;
+  return known.some(age => age !== undefined && age >= year.worstAge && age <= year.bestAge) ? undefined : year.worstAge;
+}
+
 const DATE_GAP = "\u0000";
 const DATE_GAP_RX = /[ \t]*[,;]?[ \t]*\u0000(?:[ \t]*[,;]?[ \t]*\u0000)*[ \t]*[,;]?[ \t]*/g;
 

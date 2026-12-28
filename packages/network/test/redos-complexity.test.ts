@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { isNamedProbeTime, parseProbeReply } from "../src/classify.ts";
+import { birthYearStated, isNamedProbeTime, parseProbeReply } from "../src/classify.ts";
 import { pendingReportReplyNames } from "../src/network.ts";
 
 describe("inbound-text regexes on adversarial repeats", () => {
@@ -51,6 +51,15 @@ describe("inbound-text regexes on adversarial repeats", () => {
     const r = parseProbeReply("4 dec at 3pm ".repeat(1600), options, false, ctx);
     const ms = performance.now() - t0;
     expect(r).toEqual(parseProbeReply("4 dec at 3pm ", options, false, ctx));
+    expect(ms).toBeLessThan(3000);
+  }, 30_000);
+
+  test.each([" ", "\n", " \n"])("a long gap of %j after a birth year stays fast and reads the same", gap => {
+    const read = (space: string) => ["born 2011", "i was born in ohio in 2011", "i'm a 2011 baby"].map(line => birthYearStated(`${line}${space}x`, 20261222));
+    const t0 = performance.now();
+    const r = read(gap.repeat(60_000));
+    const ms = performance.now() - t0;
+    expect(r).toEqual(read(gap));
     expect(ms).toBeLessThan(3000);
   }, 30_000);
 });
