@@ -18,9 +18,20 @@ describe("formatRedLineLabel separator spellings", () => {
     expect(formatRedLineLabel("redline:strict_sober")).toBe("alcohol-free");
   });
 
-  test("unknown values stay verbatim, and unknown snake keys still expand", () => {
-    expect(formatRedLineLabel("quiet hours please")).toBe("quiet hours please");
+  test("unknown keys expand every separator spelling the same way", () => {
     expect(formatRedLineLabel("peanut_free")).toBe("peanut free");
+    expect(formatRedLineLabel("peanut-free")).toBe("peanut free");
+    expect(formatRedLineLabel("peanut free")).toBe("peanut free");
+  });
+
+  test("mapped keys still resolve to their canonical labels, hyphens included", () => {
+    expect(formatRedLineLabel("gluten_free")).toBe("gluten-free");
+    expect(formatRedLineLabel("gluten-free")).toBe("gluten-free");
+    expect(formatRedLineLabel("smoke_free")).toBe("smoke-free");
+  });
+
+  test("unknown spaced values read as their own expansion, and empty stays empty", () => {
+    expect(formatRedLineLabel("quiet hours please")).toBe("quiet hours please");
     expect(formatRedLineLabel("")).toBe("");
   });
 });

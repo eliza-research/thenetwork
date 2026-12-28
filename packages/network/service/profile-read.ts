@@ -152,8 +152,8 @@ export function formatRedLineLabel(raw: string): string {
   const key = stripped.toLowerCase().replace(/[\s-]+/g, "_");
   const mapped = RED_LINE_DISPLAY_LABELS[key];
   if (mapped) return mapped;
-  if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(stripped)) {
-    return stripped.replace(/_/g, " ").toLowerCase();
+  if (/^[a-z0-9]+(?:[_\s-]+[a-z0-9]+)+$/i.test(stripped)) {
+    return stripped.replace(/[_\s-]+/g, " ").toLowerCase();
   }
   return stripped;
 }
