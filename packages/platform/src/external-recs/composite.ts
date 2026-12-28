@@ -707,7 +707,7 @@ export class CompositeExternalRecProvider {
           ${query.domain},
           ${providerLabel},
           ${toDbAudienceCeiling(query.audienceCeiling)},
-          ${JSON.stringify(entry.items)}::jsonb,
+          ${this.sql.json(entry.items as never)},
           ${fetchedIso}::timestamptz,
           ${expiresIso}::timestamptz
         )
