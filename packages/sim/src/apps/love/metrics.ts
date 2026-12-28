@@ -130,7 +130,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
   });
   const realIds = new Set(real.map(p => p.id));
   let gapSum = 0, gapN = 0, crossTier = 0, topCascadeRej = 0, topCascadeN = 0;
-  let b40Dates = 0, b40Second = 0, aaDates = 0;
+  let b40Dates = 0, b40Second = 0, aaDates = 0, realRealDates = 0;
   const qDates = { q1: { d: 0, s: 0 }, q2: { d: 0, s: 0 }, q3: { d: 0, s: 0 }, q4: { d: 0, s: 0 } };
   for (const f of flows) {
     const a = P.get(f.first), b = P.get(f.partner);
@@ -143,6 +143,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
       if (f.stage === "first_no" || f.stage === "partner_no" || f.stage === "backout") topCascadeRej++;
     }
     if (f.stage === "date") {
+      realRealDates++;
       if (bottom40Ids.has(a.id) || bottom40Ids.has(b.id)) {
         b40Dates++;
         if (f.secondDate) b40Second++;
@@ -190,7 +191,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
         q3: div(qDates.q3.s, qDates.q3.d),
         q4: div(qDates.q4.s, qDates.q4.d),
       },
-      anxiousAvoidantDateShare: div(aaDates, dates),
+      anxiousAvoidantDateShare: div(aaDates, realRealDates),
     },
   };
 }
