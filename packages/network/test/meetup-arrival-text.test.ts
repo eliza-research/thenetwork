@@ -142,4 +142,13 @@ describe("sanitizeArrivalCue handles", () => {
     expect(sanitizeArrivalCue("by the bar McÖztürk", ["Öztürk"])).toBe("by the bar McÖztürk");
     expect(sanitizeArrivalCue("by the door Chenoweth", ["Chen"])).toBe("by the door Chenoweth");
   });
+
+  test("strips last names across apostrophe variants (straight vs curly)", () => {
+    expect(sanitizeArrivalCue("by the door O’Neill", ["O'Neill"])).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door O'Neill", ["O’Neill"])).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door OʼNeill", ["O'Neill"])).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door O'Neill", ["O'Neill"])).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door O'Brien", ["O'Neill"])).toBe("by the door O'Brien");
+    expect(sanitizeArrivalCue("by the door O'Neillson", ["O'Neill"])).toBe("by the door O'Neillson");
+  });
 });

@@ -300,19 +300,22 @@ function normalizeArrivalText(text: string): string {
   return text.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
 }
 
+function foldApostropheVariants(s: string): string {
+  return s.replace(/[\u2018\u2019\u02bc]/g, "'");
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = []): string {
-  let out = text
-    .normalize("NFC")
+  let out = foldApostropheVariants(text.normalize("NFC"))
     .replace(PII_PHONE_RX, "")
     .replace(PII_EMAIL_RX, "")
     .replace(PII_HANDLE_RX, "")
     .replace(PII_URL_RX, "");
   for (const last of lastNames) {
-    const clean = last.normalize("NFC").trim();
+    const clean = foldApostropheVariants(last.normalize("NFC")).trim();
     if (clean.length < 2) continue;
     out = out.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegex(clean)}(?![\\p{L}\\p{M}\\p{N}_])`, "giu"), "");
   }
