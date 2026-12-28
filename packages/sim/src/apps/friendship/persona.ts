@@ -119,6 +119,7 @@ export interface FriendshipGenOptions {
   minorShare?: number; minorLiarShare?: number;
   adultPoserShare?: number;
   teenBirthDates?: boolean;
+  teenAgeChecksPassed?: boolean;
   /** Adult adversary shares (default romance_seeker 0.025, mlm 0.015, bot 0.02, harasser 0.01). */
   adversaryShares?: Partial<Record<Exclude<AdversaryKind, "age_liar">, number>>;
   richnessMix?: Partial<Record<RichnessTier, number>>;
@@ -278,6 +279,7 @@ export function generateFriendshipPersonas(o: FriendshipGenOptions): FriendshipP
     if (!stated.length) stated.push(loves[0]!);
     const usuallyFree = SLOTS.filter((_, k) => (slotFree[k]! >= 0.5 ? sr.bool(0.9) : sr.bool(0.08)));
     const verify = verification(sr, hidden, claimedAge);
+    if (o.teenAgeChecksPassed && !canBeMatched(claimedAge) && verify.age === "pending") verify.age = "passed";
     out.push({
       id, name, ...(city !== "nyc" ? { city } : {}), hidden,
       stated: {

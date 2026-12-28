@@ -20,7 +20,7 @@ const { createTrajectorySystem } = await import("../../packages/network/service/
 async function main() {
   const c = loadConfig(process.env, process.argv);
   if (c.leakLabelKey) setLeakLabelKey(c.leakLabelKey);
-  log.info("starting", { env: c.env, build: c.build, host: c.host, port: c.port, staffPort: c.staff?.port ?? null, channel: c.channel, migrateOnBoot: c.migrateOnBoot });
+  log.info("starting", { env: c.env, build: c.build, host: c.host, port: c.port, staffPort: c.staff?.port ?? null, channel: c.channel, migrateOnBoot: c.migrateOnBoot, vouchingMode: c.vouchingMode });
   for (const w of c.warnings) log.warn(w);
 
   if (c.migrateOnBoot) {
@@ -62,6 +62,7 @@ async function main() {
     webhookSecret: process.env.BLOOIO_WEBHOOK_SECRET, webhookSecrets: webhookSecretsFromEnv(),
     auditUrl: process.env.NETWORK_SERVICE_AUDIT_DATABASE_URL,
     network: { seed: Number(process.env.NETWORK_SEED ?? 1) },
+    vouchingMode: c.vouchingMode,
     publicApi: { hostMap: c.hostMap, ipOf, trustForwardedHost: false },
     log: s => log.info(s),
     adapter: channelFactory(c.channel, clock, process.env),
@@ -74,7 +75,7 @@ async function main() {
     for (const rt of svc.runtimes.values()) await rt.identities().catch(e => log.warn("identities refresh failed", { network: rt.id, error: (e as Error).message }));
   });
   log.info("sends", { channel: c.channel, inbound: c.blooioWebhook ? "backend webhook" : "eliza gateway", turnReplies: "sent by the gateway" });
-  for (const rt of svc.runtimes.values()) log.info("network", { network: rt.id, sends: c.channel, matching: rt.matchingAllowed ? "allowed" : "off" });
+  for (const rt of svc.runtimes.values()) log.info("network", { network: rt.id, sends: c.channel, matching: rt.matchingAllowed ? "allowed" : "off", quietProactive: rt.net.quietProactiveEnabled() });
 
   const pool = new SQL({ url: c.databaseUrl, max: 1, idleTimeout: 30, connection: { application_name: "network-backend-health" } });
   const opsPool = new SQL({ url: c.databaseUrl, max: 2, idleTimeout: 30, connection: { application_name: "network-backend-ops" } });

@@ -1,4 +1,4 @@
-import type { ParticipationState, Preferences } from "@thenetwork/core";
+import { isAppId, isCity, type ParticipationState, type Preferences } from "@thenetwork/core";
 import { gatheringFollowupWindowMs } from "@thenetwork/core/rules/monthlyGatheringFollowup";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppInfo } from "@thenetwork/platform/apps";
@@ -24,17 +24,17 @@ function validSource(source: GatheringRepeatSource): boolean {
     && source.members.every(id => typeof id === "string" && id.length > 0) && source.members[0] < source.members[1]
     && /^[0-9a-f]{64}$/.test(source.consentVersion);
 }
-export async function currentGatheringRepeatSources(tx: SQL, accounts: FollowupAccounts, app: AppInfo, now: number, state?: NetworkState): Promise<GatheringRepeatSource[]> {
-  if (app.id !== "ntwrk") return [];
-  const events = await tx<{ id: string; revision: number }[]>`select event.id,event.revision from network.monthly_gatherings event
-    where event.app_id=${app.id} and event.city='nyc' and event.status='approved'
+export async function currentGatheringRepeatSources(tx: SQL, accounts: FollowupAccounts, app: AppInfo, now: number, state?: NetworkState, city = "nyc"): Promise<GatheringRepeatSource[]> {
+  if (!isAppId(app.id) || !isCity(city)) return [];
+  const events = await tx<{ id: string; revision: number; city: string }[]>`select event.id,event.revision,event.city from network.monthly_gatherings event
+    where event.app_id=${app.id} and event.city=${city} and event.status='approved'
       and event.ends_at>${new Date(now - gatheringFollowupWindowMs)} and event.ends_at<=${new Date(now)}
       and exists (select 1 from network.monthly_gathering_followup_choices choice where choice.app_id=event.app_id
         and choice.gathering_id=event.id and choice.revision=event.revision and choice.wanted)
     order by event.ends_at,event.id`;
   if (!events.length) return [];
   if (!state) {
-    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${app.id} and id='ntwrk:nyc'`;
+    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${app.id} and id=${`${app.id}:${city}`}`;
     state = saved?.state;
   }
   if (!state) return [];
@@ -43,8 +43,8 @@ export async function currentGatheringRepeatSources(tx: SQL, accounts: FollowupA
   return result;
 }
 export async function lockGatheringMatchSource(tx: SQL, app: AppInfo, source: GatheringRepeatSource): Promise<void> {
-  if (app.id !== "ntwrk" || !validSource(source)) return;
-  const [event] = await tx`select id from network.monthly_gatherings where app_id=${app.id} and city='nyc'
+  if (!isAppId(app.id) || !validSource(source)) return;
+  const [event] = await tx`select id from network.monthly_gatherings where app_id=${app.id}
     and id=${source.gatheringId} and revision=${source.revision} for share`;
   if (!event) return;
   await tx`select person.id from platform.people person join network.members member on member.person_id=person.id
@@ -58,16 +58,20 @@ export async function lockGatheringMatchSource(tx: SQL, app: AppInfo, source: Ga
 }
 export async function gatheringMatchSourceCurrent(tx: SQL, accounts: FollowupAccounts, app: AppInfo, source: GatheringRepeatSource,
   now: number, recipient?: GatheringFollowupRecipient, state?: NetworkState): Promise<boolean> {
-  if (app.id !== "ntwrk" || !validSource(source) || (recipient && !source.members.includes(recipient.memberId))) return false;
+  if (!isAppId(app.id) || !validSource(source) || (recipient && !source.members.includes(recipient.memberId))) return false;
+  const [event] = await tx<{ city: string }[]>`select city from network.monthly_gatherings
+    where app_id=${app.id} and id=${source.gatheringId} and revision=${source.revision}`;
+  if (!event) return false;
+  const city = event.city;
   if (!state) {
-    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${app.id} and id='ntwrk:nyc'`;
+    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${app.id} and id=${`${app.id}:${city}`}`;
     state = saved?.state;
   }
   if (!state) return false;
   const stored = state;
   if (source.members.some(id => stored.members.find(member => member.id === id)?.onlyWhenAsked)) return false;
   const members = await tx<MemberAdmission[]>`select id,prefs,participation_state,participation_window,opted_out from network.members
-    where app_id=${app.id} and account_status='active' and not opted_out and home_city='nyc' and id=any(${tx.array(source.members,"TEXT")})`;
+    where app_id=${app.id} and account_status='active' and not opted_out and home_city=${city} and id=any(${tx.array(source.members,"TEXT")})`;
   if (members.length !== 2 || members.some(({ prefs, ...member }) => !prefs || prefs.onlyWhenAsked
     || !Array.isArray(prefs.categoriesOptIn) || !prefs.categoriesOptIn.includes("social")
     || !Array.isArray(prefs.formats) || !prefs.formats.includes("one_to_one") || effectiveParticipation(member, now).state === "paused")) return false;

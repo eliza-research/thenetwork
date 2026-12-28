@@ -10,7 +10,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { dropDb, pgAvailable } from "../../db/test/pg.ts";
 import { cloneTestDb, devPgUp } from "../../db/dev-pg.ts";
-import { APPS, keywordApp, lookingForReading, type AppId } from "../../platform/src/apps.ts";
+import { APPS, keywordApp, lookingFor, lookingForReading, type AppId } from "../../platform/src/apps.ts";
 import { detectKeyword } from "../../platform/src/consent.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, parseJoinText, WEBHOOK_PATH } from "../service/service.ts";
@@ -19,7 +19,7 @@ import { START } from "./mini.ts";
 type Row =
   | { kind: "first"; text: string; reading: { command: string; app: AppId | null }; decision: { outcome: string; app: AppId } }
   | { kind: "join"; text: string; reading: { age: number | null; name?: string }; decision: { outcome: string } }
-  | { kind: "lookingFor"; text: string; reading: Record<string, unknown>; decision: { apps: AppId[] } };
+  | { kind: "lookingFor"; text: string; explicitChoice?: true; reading: Record<string, unknown>; decision: { apps: AppId[] } };
 
 const REPO = resolve(import.meta.dirname, "../../..");
 const ROWS: Row[] = readFileSync(`${REPO}/packages/sim/evals/network/line-routing.jsonl`, "utf8").trim().split("\n").map(l => JSON.parse(l) as Row);
@@ -72,7 +72,7 @@ const activeApps = async (e164: string) => (await sql<{ app_id: string }[]>`sele
 const memberIdOf = async (app: AppId, e164: string) => (await sql<{ id: string }[]>`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
   where m.app_id = ${app} and ph.e164 = ${e164}`)[0]!.id;
 
-async function metInLove(s: NetworkService, clock: SimClock) {
+async function metInLove(s: NetworkService, clock: SimClock, withFriends = true) {
   const ana = newPhone(), ben = newPhone();
   expect(await text(s, clock, ben, "slop.date")).toBe("join_asked");
   expect(await text(s, clock, ben, "Ben, 32")).toBe("joined");
@@ -89,9 +89,11 @@ async function metInLove(s: NetworkService, clock: SimClock) {
     state.interactions.push({ id: "routing-met", kind: "group", category: "social", at: clock.now() - DAY, outcome: "completed", participants: [anaLove, benLove] });
     n.importState(state);
   });
-  expect(await text(s, clock, ana, "friends.help")).toBe("join_asked");
-  expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
-  expect(await activeApps(ana)).toEqual(["friendship", "love"]);
+  if (withFriends) {
+    expect(await text(s, clock, ana, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
+  }
+  expect(await activeApps(ana)).toEqual(withFriends ? ["friendship", "love"] : ["love"]);
   return { ana, anaLove, benLove };
 }
 
@@ -186,7 +188,7 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await text(s, clock, member, "slop.date")).toBe("join_asked");
     expect(await text(s, clock, member, "Rae, 33")).toBe("joined");
     expect(await text(s, clock, member, "friends.help")).toBe("join_asked");
-    expect(await text(s, clock, member, "Rae, 33")).toBe("joined");
+    expect(await text(s, clock, member, "yes")).toBe("joined");
     expect(await activeApps(member)).toEqual(["friendship", "love"]);
     expect(await text(s, clock, member, "leave slop.date")).toBe("left");
     expect(await activeApps(member)).toEqual(["friendship"]);
@@ -237,19 +239,91 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
-  test("a join answer with an age for a third app joins that app and leaves the waiting \"Who do you mean?\" alone", async () => {
+  test("a yes answers the newest question: the report is filed first, then the waiting app offer still needs its own yes", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
     const { ana, anaLove, benLove } = await metInLove(s, clock);
     expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
     await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "yes")).toBe("handled");
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benLove })]);
+    expect(await activeApps(ana)).toEqual(["friendship", "love"]);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
+    expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
+  }, T);
+
+  test("a yes to the safety question files the report for a member of one app while an offer of a second app waits", async () => {
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    await s.start();
+    const { ana, anaLove, benLove } = await metInLove(s, clock, false);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "yes")).toBe("handled");
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benLove })]);
+    expect(await activeApps(ana)).toEqual(["love"]);
+  }, T);
+
+  test("a yes to a newer offer of a third app joins that app and leaves the waiting \"Who do you mean?\" alone", async () => {
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    await s.start();
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
     expect(await text(s, clock, ana, "Ana, 30, 2010-03-15")).toBe("join_asked");
     expect(await activeApps(ana)).toEqual(["friendship", "love"]);
-    expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
     expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
     expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))
       .toMatchObject({ verb: "report", targets: [benLove] });
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
+  }, T);
+
+  test("after a restart a yes still goes to the newest question: the newer app offer joins, and an older offer leaves the report first", async () => {
+    const clock = new SimClock(START);
+    const restart = async (s: NetworkService) => {
+      await s.close();
+      open.splice(open.indexOf(s), 1);
+      const next = service(clock).s;
+      await next.start();
+      return next;
+    };
+    let { s } = service(clock);
+    await s.start();
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
+    s = await restart(s);
+    expect(await text(s, clock, ana, "yes")).toBe("joined");
+    expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
+
+    const { ana: bea, anaLove: beaLove, benLove: calLove } = await metInLove(s, clock);
+    expect(await text(s, clock, bea, "peon.biz")).toBe("join_asked");
+    await askWhoInLove(s, clock, bea, beaLove, calLove);
+    s = await restart(s);
+    expect(await text(s, clock, bea, "yes")).toBe("handled");
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: calLove })]);
+    expect(await activeApps(bea)).toEqual(["friendship", "love"]);
+  }, T);
+
+  test("a signup that waits from before the first membership is no app offer: a yes stays in the member's app, and the app name gets the offer first", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const from = newPhone();
+    expect(await text(s, clock, from, "slop.date")).toBe("join_asked");
+    expect(await text(s, clock, from, "Ana, 30")).toBe("joined");
+    await s.people.putPending({ phoneHash: s.accounts.phoneHash(from), kind: "join", app: "career", name: "Ana", age: 30, at: START - MINUTE });
+    expect(await text(s, clock, from, "yes")).toBe("handled");
+    expect(await activeApps(from)).toEqual(["love"]);
+    expect(await text(s, clock, from, "peon.biz")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("Reply yes to turn on");
+    expect(await text(s, clock, from, "yes")).toBe("joined");
+    expect(await activeApps(from)).toEqual(["career", "love"]);
   }, T);
 
   test("an answer to \"what are you looking for?\": each app wanted, refused or absent, then only the apps not refused", async () => {
@@ -262,8 +336,16 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
       expect(await text(s, clock, from, "hey")).toBe("join_asked");
       expect(await text(s, clock, from, "Mo, 30")).toBe("joined");
       await text(s, clock, from, row.text);
-      const apps = (await activeApps(from)).filter(a => a !== "ntwrk").sort((a, b) => ENROLL_ORDER.indexOf(a) - ENROLL_ORDER.indexOf(b));
-      compare(misses, row.text, { reading: lookingForReading(row.text), decision: { apps } }, { reading: row.reading, decision: row.decision });
+      const joined = async () => (await activeApps(from)).filter(a => a !== "ntwrk").sort((a, b) => ENROLL_ORDER.indexOf(a) - ENROLL_ORDER.indexOf(b));
+      const first = await joined();
+      const grants = await sql<{ app_id: string }[]>`select app_id from platform.consent_events where e164=${from} and source='looking_for'`;
+      const consent = grants.map(r => r.app_id).sort((a, b) => ENROLL_ORDER.indexOf(a) - ENROLL_ORDER.indexOf(b));
+      const approved = row.explicitChoice ? row.decision.apps : [];
+      compare(misses, row.text, { reading: lookingForReading(row.text), interpreted: lookingFor(row.text), first, consent },
+        { reading: row.reading, interpreted: row.decision.apps, first: approved, consent: approved });
+      // For an interest without permission, a later explicit choice must still work.
+      if (!row.explicitChoice && row.decision.apps.length) await text(s, clock, from, row.decision.apps.join(" and "));
+      compare(misses, row.text, { apps: await joined() }, row.decision);
     }
     expect(misses).toEqual([]);
   }, T);

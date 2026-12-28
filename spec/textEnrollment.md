@@ -131,7 +131,7 @@ pure def sometimesInviteRefusalRecordsAge(joining: TextJoin): bool =
 
 ### Confirm age before creating a member
 
-Combine the new reply with the same app's pending fields. When an age is present, record it at once on the number's age floor and on the person, if any, before any other step, so that a missing name, an unsupported home or an expired pending join never loses it. Then apply the existing lowest-age rule before asking for name or home. When no age is present and the number's recorded lowest age is under this app's join age, decline kindly and drop the pending join. Otherwise ask for age, or request a corrected home when the answer supplied an unsupported one. A failed age, stated or recorded, also declines and drops the pending join. Name and a supported or omitted home are needed before writing the membership. The question asks for the birthday (month, day and year); an answer can be a birthday or an age, a birthday counts as the age it gives on the earliest civil date on Earth now, and the pending join keeps the birthday. Changed (audits JA-1, JA-2 and JA-7 and owner decision 2026-11-22, D1): an age was kept only on the pending join or not at all, an under-13 record was asked again, and the question asked for an age -> the age is recorded at once on the floor and the person, an under-13 record declines, and the question asks for the birthday, because a later older age joined a minor as an adult and the owner wants the age to rise on each birthday.
+Combine the new reply with the same app's pending fields. When an age is present, record it at once on the number's age floor and on the person, if any, before any other step, so that a missing name, an unsupported home or an expired pending join never loses it. An offer to turn on one more app for a member follows the same order: an age that the member states with the app name or in reply to the offer is stored by the readers of the chat, then the join age is checked, and only then the offer is made or answered. Then apply the existing lowest-age rule before asking for name or home. When no age is present and the number's recorded lowest age is under this app's join age, decline kindly and drop the pending join. Otherwise ask for age, or request a corrected home when the answer supplied an unsupported one. A failed age, stated or recorded, also declines and drops the pending join. Name and a supported or omitted home are needed before writing the membership. The question asks for the birthday (month, day and year); an answer can be a birthday or an age, a birthday counts as the age it gives on the earliest civil date on Earth now, and the pending join keeps the birthday. Changed (audits JA-1, JA-2 and JA-7 and owner decision 2026-11-22, D1): an age was kept only on the pending join or not at all, an under-13 record was asked again, and the question asked for an age -> the age is recorded at once on the floor and the person, an under-13 record declines, and the question asks for the birthday, because a later older age joined a minor as an adult and the owner wants the age to rise on each birthday. Changed (2026-12-27): the order now also holds for an offer to a member, and an age under the join age ends the offer.
 
 ```quint
 type JoinAnswerFacts = { hasAge: bool, hasName: bool, invalidHome: bool, floorRefused: bool }
@@ -256,12 +256,22 @@ pure val eval_witness_sometimesAsksWhatTheyWant = (
 
 ### A current Network member's answer controls other-app enrollment
 
+A reply in a thread can answer the service offer only if the accepted parent identifies the current offer for that person on that line. An unthreaded reply to a more recent invitation or other open question belongs to that conversation. A polite refusal to the current service offer clears the offer and ends the question. A refusal to an invitation is never consumed as a refusal of optional services.
+
 Handle an eligible answer to the pending question only if it names a running app other than The Network. Recheck the person, Network membership and ban before acting. Process each named app separately. Love and career require adult eligibility in this path even if an underage member could join them directly, so a member under 18 is enrolled only in friends.help. An existing membership can be acknowledged. Otherwise enforce that app's join age before writing the app membership and its own consent. A created member binds the signed turn only for the routed app and verified sender. Creating a member of another app leaves the original reply bound to The Network. Changed (owner decision 2026-11-22, answers A2 to A5): before, a member under 18 could enroll in peon.biz from this answer; the owner chose "Friendship only" for a minor, so the question offers a minor friends only and the answer enrolls a minor in no work or dating app.
 
 ```quint
 type OtherAppOutcome = SkipOtherApp | KeepOtherApp | CreateOtherApp
 pure def shouldReadLookingFor(hasKeyword: bool, profileRead: bool, isNetwork: bool): bool =
   not(hasKeyword or profileRead) and isNetwork
+pure def answersServiceOffer(threaded: bool, currentOffer: bool, otherQuestion: bool): bool =
+  if (threaded) currentOffer else not(otherQuestion)
+pure def lawOldThreadCannotSelectAService(otherQuestion: bool): bool =
+  not(answersServiceOffer(true, false, otherQuestion))
+pure def lawUnthreadedAnswerStaysWithOpenQuestion(currentOffer: bool): bool =
+  not(answersServiceOffer(false, currentOffer, true))
+pure def lawAnAnswerToThisOfferIsScoped(otherQuestion: bool): bool =
+  answersServiceOffer(true, true, otherQuestion)
 pure def namedOtherApp(appName: str, running: bool): bool = appName != "ntwrk" and running
 pure def networkEnrollmentAllowed(hasPerson: bool, hasNetworkMembership: bool, banned: bool): bool =
   hasPerson and hasNetworkMembership and not(banned)
@@ -439,12 +449,12 @@ pure def lawTypedAgeIsNoContradiction(birthKey: int, minDay: int, maxDay: int, s
 
 ### A minor hears which introductions the app makes
 
-A member under 18 hears one notice when the line learns that they are under 18, and the welcome of a member who joins under 18 says the same thing. On slop.date the notice says that slop.date matches nobody under 18 for dates; on peon.biz it says that peon.biz matches nobody under 18 for work and that the agent still helps them itself; both say that friendship introductions under 18 happen on friends.help and ntwrk.party. slop.date and peon.biz always give their own notice, also to a member with a stored doubt about their age. On friends.help and ntwrk.party, a member with a stored doubt about their age (an open minor signal, a minor report, an age conflict or a bar) hears the single-player notice, which promises no friendship introductions. On friends.help and ntwrk.party, while staff have not stopped teen introductions, a teen-ready member hears that they are introduced only for friendship, to people aged 13 to 18 born within 2 years of them, and that every introduction is checked before anyone hears about it; a member with no exact birth date also hears that a birthday lets the line look for friends close to their age. In every other case the member hears the single-player notice. Changed (owner decision 2026-11-22, D1 and D2): a teen heard only the single-player notice -> the slop.date and peon.biz notices say what the app does for a minor, friends.help and ntwrk.party promise friendship introductions only to a teen-ready member, and the notice says that each introduction is checked before contact with no claim that a person checks it, because the owner allowed teen friendship introductions on those two apps and the review judge approves every introduction.
+A member under 18 hears one notice when the line learns that they are under 18, and the welcome of a member who joins under 18 says the same thing. On slop.date the notice says that slop.date matches nobody under 18 for dates; on peon.biz it says that peon.biz matches nobody under 18 for work and that the agent still helps them itself; both say that friendship introductions under 18 happen on friends.help and ntwrk.party. slop.date and peon.biz always give their own notice, also to a member with a stored doubt about their age. On friends.help and ntwrk.party, a member with a stored doubt about their age (an open minor signal, a minor report, an age conflict or a bar) hears the single-player notice, which promises no friendship introductions. On friends.help and ntwrk.party, while staff have not stopped teen introductions, a teen-ready member hears that they are introduced only for friendship, to people aged 13 to 18 born within 2 years of them, and that every introduction is checked before anyone hears about it; a member without an exact birth date hears that introductions need both a birthday and a confirmed age check for everyone. A member with a birthday who is still waiting for age confirmation hears the age requirement and can use solo help. The notice gives no check result or information about another member. In every other case the member hears the single-player notice. Changed (owner decision 2026-11-22, D1 and D2): a teen heard only the single-player notice -> the slop.date and peon.biz notices say what the app does for a minor, friends.help and ntwrk.party promise friendship introductions only to a teen-ready member, and the notice says that each introduction is checked before contact with no claim that a person checks it, because the owner allowed teen friendship introductions on those two apps. The review judge approves or holds each introduction. Staff can approve a held item before it expires.
 
 ```quint
 import matchLane as Lane from "./matchLane"
 
-type MinorNotice = MinorSinglePlayerNotice | MinorBirthdayNotice | MinorTeenFriendNotice | MinorLoveNotice | MinorCareerNotice
+type MinorNotice = MinorSinglePlayerNotice | MinorBirthdayNotice | MinorAgeCheckNotice | MinorTeenFriendNotice | MinorLoveNotice | MinorCareerNotice
 
 pure val appValues = Set("ntwrk", "love", "friendship", "career")
 
@@ -452,8 +462,9 @@ pure def minorNoticeFor(app: str, teenIntros: bool, teenReady: bool, birthExact:
   if (app == "love") MinorLoveNotice
   else if (app == "career") MinorCareerNotice
   else if (doubtStored) MinorSinglePlayerNotice
-  else if (Lane::teenFriendApp(app) and teenIntros and teenReady) MinorTeenFriendNotice
+  else if (Lane::teenFriendApp(app) and teenIntros and teenReady and birthExact) MinorTeenFriendNotice
   else if (Lane::teenFriendApp(app) and teenIntros and not(birthExact)) MinorBirthdayNotice
+  else if (Lane::teenFriendApp(app) and teenIntros) MinorAgeCheckNotice
   else MinorSinglePlayerNotice
 
 pure def lawLoveMinorHearsNoDates(teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
@@ -471,7 +482,10 @@ pure def lawNoFriendPromiseWithDoubt(app: str, teenIntros: bool, teenReady: bool
 
 pure def lawTeenFriendNoticeNeedsAReadyTeen(app: str, teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
   (minorNoticeFor(app, teenIntros, teenReady, birthExact, doubtStored) == MinorTeenFriendNotice) implies
-    (Lane::teenFriendApp(app) and teenIntros and teenReady and not(doubtStored))
+    (Lane::teenFriendApp(app) and teenIntros and teenReady and birthExact and not(doubtStored))
+
+pure def lawExactDateAloneNeedsAgeCheck(app: str): bool =
+  Lane::teenFriendApp(app) implies minorNoticeFor(app, true, false, true, false) == MinorAgeCheckNotice
 ```
 
 ### A minor on slop.date or peon.biz hears once what they get

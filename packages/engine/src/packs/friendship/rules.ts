@@ -37,7 +37,9 @@ export function attendedGroup(w: World, id: MemberId): boolean {
 
 export function friendshipSeatVerified(w: World, id: MemberId, withMinor: boolean): boolean {
   const member = w.get(id)?.m;
-  return !!member && friendshipVerifyPasses(withMinor && w.teenIntros, ageSideOf(member).ready, friendshipInfo(w).get(id)?.verified === true);
+  if (!member || (withMinor && !w.teenIntros)) return false;
+  return friendshipVerifyPasses(withMinor, ageSideOf(member).ready, friendshipInfo(w).get(id)?.verified === true,
+    member.ageCheckFailed === true, member.ageCheckPassed === true);
 }
 
 export function friendshipRosterVerified(w: World, roster: readonly MemberId[]): boolean {
@@ -150,7 +152,7 @@ let memberRules: readonly MemberRule[] | undefined;
 export const friendshipMemberRules = (): readonly MemberRule[] => (memberRules ??= [
   { id: "romance_excluded", check: (_w, _id, _mi, c) => (c.category === "romance" ? "romance_excluded" : null) },
   net("category_opt_out"),
-  { id: "unverified", check: (w, id) => (friendshipSeatVerified(w, id, true) ? null : "unverified") },
+  { id: "unverified", check: (w, id) => ((!isMinor(w, id) && friendshipSeatVerified(w, id, false)) || friendshipSeatVerified(w, id, true) ? null : "unverified") },
   { id: "safety_review", check: (w, id) => (friendshipInfo(w).get(id)?.safetyCue ? "safety_review" : null) },
   net("only_when_asked"),
   net("reliability_holdout"),

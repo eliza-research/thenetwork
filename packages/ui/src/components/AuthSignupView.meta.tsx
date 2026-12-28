@@ -122,6 +122,8 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect((canvasElement.querySelector("input[name=firstName]") as HTMLInputElement).value).toBe("Ari");
     },
     "Invitation required": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      await expect(canvasElement.querySelectorAll("input[data-lane-checkbox]")).toHaveLength(3);
+      await expect(canvasElement.querySelectorAll("input[data-lane-checkbox]:checked")).toHaveLength(0);
       await expect((canvasElement.querySelector("input[name=invitation]") as HTMLInputElement).required).toBe(true);
       await expect(within(canvasElement).getByText("Invitation link")).toBeTruthy();
     },

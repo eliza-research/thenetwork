@@ -59,7 +59,7 @@ export function LandingView({ brand, links, state, promptRef, onCopy, onChooseAg
           />
         )}
         {landingShows("AgentRowItem") && <AgentRow className="mt-3.5" app={brand.app} links={links} mounted={state.mounted} device={state.device} onChoose={onChooseAgent} />}
-        {landingShows("MessagesItem") && (
+        {landingShows("MessagesItem") && links.messagesHref && (
           <div className="mt-7">
             <MessagesButton href={links.messagesHref} onClick={onChooseMessages} />
           </div>

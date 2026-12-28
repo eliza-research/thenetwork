@@ -47,7 +47,7 @@ let sql: SQL;
 
 describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backend -> Postgres)", () => {
   beforeAll(async () => {
-    st = await startStack();
+    st = await startStack({ env: { NETWORK_ALLOW_MINORS: "1" } });
     sql = new SQL({ url: st.url, max: 2 });
   }, T);
   afterAll(async () => {
@@ -98,12 +98,6 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     test("join with a texted code; /api/me shows this app only", async () => {
       const phone = newPhone();
       const j = await webJoin(st, app, phone, { age: 29 });
-      if (app === "ntwrk") {
-        // The Network's web join is invite-only (platform.apps join_mode).
-        expect(j.res.status).toBe(400);
-        expect(j.body.error).toBe("invite_only");
-        return;
-      }
       expect(j.res.status, JSON.stringify(j.body)).toBe(200);
       expect(j.body.membership.state).toBe("active");
       const m = await me(app, j.b);
@@ -528,30 +522,29 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       } finally { await db.close(); await pilot.close(); }
     }, T);
 
-    test("public signup instructions match the invite-only Network page and keep open apps usable", async () => {
+    test("public signup instructions match the open Network page and keep open apps usable", async () => {
       const page = await (await st.site("ntwrk", "/join?via=agent")).text();
       expect(page).not.toContain('data-form="phone"');
       expect(page).not.toContain('data-form="profile"');
       const app = await (await st.site("ntwrk", "/api/app")).json() as { joinMode: string };
-      expect(app.joinMode).toBe("invite");
+      expect(app.joinMode).toBe("open");
       const skill = await (await st.site("ntwrk", "/SKILL.md")).text();
-      expect(skill).toContain("The Network is invitation-only.");
-      expect(skill).toContain("enter the invitation in the app's browser");
+      expect(skill).toContain("Joining is open");
+      expect(skill).toContain("https://ntwrk.party/join");
       expect(skill).toContain("native connector authorization");
       expect(skill).not.toContain("https://ntwrk.party/settings");
       expect(skill).not.toMatch(/\/api\/auth\/otp\/|\/api\/me\/export|session\.cookies/);
       const info = toolData(await rpc(st, "ntwrk", "/mcp/openai", "tools/call", { name: "app_info", arguments: { app: "ntwrk" } }));
-      expect(info.join.mode).toBe("invite");
-      expect(info.join.how).toContain("Use a forwarded invitation in the app's browser");
+      expect(info.join.mode).toBe("open");
+      expect(info.join.how).toContain("The person texts The Network's line with no keyword.");
       expect(info.join.how).toContain("connector authorization");
-      expect(info.join.how).not.toContain("The agent asks what they are looking for");
       const signupPath = (app: AppId) => app === "love" ? "/mcp/slop" : app === "ntwrk" ? "/mcp/openai" : `/mcp/${publicAppId(app)}/openai`;
       const signup = (app: AppId) => rpc(st, "ntwrk", signupPath(app), "tools/call", { name: "start_signup", arguments: { app } });
-      const invite = toolData(await signup("ntwrk"));
-      expect(invite).toMatchObject({ app: "ntwrk", join_mode: "invite", url: "https://ntwrk.party/SKILL.md" });
-      expect(invite.instructions_for_person).toContain("Use a forwarded invitation in the app's browser");
-      expect(invite.instructions_for_person).toContain("connector authorization");
-      expect(invite.instructions_for_person).not.toMatch(/enter your own phone|code arrives|type it on that page/i);
+      const ntwrkSignup = toolData(await signup("ntwrk"));
+      expect(ntwrkSignup).toMatchObject({ app: "ntwrk", join_mode: "open", url: "https://ntwrk.party/SKILL.md" });
+      expect(ntwrkSignup.instructions_for_person).toContain("Keep the verification code on that page");
+      expect(ntwrkSignup.instructions_for_person).toContain("connector authorization");
+      expect(ntwrkSignup.instructions_for_person).not.toContain("Use a forwarded invitation");
       for (const app of ["love", "career", "friendship"] as const) {
         const info = toolData(await rpc(st, "ntwrk", signupPath(app), "tools/call", { name: "app_info", arguments: { app } }));
         expect(info.join.how).toContain(`texts "${publicAppId(app)}" as their first message`);
@@ -566,7 +559,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect((await sql`select count(*)::int as n from oauth.grants`)[0]!.n).toBe(0);
     }, T);
 
-    test("authenticated nonmembers get invitation guidance for Network and signup guidance for open apps", async () => {
+    test("authenticated nonmembers get open signup guidance for Network and open apps", async () => {
       const phone = newPhone(), browser = new Browser();
       expect((await webJoin(st, "career", phone, { age: 30, browser })).res.status).toBe(200);
       const person = (await st.svc.publicApi.accounts.personFor(phone))!;
@@ -581,17 +574,15 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           expect(data).toMatchObject({ app, status: "not_joined" });
           if (name === "submit_profile") expect(data.submitted).toBe(false);
           if (app === "ntwrk") {
-            expect(data.next_step).toContain("invite-only");
+            expect(data.next_step).not.toContain("invite-only");
             if (name === "check_status") {
               expect(data.next_step).toContain("/oauth/finish-signup?t=");
               expect(data.next_step).toContain("Finish signup");
-              expect(data.next_step).toContain("enter the invitation there");
             } else {
               expect(data.next_step).toContain("disconnect The Network in your agent's connector settings, then connect it again");
               expect(data.next_step).toContain("choose Finish signup");
-              expect(data.next_step).toContain("Enter the invitation on that page");
             }
-            expect(data.next_step).not.toContain("sign up there");
+            expect(data.next_step).not.toContain("enter the invitation");
           } else {
             if (name === "check_status") {
               expect(data.next_step).toContain("/oauth/finish-signup?t=");
@@ -809,7 +800,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     }, T);
 
     test("the slop.date ChatGPT connector gets the same answers as any other connector after age, hold, ban and phone-owner changes", async () => {
-      const pilot = await startStack();
+      const pilot = await startStack({ env: { NETWORK_ALLOW_MINORS: "1" } });
       const db = new SQL({ url: pilot.url, max: 2 });
       try {
         for (const kind of ["age", "hold", "phone-ban", "person-ban", "ownership"]) {

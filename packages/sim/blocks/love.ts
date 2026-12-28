@@ -42,7 +42,7 @@ import { loveEngineInput, loveEngineMatcher } from "../src/apps/love/enginePack.
 import { extraOf, gates3, identityRatios, runArm, worldOptions, type ArmResult, type Extra, type WorldSpec } from "../src/apps/love/packEval.ts";
 import { overlap, pairedLine } from "../src/paired.ts";
 import { generateLovePersonas, type LovePersona } from "../src/apps/love/persona.ts";
-import { buildLoveSnapshot, RATER_DEFAULTS, LOVE_WORLD_START, type LoveNetworkState } from "../src/apps/love/snapshot.ts";
+import { buildLoveSnapshot, RATER_DEFAULTS, LOVE_WORLD_START, VERIFICATION_DEFAULTS, type LoveAskField, type LoveNetworkState } from "../src/apps/love/snapshot.ts";
 import { BASELINES } from "../src/apps/love/baselines.ts";
 import { loveMetrics } from "../src/apps/love/metrics.ts";
 import { isSafe } from "../src/apps/love/oracle.ts";
@@ -55,8 +55,8 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 export const LOVE_PINNED = { seeds: [13, 14, 15, 16], weeks: 4, perCity: 300 };
 const POPULATION: WorldSpec = { catfish: 0.005, bodyTypes: true };
-// Founder decision 9: no ID check (production has no verification step), so the pinned world has none.
-const WORLD: WorldSpec = { relay: { engine: true }, review: 3, widen: true, checkin: true };
+// Verification is enabled by default in LOVE_DEFAULT_OPTIONS (liveness + age checks).
+const WORLD: WorldSpec = { verification: true, relay: { engine: true }, review: 3, widen: true, checkin: true };
 // Founder decision 2026-10-11 (#22): no photo is shown between members (no photo in the probe, no photo relay);
 // the AI only rates photos. The sim matches the product: the rater is on, the probe photo is off.
 const PACK_WORLD: WorldSpec = { rater: true };
@@ -76,7 +76,8 @@ const emptyLoveState = (): LoveNetworkState => ({ now: LOVE_WORLD_START + 12 * 3
 /** A love engine input for the conformance rules: personas in sf / nyc / la, 15% minors, plus canary facets, blocks, holds and an id alias. */
 export function loveWorld(seed: number, o: { perCity?: number; minorShare?: number; personas?: LovePersona[] } = {}): EngineInput {
   const personas = o.personas ?? generateLovePersonas({ seed, perCity: o.perCity ?? 40, minorShare: o.minorShare ?? 0.15, statedOpenness: true });
-  const input = loveEngineInput(buildLoveSnapshot(personas, emptyLoveState()));
+  const learned = new Map<MemberId, Set<LoveAskField>>(personas.map(p => [p.id, new Set<LoveAskField>(["basics"])]));
+  const input = loveEngineInput(buildLoveSnapshot(personas, { ...emptyLoveState(), verification: VERIFICATION_DEFAULTS, learned }));
   const r = new Rng(seed * 7919 + 13);
   const ids = input.members.map(m => m.id);
   const canaries: Facet[] = ids.map((id, i) => ({ id: `${id}:canary`, memberId: id, kind: "fact", value: `private note CANARY-${seed}-${i}`, tags: ["private_note"], scope: "agent_private", provenance: "said", confidence: 0.9 }));

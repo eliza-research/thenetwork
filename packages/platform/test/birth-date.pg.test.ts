@@ -47,6 +47,23 @@ describe.skipIf(!pgAvailable)("birth dates and age readings (PostgreSQL)", () =>
     expect(await a.lowestAge(edge, await a.personFor(edge))).toBe(13);
   });
 
+  test.each([["2011-05-01", 15], ["2008-11-23", 17]])("siteEnrollment: an 18+ app refuses a birthday of %s, keeps age %i on the phone and no birth date, and refuses an older retry", async (birthdate, age) => {
+    now = dayOf(20261122);
+    const adultApp = { ...app, minJoinAge: 18 };
+    const a = new Accounts(store, { hashKey: "synthetic-birth-fixture", now: () => now, apps: () => adultApp });
+    const e164 = phone();
+    const attempt = (fields: Record<string, unknown>) => a.join(adultApp, { e164, personId: null }, body(fields)!);
+    expect(await attempt({ birthdate })).toEqual({ ok: false, error: "under_age" });
+    expect(await store.findPhone(e164)).toBeUndefined();
+    const floor = await store.ageFloorRecord(a.phoneHash(e164));
+    expect(floor?.age).toBe(age);
+    expect(floor && floor.readings!.upper - floor.readings!.lower).toBe(10000);
+    expect(await attempt({ birthdate: "1995-05-01" })).toEqual({ ok: false, error: "under_age" });
+    expect(await attempt({ age: 30 })).toEqual({ ok: false, error: "under_age" });
+    const other = phone();
+    expect((await a.join(adultApp, { e164: other, personId: null }, body({ birthdate: "2008-11-22" })!)).ok).toBe(true);
+  });
+
   test("siteEnrollment: a date that is not real, a future date and a date before 1900 are invalid_birthdate; both fields or neither are invalid", async () => {
     now = dayOf(20261122);
     const a = accounts();
@@ -343,7 +360,7 @@ describe.skipIf(!pgAvailable)("birth dates and age readings (PostgreSQL)", () =>
     expect(await matchingAgeRow(memberId)).toMatchObject({ age: 19, signup_minor_cap: null });
   });
 
-  test("friendIntroAge: an exact-date 16 with no signal reads the teen facts with no confirmation row and no staff step", async () => {
+  test("friendIntroAge: an exact birth date does not supply a confirmed age check", async () => {
     now = dayOf(20261122);
     const a = accounts(), e164 = phone();
     expect((await joinWith(a, e164, { birthdate: "2010-03-15" })).ok).toBe(true);
@@ -353,8 +370,8 @@ describe.skipIf(!pgAvailable)("birth dates and age readings (PostgreSQL)", () =>
     expect((await store.sql`select to_regclass('platform.teen_age_confirmations') as t`)[0]!.t).toBeNull();
     const memberId = `friendship_ready_${process.pid}_${seq}`;
     await store.sql`insert into network.members (id, app_id, name, home_city, account_status, person_id) values (${memberId}, 'friendship', 'Sam', 'nyc', 'active', ${person.id}::uuid)`;
-    const [row] = await store.sql`select minor_signal_at, birth_date, teen_pool_barred from platform.matching_ages where app_id = 'friendship' and member_id = ${memberId}`;
-    expect(row).toEqual({ minor_signal_at: null, birth_date: 20100315, teen_pool_barred: false });
+    const row = await matchingAgeRow(memberId);
+    expect(row).toMatchObject({ minor_signal_at: null, birth_date: 20100315, teen_pool_barred: false, age_check_passed: false, age_check_failed: false });
   });
 
   test("photoPolicy: photos refuse a 17-year-old and accept them from the 18th birthday by Clock", async () => {

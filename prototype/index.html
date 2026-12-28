@@ -239,7 +239,7 @@
       }
 
       function promptText() {
-        return `Read https://${state.brand.domain}/SKILL.md and follow it.`;
+        return `Read https://${state.brand.domain}/SKILL.md and ${state.brand.app === "ntwrk" ? "write my profile." : "follow it."}`;
       }
 
       function joinMessage() {
@@ -395,6 +395,7 @@
           </header>
           <main id="main" class="landing-wrap landing-main">
             <h1 class="landing-headline" data-proto-id="landing-headline">${P.escapeHtml(b.headlineLead)}<mark>${P.escapeHtml(b.headlineMark)}</mark>${P.escapeHtml(b.headlineTail)}</h1>
+
             <div class="prompt-box" data-proto-id="prompt-copy-box">
               <code class="prompt-code" data-proto-id="prompt-text">${P.escapeHtml(q)}</code>
               ${mounted ? `<button type="button" class="btn btn-primary prompt-copy-btn" data-copy-prompt data-proto-id="copy-prompt-btn">${P.escapeHtml(copyLabel())}</button>` : ""}
@@ -403,10 +404,10 @@
               ${tiles}
             </div>
             <div class="messages-wrap">
-              <a class="btn btn-inverse messages-btn" href="sms:${b.smsNumber}?body=${encodeURIComponent(joinMessage())}" data-messages-btn data-proto-id="messages-cta">
+              ${b.id === "network" ? '<p class="muted">Web signup is by invitation. Introductions are paused.</p>' : `<a class="btn btn-inverse messages-btn" href="sms:${b.smsNumber}?body=${encodeURIComponent(joinMessage())}" data-messages-btn data-proto-id="messages-cta">
                 ${P.imessageSvg()}
                 <span>Use in iMessage</span>
-              </a>
+              </a>`}
             </div>
             <p class="status-line" role="status" aria-live="polite" data-proto-id="status-line">${P.escapeHtml(statusText())}</p>
           </main>

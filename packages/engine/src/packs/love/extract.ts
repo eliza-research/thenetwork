@@ -77,7 +77,10 @@ function sentences(t: string, preserveLeadingDecimal = false): Sentence[] {
   return Array.from(t.matchAll(re), m => ({ start: m.index, text: m[0] }));
 }
 
-const NEG = /\b(?:not|no|never|don'?t|dont|doesn'?t|isn'?t|aren'?t|won'?t|can'?t|cant|cannot|hate|hates|without|except|nor|zero|nah|nope|avoid)\b/;
+const NEG = /\b(?:not|no|never|don'?t|dont|doesn'?t|isn'?t|aren'?t|won'?t|can'?t|cant|cannot|hate|hates|dislike|dislikes|without|except|nor|zero|nah|nope|avoid|avoids|avoiding|skip|pass\s+on|stay\s+away\s+from|deal[\s-]?breakers?|non[\s-]?starters?|turn[\s-]?offs?)\b/;
+const NON_ALCOHOL_AFTER_DRINK = /^\s+(?:(?:much|any|a\s+lot\s+of|iced|hot|cold|black|green|herbal|oat|almond|soy|whole|skim|cow'?s?|dairy|diet|regular|sugary|sweet|fizzy|sparkling|carbonated|caffeinated|decaf|specialty|drip|tap|bottled|energy|soft|sports)\s+){0,3}(?:coffee|espresso|lattes?|cappuccinos?|americanos?|cold\s+brew|tea|teas|matcha|chai|boba|soda|sodas|pop|cola|coke|pepsi|sprite|milk|dairy|caffeine|juice|juices|water|kombucha|smoothies?|lemonade|cocoa|hot\s+chocolate|energy\s+drinks?|soft\s+drinks?|sugary\s+drinks?|caffeinated\s+drinks?|fizzy\s+drinks?)\b/i;
+const ALSO_ALCOHOL_AFTER_DRINK = /\b(?:or|nor|and)\s+(?:alcohol|booze|liquor|beer|wine|cocktails?)\b/i;
+const INTEREST_AVOID_CLAUSE = /\b(?:not\s+interested\s+in|rather\s+avoid|avoid(?:s|ing)?|can'?t\s+stand|hate|hates|dislike|dislikes|not\s+(?:really\s+)?into|don'?t\s+(?:really\s+)?like|stay\s+away\s+from|deal[\s-]?breakers?|non[\s-]?starters?|turn[\s-]?offs?)\b/i;
 function negated(s: string, at: number, words = 4): boolean {
   const before = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
   return NEG.test(before.trim().split(/\s+/).slice(-words).join(" "));
@@ -241,10 +244,10 @@ function readAge(t: string): { age?: Cand<number>; strict?: boolean; minor?: Can
 
 const SELF_G = `(${G_WOMAN}|${G_MAN}|${G_NB})`;
 const ADJ = "(?:straight|gay|bi|bisexual|pan|pansexual|queer|lesbian|cis|cisgender|trans|transgender|single|tall|short|young|youngish|older|divorced|widowed|chill|nice|normal|regular|working|busy|shy|nerdy|sporty|outdoorsy|friendly|funny|cute|grown|black|white|asian|latina|latino|latinx|brown|jewish|\\d{2}(?:\\s*(?:yo|y\\/o|year old|yr old))?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ]?\\w*|(?:20|30|40|50|60|70|80|90)\\s*something|happy|curious|fun|creative|kind|sweet|laid back|simple)";
-const SELF_TAIL = "(?:and|or|but|nor|who|whos|who's|that|which|with|w|to|in|from|of|here|there|looking|lookin|seeking|searching|hoping|wanting|tryna|trying|interested|into|for|lf|iso|not|lol|lmao|haha|too|also|myself|btw|tbh|fwiw|ngl|honestly|i|i'm|im|i've|ive|based|living|at|on|near|originally|attracted|open|aged|named|so|just|really|now|currently|mostly|if|because|since|than|like|seeks|wants|likes|loves|love|pls|please|thanks|rn|irl)";
+const SELF_TAIL = "(?:and|or|but|nor|who|whos|who's|that|which|with|w|to|in|from|of|here|there|looking|lookin|seeking|searching|hoping|wanting|tryna|trying|interested|into|for|lf|iso|not|lol|lmao|haha|too|also|myself|btw|tbh|fwiw|ngl|honestly|i|i'm|im|i've|ive|based|living|at|on|near|originally|attracted|open|aged|named|so|just|really|now|currently|mostly|if|because|since|than|like|seeks|wants|likes|loves|love|dating|pls|please|thanks|rn|irl)";
 const SELF_RULES: RegExp[] = [
   new RegExp(`\\b(?:${ME}|as)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)(?:(?<=\\b(?:fe)?male)|(?![\\s-]+(?!${SELF_TAIL}\\b)[a-z]))`),
-  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}\\b(?=\\s*(?:$|[,\\/(-]|here\\b|lookin|looking|seeking|lf\\b|in\\b|from\\b|\\d|tryna|wanting|into\\b|who\\s+likes?|4|for\\b|,))(?!\\s*,\\s*(?:this|that|it|i\\b|i'm|what|so|ugh|wow|why|how|you|these|those|lol|seriously))`),
+  new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}\\b(?=\\s*(?:$|[,\\/(-]|here\\b|lookin|looking|seeking|dating\\b|lf\\b|in\\b|from\\b|\\d|tryna|wanting|into\\b|who\\s+likes?|4|for\\b|,))(?!\\s*,\\s*(?:this|that|it|i\\b|i'm|what|so|ugh|wow|why|how|you|these|those|lol|seriously))`),
   new RegExp(`\\b((?:${ADJ}\\s+){0,2})${SELF_G}(?:\\s+(?:person|human))?\\s+here\\b`),
 ];
 const SELF_ANSWER = new RegExp(`^\\s*(?:(?:i'?d say|just|probably|um|well)[\\s,]+)?(?:a|an)\\s+((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?=\\s*(?:$|[,.!\\/(-]|lookin|looking|seeking|into\\b|who\\s+likes?|for\\b|and\\b))`);
@@ -743,12 +746,12 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
       best = cand<Goal>("casual", s, m, /relationship/.test(m[0]) ? 0.8 : 0.95);
       x = x.slice(0, m.index) + " ".repeat(m[0].length) + x.slice(m.index + m[0].length);
     }
-    for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|future spouse|spouse|soulmate|love of my life|the one|marriage|to get married|to marry|marry|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
+    for (const m of all(/\b(?:long(?:er)?[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|future spouse|spouse|soulmate|love of my life|the one|marriage|to get married|to marry|marry|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
       if (negated(x, m.index, 4)) continue;
       if (/\b(?:out of|ended|ending|left|leaving|after|my last|ex)\b/.test(x.slice(Math.max(0, m.index - 20), m.index))) continue;
       const prefix = x.slice(0, m.index);
       const tail = x.slice(m.index + m[0].length);
-      const startsGoal = /^(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(m[0]);
+      const startsGoal = /^(?:something\s+|a\s+|an?\s+)?(?:long(?:er)?[- ]?term|ltr|serious|relationship|marriage)/.test(m[0]);
       const bareStart = startsGoal && /^\s*(?:something\s+|a\s+|an?\s+)?$/.test(prefix);
       const affirmedStart = startsGoal
         && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:something\s+|a\s+|an?\s+)?$/.test(prefix)
@@ -763,7 +766,7 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
         && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(prefix)
         && /^(?:see(?:ing)? where (?:it|things) go(?:es)?|go with the flow)$/.test(m[0])
         && !/\b(?:distance|miles?|far|near|city|location|zip|neighborhood|area|men|women|man|woman|gender|age|older|younger|activities?|coffee|drinks|dinner|walk|smoking|smokers?|kids?|dealbreakers?|time|evenings?|weekends?|trans)\b/.test(tail);
-      if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
+      if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long(?:er)?[- ]?term|looking for|lookin for)\b/.test(s.text))) continue;
       if (best && best.start >= s.start) continue;
       best = cand<Goal>("unsure", s, m, 0.85);
     }
@@ -828,7 +831,13 @@ function readValues(t: string): ValueCands {
       for (const m of all(/\bi smoke\s+(?:socially|sometimes|occasionally|on occasion|a little|when i drink|at parties)\b|\bsocial smoker\b|\boccasional smoker\b/, x)) v.smoking = cand("sometimes" as const, s, m, 0.95);
       for (const m of all(/\bi smoke\b(?!\s+(?:socially|sometimes|occasionally|on occasion|a little|when|at|weed|pot|cigars?|out))|\bi'?m a smoker\b|\bsmoker here\b/, x)) if (!negated(x, m.index, 2)) v.smoking = cand("regular" as const, s, m, 0.9);
     }
-    for (const m of all(/\bi (?:don'?t|do not|never|dont) drink\b|\bi'?m sober\b|\bsober (?:af|life|for \d+)|\bteetotal(?:er|ler)?\b|\bi don'?t drink alcohol\b/, x)) v.drinking = cand("never" as const, s, m, 0.95);
+    for (const m of all(/\bi (?:don'?t|do not|never|dont) drink\b|\bi'?m sober\b|\bsober (?:af|life|for \d+)|\bteetotal(?:er|ler)?\b|\bi don'?t drink alcohol\b/, x)) {
+      if (/\bdrink\s*$/i.test(m[0])) {
+        const afterDrink = x.slice(m.index + m[0].length).split(/[,;:]|\b(?:but|though|however)\b/, 1)[0] ?? "";
+        if (NON_ALCOHOL_AFTER_DRINK.test(afterDrink) && !ALSO_ALCOHOL_AFTER_DRINK.test(afterDrink)) continue;
+      }
+      v.drinking = cand("never" as const, s, m, 0.95);
+    }
     for (const m of all(/\bi drink socially\b|\bsocial drinker\b|\bi drink (?:sometimes|occasionally|a little|on weekends|now and then)\b|\bi'?ll have a drink or two\b/, x)) v.drinking = cand("social" as const, s, m, 0.95);
     for (const m of all(/\bi (?:drink|like to drink) (?:a lot|often|regularly|every (?:night|day))\b|\bi'?m a (?:big|heavy) drinker\b/, x)) v.drinking = cand("regular" as const, s, m, 0.9);
     for (const m of all(/\bi have (?:a |\d |one |two |three |an? )?(?:\d{1,2}[- ]y(?:ea)?r[- ]old |little |young |grown )?(?:kid|kids|son|sons|daughter|daughters|child|children|little one|toddler)\b|\bsingle (?:mom|dad|mum|parent|mother|father)\b|\b(?:mom|dad|mother|father) of (?:a|one|two|three|\d)\b|\bmy (?:son|daughter|kids)\b(?!\s+(?:sister|brother))/, x)) if (!negated(x, m.index, 2)) v.hasKids = cand("yes" as const, s, m, 0.95);
@@ -877,7 +886,8 @@ function readInterests(t: string, asked: OnboardField | undefined): { interests:
     const date = asked === "activities" || DATE_CTX.test(s.text) || (asked === undefined && AFFIRMED_COFFEE_WALK.test(s.text));
     const like = asked === "interests" || LIKE_CTX.test(s.text) || /^\s*[a-z ,&+\/']+$/.test(s.text) && s.text.split(/\s+/).length <= 8;
     for (const [tag, rx] of INTEREST_LEX) for (const m of all(rx, s.text)) {
-      if (!INTEREST_TAGS.has(tag) || negated(s.text, m.index, 4)) continue;
+      const clauseBefore = s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
+      if (!INTEREST_TAGS.has(tag) || negated(s.text, m.index, 4) || INTEREST_AVOID_CLAUSE.test(clauseBefore)) continue;
       if (date && ACT_LEX.some(([, arx]) => new RegExp(arx.source).test(m[0])) && !like) continue;
       if (!like && !date) continue;
       if (/\b(?:tv )?shows?\b/.test(m[0]) && /\btv\b/.test(s.text)) continue;

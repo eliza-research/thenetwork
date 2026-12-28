@@ -89,7 +89,7 @@ describe("engineAsks run lifecycle, Love question tracks, and queued question va
   });
 
   test("runEngine with Love pack asks required fields before optional compatibility/widening questions", async () => {
-    const pack = makeLovePack({ asks: true, compatAsks: true, typeAsk: true, widen: { enabled: true, maxDegree: 2, miles: 25 } });
+    const pack = makeLovePack({ asks: true, compatAsks: true, typeAsk: true, holdForBasics: false, widen: { enabled: true, maxDegree: 2, miles: 25 } });
     const input = emptyInput();
     // Member missing required fields (no seeks/age/location)
     input.members.push(baseMember("incomplete", { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
@@ -97,7 +97,9 @@ describe("engineAsks run lifecycle, Love question tracks, and queued question va
     input.members.push(baseMember("complete", { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     input.facets.push(facet("complete", 0, "preference", "Dating prefs", [
       "romance:is:woman", "romance:seeks:man", "romance:age:25-35", "love:zip:11222", "love:max_miles:5",
+      "verify:age:pass", "verify:liveness:pass",
     ], "agent_private"));
+    input.facets.push(facet("incomplete", 0, "fact", "Verified", ["verify:age:pass", "verify:liveness:pass"], "agent_private"));
     // Minor in same market must receive zero asks
     input.members.push(baseMember("minor", { homeCity: "nyc", age: 16, prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
 
@@ -123,7 +125,7 @@ describe("engineAsks run lifecycle, Love question tracks, and queued question va
   });
 
   test("Love reserves each question and defers extra optional questions for a date", async () => {
-    const pack = makeLovePack({ congestion: { backupMaxDegree: 1 } });
+    const pack = makeLovePack({ congestion: { backupMaxDegree: 1 }, holdForBasics: false });
     const input = emptyInput();
     for (const id of ["rae", "sam", "max"]) {
       const rae = id === "rae";
@@ -131,6 +133,7 @@ describe("engineAsks run lifecycle, Love question tracks, and queued question va
       input.facets.push(facet(id, 0, "preference", "Dating preferences", [
         `romance:is:${rae ? "woman" : "man"}`, `romance:seeks:${rae ? "man" : "woman"}`,
         "romance:age:18-65", "love:zip:11222", "love:max_miles:25", "love:goal:long_term", "love:activity:coffee",
+        "verify:age:pass", "verify:liveness:pass",
         ...(rae ? [] : ["love:dealbreaker:smoker"]),
       ], "agent_private"));
       input.facets.push(facet(id, 1, "interest", "Climbing", ["climbing"]), facet(id, 2, "interest", "Jazz", ["jazz"]));

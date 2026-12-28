@@ -11,4 +11,5 @@ export * from "./apphooks.ts";
 export * from "./reports.ts";
 export * from "./venue-manager.ts";
 export * from "./meetup-coord.ts";
+export * from "./vouching-modes.ts";
 export { holdEveryItem, reviewTicket, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";

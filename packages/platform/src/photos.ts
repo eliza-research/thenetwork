@@ -25,7 +25,7 @@ import { readCapped, readCappedText } from "@thenetwork/core/body";
 import type { MembershipState, PeopleStore } from "./store.ts";
 import {
   DEFAULT_CLEF_WEIGHTS, isOpaquePhotoId, makeClefRaterFromEnv, validateClefWeights,
-  type AppearanceRater, type AppearanceScore, type ClefRaterOptions, type ClefWeights, type RatingSubject,
+  type AppearanceRater, type AppearanceScore, type ClefRaterOptions, type ClefWeights, type PhotoReadinessDiagnostic, type RatingSubject,
 } from "@thenetwork/engine/photos";
 
 type RaterStatus = "on" | "on_placeholder" | "off_env" | "refused_weights";
@@ -109,6 +109,19 @@ export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceR
         }
       }
     },
+    ...(r.rateWithReadiness
+      ? {
+          async rateWithReadiness(subject, photos) {
+            for (let i = 1; ; i++) {
+              try { return await r.rateWithReadiness!(subject, photos); } catch (e) {
+                if (i >= attempts || !retryable(e)) throw e;
+                o.log?.(`[photos] rater error (try ${i} of ${attempts}): ${(e as Error).message}`);
+                await sleep(base * 2 ** (i - 1));
+              }
+            }
+          },
+        }
+      : {}),
   };
   retried.set(wrapped, { inner: r, options: o });
   return wrapped;
@@ -597,6 +610,7 @@ export interface PhotoServiceOptions {
   eligible?: (personId: string, app: AppId, tx?: SQL) => Promise<boolean>;
   banned?: (personId: string, tx?: SQL) => Promise<boolean>;
   onRating?: (personId: string, app: AppId, score: AppearanceScore, subject: RatingSubject, selected: string[]) => Promise<RatingWriteResult>;
+  onReadiness?: (personId: string, app: AppId, diagnostic: PhotoReadinessDiagnostic, subject: RatingSubject, selected: string[]) => Promise<void>;
   onRemoved?: (personId: string, app: AppId, photoId: string) => Promise<void>;
   log?: (s: string) => void;
 }
@@ -725,7 +739,19 @@ export class PhotoService {
     const ready = photos.length && photos.length === rows.length ? await this.ratingSelectionRefusal(personId, app, selected) : "not_found";
     attempt = stepRating(attempt, { type: "supplyPhotos", hasPhotos: ready === undefined });
     if (!canReceiveScore(attempt)) return { rated: false, refused: ready };
-    const s = await rater.rate(subject, photos);
+    const outcome = rater.rateWithReadiness
+      ? await rater.rateWithReadiness(subject, photos)
+      : { score: await rater.rate(subject, photos), readiness: null };
+    const s = outcome.score;
+    const readiness = outcome.readiness;
+    if (readiness && this.o.onReadiness) {
+      const readinessChanged = await this.ratingSelectionRefusal(personId, app, selected);
+      if (readinessChanged === undefined) {
+        await this.o.onReadiness(personId, app, readiness, subject, selected).catch(e => {
+          this.o.log?.(`[photos] readiness write skipped: ${(e as Error).message}`);
+        });
+      }
+    }
     attempt = stepRating(attempt, { type: "receiveScore", hasScore: !!s });
     if (!s || !canCheckReturnedScore(attempt)) return { rated: false };
     const changed = await this.ratingSelectionRefusal(personId, app, selected);

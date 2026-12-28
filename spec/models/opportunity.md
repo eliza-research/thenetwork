@@ -6,23 +6,33 @@ A member needs a recorded approval before contact (the review judge, or a named 
 
 ### Safety rules and reachability
 
+The scheduler includes additional draws for a pending send, its receipt, an answer to a delivered question and a withdrawal. It also samples all original actions, including holds, refusals, late replies and clock jumps.
+
 Check review and deadlines, participant answers, name disclosure, STOP, cancellation, and the pause after unanswered invitations. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
 
 After an ambiguous answer to a timed offer, the reply slot keeps a time choice open until the member makes an offered choice, declines, or asks for other times. The reply oracle distinguishes a timed ambiguity and an explicit current choice. The [probe reply rules](../probeReply.md) and signed booking tests check the exact offered keys. The live service upgrades an older timed reply slot with `clarified` and no stored mode on its first non-resolving reply. The model starts with current-format slots and records `timeChoice: false` for a generic clarification.
 
 Production uses the generated [opportunity lifecycle](../opportunityLifecycle.md), [probe dispatch](../probeDispatch.md), [review deadline rule](../reviewDeadline.md), and [meeting confirmation and attendance settlement](../meetingSettlement.md). The Network shell keeps the roster, persisted statuses, channel effects, and attendance records. The [repeat encounter rules](../repeatEncounter.md) cover a new review after two private responses to the same completed meeting.
 
+An explicit withdrawal of consent to meet can stop an accepted seat while the next time question waits in the queue. The withdrawal must be no earlier than the original yes. A roster change clears this permission for everyone who must respond again. An answer about the offer or its time needs a receipt for the current invitation or time question at or before the signed receive time. The model tracks the member's most recent question in each opportunity. Replacing the roster or asking about other times starts a new queue entry. The [reply rule](../probeReply.md) and signed service tests also check the exact delivery key. The pair model represents a direct text. The service checks the sender and excludes reactions.
+
+The modeled pair opens one first turn. A symmetric pair on an app with parallel probes opens both first turns independently under the [dispatch rule](../probeDispatch.md). The Network tests check independent answers and a private decline in that path.
+
+A booking follows [meeting settlement](../meetingSettlement.md). The queue state `delivered` represents the service's current receipt, including provider acceptance. A collected, held or refused notice cannot confirm a booking. An explicit confirmation requires a receipt for that participant. The 48-hour window starts at the receipt time. The meeting start can end the window early only after receipt.
+
+[Matching history](../matchingHistory.md) attributes a refusal only to the pair who were offered the introduction. A replacement pair can expire without inheriting a refusal from an earlier roster. Expiry can end a proposal without attributing silence to the member. Record an unanswered invitation only if the provider had accepted the invitation by the deadline and the service has that receipt at expiry. A receipt that arrives later can still affect the separate outreach pause.
+
 The [outreach policy](../outreachPolicy.md) counts a confirmed initial invitation at probe expiry or after 72 hours. This model covers member answers in the pair path. An assistant's profile submission leaves the outreach state in place and does not call the modeled answer action, so it never starts, confirms or closes a job posting read-back ([posting policy](../postingPolicy.md), "Only the member's own text in the thread issues a command"). Group deadlines, pre-receipt stored entries, and the one-time re-engagement are outside its bounds. A reply to an expired probe ([probe reply rules](../probeReply.md), "A late answer to an expired probe hears once that the invitation ended") gets one direct answer and changes no opportunity state, so the modeled answer action does not take it. A replacement keeps the yes of a requester and asks again each other member who heard about the earlier roster ([probe dispatch](../probeDispatch.md), "A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster"); the model takes the pair path, and the shell applies the same rule to an activity-partner plan backfill. A direct answer to a probe that the replacement voided gets one honest answer that the plan changed and changes no opportunity state ([probe reply rules](../probeReply.md), "A late answer to an expired probe hears once that the invitation ended"), so the modeled answer action does not take it either. A direct answer to a probe that was waiting when its opportunity closed gets the same one honest answer that the invitation ended and changes no opportunity state, so the modeled answer action does not take it. The model uses the 48-hour window of a generic probe for every probe; the probe dispatch rules give a Love probe and a time question 24 hours ([probe dispatch](../probeDispatch.md), "A reply or an expired deadline settles the probe").
 
-Review ([automated review](../automatedReview.md)). The review part of an item has a phase (`awaiting` the judge, `held` for staff, `decided`, `stopped`) and an approver (`judge` or `staff`). `judgeRecord(o, verdict, packetCurrent, env)` is `ConsentNetwork.recordJudgment`: an approval by the review judge, or a hold for staff for any other verdict, also `cannot_run` for the tick's `judge_overdue` hold, merged here into one step. A judgment for a changed packet changes nothing, and failed gates close the item as invalidated with no approval. `staffApprove(o, env)` is `decide` approve, only for a held item. `reject` takes any open item. `stopApproved` closes an approved item that is still probing. `replaceOrClose` swaps in only a roster that the approval covered (`judgedRosters`: the base roster and each single swap with an alternate; `replacement_not_judged` otherwise). A staff approval stores no rosters (`decide` sets no `judgedRosters`), so a staff-approved item closes on a replacement. `contactNeedsRecordedApproval` and `heldItemNeedsStaff` state the rule. Changed (owner decisions D15 to D17 of 2026-11-22): the review judge approves each item and staff decide only held items, because the owner removed human review.
+Review ([automated review](../automatedReview.md)). The review part of an item has a phase (`awaiting` the judge, `held` for staff, `decided`, `stopped`) and an approver (`judge` or `staff`). `judgeRecord(o, verdict, packetCurrent, env)` is `ConsentNetwork.recordJudgment`: an approval by the review judge, or a hold for staff for any other verdict, also `cannot_run` for the tick's `judge_overdue` hold, merged here into one step. A judgment for a changed packet changes nothing, and failed gates close the item as invalidated with no approval. `staffApprove(o, env)` is `decide` approve, only for a held item. `reject` takes any open item. `stopApproved` closes an approved item that is still probing. `replaceOrClose` swaps in only a roster that the approval covered (`judgedRosters`: the base roster and each single swap with an alternate; `replacement_not_judged` otherwise). Both approvers store the rosters from the preview. A staff-approved item can use an alternate only when the approved preview included that exact swap. A saved approval that lacks the swap closes on replacement. `contactNeedsRecordedApproval` and `heldItemNeedsStaff` state the rule. Changed (owner decisions D15 to D17 of 2026-11-22): the review judge approves each item and staff decide only held items, because the owner removed human review.
 
-The teen part (`s.teen`) has the friendship introductions with a minor ([friend introductions with a minor](../friendIntroAge.md), [teen introduction stop](../teenIntroSwitch.md)). A teen item enters review only when `teenFriendAgeRule` holds; the rule runs again before each contact and at booking with the meeting day; the teen sweep closes an open item at each day change, readiness loss and stop when the rule no longer holds. The judge approves a teen item with the strict rubric (`teenJudge`, `teenRosterIsJudgedStrictly`), and a named staff member approves a held teen item (`teenStaffApprove`). Teen introductions are on from the start (`s.teen.stopped`, the stored key `teenStop`, is false at the start). One admin or safety staff member stops them (`teenStop`), one admin turns them on again (`teenResume`), and each step writes an audit row (`s.teen.audit`). `teenSwitchOffNoMinor` states the stopped case. Readiness needs no staff step: every teen member starts ready, and a report, signal, conflict or bar ends it (`teenReadyLost`). `minorNever` keeps the pair path: a member who becomes a minor by a signal or a record is never teen ready.
+The teen part (`s.teen`) has the friendship introductions with a minor ([friend introductions with a minor](../friendIntroAge.md), [teen introduction stop](../teenIntroSwitch.md)). A teen item enters review only when `teenFriendAgeRule` holds; the rule runs again before each contact and at booking with the meeting day; the teen sweep closes an open item at each day change, readiness loss and stop when the rule no longer holds. The judge approves a teen item with the strict rubric (`teenJudge`, `teenRosterIsJudgedStrictly`), and a named staff member approves a held teen item (`teenStaffApprove`). Teen introductions are on from the start (`s.teen.stopped`, the stored key `teenStop`, is false at the start). One admin or safety staff member stops them (`teenStop`), one admin turns them on again (`teenResume`), and each step writes an audit row (`s.teen.audit`). `teenSwitchOffNoMinor` states the stopped case. The initial ready fixtures have confirmed age passes. A report, signal, conflict, lost or failed age check or bar ends readiness (`teenReadyLost`). `minorNever` keeps the pair path: a member who becomes a minor by a signal or a record is never teen ready.
 
-Small friends.help groups: t5 (p, q, u) passes; t6 (q, u, r) closes as a whole when r turns 19 on the latest civil date (the window of an unbooked item is scaled to the next civil day; in the code the window ends later, so this member is refused at propose, and `teenNineteenAtWindowEndTest` shows that refusal); t7 has 7 people and fails `teenRosterSizeAllowed`; t8 meets at a place that is not all-ages and fails `teenPlaceAllowed`. `teenGroupSmall` and `teenGroupRule` state the size and place parts. An open teen item that fails any part closes as a whole with a notice that names nobody; the roster of a teen item never changes, so there is no teen replacement and no fallback. Abstraction: a decline closes the teen item (the model's quorum is the whole roster); the code keeps a group that is still above its quorum without the member who declined, and offers no replacement. Changed (owner decision 2026-11-22, answers A1 to A5): a minor may get friendship pairs and small groups under the rule, on from the start with one staff stop, because the owner chose "friends.help and ntwrk", "On at launch, no extra checks" and "Also small teen groups".
+Small friends.help groups: t5 (p, q, u) passes; t6 (q, u, r) closes as a whole when r turns 19 on the latest civil date (the window of an unbooked item is scaled to the next civil day; in the code the window ends later, so this member is refused at propose, and `teenNineteenAtWindowEndTest` shows that refusal); t7 has 7 people and fails `teenRosterSizeAllowed`; t8 meets at a place that is not all-ages and fails `teenPlaceAllowed`. `teenGroupSmall` and `teenGroupRule` state the size and place parts. An open teen item that fails any part closes as a whole with a notice that names nobody; the roster of a teen item never changes, so there is no teen replacement and no fallback. Abstraction: a decline closes the teen item (the model's quorum is the whole roster); the code keeps a group that is still above its quorum without the member who declined, and offers no replacement. Changed (owner decision 2026-11-22, answers A1 to A5): a minor may get friendship pairs and small groups under the rule, on from the start with one staff stop, with confirmed age passes as required by the later decision of 11 December 2026.
 
 The minors drop (`dropMember` with "minors policy") sets the `minorKnew` mark of `network.ts` `Opp` on every opportunity whose time and place the minor heard (`contacted`), finished ones included, and the mark stays after forget deletes the minor (`minorKnewMarked`, `minorMarksFinishedItemTest`). `syncMember` in the code runs the minors drop for a record minor only when an open item holds them, a crew knows them, or an opportunity they know has no mark yet; the model's `becomeMinor` always runs it. The two agree, because a drop with none of these three changes nothing. The repeat of a table and a crew session read the mark through the generated `recurrenceAllowed`; this model has no repeats, and [plan crew](plan_crew.md) checks the crew side (`noSessionAMinorKnows`). Changed 2026-11-22 (joinLine review): the model has the mark, so that it can show that a record age under 18 marks a finished table.
 
-Known drift (the owner has not decided which side is correct): the model's `close` releases each contacted member who said yes on every close in probing, except a block and the minors policy. The code releases such a member only on the requester's own close of a standing thing (`close()` with `closedBy`, `releasesOnRequesterClose` in the [opportunity lifecycle](../opportunityLifecycle.md)) and on the close of a system proposal or a partial release (`releasesPartialAcceptance`). Out of bounds: the model has no pause and its one request is never withdrawn, so the `requesterHearsOpportunityClose` input `withdrawn` of the [member request rules](../memberRequest.md) is always false here; in the code a request that a pause withdrew keeps its opportunity in probing, and the later close of that opportunity tells the requester nothing.
+The model distinguishes a requester closing their own request from the requester becoming unavailable. Only the first releases a contacted acceptor on a member request. An unresolved system proposal releases contacted acceptors. A block never sends a release. The separate [minor closure rule](../opportunityLifecycle.md) can tell an adult acceptor that the proposal ended without identifying a member or giving a reason. The requester's own close suppresses the waiting notice. Out of bounds: the model has no pause and its one request is never withdrawn, so the `requesterHearsOpportunityClose` input `withdrawn` of the [member request rules](../memberRequest.md) is always false here; in the code a request that a pause withdrew keeps its opportunity in probing, and the later close of that opportunity tells the requester nothing.
 
 The executable [rescheduling rules](../meetingReschedule.md) cover independent consent to a new start and the booked revision. The [calendar](../calendarInvite.md) and [group late arrival](../groupLateArrival.md) rules use that revision to validate a later download or send. The retained model below abstracts from revised starts and group logistics.
 
@@ -151,13 +161,13 @@ module opportunity {
     parts: Set[str], alts: Set[str], first: str, requester: str,
     status: str -> str,
     review: Review,
-    contacted: Set[str], told: Set[str], sentAt: str -> int, turnAt: str -> int, timeRetry: Set[str], askedAgain: Set[str],
+    contacted: Set[str], told: Set[str], sentAt: str -> int, turnAt: str -> int, retryConsentAt: str -> int, askedAgain: Set[str],
     meetingAt: int, bookedTold: Set[str], bookedAt: str -> int, confirmed: Set[str], reminded: Set[str],
     feedbackSent: bool, finalized: bool, post: str -> str, feedbackFrom: Set[str],
     outcomeRec: str, firstIntroduction: bool,
     // ghosts
     accepted: str -> str, withdrawn: Set[str], saidNo: Set[str], cancelAsked: Set[str],
-    revealSent: Set[str], wasTold: Set[str], silent: Set[str], expiredSilent: Set[str],
+    revealSent: Set[str], wasTold: Set[str], silent: Set[str], expiredProbe: Set[str], expiredSilent: Set[str],
     released: Set[str], cancelHeard: Set[str], droppedBy: Set[str], noShowCount: str -> int,
     noShowCounted: Set[str], noticeRefused: Set[str],
     learnedAttendanceAt: str -> int,
@@ -167,7 +177,7 @@ module opportunity {
     // recurring plans that the minor knows").
     minorKnew: bool,
     // The queue state of the probe and of the reveal to each member: "" (none), pending, held, delivered, refused.
-    probeQ: str -> str, revealQ: str -> str, probeAcceptedAt: str -> int
+    probeQ: str -> str, revealQ: str -> str, probeAcceptedAt: str -> int, revealAcceptedAt: str -> int
   }
   type MemSt = {
     optedOut: bool, minor: bool, forgotten: bool, aw: Aw, outbound: int,
@@ -209,15 +219,15 @@ module opportunity {
     parts: parts, alts: alts, first: first, requester: requester,
     status: strMap("out"),
     review: { decision: "", deadline: 0, decidedAt: 0, invalidated: false, phase: "", approver: "", held: false, judgedRosters: Set() },
-    contacted: Set(), told: Set(), sentAt: zeroMap(-1), turnAt: zeroMap(-1), timeRetry: Set(), askedAgain: Set(),
+    contacted: Set(), told: Set(), sentAt: zeroMap(-1), turnAt: zeroMap(-1), retryConsentAt: zeroMap(-1), askedAgain: Set(),
     meetingAt: -1, bookedTold: Set(), bookedAt: zeroMap(-1), confirmed: Set(), reminded: Set(),
     feedbackSent: false, finalized: false, post: strMap(""), feedbackFrom: Set(),
     outcomeRec: "", firstIntroduction: false,
     accepted: strMap(""), withdrawn: Set(), saidNo: Set(), cancelAsked: Set(),
-    revealSent: Set(), wasTold: Set(), silent: Set(), expiredSilent: Set(),
+    revealSent: Set(), wasTold: Set(), silent: Set(), expiredProbe: Set(), expiredSilent: Set(),
     released: Set(), cancelHeard: Set(), droppedBy: Set(), noShowCount: zeroMap(0),
     noShowCounted: Set(), noticeRefused: Set(), learnedAttendanceAt: zeroMap(-1),
-    everTerminal: false, minorKnew: false, probeQ: strMap(""), revealQ: strMap(""), probeAcceptedAt: zeroMap(-1)
+    everTerminal: false, minorKnew: false, probeQ: strMap(""), revealQ: strMap(""), probeAcceptedAt: zeroMap(-1), revealAcceptedAt: zeroMap(-1)
   }
 
   // ---------------------------------------------------------------- teen friend introductions (constants)
@@ -375,7 +385,7 @@ module opportunity {
     val invites = if (kind == "probe" and proactive) x.initialInvites.union(Set(o)) else x.initialInvites
     val lastOutProbe = if (kind == "probe" or kind == "times") o else ""
     val s1 = { ...putM(s, m, { ...x, outbound: x.outbound + 1, lastOutProbe: lastOutProbe, initialInvites: invites }), collected: s.collected + 1 }
-    if (kind == "probe") putO(s1, o, { ...op(s1, o), probeQ: op(s1, o).probeQ.set(m, "pending") })
+    if (kind == "probe" or kind == "times") putO(s1, o, { ...op(s1, o), probeQ: op(s1, o).probeQ.set(m, "pending"), probeAcceptedAt: op(s1, o).probeAcceptedAt.set(m, -1) })
     else if (kind == "reveal") putO(s1, o, { ...op(s1, o), revealQ: op(s1, o).revealQ.set(m, "pending") })
     else s1
   }
@@ -439,18 +449,16 @@ module opportunity {
       val wasProbing = x.stage == "probing" or wasReview
       val s1 = putO(s, o, { ...x, closedFrom: x.stage, closedReason: reason, stage: "closed", everTerminal: true })
       // Participants: clear their slot for this opportunity; tell the ones who said yes, when it was booked.
-      // SD-263: a yes to a probe that is not booked yet is released too, except the requester
-      // (the request path tells them). The requester's own close of a standing thing (close() with closedBy,
-      // spec/opportunityLifecycle.md releasesOnRequesterClose, owner decision 2026-11-22) releases each contacted
-      // member who said yes; this branch releases on every close in probing (known drift, see the header). On a close for the minors policy in probing, each other member who got a
-      // probe and said yes hears it at once; the minor does not (spec/opportunityLifecycle.md, minorCloseTellsAcceptor).
+      val releasePartial = x.requester == "" and Set("no one available", "replacement_not_judged", "stopped by staff").contains(reason)
       val s2 = partsOrdered(s1, o).foldl(s1, (acc, p) => {
         val a1 = clearAwFor(acc, p, o)
         if (mm(a1, p).forgotten) a1
         else if (not(wasProbing) and stat(a1, o, p) == "yes" and reason != "blocked")
           sendNoticeAt(a1, p, "declined_quiet", o, noticeTiming(reason == "minors policy"), env)
-        else if (wasProbing and p != x.requester and x.contacted.contains(p) and stat(a1, o, p) == "available"
-                 and reason != "blocked" and reason != "minors policy") sendNotice(a1, p, "release", o, env)
+        else if (x.stage == "probing" and x.review.decision == "approve" and p != x.requester
+                 and (reason == "requester closed" or releasePartial)
+                 and (x.askedAgain.contains(p) or (x.contacted.contains(p) and stat(a1, o, p) == "available" and CONSENT.contains(x.accepted.get(p)))))
+          sendNotice(a1, p, "release", o, env)
         else if (x.stage == "probing" and reason == "minors policy" and p != x.requester and x.contacted.contains(p)
                  and stat(a1, o, p) == "available" and not(mm(a1, p).minor))
           sendNoticeAt(a1, p, "release", o, noticeTiming(true), env)
@@ -460,7 +468,7 @@ module opportunity {
       val req = x.requester
       val s3 = if (req != "" and s2.req.outcome == "probing") {
         val rm = mm(s2, req)
-        val tell = not(rm.optedOut) and reason != "requester unavailable" and stat(s2, o, req) != "no"
+        val tell = not(rm.optedOut) and reason != "requester unavailable" and reason != "requester closed" and stat(s2, o, req) != "no"
         if (not(tell)) { ...s2, req: { ...s2.req, outcome: "none" } }
         else if (s2.req.toldNone) { ...s2, req: { ...s2.req, outcome: "none" } }
         else {
@@ -468,8 +476,7 @@ module opportunity {
           sendNotice({ ...s2, req: { outcome: "none", toldNone: true } }, req, "none_yet", o, env)
         }
       } else s2
-      // The interaction record: "declined" only for reason "declined".
-      val rec = if (wasReview) "" else if (reason == "declined") "declined" else if (wasProbing) "expired" else "cancelled"
+      val rec = if (wasReview) "" else if (not(wasProbing)) "cancelled" else if (x.saidNo.intersect(x.parts) != Set()) "declined" else "expired"
       putO(s3, o, { ...op(s3, o), outcomeRec: rec })
     }
   }
@@ -521,6 +528,7 @@ module opportunity {
         val s1 = putO(heard.fold(s, (acc, p) => clearAwFor(acc, p, o)), o, { ...x, alts: Set(), parts: stay.union(Set(alt)),
                               first: if (x.first == out) (if (reasked != Set()) ORDER.select(p => reasked.contains(p))[0] else alt) else x.first,
                               status: heard.fold(x.status.set(out, "out").set(alt, "queued"), (st, p) => st.set(p, "queued")),
+                              retryConsentAt: heard.fold(x.retryConsentAt.set(out, -1), (ts, p) => ts.set(p, -1)),
                               told: x.told.exclude(heard).exclude(Set(out)), askedAgain: x.askedAgain.union(yeses) })
         advanceTurns(s1, o)
         }
@@ -694,16 +702,16 @@ module opportunity {
 
   // ---------------------------------------------------------------- onProbeAnswer
   // SD-075 and SD-076: a no also takes back a yes that is not booked yet ("available").
-  pure def onProbeAnswer(s: S, m: str, o: str, yes: bool, nonePicked: bool, intent: str, env: Env): S = {
+  pure def onProbeAnswer(s: S, m: str, o: str, yes: bool, nonePicked: bool, intent: str, receivedAt: int, env: Env): S = {
     val x = op(s, o)
     if (x.stage != "probing" or not(stat(s, o, m) == "probing" or (not(yes) and stat(s, o, m) == "available"))) s
     else {
-      val retry = x.timeRetry.contains(m)
+      val retry = x.retryConsentAt.get(m) >= 0
       if (yes) {
         val x1 = { ...x, status: x.status.set(m, "available"), accepted: x.accepted.set(m, intent), askedAgain: x.askedAgain.exclude(Set(m)) }
         if (nonePicked and not(retry)) {
           // "Yes, but none of those": other times, once (a reply; the times hook sets awaiting probe).
-          val s1 = putO(s, o, { ...x1, timeRetry: x1.timeRetry.union(Set(m)), status: x1.status.set(m, "probing"), sentAt: x1.sentAt.set(m, s.now) })
+          val s1 = putO(s, o, { ...x1, retryConsentAt: x1.retryConsentAt.set(m, receivedAt), status: x1.status.set(m, "probing"), sentAt: x1.sentAt.set(m, s.now) })
           val s2 = collect(s1, m, "times", o, false)
           putM(s2, m, { ...mm(s2, m), aw: { kind: "probe", opp: o, at: s2.now, clarified: false, timeChoice: false } })
         } else push(collect(putO(s, o, x1), m, "reply", o, false), [J("probes", o, "", "")])
@@ -716,7 +724,7 @@ module opportunity {
 
   pure def confirmPlan(s: S, o: str, m: str, silent: bool): S = {
     val x = op(s, o)
-    if (x.status.get(m) != "yes" or x.bookedAt.get(m) < 0 or x.confirmed.contains(m)) s
+    if (x.status.get(m) != "yes" or x.revealAcceptedAt.get(m) < 0 or x.confirmed.contains(m)) s
     else putO(s, o, { ...x, confirmed: x.confirmed.union(Set(m)), silent: if (silent) x.silent.union(Set(m)) else x.silent })
   }
 
@@ -738,7 +746,13 @@ module opportunity {
   }
 
   // ---------------------------------------------------------------- handleInbound routing
-  pure def route(s: S, m: str, intent: str, outboundBefore: int, env: Env): S = {
+  pure def currentProbeReply(s: S, m: str, o: str, receivedAt: int): bool = {
+    val x = op(s, o)
+    x.probeQ.get(m) == "delivered" and x.sentAt.get(m) <= x.probeAcceptedAt.get(m)
+      and x.probeAcceptedAt.get(m) <= receivedAt and receivedAt <= s.now
+  }
+
+  pure def route(s: S, m: str, intent: str, outboundBefore: int, env: Env, receivedAt: int): S = {
     val aw = mm(s, m).aw
     val yn = readYesNo(intent)
     if (intent == "job_post") {
@@ -748,8 +762,12 @@ module opportunity {
       // The manager's yes or no to the read-back ends the draft. SD-043: the slot goes back to a
       // probe or booked plan that still waits for this member's answer.
       putM(s, m, { ...mm(s, m), aw: owedAnswer(s, m, "") })
+    } else if (aw.kind == "probe" and not(currentProbeReply(s, m, aw.opp, receivedAt))) {
+      val consentAt = op(s, aw.opp).retryConsentAt.get(m)
+      if (consentAt >= 0 and consentAt <= receivedAt and receivedAt <= s.now and Set("no", "direct_withdrawal", "cancel").contains(intent))
+        onProbeAnswer(putM(s, m, { ...mm(s, m), aw: NO_AW }), m, aw.opp, false, false, intent, receivedAt, env)
+      else s
     } else {
-      // The probe branch.
       val pr = readProbe(intent, outboundBefore, aw.kind == "probe" and not(aw.clarified) and mm(s, m).lastOutProbe != aw.opp, aw.timeChoice)
       val probeDone = aw.kind == "probe" and pr != "unclear"
       val clarifyTime = intent == "timed_slot_ambiguity"
@@ -758,12 +776,13 @@ module opportunity {
         and not(Set("cancel", "fb_other_noshow", "fb_self_noshow").contains(intent))
       if (probeDone) {
         val s1 = putM(s, m, { ...mm(s, m), aw: NO_AW })
-        onProbeAnswer(s1, m, aw.opp, pr != "no", pr == "yes_none", intent, env)
+        onProbeAnswer(s1, m, aw.opp, pr != "no", pr == "yes_none", intent, receivedAt, env)
       } else if (clarifyNow) {
         collect(putM(s, m, { ...mm(s, m), aw: { ...aw, clarified: true, timeChoice: clarifyTime } }), m, "reply", aw.opp, false)
       } else if (aw.kind == "booked" and op(s, aw.opp).stage == "scheduled" and stat(s, aw.opp, m) == "yes" and (intent == "cancel" or yn == "no" or intent == "swap_and_attendance")) {
         push(putM(s, m, { ...mm(s, m), aw: NO_AW }), [dropJob(aw.opp, m, true)])
-      } else if (aw.kind == "booked" and (yn == "yes" or intent == "ack")) {
+      } else if (aw.kind == "booked" and (yn == "yes" or intent == "ack") and op(s, aw.opp).revealAcceptedAt.get(m) < 0) s
+      else if (aw.kind == "booked" and (yn == "yes" or intent == "ack")) {
         val s1 = putM(s, m, { ...mm(s, m), aw: NO_AW })
         collect(if (op(s1, aw.opp).stage == "scheduled") confirmPlan(s1, aw.opp, m, false) else s1, m, "reply", aw.opp, false)
       } else {
@@ -774,7 +793,7 @@ module opportunity {
         val held = OPP_ORDER.select(o => op(s, o).stage == "probing" and op(s, o).told.contains(m) and stat(s, o, m) == "available")
         if (intent == "cancel" and sched.length() > 0) push(s, [dropJob(sched[0], m, true)])
         else if (aw.kind == "none" and (intent == "cancel" or yn == "no") and held.length() > 0)
-          onProbeAnswer(s, m, held[0], false, false, intent, env)
+          onProbeAnswer(s, m, held[0], false, false, intent, receivedAt, env)
         else {
           val fbKind = Set("fb_good", "fb_other_noshow", "fb_self_noshow").contains(intent)
           if ((aw.kind == "feedback" and intent != "ack") or fbKind) {
@@ -829,7 +848,7 @@ module opportunity {
     val acceptedAt = x.probeAcceptedAt.get(m)
     val expiredAt = x.sentAt.get(m) + PROBE_TTL
     x.probeQ.get(m) == "delivered" and 0 <= acceptedAt and acceptedAt <= s.now and
-      ((x.expiredSilent.contains(m) and acceptedAt <= expiredAt and expiredAt <= s.now) or s.now - acceptedAt >= UNANSWERED_AFTER)
+      ((x.expiredProbe.contains(m) and acceptedAt <= expiredAt and expiredAt <= s.now) or s.now - acceptedAt >= UNANSWERED_AFTER)
   })
 
   pure def refreshMemberUnanswered(s: S, m: str): S = {
@@ -873,9 +892,11 @@ module opportunity {
       if (acc.now < due) acc
       // they said yes and were offered other times: no answer keeps the yes. The slot that
       // points at this item ends first (SD-076).
-      else if (y.timeRetry.contains(p)) setStat(clearAwFor(acc, p, o), o, p, "available")
+      else if (y.retryConsentAt.get(p) >= 0) setStat(clearAwFor(acc, p, o), o, p, "available")
       else {
-        val a1 = if (y.told.contains(p)) putO(acc, o, { ...y, expiredSilent: y.expiredSilent.union(Set(p)) }) else acc
+        val delivered = y.probeQ.get(p) == "delivered" and y.probeAcceptedAt.get(p) <= due
+        val a1 = if (y.told.contains(p)) putO(acc, o, { ...y, expiredProbe: y.expiredProbe.union(Set(p)),
+          expiredSilent: if (delivered) y.expiredSilent.union(Set(p)) else y.expiredSilent }) else acc
         val a2 = refreshMemberUnanswered(a1, p)
         push(setStat(clearAwFor(a2, p, o), o, p, "unavailable"), [J("replace", o, p, "")])
       }
@@ -894,7 +915,7 @@ module opportunity {
       // Silence for 48 hours after the booked plan reached them (or the start) confirms it.
       val s1 = ORDER.foldl(s, (acc, p) => {
         val y = op(acc, o)
-        if (y.bookedTold.contains(p) and y.bookedAt.get(p) >= 0 and (acc.now - y.bookedAt.get(p) >= OPT_OUT_HOURS or acc.now >= y.meetingAt))
+        if (y.bookedTold.contains(p) and y.revealAcceptedAt.get(p) >= 0 and (acc.now - y.revealAcceptedAt.get(p) >= OPT_OUT_HOURS or acc.now >= y.meetingAt))
           confirmPlan(acc, o, p, true) else acc
       })
       // Reminders: inside the member's allowed window in the day before the meeting. The
@@ -929,8 +950,12 @@ module opportunity {
   pure def expireSlots(s: S): S =
     MEMBERS.fold(s, (acc, m) => {
       val aw = mm(acc, m).aw
-      val end = if (aw.kind == "booked") acc.now - aw.at > OPT_OUT_HOURS or acc.now >= op(acc, aw.opp).meetingAt
-                else aw.kind != "probe" and aw.kind != "none" and acc.now - aw.at > SLOT_EXPIRY
+      val end = if (aw.kind == "booked") {
+        val x = op(acc, aw.opp)
+        val received = x.revealAcceptedAt.get(m)
+        val since = if (received > aw.at and not(x.confirmed.contains(m))) received else aw.at
+        acc.now - since > OPT_OUT_HOURS or acc.now >= x.meetingAt
+      } else aw.kind != "probe" and aw.kind != "none" and acc.now - aw.at > SLOT_EXPIRY
       if (end) putM(acc, m, { ...mm(acc, m), aw: NO_AW }) else acc
     })
 
@@ -972,9 +997,9 @@ module opportunity {
     x.alts.fold(Set(x.parts), (acc, a) => acc.union(x.parts.filter(p => p != x.requester).map(p => x.parts.exclude(Set(p)).union(Set(a)))))
 
   // An approval starts the probes, unless a member is no longer eligible (approvalCheck): then the item closes.
-  pure def approveBy(s: S, o: str, approver: str, rosters: Set[Set[str]]): S = {
+  pure def approveBy(s: S, o: str, approver: str): S = {
     val x = op(s, o)
-    val s1 = putO(s, o, { ...x, review: { ...x.review, decision: "approve", decidedAt: s.now, phase: "decided", approver: approver, judgedRosters: rosters } })
+    val s1 = putO(s, o, { ...x, review: { ...x.review, decision: "approve", decidedAt: s.now, phase: "decided", approver: approver, judgedRosters: rostersOf(x) } })
     val bad = x.parts.exists(p => not(eligible(s1, p, o)))
     if (bad) push(putO(s1, o, { ...op(s1, o), review: { ...op(s1, o).review, invalidated: true } }), [J("close", o, "", "invalidated")])
     else push(putO(s1, o, { ...op(s1, o), stage: "probing",
@@ -995,21 +1020,19 @@ module opportunity {
       val s2 =
         if (not(packetCurrent)) s
         else if (not(gatesPass)) push(putO(s, o, { ...x, review: { ...x.review, phase: "decided", invalidated: true } }), [J("close", o, "", "invalidated")])
-        else if (verdict == "approve") approveBy(s, o, "judge", rostersOf(x))
+        else if (verdict == "approve") approveBy(s, o, "judge")
         else putO(s, o, { ...x, review: { ...x.review, phase: "held", held: true } })
       s' = { ...s2, last: L("judge", o, "", verdict), jobEnv: env },
     }
   }
 
-  // decide(approve) by a named staff member, only for an item the judge held (not_held_for_staff),
-  // after reviewBlock. network.ts decide stores no judgedRosters.
   action staffApprove(o: str, env: Env): bool = {
     val x = op(s, o)
     all {
       idle,
       reviewOpen(s, o), x.review.phase == "held",
       x.parts.forall(p => not(mm(s, p).minor) and not(mm(s, p).forgotten)), // reviewBlock refuses otherwise
-      s' = { ...approveBy(s, o, "staff", Set()), last: L("approve", o, "", "staff"), jobEnv: env },
+      s' = { ...approveBy(s, o, "staff"), last: L("approve", o, "", "staff"), jobEnv: env },
     }
   }
 
@@ -1032,6 +1055,14 @@ module opportunity {
       x.review.decision == "approve", not(x.review.invalidated), x.review.phase == "decided", x.stage == "probing",
       s' = { ...push(putO(s, o, { ...x, review: { ...x.review, phase: "stopped" } }), [J("close", o, "", "stopped by staff")]),
              last: L("stop", o, "", ""), jobEnv: env },
+    }
+  }
+
+  action closeRequest(o: str, env: Env): bool = {
+    val x = op(s, o)
+    all {
+      idle, x.requester != "", x.stage == "probing", s.req.outcome == "probing",
+      s' = { ...push(s, [J("close", o, "", "requester closed")]), last: L("closeRequest", o, x.requester, ""), jobEnv: env },
     }
   }
 
@@ -1058,7 +1089,8 @@ module opportunity {
   }
 
   // An inbound text from the member (onInbound, handleInbound).
-  action answer(m: str, intent: str, env: Env): bool = {
+  action answer(m: str, intent: str, env: Env): bool = answerAt(m, intent, env, s.now)
+  action answerAt(m: str, intent: str, env: Env, receivedAt: int): bool = {
     val x = mm(s, m)
     all {
       idle,
@@ -1077,7 +1109,7 @@ module opportunity {
         else if (y.stage == "scheduled" and y.status.get(m) == "yes") putO(acc, o, { ...y, cancelAsked: y.cancelAsked.union(Set(m)) })
         else acc
       })
-      s' = { ...route(s2, m, intent, before, env), last: L("answer", "", m, intent), jobEnv: env },
+      s' = { ...route(s2, m, intent, before, env, receivedAt), last: L("answer", "", m, intent), jobEnv: env },
     }
   }
 
@@ -1197,10 +1229,11 @@ module opportunity {
     all {
       idle,
       (if (kind == "probe") x.probeQ.get(m) else x.revealQ.get(m)) == "pending",
-      (kind == "probe" and q == "delivered") implies x.sentAt.get(m) <= acceptedAt and acceptedAt <= s.now,
+      q == "delivered" implies (if (kind == "probe") x.sentAt.get(m) else x.bookedAt.get(m)) <= acceptedAt and acceptedAt <= s.now,
       val y = if (kind == "probe") { ...x, probeQ: x.probeQ.set(m, q),
         probeAcceptedAt: if (q == "delivered") x.probeAcceptedAt.set(m, acceptedAt) else x.probeAcceptedAt }
-        else { ...x, revealQ: x.revealQ.set(m, q) }
+        else { ...x, revealQ: x.revealQ.set(m, q),
+          revealAcceptedAt: if (q == "delivered") x.revealAcceptedAt.set(m, acceptedAt) else x.revealAcceptedAt }
       s' = { ...putO(s, o, y), last: L("queue", kind, m, q) },
     }
   }
@@ -1357,9 +1390,26 @@ module opportunity {
       staffApprove(o, env),
       all { roll == 0, reject(o, env) },
       all { roll == 0, stopApproved(o, env) },
+      all { roll == 1, closeRequest(o, env) },
       probeSend(o, m, env),
       // Half of the answers are a plain "yes", so that random traces reach the reveal.
       answer(m, if (yesFirst) "yes" else intent, env),
+      all { roll == 6, mm(s, m).aw.kind == "probe", answerAt(m, intent, env, s.now - dt) },
+      all { idle, wide, op(s, o).stage == "probing",
+        { nondet asked = oneOf(op(s, o).parts.filter(p => mm(s, p).aw.kind == "probe" and mm(s, p).aw.opp == o and currentProbeReply(s, p, o, s.now)))
+          answer(asked, "yes", env) } },
+      all { idle, wide, op(s, o).stage == "probing",
+        { nondet waiting = oneOf(op(s, o).parts.filter(p => stat(s, o, p) == "probing" and not(op(s, o).told.contains(p))))
+          probeSend(o, waiting, env) } },
+      all { idle, roll == 6, op(s, o).stage == "probing",
+        { nondet accepted = oneOf(op(s, o).parts.filter(p => stat(s, o, p) == "available"))
+          answer(accepted, "no", env) } },
+      all { idle, wide,
+        { nondet pending = oneOf(op(s, o).parts.filter(p => op(s, o).probeQ.get(p) == "pending"))
+          queueDecide("probe", o, pending, "delivered") } },
+      all { idle, wide,
+        { nondet pending = oneOf(op(s, o).parts.filter(p => op(s, o).revealQ.get(p) == "pending"))
+          queueDecide("reveal", o, pending, "delivered") } },
       all { roll == 1, stop(m, env) },
       start(m),
       // A minor signal in half as many draws as the other life events (weights only: the reachable states do not
@@ -1371,7 +1421,8 @@ module opportunity {
       all { roll == 3, forget(m, env) },
       tick(dt, env),
       all { roll == 4, elapse(dt) },
-      queueDecideAt(kind, o, m, q, if (roll == 4) op(s, o).sentAt.get(m) else s.now),
+      queueDecideAt(kind, o, m, q, if (roll != 4) s.now
+        else if (kind == "probe") op(s, o).sentAt.get(m) else op(s, o).bookedAt.get(m)),
       teenStep(roll),
     }
   }
@@ -1386,7 +1437,8 @@ module opportunity {
   val contactNeedsRecordedApproval = OPPS.forall(o => {
     val x = op(s, o)
     (Set("probing", "scheduled", "done").contains(x.stage) or x.contacted != Set())
-      implies (x.review.decision == "approve" and not(x.review.invalidated) and Set("judge", "staff").contains(x.review.approver))
+      implies (x.review.decision == "approve" and not(x.review.invalidated) and Set("judge", "staff").contains(x.review.approver)
+        and x.review.judgedRosters.contains(x.parts))
   })
   // spec/automatedReview.md stepHeldItemNeedsStaff: a held item is approved only by staff, and staff approve only
   // a held item.
@@ -1487,16 +1539,20 @@ module opportunity {
       or s.deferred.exists(d => d.opp == o and d.to == m and (d.kind == "drop_notice" or d.kind == "declined_quiet") and defValid(s, d)))
   })
 
-  // PRD F29: "Partial acceptances are released politely". SD-263, fixed in 791f698: close() releases a
-  // member whose yes was not booked yet. The code sends no release on a close for the minors policy (no
-  // message about an item with a minor), so that close is exempt. A member who left, opted out or is a minor
-  // gets no release; a release the streak rule refused is SD-249 (noticeNeverRefused).
   val partialAcceptReleased = OPPS.forall(o => {
     val x = op(s, o)
-    (x.stage == "closed" and x.closedFrom == "probing" and x.closedReason != "minors policy") implies x.parts.forall(p =>
-      (x.status.get(p) == "available" and CONSENT.contains(x.accepted.get(p)) and not(mm(s, p).forgotten) and not(mm(s, p).optedOut)
-        and not(mm(s, p).minor) and not(x.noticeRefused.contains(p)))
-        implies (x.released.contains(p) or s.deferred.exists(d => d.opp == o and d.to == p and (d.kind == "none_yet" or d.kind == "release"))))
+    val unresolved = x.closedReason == "stopped by staff" or x.closedReason == "no one available" or x.closedReason == "replacement_not_judged"
+    val releaseDue = (x.requester == "" and unresolved) or x.closedReason == "requester closed"
+    (x.stage == "closed" and x.closedFrom == "probing") implies x.parts.forall(p => {
+      val notified = x.released.contains(p) or s.deferred.exists(d => d.opp == o and d.to == p and d.kind == "release")
+      val accepted = x.status.get(p) == "available" and CONSENT.contains(x.accepted.get(p)) and x.contacted.contains(p)
+      val eligible = not(mm(s, p).forgotten) and not(mm(s, p).optedOut) and not(mm(s, p).minor) and not(x.noticeRefused.contains(p))
+      and {
+        (p != x.requester and eligible and releaseDue and (accepted or x.askedAgain.contains(p))) implies notified,
+        (p != x.requester and notified) implies (releaseDue or x.closedReason == "minors policy"),
+        x.closedReason == "requester closed" and p == x.requester implies not(notified),
+      }
+    })
   })
 
   // network-consent-17: a reported no-show counts once. SD-328, fixed in 25b54f1: finalize marks the members
@@ -1576,7 +1632,25 @@ module opportunity {
   })
 
   // The invariants hold between two units (`idle`); inside a unit, jobs are still to run.
+  val confirmedImpliesDelivered = OPPS.forall(o => {
+    val x = op(s, o)
+    x.confirmed.forall(m => x.revealQ.get(m) == "delivered" and x.revealAcceptedAt.get(m) >= x.bookedAt.get(m)) and
+      x.silent.forall(m => x.confirmed.contains(m) and (s.now >= x.meetingAt or s.now - x.revealAcceptedAt.get(m) >= OPT_OUT_HOURS))
+  })
+
+  val silenceOnlyAfterDelivery = OPPS.forall(o => {
+    val x = op(s, o)
+    x.expiredSilent.forall(m => x.expiredProbe.contains(m) and x.probeQ.get(m) == "delivered"
+      and x.probeAcceptedAt.get(m) <= x.sentAt.get(m) + PROBE_TTL and not(x.saidNo.contains(m)))
+  })
+
+  val declineRecorded = OPPS.forall(o => {
+    val x = op(s, o)
+    x.closedFrom == "probing" implies ((x.outcomeRec == "declined") == x.parts.exists(m => x.saidNo.contains(m)))
+  })
+
   val safety = idle implies and {
+    confirmedImpliesDelivered, silenceOnlyAfterDelivery, declineRecorded,
     contactNeedsRecordedApproval, heldItemNeedsStaff, decidedBeforeDeadline, namesAfterAllYes, counterIsNotYes, slotOwnerAlive, noLostAnswer,
     minorNever, minorEndsBooking, minorKnewMarked, stopWins, terminalStable, requestNotStuck, cancelReachesTold, partialAcceptReleased,
     noShowOnce, learnedAttendanceUsesBookedStart, bookedMembersTold, bookedSlotAlive, pauseNeedsUnansweredInvitations,
@@ -1587,22 +1661,6 @@ module opportunity {
   // ---------------------------------------------------------------- known open (not in safety)
   // Each value below still fails on the code of this branch. The defect was skipped for the reason given,
   // so the value is kept as its own check and the run tests show its trace.
-
-  // SD-006 (skipped: the Network has no delivery-outcome path from the outbound queue; a cross-module design
-  // with SD-030, SD-095 and SD-257 that needs a founder or maintainer decision). Code comment : silence
-  // for 48 hours confirms a booked plan only after "the booked plan reached them"; the queue can hold or
-  // refuse the reveal (outbound-queue.ts), and silence still confirms.
-  val confirmedImpliesDelivered = OPPS.forall(o => op(s, o).silent.forall(m => op(s, o).revealQ.get(m) == "delivered"))
-
-  // SD-030. The opportunity can still record a probe expiry after collecting a send the queue refused
-  // or held. That outcome record is separate from the F28 pause, which requires a delivery receipt.
-  val silenceOnlyAfterDelivery = OPPS.forall(o => op(s, o).expiredSilent.forall(m => op(s, o).probeQ.get(m) == "delivered"))
-
-  // SD-140 (skipped: the fix was reverted; with declinedBy filled in, two sim gates failed on defects that
-  // were already there: the proactive timing of unsolicited info sends and the minors-in-plans gate for a
-  // minor found only after contact). engine world.ts reads interaction outcomes; a member's "no" is a
-  // decline, but close() records "declined" only for reason "declined".
-  val declineRecorded = OPPS.forall(o => op(s, o).outcomeRec == "expired" implies op(s, o).saidNo == Set())
 
   // SD-259. A plain "no" after the 48-hour booked slot carries no cancellation authority. The explicit
   // fallback in spec/opportunityLifecycle.md selects a unique upcoming booking in the member's app.
@@ -1618,7 +1676,7 @@ module opportunity {
   val noticeNeverRefused = OPPS.forall(o => op(s, o).noticeRefused.forall(m => mm(s, m).forgotten or mm(s, m).optedOut))
 
   val knownOpen = idle implies and {
-    confirmedImpliesDelivered, silenceOnlyAfterDelivery, declineRecorded, bookedNoHonored, noticeNeverRefused,
+    bookedNoHonored, noticeNeverRefused,
   }
 
   // ================================================================ witnesses (must be reachable)
@@ -1649,14 +1707,55 @@ module opportunity {
   action settled = settle.then(settle).then(settle).then(settle).then(settle).then(settle).then(settle).then(settle)
     .then(settle).then(settle).then(settle).then(settle).then(settle).then(settle).then(settle).then(settle)
 
-  // Approve, both yes, reveal, the meeting, feedback (docs/network.md 4; the mini.ts happy path).
+  action deliverProbe(o: str, m: str): bool =
+    probeSend(o, m, ALL_OPEN).then(settled).then(queueDecide("probe", o, m, "delivered")).then(settled)
+
+  run signedProbeNeedsCurrentReceiptTest =
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled)
+      .then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+      .then(elapse(1)).then(queueDecide("probe", "o2", "a", "delivered")).then(settled)
+      .then(answerAt("a", "yes", ALL_OPEN, s.now - 1)).then(settled)
+      .expect(stat(s, "o2", "a") == "probing" and safety)
+      .then(answer("a", "yes_other_times", ALL_OPEN)).then(settled)
+      .then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .expect(stat(s, "o2", "a") == "probing" and safety)
+      .then(queueDecide("probe", "o2", "a", "delivered")).then(settled)
+      .then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .expect(stat(s, "o2", "a") == "available" and safety)
+
+  run withdrawBeforeNewTimesArriveTest =
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "a")).then(elapse(1))
+      .then(answer("a", "yes_other_times", ALL_OPEN)).then(settled)
+      .then(answerAt("a", "no", ALL_OPEN, s.now - 1)).then(settled)
+      .then(answerAt("a", "no", ALL_OPEN, s.now + 1)).then(settled)
+      .then(answer("a", "offered_time_choice", ALL_OPEN)).then(settled)
+      .expect(stat(s, "o1", "a") == "probing" and op(s, "o1").saidNo == Set() and safety)
+      .then(answer("a", "no", ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").stage == "closed" and op(s, "o1").revealSent == Set() and safety)
+
+  run replacedProbeNeedsFreshConsentTest =
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a"))
+      .then(answer("a", "yes_other_times", ALL_OPEN)).then(settled)
+      .then(stop("c", ALL_OPEN)).then(settled)
+      .expect(op(s, "o2").parts == Set("a", "b") and op(s, "o2").retryConsentAt.get("a") == -1 and safety)
+      .then(deliverProbe("o2", "a")).then(tick(PROBE_TTL + 1, ALL_OPEN)).then(settled)
+      .expect(stat(s, "o2", "a") != "available" and op(s, "o2").revealSent == Set() and safety)
+
+  run requesterClosureSuppressesWaitingTest =
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "a")).then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .then(closeRequest("o1", ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").stage == "closed" and op(s, "o1").released == Set() and not(s.req.toldNone) and safety)
+
   run happyPathTest =
     init
       .then(submit("o1")).then(settled)
       .then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b"))
       .then(answer("b", "yes", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").stage == "scheduled" and op(s, "o1").revealSent == Set("a", "b") and s.req.outcome == "booked" and safety)
       .then(tick(31, ALL_OPEN)).then(settled)
@@ -1672,9 +1771,9 @@ module opportunity {
     init
       .then(submit("o1")).then(settled)
       .then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b"))
       .then(answer("b", "past_time", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").stage == "probing" and stat(s, "o1", "b") == "probing"
         and op(s, "o1").revealSent == Set() and mm(s, "b").aw.kind == "probe" and safety)
@@ -1689,7 +1788,7 @@ module opportunity {
       .then(queueDecide("probe", "o1", "a", "delivered")).then(settled)
       .expect(not(op(s, "o1").firstIntroduction))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b"))
       .then(answer("b", "yes", ALL_OPEN)).then(settled)
       .then(queueDecide("reveal", "o1", "a", "delivered")).then(settled)
       .then(tick(1, ALL_OPEN)).then(settled)
@@ -1714,7 +1813,7 @@ module opportunity {
 
   run qualifiedReplyKeepsProbeTest =
     init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a"))
       .then(answer("a", "qualified_withdrawal", ALL_OPEN)).then(settled)
       .expect(stat(s, "o2", "a") == "probing" and mm(s, "a").aw.kind == "probe")
       .then(answer("a", "unbound_time", ALL_OPEN)).then(settled)
@@ -1725,7 +1824,7 @@ module opportunity {
   // SD-041 (113a369, opportunity-counter-offer.test.ts): "how about next week instead?" is unclear: one
   // clarification, the probe stays open, silence expires it, and the request item closes. No names go out.
   run counterOfferTest =
-    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "counter", ALL_OPEN)).then(settled)
       .expect(stat(s, "o2", "a") == "probing" and mm(s, "a").aw.kind == "probe" and mm(s, "a").aw.clarified and safety)
       .then(tick(PROBE_TTL + 1, ALL_OPEN)).then(settled)
@@ -1733,7 +1832,7 @@ module opportunity {
               and counterIsNotYes and safety)
 
   run timeChoiceAfterClarificationTest =
-    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "unclear", ALL_OPEN)).then(settled)
       .expect(mm(s, "a").aw.clarified and not(mm(s, "a").aw.timeChoice) and s.collected == 2)
       .then(answer("a", "timed_slot_ambiguity", ALL_OPEN)).then(settled)
@@ -1749,7 +1848,7 @@ module opportunity {
 
   run joinedTimeRefusalKeepsProbeOpenTest =
     init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a"))
       .then(answer("a", "timed_slot_ambiguity", ALL_OPEN)).then(settled)
       .expect(mm(s, "a").aw.timeChoice and stat(s, "o2", "a") == "probing"
         and op(s, "o2").accepted.get("a") == "" and op(s, "o2").revealSent == Set() and safety)
@@ -1759,17 +1858,17 @@ module opportunity {
   // SD-075 (791ff6a, opportunity-withdraw-yes.test.ts): a yes, then "actually no, sorry" with no slot: the
   // yes is taken back; b replaces a; b and c say yes; the names go to b and c only.
   run withdrawnYesTest =
-    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
       .then(answer("a", "no", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").parts == Set("b", "c") and op(s, "o2").saidNo == Set("a") and safety)
-      .then(probeSend("o2", "b", ALL_OPEN)).then(settled).then(answer("b", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "c", ALL_OPEN)).then(settled).then(answer("c", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "b")).then(answer("b", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "c")).then(answer("c", "yes", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "scheduled" and op(s, "o2").revealSent == Set("b", "c") and namesAfterAllYes and safety)
 
   // SD-075 with "I need to cancel" on the request item: the requester takes the yes back; the item closes.
   run cancelYesTest =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
       .then(answer("a", "cancel", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").stage == "closed" and op(s, "o1").revealSent == Set() and s.req.outcome == "none" and safety)
@@ -1777,7 +1876,7 @@ module opportunity {
   // SD-048 (73d1e2b, opportunity-replaced-prober.test.ts): b is probing, b sends STOP, c replaces b, b
   // sends START: b has no slot left for the item.
   run replacedProberTest =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
       .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
       .then(stop("b", ALL_OPEN)).then(settled)
@@ -1787,25 +1886,25 @@ module opportunity {
   // Audit OPP18 (probe-replacement-consent.integration.test.ts): a says yes, c says no and b replaces c.
   // a's yes was about c, so a is asked again before b is probed; the names go out only after both new yeses.
   run replacementAsksAgainTest =
-    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "c", ALL_OPEN)).then(settled).then(answer("c", "no", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "c")).then(answer("c", "no", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").parts == Set("a", "b") and stat(s, "o2", "a") == "probing" and op(s, "o2").askedAgain == Set("a")
               and stat(s, "o2", "b") == "queued" and op(s, "o2").revealSent == Set() and safety)
-      .then(probeSend("o2", "a", ALL_OPEN)).then(settled).then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "b", ALL_OPEN)).then(settled).then(answer("b", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a")).then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "b")).then(answer("b", "yes", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "scheduled" and op(s, "o2").revealSent == Set("a", "b") and namesAfterAllYes and safety)
 
   // Owner decision 2026-11-23 (probe-replacement-consent.integration.test.ts, the requester case): o1 is a's own
   // request. a says yes, b says no and c replaces b. a's yes carries over: a is not asked again, c is probed next,
   // and the names go out only after c's yes.
   run requesterYesCarriesOverTest =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled).then(answer("b", "no", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b")).then(answer("b", "no", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").parts == Set("a", "c") and stat(s, "o1", "a") == "available" and op(s, "o1").told.contains("a")
               and op(s, "o1").askedAgain == Set() and stat(s, "o1", "c") == "probing" and op(s, "o1").revealSent == Set() and safety)
-      .then(probeSend("o1", "c", ALL_OPEN)).then(settled).then(answer("c", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "c")).then(answer("c", "yes", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").stage == "scheduled" and op(s, "o1").revealSent == Set("a", "c") and namesAfterAllYes and safety)
 
   // Audit OPP18 review (probe-replacement-consent.integration.test.ts, the pending case): a's probe described c and
@@ -1816,19 +1915,19 @@ module opportunity {
       .then(stop("c", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").parts == Set("a", "b") and stat(s, "o2", "a") == "probing" and not(op(s, "o2").told.contains("a"))
               and op(s, "o2").contacted.contains("a") and stat(s, "o2", "b") == "queued" and mm(s, "a").aw.kind == "none" and safety)
-      .then(probeSend("o2", "a", ALL_OPEN)).then(settled).then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "b", ALL_OPEN)).then(settled).then(answer("b", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a")).then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "b")).then(answer("b", "yes", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "scheduled" and op(s, "o2").revealSent == Set("a", "b") and namesAfterAllYes and safety)
 
   // Review 2026-11-17 (minor-replaced-booked.integration.test.ts): a was asked about o2, said no and was replaced;
   // b and c booked. Then a states an age under the join age: the decline is a minor signal, so the booking
   // closes for the minors policy before forget deletes a's data, and b and c hear it is off.
   run declinedAskedMemberClosesBookingTest =
-    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
       .then(answer("a", "no", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "b", ALL_OPEN)).then(settled).then(answer("b", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "c", ALL_OPEN)).then(settled).then(answer("c", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "b")).then(answer("b", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "c")).then(answer("c", "yes", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "scheduled")
       .then(declineUnderAge("a", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "closed" and op(s, "o2").closedReason == "minors policy"
@@ -1841,9 +1940,9 @@ module opportunity {
     init
       .then(submit("o1")).then(settled)
       .then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b"))
       .then(answer("b", "yes", ALL_OPEN)).then(settled)
       .then(tick(31, ALL_OPEN)).then(settled)
       .then(tick(6, ALL_OPEN)).then(settled)
@@ -1853,9 +1952,9 @@ module opportunity {
 
   // The common prefix: o1 is booked for a and b (lead 30 unless given).
   action bookO1(lead: int): bool =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b"))
       .then(answer("b", "yes", { ...ALL_OPEN, lead: lead })).then(settled)
 
   run attendedAvailabilityNeedsBookingTest =
@@ -1879,12 +1978,34 @@ module opportunity {
     bookO1(30).then(answer("a", "cancel", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").stage == "closed" and s.req.outcome == "booked" and op(s, "o1").cancelHeard == Set("b") and safety)
 
-  // SD-006 (skipped): the reveal to b is collected, the queue holds it (b's line streak), 48 hours of silence confirm it.
   run silentConfirmTest =
     bookO1(72)
+      .then(queueDecide("reveal", "o1", "a", "delivered")).then(settled)
       .then(queueDecide("reveal", "o1", "b", "held")).then(settled)
       .then(tick(49, ALL_OPEN)).then(settled)
-      .expect(op(s, "o1").silent.contains("b") and not(confirmedImpliesDelivered) and safety)
+      .expect(op(s, "o1").silent == Set("a") and confirmedImpliesDelivered and safety)
+      .then(tick(23, ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").confirmed == Set("a") and safety)
+
+  run lateBookingReceiptTest =
+    bookO1(72)
+      .then(tick(12, ALL_OPEN)).then(settled)
+      .then(queueDecide("reveal", "o1", "a", "delivered")).then(settled)
+      .then(queueDecide("reveal", "o1", "b", "refused")).then(settled)
+      .then(tick(47, ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").confirmed == Set() and mm(s, "a").aw.kind == "booked" and safety)
+      .then(tick(1, ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").silent == Set("a") and safety)
+
+  run explicitBookingReceiptTest =
+    bookO1(30)
+      .then(queueDecide("reveal", "o1", "a", "delivered")).then(settled)
+      .then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .then(answer("b", "yes", ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").confirmed == Set("a") and op(s, "o1").silent == Set() and mm(s, "b").aw.kind == "booked" and safety)
+      .then(queueDecide("reveal", "o1", "b", "delivered")).then(settled)
+      .then(answer("b", "yes", ALL_OPEN)).then(settled)
+      .expect(op(s, "o1").confirmed == Set("a", "b") and mm(s, "b").aw.kind == "none" and safety)
 
   // requestNotStuck (model error fixed): the meeting takes place, a says "I couldn't make it", so the request
   // is not fulfilled and stays "booked". Then b leaves the app: forget deletes the done item. The meeting was
@@ -1942,13 +2063,13 @@ module opportunity {
       .expect(stat(s, "o2", "a") == "probing" and probeOwed(s, "a", "o2"))
       .then(answer("a", "fb_good", ALL_OPEN)).then(settled)
       .expect(op(s, "o1").feedbackFrom.contains("a") and stat(s, "o2", "a") == "probing" and not(op(s, "o2").contacted.contains("a")))
-      .then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a"))
       .expect(mm(s, "a").aw == { kind: "probe", opp: "o2", at: s.now, clarified: false, timeChoice: false } and counterIsNotYes and safety)
 
   // SD-043 (74602b1, opportunity-awaiting-slot.test.ts): a job post read-back holds the slot of a pending
   // probe; "no" drops the post and the slot goes back to the probe; the next "yes" answers the probe.
   run postingTakesSlotTest =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "job_post", ALL_OPEN)).then(settled)
       .expect(mm(s, "a").aw.kind == "posting" and noLostAnswer)
       .then(answer("a", "no", ALL_OPEN)).then(settled)
@@ -1956,19 +2077,27 @@ module opportunity {
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
       .expect(stat(s, "o1", "a") == "available" and safety)
 
-  // SD-030. The queue refuses a's probe. The opportunity still records a probe expiry.
+  run undeliveredProbeCannotTakeAnAnswerTest =
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled)
+      .then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+      .then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .expect(stat(s, "o2", "a") == "probing" and mm(s, "a").aw.kind == "probe" and op(s, "o2").revealSent == Set() and safety)
+      .then(queueDecide("probe", "o2", "a", "refused")).then(settled)
+      .then(answer("a", "no", ALL_OPEN)).then(settled)
+      .expect(stat(s, "o2", "a") == "probing" and op(s, "o2").saidNo == Set() and safety)
+
   run refusedProbeSilenceTest =
     init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
       .then(queueDecide("probe", "o1", "a", "refused")).then(settled)
       .then(tick(PROBE_TTL + 1, ALL_OPEN)).then(settled)
-      .expect(op(s, "o1").expiredSilent.contains("a") and not(silenceOnlyAfterDelivery) and safety)
+      .expect(op(s, "o1").expiredProbe.contains("a") and op(s, "o1").expiredSilent == Set() and silenceOnlyAfterDelivery and safety)
 
   // F28. A refused initial invitation does not contribute to an automatic pause at either deadline.
   run refusedInitialInviteTest =
     init.then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
       .then(queueDecide("probe", "o2", "a", "refused")).then(settled)
       .then(tick(PROBE_TTL, ALL_OPEN)).then(settled)
-      .expect(op(s, "o2").expiredSilent.contains("a") and unansweredInvitations(s, "a") == Set())
+      .expect(op(s, "o2").expiredProbe.contains("a") and op(s, "o2").expiredSilent == Set() and unansweredInvitations(s, "a") == Set())
       .then(tick(UNANSWERED_AFTER - PROBE_TTL, ALL_OPEN)).then(settled)
       .expect(mm(s, "a").initialInvites == Set() and not(mm(s, "a").onlyWhenAsked) and safety)
 
@@ -1976,7 +2105,7 @@ module opportunity {
   // requester a's yes carries over to c (requesterYesCarriesOverTest); in o2 the replacement asks a again before
   // b is probed (replacementAsksAgainTest; network.ts changeRoster).
   action confirmedInvitationsFirstItem =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled).then(probeSend("o1", "b", ALL_OPEN)).then(settled)
       .then(queueDecide("probe", "o1", "b", "delivered")).then(settled)
       .then(tick(PROBE_TTL - 1, ALL_OPEN)).then(settled).expect(unansweredInvitations(s, "b") == Set())
@@ -1992,32 +2121,32 @@ module opportunity {
       .then(probeSend("o2", "c", ALL_OPEN)).then(settled).then(queueDecide("probe", "o2", "c", "delivered")).then(settled)
       .then(answer("c", "no", ALL_OPEN)).then(settled)
       .expect(stat(s, "o2", "a") == "probing" and stat(s, "o2", "b") == "queued")
-      .then(probeSend("o2", "a", ALL_OPEN)).then(settled).then(answer("a", "yes", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "a")).then(answer("a", "yes", ALL_OPEN)).then(settled)
       .then(probeSend("o2", "b", ALL_OPEN)).then(settled)
       .then(tick(PROBE_TTL, ALL_OPEN)).then(settled)
-      .expect(op(s, "o2").expiredSilent.contains("b") and unansweredInvitations(s, "b") == Set("o1") and not(mm(s, "b").onlyWhenAsked))
+      .expect(op(s, "o2").outcomeRec == "expired" and op(s, "o2").saidNo == Set("c") and declineRecorded
+        and op(s, "o2").expiredProbe.contains("b") and op(s, "o2").expiredSilent == Set()
+        and unansweredInvitations(s, "b") == Set("o1") and not(mm(s, "b").onlyWhenAsked))
       .then(queueDecideAt("probe", "o2", "b", "delivered", s.now - PROBE_TTL)).then(settled)
       .then(tick(1, ALL_OPEN)).then(settled)
-      .expect(s.now - op(s, "o2").sentAt.get("b") < UNANSWERED_AFTER and op(s, "o1").expiredSilent.contains("b") and op(s, "o2").expiredSilent.contains("b")
+      .expect(s.now - op(s, "o2").sentAt.get("b") < UNANSWERED_AFTER and op(s, "o1").expiredSilent.contains("b") and op(s, "o2").expiredSilent == Set()
               and unansweredInvitations(s, "b") == Set("o1", "o2") and mm(s, "b").onlyWhenAsked and safety)
       .then(answer("b", "ack", ALL_OPEN)).then(settled)
       .expect(unansweredInvitations(s, "b") == Set() and not(mm(s, "b").onlyWhenAsked) and safety)
 
-  // SD-263 (791f698, opportunity-partial-yes.test.ts) and SD-140 (skipped): o2, a says yes, c says no, no
-  // alternate is free: the item closes; a is released; the interaction is still recorded as "expired".
   run partnerNoTest =
-    init.then(stop("b", ALL_OPEN)).then(settled).then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(stop("b", ALL_OPEN)).then(settled).then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "c", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "c"))
       .then(answer("c", "no", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "closed" and op(s, "o2").released == Set("a") and partialAcceptReleased
-              and op(s, "o2").outcomeRec == "expired" and not(declineRecorded) and safety)
+              and op(s, "o2").outcomeRec == "declined" and op(s, "o2").saidNo == Set("c") and declineRecorded and safety)
 
   // SD-263 in quiet hours: the release waits for a's window and goes at the next tick.
   run partnerNoQuietTest =
-    init.then(stop("b", ALL_OPEN)).then(settled).then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+    init.then(stop("b", ALL_OPEN)).then(settled).then(submit("o2")).then(settled).then(judgeRecord("o2", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o2", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o2", "c", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o2", "c"))
       .then(answer("c", "no", { ...ALL_OPEN, openW: Set("c") })).then(settled)
       .expect(s.deferred == Set({ kind: "release", opp: "o2", to: "a" }) and safety)
       .then(tick(6, ALL_OPEN)).then(settled)
@@ -2026,9 +2155,9 @@ module opportunity {
   // SD-146 (not reproduced): b is in quiet hours at the reveal (meeting 8 hours ahead); the deferred reveal
   // waits; the last tick before the meeting is in b's window, so b is told before the meeting.
   run deferredRevealTest =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes", ALL_OPEN)).then(settled)
-      .then(probeSend("o1", "b", ALL_OPEN)).then(settled)
+      .then(deliverProbe("o1", "b"))
       .then(answer("b", "yes", { openW: Set("a"), budget: true, lead: 8 })).then(settled)
       .expect(s.deferred == Set({ kind: "reveal", opp: "o1", to: "b" }))
       .then(tick(6, { openW: Set("a"), budget: true, lead: 8 })).then(settled)
@@ -2041,7 +2170,7 @@ module opportunity {
   // SD-076 (791ff6a, opportunity-withdraw-yes.test.ts): "yes, but none of those times", silence past the
   // probe window keeps the yes and ends the slot; then "no thanks" takes the yes back and the request item closes.
   run noAfterRetryTest =
-    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(probeSend("o1", "a", ALL_OPEN)).then(settled)
+    init.then(submit("o1")).then(settled).then(judgeRecord("o1", "approve", true, ALL_OPEN)).then(settled).then(deliverProbe("o1", "a"))
       .then(answer("a", "yes_other_times", ALL_OPEN)).then(settled)
       .then(tick(PROBE_TTL + 1, ALL_OPEN)).then(settled)
       .expect(stat(s, "o1", "a") == "available" and mm(s, "a").aw.kind == "none" and slotOwnerAlive)
@@ -2146,10 +2275,20 @@ module opportunity {
     init.then(submit("o2")).then(settled).then(judgeRecord("o2", "cannot_run", true, ALL_OPEN)).then(settled)
       .then(tick(REVIEW_SLA + 1, ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "closed" and op(s, "o2").review.decision == "expired" and op(s, "o2").contacted == Set() and safety)
-  // A staff approval stores no judged rosters, so a replacement closes the item (replacement_not_judged).
-  run staffApprovalNoReplacementTest =
+  run staffApprovalCoversPreviewTest =
     init.then(submit("o2")).then(settled).then(judgeRecord("o2", "flag", true, ALL_OPEN)).then(settled)
-      .then(staffApprove("o2", ALL_OPEN)).then(settled).then(probeSend("o2", "a", ALL_OPEN)).then(settled)
+      .then(staffApprove("o2", ALL_OPEN)).then(settled)
+      .expect(op(s, "o2").review.judgedRosters == Set(Set("a", "b"), Set("b", "c"), Set("a", "c")))
+      .then(deliverProbe("o2", "a"))
+      .then(answer("a", "no", ALL_OPEN)).then(settled)
+      .expect(op(s, "o2").stage == "probing" and op(s, "o2").parts == Set("b", "c") and op(s, "o2").revealSent == Set() and safety)
+
+  run staffApprovalWithoutSwapPreviewTest =
+    init.then(submit("o2")).then(settled).then(judgeRecord("o2", "flag", true, ALL_OPEN)).then(settled)
+      .then(staffApprove("o2", ALL_OPEN)).then(settled)
+      .then({ val x = op(s, "o2")
+        s' = putO(s, "o2", { ...x, review: { ...x.review, judgedRosters: Set(x.parts) } }) })
+      .then(deliverProbe("o2", "a"))
       .then(answer("a", "no", ALL_OPEN)).then(settled)
       .expect(op(s, "o2").stage == "closed" and op(s, "o2").closedReason == "replacement_not_judged" and op(s, "o2").revealSent == Set() and safety)
   // Staff stop an approved item after the first probe: it closes, and no names go out.

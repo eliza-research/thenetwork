@@ -37,7 +37,7 @@ function adultLoveMember(id: string, area?: string, extraTags: string[] = []): {
       prefs: { categoriesOptIn: ["romance", "social", "events", "hobby"], quietHours: [22, 8], romanceOptIn: true, formats: ["one_to_one", "small_group"], maxTravelMinutes: 45, onlyWhenAsked: false },
     },
     facets: [
-      { id: `${id}-f1`, memberId: id, kind: "preference", value: "woman seeking men", tags: ["romance:is:woman", "romance:seeks:man", "romance:age:25-38", "love:scope:radius:10", "love:max_miles:10", ...extraTags], scope: "agent_private", confidence: 1, provenance: "said" },
+      { id: `${id}-f1`, memberId: id, kind: "preference", value: "woman seeking men", tags: ["romance:is:woman", "romance:seeks:man", "romance:age:25-38", "love:scope:radius:10", "love:max_miles:10", "love:goal:long_term", "love:politics:moderate", "verify:age:pass", "verify:liveness:pass", ...extraTags], scope: "agent_private", confidence: 1, provenance: "said" },
     ],
     presence: [{ memberId: id, city: "nyc" as const, type: "home", areas: area ? [area] : [] }],
   };
@@ -55,7 +55,7 @@ describe("QSM ported engine fixes", () => {
   test("SD-209: a repeat zip question left unanswered for a week uses the silent fallback", () => {
     const ana = adultLoveMember("ana", undefined, ["love:zip:99999"]);
     const ben = adultLoveMember("ben", undefined, ["love:zip:10003"]);
-    ben.facets[0]!.tags = ["romance:is:man", "romance:seeks:woman", "romance:age:25-38", "love:scope:radius:10", "love:max_miles:10", "love:zip:10003"];
+    ben.facets[0]!.tags = ["romance:is:man", "romance:seeks:woman", "romance:age:25-38", "love:scope:radius:10", "love:max_miles:10", "love:zip:10003", "love:goal:long_term", "love:politics:moderate", "verify:age:pass", "verify:liveness:pass"];
     const input: EngineInput = {
       now: NOW,
       members: [ana.member, ben.member],

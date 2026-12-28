@@ -10,7 +10,9 @@ Check membership creation, the age floor, under-13 erasure, and single-player ac
 
 The [shared-line enrollment spec](../textEnrollment.md) generates app routing, text join and other-app enrollment decisions. This standalone model retains the database, restart and age-propagation behavior around those decisions for three representative apps. It takes the parsed app choice as an input. The executable spec and signed turn journeys cover both the prepared Career signup format and bare answers to a pending enrollment question.
 
-The person keeps age readings, and the join asks for the birthday ([member age](../memberAge.md), "Track age from a birth date"). The model abstracts a reading to the integer age it gives on the model's one day: `birthAge` is the age from the latest stated birth date (the youngest), and `ageHigh` and `floorHigh` are the highest stated ages of the person and of the phone floor (the lower bound of the readings). The readings agree when the youngest and the highest are the birth-date age. A member of friends.help or The Network aged 13 to 17 is a teen friend candidate only while staff have not stopped teen introductions and the readings agree ([friend introductions with a minor](../friendIntroAge.md) `teenReady`, `teenFriendCandidate`); readiness needs no staff step. `teenReadingsAgree` says that a teen candidate never stated an age that disagrees with the birth date. The pair and group rule `teenFriendAgeRule` is not in this model, because it has one person; the [candidate pool](candidate_pool.md), [engine rules](engine_rules.md) and [opportunity](opportunity.md) models check it. `minorNeverMatched` is the adult matching rule: a minor is never matchable in an adult lane. The stop has no invariant here, because `teenCandidate` reads the stop directly; `teenStopTest` shows that a stop makes the teen single-player and a resume makes the teen a candidate again. `minorFriendshipOnly` states answer A5 for the looking-for answer: an enroll never makes a minor a member of slop.date (the model's apps have no peon.biz; the code refuses both through the generated `otherAppAllowed`). Delete everything clears the birth date. The one notice to an existing slop.date or peon.biz minor (`minorScopeNoticeDue`) is outside this model; `text-join-birthday.integration.test.ts` covers it. Changed (owner decision 2026-11-22, answers A1 to A5): the join asks for the birth date, and a minor of friends.help or The Network becomes a teen friend candidate with no staff step, because the owner chose "On at launch, no extra checks".
+The person keeps age readings, and the join asks for the birthday ([member age](../memberAge.md), "Track age from a birth date"). The model abstracts a reading to the integer age it gives on the model's one day: `birthAge` is the age from the latest stated birth date (the youngest), and `ageHigh` and `floorHigh` are the highest stated ages of the person and of the phone floor (the lower bound of the readings). The readings agree when the youngest and the highest are the birth-date age. On 11 December 2026 the owner required a current confirmed age pass for every member on the app that proposes a teen introduction. A pass on another app does not qualify this member. An unresolved failure on any linked membership blocks every app. An ordinary leave removes the pass with the member. A failure remains on the person, identified only by the originating app. Rejoining cannot clear it. Only a new pass for the current member on that app or erasure of the whole account clears it. The model treats an absent or expired pass as pending. The age result action represents the authorized verifier. A birthday statement, an app enrollment and a liveness check cannot grant a pass. The [friendship age rule](../friendIntroAge.md) also requires matching readings, an exact birthday and teen introductions enabled. A staff stop suspends eligibility without changing the result. Erasure clears the birthday and each result.
+
+`teenReadingsAgree` checks all readings of the single person in the model. `teenAgePassRequired` checks the current app and all linked failures. The [candidate pool](candidate_pool.md), [engine rules](engine_rules.md) and [opportunity](opportunity.md) models check the pair and group rules. `minorNeverMatched` excludes all adult lanes. `minorFriendshipOnly` prevents enrollment in slop.date. The code also refuses peon.biz through `otherAppAllowed`. The signed turn journey tests cover the one-time notice for a minor with an existing adult-app membership.
 
 The [near-birthday rule](../memberAge.md#a-near-birthday-gives-an-estimate-for-the-present-age) supplies the parser's age estimate. This model uses 17 as the minor representative for a near eighteenth birthday, and retains the same adult and minimum-age boundaries.
 
@@ -90,7 +92,7 @@ Imported from `quint/join_age.qnt` at `30d950e`. See [model index](README.md) fo
 // the web path accepts it). Join modes are the production values (AGENTS.md 2026-10-09: ntwrk invite-only on the web,
 // love and friendship open). Every text turn is a signed gateway turn (AGENTS.md decision 2). One turn runs at
 // a time: text and web joins share the `join:<phone>` lock, and the member path runs alone
-// here, so concurrent interleavings of two turns are not modelled. Stop, leave, holds, bans, photos and
+// here, so concurrent interleavings of two turns are not modelled. Stop, holds, bans, photos and
 // suppression are in other modules.
 module join_age {
   // ------------------------------------------------------------------ constants
@@ -112,7 +114,7 @@ module join_age {
 
   // ------------------------------------------------------------------ types
   type Net = {
-    exists: bool, mid: int, age: int, statedAge: int, minor: bool,
+    exists: bool, mid: int, age: int, statedAge: int, minor: bool, agePassed: bool,
     // stage, awaiting (only the interview kind matters here)
     stage: str, awaitInt: bool,
   }
@@ -123,7 +125,7 @@ module join_age {
     // person and of the phone floor, and the stored teen stop (the key teenStop is present).
     birthAge: int, ageHigh: int, floorHigh: int, teenStopped: bool,
     pendJoin: Pend, pendLF: bool,
-    mstate: str -> str, mid: str -> int, net: str -> Net,
+    mstate: str -> str, mid: str -> int, net: str -> Net, failedAgeApps: Set[str],
     noticeRow: bool, nextId: int,
   }
   type Vol = { app: str, age: int, explicit: bool, declined: bool }
@@ -154,7 +156,7 @@ module join_age {
     crashes: int, fails: int, texts: int,
   }
 
-  pure val NO_NET: Net = { exists: false, mid: 0, age: NONE, statedAge: NONE, minor: false, stage: "new", awaitInt: false }
+  pure val NO_NET: Net = { exists: false, mid: 0, age: NONE, statedAge: NONE, minor: false, agePassed: false, stage: "new", awaitInt: false }
   pure val NO_PEND: Pend = { has: false, app: "", age: NONE, name: false }
   pure val NO_MSG: Msg = { kw: "", age: NONE, name: false, wants: Set(), signal: false, long: false, explicit: false, badHome: false }
   pure val IDLE: Turn = {
@@ -210,14 +212,13 @@ module join_age {
   // spec/memberAge.md birthDateExact: a birth date, and every reading of the person and the floor agrees with it.
   pure def exactBirth(d: Db): bool =
     d.personExists and d.birthAge >= 0 and hi(d.ageHigh, d.floorHigh) == d.birthAge and effLowest(d) == d.birthAge
-  // spec/friendIntroAge.md teenReady (the age inputs) for a person aged 13 to 18: an exact birth date, no staff step.
-  pure def teenReadyAge(d: Db): bool =
+  pure def teenReadyAge(d: Db, a: str): bool =
     exactBirth(d) and d.birthAge >= 13 and d.birthAge <= 18
-  // spec/friendIntroAge.md teenFriendCandidate and spec/matchLane.md teenFriendApp: a member of friends.help or of
-  // The Network aged 13 to 17, while teen introductions are not stopped.
-  pure def teenCandidate(d: Db): bool =
-    not(d.teenStopped) and teenReadyAge(d) and d.birthAge < 18
-      and Set("friendship", "ntwrk").exists(a => d.net.get(a).exists and d.mstate.get(a) == "active")
+      and d.net.get(a).agePassed and d.failedAgeApps == Set()
+  pure def teenCandidateOn(d: Db, a: str): bool =
+    Set("friendship", "ntwrk").contains(a) and d.net.get(a).exists and d.mstate.get(a) == "active"
+      and not(d.teenStopped) and teenReadyAge(d, a) and d.birthAge < 18
+  pure def teenCandidate(d: Db): bool = APPS.exists(a => teenCandidateOn(d, a))
 
   // A.declineUnderAge (SD-014, b6a1489): when the phone's lowest age is under 13, the phone's pending text
   // join is deleted (Q-join_age-3, this branch), and every membership of the person that is not removed
@@ -237,7 +238,7 @@ module join_age {
   // createMember: insert or update network.members by member id; the inbound turn's app and
   // member are overwritten. A different id inserts a second row: the old one stays active.
   pure def createMember(d: Db, a: str, age: int): Db = {
-    val n: Net = { exists: true, mid: d.mid.get(a), age: age, statedAge: NONE, minor: age < 18, stage: "new", awaitInt: false }
+    val n: Net = { exists: true, mid: d.mid.get(a), age: age, statedAge: NONE, minor: age < 18, agePassed: false, stage: "new", awaitInt: false }
     d.with("net", d.net.set(a, n))
   }
   pure def dupMember(d: Db, a: str): bool = d.net.get(a).exists and d.net.get(a).mid != d.mid.get(a)
@@ -339,7 +340,7 @@ module join_age {
     db' = {
       personExists: false, personLowest: NONE, floor: NONE, pendJoin: NO_PEND, pendLF: false,
       birthAge: NONE, ageHigh: NONE, floorHigh: NONE, teenStopped: false,
-      mstate: APPS.mapBy(a => "none"), mid: APPS.mapBy(a => 0), net: APPS.mapBy(a => NO_NET),
+      mstate: APPS.mapBy(a => "none"), mid: APPS.mapBy(a => 0), net: APPS.mapBy(a => NO_NET), failedAgeApps: Set(),
       noticeRow: false, nextId: 1,
     },
     vol' = Set(),
@@ -817,6 +818,13 @@ module join_age {
     db' = db.with("pendJoin", NO_PEND).with("pendLF", false),
     vol' = vol, turn' = turn, g' = g.with("askOpen", false),
   }
+  action leaveApp(a: str): bool = all {
+    turn.pc == "idle", db.mstate.get(a) == "active", db.net.get(a).exists,
+    db' = db.with("net", db.net.set(a, NO_NET)).with("mstate", db.mstate.set(a, "removed"))
+      .with("pendLF", db.pendLF and a != "ntwrk"),
+    vol' = vol, turn' = turn, g' = g.with("askOpen", g.askOpen and a != "ntwrk").with("last", NO_LAST),
+  }
+
   // delete everything: the floor keeps the person's lowest age, every member is forgotten,
   // memberships and pending rows are deleted, the person becomes a tombstone.
   action deleteAll = all {
@@ -824,7 +832,7 @@ module join_age {
     db' = db.with("floor", lo(db.floor, db.personLowest)).with("personExists", false).with("personLowest", NONE)
       .with("net", APPS.mapBy(a => if (db.mstate.get(a) != "none" and db.mstate.get(a) != "removed") NO_NET else db.net.get(a)))
       .with("mstate", APPS.mapBy(a => "none")).with("pendJoin", NO_PEND).with("pendLF", false)
-      .with("floorHigh", hi(db.floorHigh, db.ageHigh)).with("birthAge", NONE).with("ageHigh", NONE),
+      .with("floorHigh", hi(db.floorHigh, db.ageHigh)).with("birthAge", NONE).with("ageHigh", NONE).with("failedAgeApps", Set()),
     vol' = vol, turn' = turn, g' = g.with("askOpen", false),
   }
 
@@ -835,6 +843,15 @@ module join_age {
     db' = recordBirth(db, age),
     vol' = vol, turn' = turn, g' = g.with("everStated", g.everStated.union(Set(age))),
   }
+  action ageResult(a: str, result: str): bool = all {
+    turn.pc == "idle", db.net.get(a).exists, db.mstate.get(a) == "active",
+    Set("pending", "pass", "fail").contains(result),
+    not(result == "pending" and db.failedAgeApps.contains(a)),
+    db' = db.with("net", db.net.set(a, db.net.get(a).with("agePassed", result == "pass")))
+      .with("failedAgeApps", if (result == "fail") db.failedAgeApps.union(Set(a)) else db.failedAgeApps.exclude(Set(a))),
+    vol' = vol, turn' = turn, g' = g,
+  }
+
   // spec/teenIntroSwitch.md: teen introductions are on from the start; one staff member stops them, one admin
   // turns them on again (the staff roles are in review_desk and opportunity).
   action teenStop = all {
@@ -873,7 +890,9 @@ module join_age {
     { nondet a = oneOf(APPS) nondet age = oneOf(WEB_AGES) webJoin(a, age) },
     { nondet a = oneOf(OTHER_APPS) staffInvite(a) },
     crash, stepThrows, pendingExpire, deleteAll, recoverDecline,
+    { nondet a = oneOf(APPS) leaveApp(a) },
     { nondet age = oneOf(Set(15, 16, 25)) statesBirthday(age) },
+    { nondet a = oneOf(APPS) nondet result = oneOf(Set("pending", "pass", "fail")) ageResult(a, result) },
     teenStop, teenResume,
   }
 
@@ -898,6 +917,10 @@ module join_age {
   // lawLowerStatedAgeWins, lawConflictIsPermanent): a teen friend candidate never stated another minor age, at any
   // time and on any app (a lower or a higher one is a conflict), and the candidate is a minor of 13 or more. An
   // adult age is a reading only when the backend records it (an explicit statement); then exactBirth fails too.
+  val teenAgePassRequired = APPS.forall(a => teenCandidateOn(db, a) implies
+    (db.net.get(a).agePassed and db.failedAgeApps == Set()))
+  val agePassIsLocal = APPS.forall(a => db.net.get(a).agePassed implies
+    (db.net.get(a).exists and not(db.failedAgeApps.contains(a))))
   val teenReadingsAgree = idle implies (teenCandidate(db) implies
     (g.everStated.forall(a => a < 18 implies hi(a, 13) == db.birthAge) and db.birthAge >= 13 and db.birthAge < 18))
   // Owner decision 2026-11-22, answer A5 (spec/textEnrollment.md otherAppAllowed, lawMinorEnrollsOnlyInFriendApps):
@@ -979,7 +1002,7 @@ module join_age {
     and g.last.other and g.last.outcome != "declined" implies g.last.outcome == "open")
 
   val safety = and {
-    lowestWins, minorNeverMatched, teenReadingsAgree, minorFriendshipOnly, under13StoresNothing, noOrphanMember, joinSuccessHasMember,
+    lowestWins, minorNeverMatched, teenReadingsAgree, teenAgePassRequired, agePassIsLocal, minorFriendshipOnly, under13StoresNothing, noOrphanMember, joinSuccessHasMember,
     oneMemberPerApp, minorNoAdultQuestion, noticeSpentImpliesDelivered, enrollAnswered, enrollTurnApp,
     enrollOnlyFromAnswer, lookingForAnswerEnrolls, inviteReplyJoinsInvitedApp, minorIsSinglePlayer,
     minorChatReachesAgent,
@@ -1285,11 +1308,39 @@ module join_age {
     init.then(joinNtwrkByText(M_SAM15))
       .expect(db.net.get("ntwrk").minor and db.net.get("ntwrk").stage == "active" and APPS.forall(a => not(matchable(db, a))) and safety)
 
-  // Owner decision 2026-11-22, answers A2 to A5. A 15-year-old joins friendship and states a birthday that agrees:
-  // a teen friend candidate with no staff step, still matchable in no adult lane.
+  run teenAppAgePassTest =
+    init.then(joinNtwrkByText(M_SAM15)).then(statesBirthday(15))
+      .then(receive(NO_MSG.with("wants", Set("friendship")), "ntwrk")).then(unitStep).then(flushStep)
+      .then(enrollStart).then(enrollApp("friendship")).then(enrollCreate)
+      .then(enrollNext).then(enrollEnd).then(doneStep(true))
+      .expect(not(teenCandidate(db)) and safety)
+      .then(ageResult("ntwrk", "pass"))
+      .expect(teenCandidateOn(db, "ntwrk") and not(teenCandidateOn(db, "friendship")) and safety)
+      .then(ageResult("friendship", "fail"))
+      .expect(not(teenCandidate(db)) and safety)
+      .then(ageResult("friendship", "pass"))
+      .expect(teenCandidateOn(db, "ntwrk") and teenCandidateOn(db, "friendship") and safety)
+      .then(ageResult("ntwrk", "pending"))
+      .expect(not(teenCandidateOn(db, "ntwrk")) and teenCandidateOn(db, "friendship") and safety)
+
+  run failedAgeSurvivesLeaveTest =
+    init.then(joinNtwrkByText(M_SAM15)).then(statesBirthday(15)).then(webJoinOk("friendship", 15))
+      .then(ageResult("ntwrk", "pass")).then(ageResult("friendship", "fail"))
+      .then(leaveApp("friendship")).then(ageResult("ntwrk", "pass"))
+      .expect(not(teenCandidate(db)) and db.failedAgeApps == Set("friendship") and safety)
+      .then(webJoinOk("friendship", 15))
+      .expect(not(teenCandidate(db)) and db.failedAgeApps == Set("friendship") and safety)
+      .then(ageResult("friendship", "pass"))
+      .expect(teenCandidateOn(db, "ntwrk") and teenCandidateOn(db, "friendship") and safety)
+      .then(leaveApp("friendship")).then(webJoinOk("friendship", 15))
+      .expect(teenCandidateOn(db, "ntwrk") and not(teenCandidateOn(db, "friendship")) and safety)
+      .then(ageResult("friendship", "fail")).then(leaveApp("friendship")).then(deleteAll)
+      .expect(db.failedAgeApps == Set() and safety)
   run teenReadyTest =
     init.then(joinByText(M_FRIENDSHIP15, "friendship"))
       .then(statesBirthday(15))
+      .expect(not(teenCandidate(db)) and safety)
+      .then(ageResult("friendship", "pass"))
       .expect(teenCandidate(db) and APPS.forall(a => not(matchable(db, a))) and safety)
       // "I'm 25 actually": an older claim is a conflict, and the candidate is single-player again.
       .then(memberText(M_AGE25, "friendship"))
@@ -1298,19 +1349,19 @@ module join_age {
   // A 15-year-old member of The Network with an agreeing birthday is a teen candidate too (answer A2).
   run teenNtwrkReadyTest =
     init.then(joinNtwrkByText(M_SAM15))
-      .then(statesBirthday(15))
+      .then(statesBirthday(15)).then(ageResult("ntwrk", "pass"))
       .expect(teenCandidate(db) and APPS.forall(a => not(matchable(db, a))) and safety)
 
   // A birthday that disagrees with the stated age (16 after 15) is a conflict: not a teen candidate.
   run teenConflictTest =
     init.then(joinByText(M_FRIENDSHIP15, "friendship"))
-      .then(statesBirthday(16))
+      .then(statesBirthday(16)).then(ageResult("friendship", "pass"))
       .expect(not(teenCandidate(db)) and safety)
 
   // A stop makes the teen single-player; a resume makes the teen a candidate again.
   run teenStopTest =
     init.then(joinByText(M_FRIENDSHIP15, "friendship"))
-      .then(statesBirthday(15)).then(teenStop)
+      .then(statesBirthday(15)).then(ageResult("friendship", "pass")).then(teenStop)
       .expect(not(teenCandidate(db)) and safety)
       .then(teenResume)
       .expect(teenCandidate(db) and safety)
@@ -1318,8 +1369,8 @@ module join_age {
   // Delete everything clears the birth date: a returning teen is not a candidate until a new birthday.
   run teenEraseTest =
     init.then(joinByText(M_FRIENDSHIP15, "friendship"))
-      .then(statesBirthday(15))
+      .then(statesBirthday(15)).then(ageResult("friendship", "pass"))
       .then(deleteAll)
-      .expect(not(teenCandidate(db)) and db.birthAge == NONE and safety)
+      .expect(not(teenCandidate(db)) and db.birthAge == NONE and not(db.net.get("friendship").agePassed) and safety)
 }
 ```

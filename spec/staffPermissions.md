@@ -121,7 +121,7 @@ pure val revealMinutesValues = Set(-1, 0, 1, 4, 5, 7, 10, 15, 16, 90)
 
 ## Story: Take a gate or safety step in the console as myself
 
-> As a staff member, I want to verify an employer, keep postings, review home help, member invitations, agent signals, privacy requests, held outbound texts and flagged relay photos in the console, so that the step needs my own role and the audit names me, not a shared token.
+> As a staff member, I want to record a member age check, verify an employer, keep postings, review home help, member invitations, agent signals, privacy requests, held outbound texts and flagged relay photos in the console, so that the step needs my own role and the audit names me, not a shared token.
 
 ### Each console staff step needs the role that its staff route needs
 

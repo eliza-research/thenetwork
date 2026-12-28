@@ -9,7 +9,7 @@ import { bruteForceCandidates } from "../src/match/mod.ts";
 import { sharesTag } from "../src/match/pair.ts";
 import type { AppPack } from "../src/pack.ts";
 import { BODY_TYPES as BODY } from "../src/packs/love/appearance.ts";
-import { lovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
+import { makeLovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
 import { LOVE_DEFAULT_OPTIONS } from "../src/packs/love/options.ts";
 import { lovePackBound, lovePackClassCap, lovePackClassKey } from "../src/packs/love/packBound.ts";
 import { SLOTS, loveProfiles, type LoveProfile } from "../src/packs/love/profile.ts";
@@ -93,6 +93,7 @@ function daterInput(): ReturnType<typeof emptyInput> {
     input.members.push(baseMember(id, { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     input.facets.push(facet(id, 0, "preference", "Private dating preferences", [
       `romance:is:${is}`, `romance:seeks:${seeks}`, "romance:age:18-65", "love:zip:11222", "love:max_miles:10",
+      "verify:age:pass", "verify:liveness:pass",
     ], "agent_private"));
     if (id === UNTAGGED) continue;
     if (TWINS.includes(id)) {
@@ -120,11 +121,12 @@ function daterInput(): ReturnType<typeof emptyInput> {
 }
 
 test("the Date pair bound and class caps keep every Date search equal to the search without them, with fewer pair checks", () => {
-  const vectors = lovePack.vectors;
+  const boundPack = makeLovePack({ holdForBasics: false });
+  const vectors = boundPack.vectors;
   if (!vectors) throw new Error("lovePack has no match vectors");
-  const unbounded: AppPack = { ...lovePack, vectors: { ...vectors, packBound: undefined, packClasses: undefined } };
+  const unbounded: AppPack = { ...boundPack, vectors: { ...vectors, packBound: undefined, packClasses: undefined } };
   const { searchLimit } = laneLimits("Love");
-  const [bounded, full] = [lovePack, unbounded].map(pack => {
+  const [bounded, full] = [boundPack, unbounded].map(pack => {
     const w = new World(daterInput(), LOVE_ENGINE_DEFAULTS, localEmbed, pack);
     const profiles = w.match.profiles.filter(p => p.lane === "Love");
     const searches = profiles.map(p => {
@@ -149,7 +151,7 @@ test("the Date pair bound and class caps keep every Date search equal to the sea
   });
   const infeasibleBelow = untaggedInfeasibleBelow();
   expect(infeasibleBelow).toBe(933);
-  const world = new World(daterInput(), LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+  const world = new World(daterInput(), LOVE_ENGINE_DEFAULTS, localEmbed, boundPack);
   const people = loveProfiles(world.input, world.canonical);
   let start = 0;
   const cohortOf = COHORTS.map(([is, seeks, size]) => { const ids = Array.from({ length: size }, (_, k) => `d${String(start + k).padStart(2, "0")}`); start += size; return { is, seeks, ids }; });
@@ -159,7 +161,7 @@ test("the Date pair bound and class caps keep every Date search equal to the sea
   const untaggedProfile = people.get(UNTAGGED as MemberId)!;
   expect([untaggedProfile.interests, untaggedProfile.free]).toEqual([[], []]);
   for (const id of partners) {
-    const cap = lovePackClassCap(untaggedProfile, lovePackClassKey(people.get(id as MemberId)!), true, lovePack.options);
+    const cap = lovePackClassCap(untaggedProfile, lovePackClassKey(people.get(id as MemberId)!), true, boundPack.options);
     expect([id, cap <= infeasibleBelow]).toEqual([id, true]);
   }
   const untaggedBounded = bounded.searches.find(s => s.member === UNTAGGED)!, untaggedFull = full.searches.find(s => s.member === UNTAGGED)!;
@@ -177,10 +179,12 @@ test("a blank interest tag is in no posting and in no pack value, so the untouch
     input.members.push(baseMember(id, { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     input.facets.push(facet(id, 0, "preference", "Private dating preferences", [
       `romance:is:${is}`, `romance:seeks:${is === "woman" ? "man" : "woman"}`, "romance:age:18-65", "love:zip:11222", "love:max_miles:10",
+      "verify:age:pass", "verify:liveness:pass",
     ], "agent_private"));
     input.facets.push(facet(id, 1, "interest", "blank", ["  "]));
   }
-  const w = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+  const boundPack = makeLovePack({ holdForBasics: false });
+  const w = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, boundPack);
   const o = LOVE_DEFAULT_OPTIONS;
   const people = loveProfiles(w.input, w.canonical);
   const profiles = w.match.profiles.filter(p => p.lane === "Love");

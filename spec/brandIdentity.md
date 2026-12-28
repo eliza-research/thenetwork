@@ -35,7 +35,7 @@ pure val accents: List[Accent] = List(Black, Chartreuse, Orange, Green)
 pure val logoMarks: List[LogoMark] = List(GraphMark, HeartMark, NecktieMark, TwoCirclesMark)
 
 pure val ntwrkBrand: Brand = {
-  app: Ntwrk, name: "The Network", domain: "ntwrk.party", keyword: "network", joinMode: InviteOnly,
+  app: Ntwrk, name: "The Network", domain: "ntwrk.party", keyword: "network", joinMode: OpenJoin,
   accent: Black, logo: GraphMark, headlineLead: "Build your ", headlineMark: "network", headlineTail: ".",
   skillName: "ntwrk-party",
 }
@@ -93,13 +93,13 @@ pure def lawDesignBrandIdsAreDistinct(a: AppKey, b: AppKey): bool =
   a != b implies designBrandId(a) != designBrandId(b)
 ```
 
-### Only The Network asks for an invitation
+### Every site is open to join
 
-ntwrk.party is invite-only. slop.date, peon.biz and friends.help are open to every person who is old enough to join.
+All four front doors — ntwrk.party, slop.date, peon.biz and friends.help — are open to every person who is old enough to join. Optional invitation tokens remain supported for future vouch or seed cohorts without blocking open signup.
 
 ```quint
-pure def lawOnlyTheNetworkIsInviteOnly(app: AppKey): bool =
-  (brandFor(app).joinMode == InviteOnly) iff (app == Ntwrk)
+pure def lawEverySiteIsOpen(app: AppKey): bool =
+  brandFor(app).joinMode == OpenJoin
 ```
 
 ### Each accent has one color for light mode and one for dark mode
@@ -189,18 +189,18 @@ pure def lawHubLandingNamesNoApp(named: AppKey, surface: Surface): bool =
 
 > As the owner of the four sites, I want every site to use the same components with different brand data, so that a fix or a design change reaches all four sites at the same time.
 
-### Every site uses the same parts, and only peon.biz adds the browser join flow
+### Every site uses the same parts, including the browser join flow
 
-The four sites use the same header mark, headline, prompt field, agent row, Messages entry, status line, footer, legal text and not-found notice. Each part, the logo included, gets its brand only from the brand record and the accent tokens of the site's brand. Every part of one site takes the same accent tokens, and no part holds a color of its own for one brand. peon.biz is the only site that keeps a browser join flow.
+The four sites use the same header mark, headline, prompt field, agent row, Messages entry, status line, footer, legal text, not-found notice and optional browser join flow. Each part, the logo included, gets its brand only from the brand record and the accent tokens of the site's brand. Every part of one site takes the same accent tokens, and no part holds a color of its own for one brand.
 
 ```quint
 type SharedPart = PartMark | PartHeadline | PartPrompt | PartAgentRow | PartMessages | PartStatus |
   PartFooter | PartLegalText | PartNotFound | PartJoinFlow
 
-pure def siteUsesPart(app: AppKey, part: SharedPart): bool = part != PartJoinFlow or app == Career
+pure def siteUsesPart(app: AppKey, part: SharedPart): bool = true
 
 pure def lawSitesShareParts(a: AppKey, b: AppKey, part: SharedPart): bool =
-  siteUsesPart(a, part) != siteUsesPart(b, part) implies (part == PartJoinFlow and (a == Career or b == Career))
+  siteUsesPart(a, part) == siteUsesPart(b, part)
 
 pure def partTokens(app: AppKey, part: SharedPart): AccentTokens = accentTokens(brandFor(app).accent)
 

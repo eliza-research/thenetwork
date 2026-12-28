@@ -693,6 +693,12 @@ export class ExternalFallbackOrchestrator {
     const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
+    const session = await this.loadSession(tx, input.appId, input.memberId);
+    const excludeShownBeforeMs = input.replay
+      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
+      : undefined;
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+
     const res = await this.provider.query({
       appId: input.appId,
       city: input.city,
@@ -701,7 +707,7 @@ export class ExternalFallbackOrchestrator {
       memberAge: input.memberAge,
       candidateTags: input.candidateTags,
       ...(input.category ? { category: input.category } : {}),
-      limit: Math.min(12, limit + offset + 3),
+      limit: Math.min(20, limit + offset + 3 + hidden.size),
       ...(input.memberName ? { memberName: input.memberName } : {}),
       ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
       ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
@@ -717,11 +723,6 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: res.blockedReason ?? "provider_unavailable", recs: [], publicLinks: [] };
     }
 
-    const session = await this.loadSession(tx, input.appId, input.memberId);
-    const excludeShownBeforeMs = input.replay
-      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
-      : undefined;
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
     const baseFiltered = res.items.filter(item => {
       if (hidden.has(item.id)) return false;
       if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;

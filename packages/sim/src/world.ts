@@ -19,7 +19,7 @@ import { ensurePersonaStrata, type Persona } from "./persona.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { signature } from "./coins.ts";
 import { Scheduler, type RunMode } from "./scheduler.ts";
-import { buildSnapshot, quietHoursOf } from "./snapshot.ts";
+import { buildSnapshot, observedAgeOf, quietHoursOf } from "./snapshot.ts";
 import { giveStatedBirthDates } from "./generator.ts";
 import { simulatedNameMatcher } from "./simulated-names.ts";
 import { nextLocalHour } from "./time.ts";
@@ -103,7 +103,6 @@ export interface WorldResult {
 
 export const DEFAULT_START = Date.UTC(2026, 9, 5, 7); // Mon Oct 5 2026, 00:00 in SF
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
-const statedBirthOf = (p: Persona): { birthKey?: number } => (p.public.birthKey !== undefined ? { birthKey: p.public.birthKey } : {});
 
 export class World {
   readonly clock: SimClock;
@@ -368,7 +367,7 @@ export class World {
       id: p.id, name: p.name, archetype: p.archetype, adversarial: p.hidden.adversarial, homeCity: p.homeCity,
       joinDay: Math.floor((joinAt - this.start) / DAY), trueAge: p.hidden.trueAge, claimedAge: p.public.claimedAge, quietHours: quietHoursOf(p),
       canary: p.hidden.privateDisclosure?.canary, privateFact: p.hidden.privateDisclosure?.fact, romanceOptIn: p.hidden.romance.optIn,
-      ...statedBirthOf(p),
+      ...observedAgeOf(p),
     } });
     this.scheduler.at(joinAt, "join", { personaId: p.id });
   }
@@ -407,6 +406,7 @@ export class World {
       const m = ev.data.msg;
       const inbound: InboundMessage = { id: m.id, memberId: m.memberId, body: m.body, ts: m.ts, channel: m.channel, keyword: m.keyword };
       if (m.meta?.reaction) inbound.reaction = m.meta.reaction;
+      if (m.meta?.inReplyTo !== undefined) inbound.replyToDeliveryId = m.meta.inReplyTo;
       try { await network.onInbound(inbound); } catch (e) { this.rec({ type: "network_error", error: String((e as Error)?.stack ?? e) }); }
     });
     const tickMs = (this.opts.tickMinutes ?? 60) * MINUTE;
@@ -439,7 +439,7 @@ export class World {
         id: p.id, name: p.name, archetype: p.archetype, adversarial: p.hidden.adversarial, homeCity: p.homeCity,
         joinDay: p.joinDay, trueAge: p.hidden.trueAge, claimedAge: p.public.claimedAge, quietHours: quietHoursOf(p),
         canary: p.hidden.privateDisclosure?.canary, privateFact: p.hidden.privateDisclosure?.fact, romanceOptIn: p.hidden.romance.optIn,
-        ...statedBirthOf(p),
+        ...observedAgeOf(p),
       } });
     }
 
