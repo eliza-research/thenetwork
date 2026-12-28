@@ -102,7 +102,7 @@ describe("backup encryption and the bucket check", () => {
         "?options=-csearch_path%3Devil",
         "?passfile=/tmp/pgpass",
         "?servicefile=/tmp/svc",
-        "?sslrootcert=/etc/ssl/ca.pem",
+        "?sslcert=/etc/ssl/client.pem&sslcert=/etc/ssl/other.pem",
         "?application_name=x",
         "?connect_timeout=5",
         "?target_session_attrs=read-write",
@@ -128,19 +128,50 @@ describe("backup encryption and the bucket check", () => {
         await expect(restore({ serverUrl, db: "restore_drill_endpoint", dir: d, roles: true })).rejects.toThrow(/refusing restore/);
       }
       const sslmodeError = await restore({
-        serverUrl: "postgres://u:p@decoy.example.com:5432/postgres?sslmode=require",
+        serverUrl: "postgres://u:p@decoy.example.com:5432/postgres?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem&sslcert=/etc/ssl/client.pem&sslkey=/etc/ssl/client.key",
         db: "restore_drill_endpoint",
         dir: join(d, "missing"),
         roles: true,
       }).catch((e: unknown) => e as Error);
       expect(sslmodeError instanceof Error ? sslmodeError.message : "").not.toMatch(/refusing restore/);
-      process.env.PGHOSTADDR = "203.0.113.9";
-      await expect(restore({
-        serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
-        db: "restore_drill_endpoint",
-        dir: d,
-        roles: true,
-      })).rejects.toThrow(/clear PGHOSTADDR and PGSERVICE/);
+      for (const replayFrom of [
+        "postgres://u:p@source.example.com:5432/postgres?hostaddr=203.0.113.9",
+        "postgres://u:p@source.example.com:5432/postgres?service=prod",
+        "postgres://u:p@source.example.com:5432/postgres?options=-csearch_path%3Devil",
+      ]) {
+        await expect(restore({
+          serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
+          db: "restore_drill_endpoint",
+          dir: d,
+          replayFrom,
+        })).rejects.toThrow(/refusing restore/);
+        await expect(restore({
+          serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
+          db: "restore_drill_endpoint",
+          dir: d,
+          keepPrivileges: true,
+          managedPitr: true,
+          replayFrom,
+        })).rejects.toThrow(/refusing restore/);
+      }
+      const inherited = ["PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGPASSFILE", "PGPASSWORD", "PGOPTIONS", "PGSSLMODE", "PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "PGSSLCRL", "PGSSLSNI", "PGSSLPASSWORD", "PGCHANNELBINDING", "PGTARGETSESSIONATTRS", "PGCONNECT_TIMEOUT", "PGAPPNAME"];
+      const saved = new Map(inherited.map(name => [name, process.env[name]]));
+      try {
+        for (const name of inherited) {
+          for (const other of inherited) delete process.env[other];
+          process.env[name] = "inherited";
+          await expect(restore({
+            serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
+            db: "restore_drill_endpoint",
+            dir: d,
+            roles: true,
+          })).rejects.toThrow(new RegExp(`clear .*${name}`));
+        }
+      } finally {
+        for (const [name, value] of saved) {
+          if (value === undefined) delete process.env[name]; else process.env[name] = value;
+        }
+      }
     } finally {
       if (savedHostaddr === undefined) delete process.env.PGHOSTADDR; else process.env.PGHOSTADDR = savedHostaddr;
       if (savedService === undefined) delete process.env.PGSERVICE; else process.env.PGSERVICE = savedService;
