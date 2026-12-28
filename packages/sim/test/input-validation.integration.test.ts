@@ -82,6 +82,20 @@ test.each([
 }, 100_000);
 
 test.each([
+  { args: ["--days=NaN"], code: 1, reason: "--days must be a positive finite number" },
+  { args: ["--days=1", "--primed-met=NaN"], code: 1, reason: "--primed-met must be a finite number" },
+  { args: ["--days=1", "--primed-partial=2"], code: 1, reason: "--primed-partial must be a finite number" },
+  { args: ["--days=1", "--primed-identity="], code: 1, reason: "--primed-identity must be a finite number" },
+  { args: ["--days=1", "--max-new=1.5"], code: 1, reason: "--max-new must be a non-negative safe integer" },
+  { args: ["--days=1", "--plans=onn"], code: 2, reason: "unknown --plans value: onn" },
+  { args: ["--days=1", "--sim-plans=offf"], code: 2, reason: "unknown --sim-plans value: offf" },
+])("the experiment refuses $args before running an arm", async ({ args, code, reason }) => {
+  await expect(cli("packages/sim/harness/experiment.ts", [...args, "--only=push_baseline"])).rejects.toMatchObject({
+    code, stderr: expect.stringContaining(reason), stdout: "",
+  });
+}, 100_000);
+
+test.each([
   ["friendship/cli.ts", "-3--1,1e-3", "-3,-2,-1,0.001", ["--only", "random", "--n", "8"], "1,,2"],
   ["career/cli.ts", "1e-3", "0.001", ["--arms", "keyword", "--per-city", "8", "--jobs", "2"], "1-2-3"],
   ["love/cli.ts", "-3--1", "-3,-2,-1", ["--only", "random", "--per-city", "8"], "3-1"],
