@@ -25,10 +25,10 @@ export function DoneStep({ firstName, agentReturn = false, lanesHref = "/lanes",
       {agentReturn ? <p className="text-foreground">Go back to the same chat to finish setting up your profile.</p> : null}
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
         <Button asChild variant="outline" className="w-full">
-          <a href={connectHref}>Connect Gmail &amp; Calendar (optional)</a>
+          <a href={connectHref}>Connect Google</a>
         </Button>
         <p className="text-xs text-muted-foreground">
-          For sharper plans &amp; live free/busy scheduling; nothing saves until you approve it.
+          Connect Gmail &amp; Calendar so The Network learns what you&apos;re into and handles scheduling automatically.
         </p>
       </div>
       <p className="text-sm text-muted-foreground">

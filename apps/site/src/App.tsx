@@ -165,7 +165,7 @@ function Join({ brand, site }: PartProps) {
       consentText={site.consentText}
       homeLabel={`Back to ${brand.name}`}
       blockedMessages={{
-        UnderAge: `You must be ${site.minJoinAge} or older to join ${brand.name}. We did not save your details.`,
+        UnderAge: `You must be ${join.minJoinAge} or older to join ${brand.name}. We keep your age with your phone number, so this rule still works if you try again.`,
         InviteOnly: `${brand.name} is not open to new members right now. Please try again later.`,
       }}
     />
@@ -191,10 +191,17 @@ function Lanes({ brand, site }: PartProps) {
 }
 
 /**
- * The 1-tap Google source connection and staged suggestion review page (`/connect`).
+ * Profile-building hub (`/connect`): copy the AI agent prompt or connect Google in one tap.
  */
 function Connect({ site }: StepPartProps) {
-  return <ConnectPageView {...useConnectPage({ siteKey: site.turnstileSiteKey })} />;
+  return (
+    <ConnectPageView
+      {...useConnectPage({ siteKey: site.turnstileSiteKey })}
+      agentPrompt={site.links.prompt}
+      skillUrl={site.links.skillUrl}
+      messagesHref={site.links.messagesHref || undefined}
+    />
+  );
 }
 
 /**
