@@ -1,3 +1,4 @@
+import { plainVariants } from "../guard.ts";
 import { quoteOpenByLength } from "../policy.ts";
 import { normalizeTagPhrase, TAG_ALIASES, type AliasTarget } from "./canonicalize.ts";
 import {
@@ -79,26 +80,75 @@ const SELF_AVOIDANCE_TAGS = new Set([
   "lifestyle:no_drugs",
 ]);
 
+/**
+ * Leet substitutions, mirroring guard.ts LEET (kept local because guard.ts
+ * does not export the table).
+ */
+const CUE_LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "|": "l" };
+
+/**
+ * One canonical folded form of `s` for cue matching, built the way guard.ts
+ * folds vocabulary (homoglyphs mapped, leetspeak undone, spaced letters
+ * joined) but deterministically, in this order:
+ * 1. `plainVariants` (NFKC, lowercase, diacritics removed, homoglyphs mapped
+ *    to a Latin skeleton; punctuation KEPT, so "I'm" stays one word);
+ * 2. leet digits/symbols undone inside tokens that mix letters and digits;
+ * 3. runs of single letters separated by spaces/punctuation joined, but only
+ *    when the run stands as its own word (preceded by start/whitespace and
+ *    followed by whitespace/end/punctuation), so "I'm n o t" becomes
+ *    "i'm not" instead of gluing the "m" of "I'm" onto "not".
+ * Cue regexes run on this form, so an obfuscated cue reads like the plain one.
+ */
+function foldCueText(s: string): string {
+  const [plainText] = plainVariants(s);
+  const unleets = plainText.replace(/[a-z0-9@$!|]+/g, (tok) =>
+    /[a-z]/.test(tok) && /[0-9@$!|]/.test(tok)
+      ? tok.replace(/[0-9@$!|]/g, (c) => CUE_LEET[c] ?? c)
+      : tok);
+  return unleets.replace(
+    /(^|\s)((?:[a-z][ .\-_*~·]){1,}[a-z])(?=[\s.,;:!?)"'\]}]|$)/g,
+    (_m, lead: string, run: string) => lead + run.replace(/[^a-z]/g, ""),
+  );
+}
+
+/**
+ * True when `re` matches `clauseText` once its negated-dealbreaker phrase is
+ * stripped, on the folded form, so a negated dealbreaker spelled with a
+ * look-alike letter, leet digit, or spaced letters is still stripped
+ * instead of upgrading the tag to hard.
+ */
+function foldedHardFilter(clauseText: string): boolean {
+  return HARD_FILTER_RE.test(foldCueText(clauseText).replace(NEGATED_DEALBREAKER_RE, ""));
+}
+
 function hasActiveNegation(beforeSlice: string, dealbreakerClause: boolean): boolean {
-  if (dealbreakerClause && !POSITIVE_RESTART_RE.test(beforeSlice)) return true;
+  // Run on the folded slice, so a negation spelled with a look-alike letter,
+  // leet digit, or spaced letters ("nеver", "n0t", "n o t") still negates.
+  const folded = foldCueText(beforeSlice);
+  if (dealbreakerClause && !POSITIVE_RESTART_RE.test(folded)) return true;
   const rx = new RegExp(NEGATION_RE.source, "gi");
   let lastEnd = -1;
-  for (const m of beforeSlice.matchAll(rx)) {
+  for (const m of folded.matchAll(rx)) {
     lastEnd = m.index + m[0].length;
   }
   if (lastEnd < 0) return false;
-  return !POSITIVE_RESTART_RE.test(beforeSlice.slice(lastEnd));
+  return !POSITIVE_RESTART_RE.test(folded.slice(lastEnd));
 }
 
-function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negated: boolean): TagPolarity {
+function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negated: boolean, beforeRaw = ""): TagPolarity {
   if (negated) return "avoids";
   if (target.defaultPolarity) return target.defaultPolarity;
-  if (OFFER_RE.test(beforeText)) {
+  // The folded last-four-words window, so a seek/offer cue spelled with a
+  // look-alike letter, leet digit, or spaced letters still reads ("sееking").
+  const foldedBefore = beforeRaw
+    ? foldCueText(beforeRaw).split(" ").filter(Boolean).slice(-4).join(" ")
+    : beforeText;
+  if (OFFER_RE.test(beforeText) || OFFER_RE.test(foldedBefore)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
       ? "offers"
       : "has";
   }
-  if (SEEK_RE.test(beforeText)) {
+  if (SEEK_RE.test(beforeText) || SEEK_RE.test(foldedBefore)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
       ? "seeks"
       : "wants";
@@ -108,7 +158,7 @@ function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText
 
 function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string, afterTag: string): TagFilterMode {
   if (target.defaultFilter) return target.defaultFilter;
-  if (HARD_FILTER_RE.test(clauseText.replace(NEGATED_DEALBREAKER_RE, "")) || DEALBREAKER_AFTER_TAG_RE.test(afterTag)) return "hard";
+  if (foldedHardFilter(clauseText) || DEALBREAKER_AFTER_TAG_RE.test(foldCueText(afterTag))) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
 }
@@ -186,26 +236,27 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
         .join(" ");
       const commaSegmentBefore = rawClause.slice(prevComma + 1, tagRawOffset);
-      const dealbreakerClause = DEALBREAKER_CLAUSE_PREFIX_RE.test(rawClause);
+      const dealbreakerClause = DEALBREAKER_CLAUSE_PREFIX_RE.test(foldCueText(rawClause));
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
-      if (SELF_AVOIDANCE_CANCEL_RE.test(localNegationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+      const foldedBeforeWindow = foldCueText(commaSegmentBefore).split(" ").filter(Boolean).slice(-4).join(" ");
+      if ((SELF_AVOIDANCE_CANCEL_RE.test(localNegationWindow) || SELF_AVOIDANCE_CANCEL_RE.test(foldedBeforeWindow)) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
         i = best.end;
         continue;
       }
 
       // "stopped speaking Spanish" / "don't speak Spanish" corrects the member's
       // own language; it neither re-adds the language nor blocks its speakers.
-      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(localNegationWindow)) {
+      if (nodeMeta.facet === "language" && (LANGUAGE_REMOVAL_RE.test(localNegationWindow) || LANGUAGE_REMOVAL_RE.test(foldedBeforeWindow))) {
         i = best.end;
         continue;
       }
 
       const negated = hasActiveNegation(commaSegmentBefore, dealbreakerClause);
-      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negated);
+      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negated, rawClause.slice(0, tagRawOffset));
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
 
