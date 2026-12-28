@@ -79,19 +79,19 @@ describe("Tag Graph ontology & relations", () => {
       expect(isTagAllowedInContext("ethnicity:south_asian", lane, "soft", "explicit_user", false, true)).toBe(false);
       expect(isTagAllowedInContext("nationality:mexican", lane, "soft", "explicit_user", false, true)).toBe(false);
     }
-    // Cultural traits blocked by default in Date/Friend (ALLOW_USER_STATED_CULTURAL_PREF === false)
-    expect(isTagAllowedInContext("ethnicity:south_asian", "Date", "soft", "explicit_user", false, false)).toBe(false);
+    // Cultural traits blocked by default in Love/Friend (ALLOW_USER_STATED_CULTURAL_PREF === false)
+    expect(isTagAllowedInContext("ethnicity:south_asian", "Love", "soft", "explicit_user", false, false)).toBe(false);
     // Allowed only when explicit, adult, and culturalOptIn=true
-    expect(isTagAllowedInContext("ethnicity:south_asian", "Date", "soft", "explicit_user", false, true)).toBe(true);
-    expect(isTagAllowedInContext("ethnicity:south_asian", "Date", "soft", "inferred_chat", false, true)).toBe(false);
-    expect(isTagAllowedInContext("ethnicity:south_asian", "Date", "soft", "explicit_user", true, true)).toBe(false);
+    expect(isTagAllowedInContext("ethnicity:south_asian", "Love", "soft", "explicit_user", false, true)).toBe(true);
+    expect(isTagAllowedInContext("ethnicity:south_asian", "Love", "soft", "inferred_chat", false, true)).toBe(false);
+    expect(isTagAllowedInContext("ethnicity:south_asian", "Love", "soft", "explicit_user", true, true)).toBe(false);
 
     // Language is allowed everywhere as a skill/communication facet
     expect(isTagAllowedInContext("language:spanish", "Hire", "hard", "explicit_user", false)).toBe(true);
     expect(isTagAllowedInContext("language:spanish", "Friend", "soft", "explicit_user", true)).toBe(true);
 
-    // Minors are strictly blocked from adult/dating/work/housing/420/substance tags
-    expect(isTagAllowedInContext("dating_preference:monogamous", "Friend", "soft", "explicit_user", true)).toBe(false);
+    // Minors are strictly blocked from adult/love/work/housing/420/substance tags
+    expect(isTagAllowedInContext("love_preference:monogamous", "Friend", "soft", "explicit_user", true)).toBe(false);
     expect(isTagAllowedInContext("lifestyle:420_friendly", "Friend", "soft", "explicit_user", true)).toBe(false);
     expect(isTagAllowedInContext("lifestyle:heavy_drinker", "Friend", "soft", "explicit_user", true)).toBe(false);
     expect(isTagAllowedInContext("gig_type:moving_help", "Gig", "soft", "explicit_user", true)).toBe(false);
@@ -99,11 +99,11 @@ describe("Tag Graph ontology & relations", () => {
     expect(isTagAllowedInContext("interest:bouldering", "Friend", "soft", "explicit_user", true)).toBe(true);
 
     // 420_friendly allowed only in adult Date or Housing, and always agent_private
-    expect(isTagAllowedInContext("lifestyle:420_friendly", "Date", "soft", "explicit_user", false)).toBe(true);
+    expect(isTagAllowedInContext("lifestyle:420_friendly", "Love", "soft", "explicit_user", false)).toBe(true);
     expect(isTagAllowedInContext("lifestyle:420_friendly", "Housing", "soft", "explicit_user", false)).toBe(true);
     expect(isTagAllowedInContext("lifestyle:420_friendly", "Hire", "soft", "explicit_user", false)).toBe(false);
     expect(privacyScopeForTag("lifestyle:420_friendly")).toBe("agent_private");
-    expect(privacyScopeForTag("dating_preference:monogamous")).toBe("agent_private");
+    expect(privacyScopeForTag("love_preference:monogamous")).toBe("agent_private");
     expect(privacyScopeForTag("interest:bouldering")).toBe("matchable");
   });
 });
@@ -113,13 +113,13 @@ describe("Canonicalization & 2-tier tag extraction", () => {
     expect(canonicalizeLegacyTag("bouldering")).toBe("interest:bouldering");
     expect(canonicalizeLegacyTag("lang:spanish")).toBe("language:spanish");
     expect(canonicalizeLegacyTag("lang_native:spanish")).toBe("language:spanish");
-    expect(canonicalizeLegacyTag("peon:skill:software_eng")).toBe("skill:software_eng");
+    expect(canonicalizeLegacyTag("career:skill:software_eng")).toBe("skill:software_eng");
     expect(canonicalizeLegacyTag("interest:running")).toBe("interest:running");
     expect(canonicalizeLegacyTag("dealbreaker:smoking")).toBe("lifestyle:no_smoking");
     expect(canonicalizeLegacyTag("pet_friendly")).toBe("housing_type:pet_friendly");
     expect(canonicalizeLegacyTag("remote_only")).toBe("work_mode:remote_only");
     expect(canonicalizeLegacyTag("420 friendly")).toBe("lifestyle:420_friendly");
-    expect(canonicalizeLegacyTag("non-monogamous")).toBe("dating_preference:non_monogamous");
+    expect(canonicalizeLegacyTag("non-monogamous")).toBe("love_preference:non_monogamous");
     expect(canonicalizeLegacyTag("not_a_real_tag_xyz")).toBeNull();
     expect(canonicalizeLegacyTag("constructor")).toBeNull();
     expect(canonicalizeLegacyTag("__proto__")).toBeNull();
@@ -131,7 +131,7 @@ describe("Canonicalization & 2-tier tag extraction", () => {
   test("extractTagsDeterministic handles negation, third-party guard, quotes, and lane firewalls", () => {
     const res = extractTagsDeterministic(
       "I love bouldering and speak Spanish. Strictly no smoking! My sister loves jazz. \"I hate dogs\"",
-      { lane: "Date", isMinor: false },
+      { lane: "Love", isMinor: false },
     );
     const byId = new Map(res.tags.map(t => [t.tagId, t]));
     expect(byId.get("interest:bouldering")?.polarity).toBe("has");
@@ -197,34 +197,34 @@ describe("deterministic extraction dealbreaker dedupe", () => {
       "I want monogamy, it's a dealbreaker. I want monogamy",
     ]) {
       const tags = extractTagsDeterministic(text, {
-        lane: "Date",
+        lane: "Love",
         isMinor: false,
-      }).tags.filter((tag) => tag.tagId === "dating_preference:monogamous");
+      }).tags.filter((tag) => tag.tagId === "love_preference:monogamous");
       expect(tags).toMatchObject([{ polarity: "wants", filterMode: "hard" }]);
     }
   });
 
   test("at capacity the hard mention supplies the evidence for the retained tag", () => {
     for (const text of ["I want wine. I want natural wine only", "I want natural wine only. I want wine"]) {
-      const { tags } = extractTagsDeterministic(text, { lane: "Date", isMinor: false, maxTags: 1 });
+      const { tags } = extractTagsDeterministic(text, { lane: "Love", isMinor: false, maxTags: 1 });
       expect(tags).toMatchObject([{ tagId: "interest:wine", polarity: "wants", filterMode: "hard", confidencePm: 930 }]);
     }
   });
 
   test("a negated or quoted dealbreaker cannot strengthen a soft want", () => {
     for (const suffix of [" - not a dealbreaker", " isn't a deal breaker", ", it's not a dealbreaker", ', "it’s a dealbreaker"']) {
-      const { tags } = extractTagsDeterministic("I want monogamy. I want monogamy" + suffix, { lane: "Date", isMinor: false });
-      expect(tags).toMatchObject([{ tagId: "dating_preference:monogamous", polarity: "wants", filterMode: "soft" }]);
+      const { tags } = extractTagsDeterministic("I want monogamy. I want monogamy" + suffix, { lane: "Love", isMinor: false });
+      expect(tags).toMatchObject([{ tagId: "love_preference:monogamous", polarity: "wants", filterMode: "soft" }]);
     }
   });
 
   test("a direct confirmation applies only to the immediately preceding preference", () => {
     const { tags } = extractTagsDeterministic("I want monogamy, I want wine, it’s a dealbreaker, love ceramics", {
-      lane: "Date",
+      lane: "Love",
       isMinor: false,
     });
     expect(tags).toMatchObject([
-      { tagId: "dating_preference:monogamous", filterMode: "soft" },
+      { tagId: "love_preference:monogamous", filterMode: "soft" },
       { tagId: "interest:wine", filterMode: "hard" },
       { tagId: "interest:ceramics", filterMode: "soft" },
     ]);
@@ -234,14 +234,14 @@ describe("deterministic extraction dealbreaker dedupe", () => {
 describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", () => {
   test("buildTagBitmasks returns fixed-length 2-word masks and is a sound superset of evaluateTagHardFilters", () => {
     const scenarios: { lane: TagLaneContext; a: StructuredTagRecord[]; b: StructuredTagRecord[] }[] = [
-      { lane: "Date", a: [makeTag("dating_preference:monogamous")], b: [makeTag("dating_preference:polyamorous")] },
-      { lane: "Date", a: [makeTag("lifestyle:smokes")], b: [makeTag("lifestyle:no_smoking", { filterMode: "hard" })] },
-      { lane: "Date", a: [makeTag("lifestyle:420_friendly")], b: [makeTag("lifestyle:no_420", { filterMode: "hard" })] },
+      { lane: "Love", a: [makeTag("love_preference:monogamous")], b: [makeTag("love_preference:polyamorous")] },
+      { lane: "Love", a: [makeTag("lifestyle:smokes")], b: [makeTag("lifestyle:no_smoking", { filterMode: "hard" })] },
+      { lane: "Love", a: [makeTag("lifestyle:420_friendly")], b: [makeTag("lifestyle:no_420", { filterMode: "hard" })] },
       { lane: "Hire", a: [makeTag("work_mode:remote_only")], b: [makeTag("work_mode:in_person_only")] },
       { lane: "Housing", a: [makeTag("pet:no_pets", { filterMode: "hard" })], b: [makeTag("pet:has_dogs"), makeTag("pet:service_animal")] },
       { lane: "Housing", a: [makeTag("pet:no_pets", { filterMode: "hard" })], b: [makeTag("pet:has_dogs")] },
       { lane: "Friend", a: [makeTag("interest:bouldering")], b: [] },
-      { lane: "Date", a: [makeTag("lifestyle:smokes"), makeTag("dating_preference:monogamous")], b: [makeTag("lifestyle:no_smoking", { filterMode: "hard" })] },
+      { lane: "Love", a: [makeTag("lifestyle:smokes"), makeTag("love_preference:monogamous")], b: [makeTag("lifestyle:no_smoking", { filterMode: "hard" })] },
     ];
 
     for (const sc of scenarios) {
@@ -257,13 +257,13 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
 
     // Specific assertions: monogamous vs polyamorous rejected in O(1) mask and exact filter
     expect(tagMasksAdmit(
-      buildTagBitmasks([makeTag("dating_preference:monogamous")], "Date"),
-      buildTagBitmasks([makeTag("dating_preference:polyamorous")], "Date"),
+      buildTagBitmasks([makeTag("love_preference:monogamous")], "Love"),
+      buildTagBitmasks([makeTag("love_preference:polyamorous")], "Love"),
     )).toBe(false);
     expect(evaluateTagHardFilters(
-      [makeTag("dating_preference:monogamous")],
-      [makeTag("dating_preference:polyamorous")],
-      "Date",
+      [makeTag("love_preference:monogamous")],
+      [makeTag("love_preference:polyamorous")],
+      "Love",
     )).toBe("tag_hard_conflict");
 
     // FHA service animal exemption: pet:no_pets MUST NOT reject pet:has_dogs + pet:service_animal
@@ -337,7 +337,7 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(siblingRes.hasStructured).toBe(true);
     expect(siblingRes.scorePm).toBe(400);
     expect(boundedTagDeltaPm(siblingRes, "Friend")).toBeLessThanOrEqual(120);
-    expect(boundedTagDeltaPm(siblingRes, "Date")).toBeLessThanOrEqual(80);
+    expect(boundedTagDeltaPm(siblingRes, "Love")).toBeLessThanOrEqual(80);
 
     // Complementary match boost (technical_cofounder <-> gtm_cofounder)
     const cofA = [makeTag("job_type:technical_cofounder", { polarity: "offers" })];
@@ -388,35 +388,35 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
   });
 
   test("negating a self-avoidance tag does not invert into a hard rejection, and mid-clause quotes are skipped", () => {
-    const notAllergic = extractTagsDeterministic("I'm not allergic to cats", { lane: "Date", isMinor: false });
+    const notAllergic = extractTagsDeterministic("I'm not allergic to cats", { lane: "Love", isMinor: false });
     expect(notAllergic.tags.map(t => t.tagId)).not.toContain("pet:cat_allergy");
 
-    const notNonSmoker = extractTagsDeterministic("I am not a non smoker", { lane: "Date", isMinor: false });
+    const notNonSmoker = extractTagsDeterministic("I am not a non smoker", { lane: "Love", isMinor: false });
     expect(notNonSmoker.tags.map(t => t.tagId)).not.toContain("lifestyle:no_smoking");
 
     const quotedRule = extractTagsDeterministic('The host said "no pets" on the flyer', { lane: "Housing", isMinor: false });
     expect(quotedRule.tags.map(t => t.tagId)).not.toContain("pet:no_pets");
 
-    const genuineAllergy = extractTagsDeterministic("I am allergic to cats", { lane: "Date", isMinor: false });
+    const genuineAllergy = extractTagsDeterministic("I am allergic to cats", { lane: "Love", isMinor: false });
     expect(genuineAllergy.tags.map(t => t.tagId)).toContain("pet:cat_allergy");
   });
 
   test("negation and hard-filter words do not leak across a comma into the next item", () => {
-    const wine = extractTagsDeterministic("no smoking, love wine", { lane: "Date", isMinor: false });
+    const wine = extractTagsDeterministic("no smoking, love wine", { lane: "Love", isMinor: false });
     const wineById = new Map(wine.tags.map(t => [t.tagId, t]));
     expect(wineById.get("lifestyle:no_smoking")?.polarity).toBe("avoids");
     expect(wineById.get("interest:wine")?.polarity).toBe("has");
     expect(wineById.get("interest:wine")?.filterMode).toBe("soft");
 
-    const kids = extractTagsDeterministic("not child free, want kids", { lane: "Date", isMinor: false });
+    const kids = extractTagsDeterministic("not child free, want kids", { lane: "Love", isMinor: false });
     const kidsById = new Map(kids.tags.map(t => [t.tagId, t]));
-    expect(kidsById.get("dating_preference:wants_kids")?.polarity).not.toBe("avoids");
+    expect(kidsById.get("love_preference:wants_kids")?.polarity).not.toBe("avoids");
 
-    const cats = extractTagsDeterministic("I hate dogs, love cats", { lane: "Date", isMinor: false });
+    const cats = extractTagsDeterministic("I hate dogs, love cats", { lane: "Love", isMinor: false });
     const catsById = new Map(cats.tags.map(t => [t.tagId, t]));
     expect(catsById.get("pet:likes_cats")?.polarity).not.toBe("avoids");
 
-    const strict = extractTagsDeterministic("strictly no smoking, love wine", { lane: "Date", isMinor: false });
+    const strict = extractTagsDeterministic("strictly no smoking, love wine", { lane: "Love", isMinor: false });
     const strictById = new Map(strict.tags.map(t => [t.tagId, t]));
     expect(strictById.get("lifestyle:no_smoking")?.filterMode).toBe("hard");
     expect(strictById.get("interest:wine")?.filterMode).toBe("soft");
@@ -424,5 +424,36 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const housing = extractTagsDeterministic("looking for a sublet, furnished", { lane: "Housing", isMinor: false });
     const housingById = new Map(housing.tags.map(t => [t.tagId, t]));
     expect(housingById.get("housing_type:furnished")?.polarity).toBe("seeks");
+  });
+
+  test("negated, avoidance, and dealbreaker clauses never extract disliked topics as positive interest tags", () => {
+    for (const draft of [
+      "I'm into indie films and specialty coffee. Not interested in flaky people or pushy crypto bros.",
+      "I'm into indie films and specialty coffee. I'd rather avoid flaky people and pushy crypto bros.",
+      "Into specialty coffee. Dealbreakers: flaky people, loud bars, or pushy crypto bros.",
+      "Love specialty coffee. I don't like flaky people or crypto bros.",
+      "Love specialty coffee. Can't stand pushy crypto bros; skip crypto.",
+      "Love specialty coffee. Not into loud clubs or crypto.",
+    ]) {
+      const { tags } = extractTagsDeterministic(draft, { lane: "Friend", isMinor: false });
+      const byId = new Map(tags.map(t => [t.tagId, t]));
+      expect(byId.get("interest:coffee")?.polarity, draft).toBe("has");
+      const crypto = byId.get("interest:crypto");
+      if (crypto) {
+        expect(crypto.polarity, draft).toBe("avoids");
+        expect(crypto.filterMode, draft).toBe("hard");
+      }
+    }
+
+    // Positive clause restart after negation still preserves genuine positive interest.
+    const restart = extractTagsDeterministic("I don't drink alcohol and I love specialty coffee", { lane: "Friend", isMinor: false });
+    expect(restart.tags.find(t => t.tagId === "interest:coffee")?.polarity).toBe("has");
+
+    // Dealbreaker prefix never cancels self-avoidance tags like no smoking.
+    const dealbreakerSmoke = extractTagsDeterministic("Dealbreakers: no smoking", { lane: "Love", isMinor: false });
+    expect(dealbreakerSmoke.tags.find(t => t.tagId === "lifestyle:no_smoking")).toMatchObject({
+      polarity: "avoids",
+      filterMode: "hard",
+    });
   });
 });

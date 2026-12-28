@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial } from "../../../../core/src/generated/staffSignIn.ts";
+import { initial } from "@thenetwork/core/rules/staffSignIn";
 import type { ComponentMeta } from "../../lib/meta.ts";
 import type { SignInNoticeProps } from "./SignInNotice.tsx";
 

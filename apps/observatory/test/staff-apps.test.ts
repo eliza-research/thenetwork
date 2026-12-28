@@ -4,7 +4,7 @@
 // -5, -6, -13, -15, -16, -18, -21, -M3), on a running server in game mode:
 //  - OBS-06: an analyst's /api/state, opportunity detail and WebSocket deltas carry no name, age, minor
 //    flag or trust level, and feed lines lose the names in them; full roles still get them.
-//  - OBS-07: every route and the WebSocket refuse a role@slop token for every other app.
+//  - OBS-07: every route and the WebSocket refuse a role@love token for every other app.
 //  - The oracle's verdict (hidden truth) stays off opportunities until they are resolved.
 //  - Commands for the other mode, prototype keys as command types, client fields in audit rows,
 //    reveals per mode and their revocation, and refused reveals in the audit log.
@@ -21,7 +21,7 @@ import { webSocketUpgradeStatus } from "./websocket.ts";
 
 const T = 300_000;
 const long = (t: string) => t.padEnd(32, "-0123456789abcdef");
-const TOK = { admin: long("admin"), analyst: long("analyst-ntwrk"), safety: long("safety"), rev: long("rev-slop"), saf: long("saf-slop"), ana: long("ana-slop"), adm: long("adm-slop") };
+const TOK = { admin: long("admin"), analyst: long("analyst-ntwrk"), safety: long("safety"), rev: long("rev-love"), saf: long("saf-love"), ana: long("ana-love"), adm: long("adm-love") };
 let dir: string;
 let obs: ObservatoryServer;
 const as = (tok: string, path: string, init: RequestInit = {}) =>
@@ -44,7 +44,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "obs-staff-apps-"));
   obs = await createServer({
     port: 0, development: false, audit: { dir: join(dir, "audit") }, lab: { dir: join(dir, "lab") },
-    tokens: `admin:${TOK.admin},analyst@ntwrk:${TOK.analyst},safety@ntwrk:${TOK.safety},reviewer@slop:${TOK.rev},safety@slop:${TOK.saf},analyst@slop:${TOK.ana},admin@slop:${TOK.adm}`,
+    tokens: `admin:${TOK.admin},analyst@ntwrk:${TOK.analyst},safety@ntwrk:${TOK.safety},reviewer@love:${TOK.rev},safety@love:${TOK.saf},analyst@love:${TOK.ana},admin@love:${TOK.adm}`,
     game: { seed: 1, pushMs: 50, tickMs: 3_600_000 },
   });
   expect((await post(TOK.admin, "/api/control", { type: "step", ms: 3 * DAY })).status).toBe(200);
@@ -111,8 +111,8 @@ describe("per-app grant matrix (OBS-07)", () => {
     ["POST", "/api/control", { type: "step", ms: 1 }], ["POST", "/api/safety", { action: "close", caseId: "c" }], ["POST", "/api/reveal", { memberId: "x", reason: "checking" }],
     ["POST", "/api/lab/run", { arms: ["consent"], seeds: [1], days: 1 }], ["POST", "/api/ws-ticket", {}], ["POST", "/api/member/x/photos", { reason: "checking" }], ["DELETE", "/api/reveal?memberId=x"],
   ];
-  test("every route and the WebSocket: a role@slop token gets 403 for every other app", async () => {
-    const others = APP_IDS.filter(a => a !== "slop");
+  test("every route and the WebSocket: a role@love token gets 403 for every other app", async () => {
+    const others = APP_IDS.filter(a => a !== "love");
     expect(others.length).toBe(3);
     for (const tok of [TOK.rev, TOK.saf, TOK.ana, TOK.adm]) for (const app of others) {
       for (const [method, path, body] of routes) {
@@ -123,9 +123,9 @@ describe("per-app grant matrix (OBS-07)", () => {
       const status = await webSocketUpgradeStatus(`${obs.url}/ws?app=${app}`, tok);
       expect(["/ws", app, status]).toEqual(["/ws", app, 403]);
     }
-    // And the same token reaches slop.
-    expect((await as(TOK.ana, "/api/state?app=slop")).status).toBe(200);
-    expect(await webSocketUpgradeStatus(`${obs.url}/ws?app=slop`, TOK.ana)).toBe(101);
+    // And the same token reaches love.
+    expect((await as(TOK.ana, "/api/state?app=love")).status).toBe(200);
+    expect(await webSocketUpgradeStatus(`${obs.url}/ws?app=love`, TOK.ana)).toBe(101);
   }, T);
 });
 

@@ -8,7 +8,7 @@
 
 ### A current request can use only listings safe for the member's age and location
 
-Use the lowest known age of the active member in this app and only a fresh, future, allowed listing. A member under eighteen needs an explicit all-ages label. A listing's higher stated minimum age applies to adults too. The full event must fit the requested window, the member's presence in the city and any saved availability. Use the saved travel tolerance if both the member's area and the event's area are known. A trip away takes precedence over home city. An optional detail the member never supplied does not mean they are unavailable.
+A visitor can ask for a solo idea without joining. When The Network has neither a confirmed home city nor a home area, give a place-independent idea instead of treating a default city as the person's choice. Use the lowest known age of the active member in this app and only a fresh, future, allowed listing. A member under eighteen needs an explicit all-ages label. A listing's higher stated minimum age applies to adults too. The full event must fit the requested window, the member's presence in the city and any saved availability. Use the saved travel tolerance if both the member's area and the event's area are known. A trip away takes precedence over home city. An optional detail the member never supplied does not mean they are unavailable.
 
 ```quint
 import memberAge as Age from "./memberAge"

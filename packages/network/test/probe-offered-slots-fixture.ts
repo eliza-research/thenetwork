@@ -1,12 +1,12 @@
 import { Schema } from "effect";
 import { expect } from "vitest";
-import { CITY_TZ, DAY, fromLocal, HOUR, LLMBudget, MINUTE, OpenAILLM, recommenderLLM, seedVenuesForCity, SimClock, type City } from "@thenetwork/core";
+import { publicAppId, CITY_TZ, DAY, fromLocal, HOUR, LLMBudget, MINUTE, OpenAILLM, recommenderLLM, seedVenuesForCity, SimClock, type City } from "@thenetwork/core";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { NetworkState } from "../src/network.ts";
@@ -519,9 +519,9 @@ const scenarios: Scenario[] = [
 
 export async function verifySignedProbe({ slots, text, picked, followUp, legacyClarification, generalPrelude, venueRerank, catalogCity, guardedLandmark }: Scenario) {
   const clock = new SimClock(Date.UTC(2026, 9, 12, 16));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const city = catalogCity ?? "nyc";
-  const networkId = `friends:${city}`;
+  const networkId = `friendship:${city}`;
   const catalog = catalogCity ? cityCatalogs[catalogCity] : undefined;
   const area = catalog?.neighborhood ?? (venueRerank ? "Williamsburg" : "Greenpoint");
   const secret = "synthetic-probe-offered-slots-test-secret";
@@ -662,7 +662,7 @@ export async function verifySignedProbe({ slots, text, picked, followUp, legacyC
     }));
     const postSigned = async (messageId: string, text: string, replay = false, from = recipients[1]!.e164) => {
       if (!replay) clock.advance(MINUTE);
-      const input: TurnRequest = { app: app.id, channel: "blooio", from, to: null, text,
+      const input: TurnRequest = { app: publicAppId(app.id), channel: "blooio", from, to: null, text,
         messageId, transport: "imessage", receivedAt: clock.now() };
       const body = JSON.stringify(input);
       const signature = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body,

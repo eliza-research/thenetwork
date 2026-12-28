@@ -1,6 +1,6 @@
 // spec/consoleWorkspace.md, "The request segments group the outcomes"
 import type { ComponentProps, ReactNode } from "react";
-import type { RequestOutcome, RequestSegment } from "../../../../core/src/generated/consoleWorkspace.ts";
+import type { RequestOutcome, RequestSegment } from "@thenetwork/core/rules/consoleWorkspace";
 import { TableRow } from "../Table.tsx";
 import { DataCell, type DataColumn } from "./DataTable.tsx";
 import type { SegmentOption } from "./Segments.tsx";

@@ -176,7 +176,7 @@ describe("P1 matchmaking engine fixes", () => {
           memberId: id,
           kind: "interest" as const,
           value: "board games and coffee",
-          tags: ["coffee", "board_games", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"],
+          tags: ["coffee", "board_games", "friendship:gender:woman", "friendship:open_gender:anyone", "friendship:free:sat_pm"],
           scope: "matchable" as const,
           provenance: "said" as const,
           confidence: 0.9,
@@ -292,7 +292,7 @@ describe("P1 matchmaking engine fixes", () => {
     const teens = teenIds.map((id, i) => makeMember(id, {
       homeCity: "nyc",
       age: 16,
-      teenReady: true,
+      teenReady: true, ageCheckPassed: true,
       birthKey: 20100110 + i,
     }));
     const teenFacets: Facet[] = teenIds.flatMap((id, i) => [
@@ -301,7 +301,7 @@ describe("P1 matchmaking engine fixes", () => {
         memberId: id,
         kind: "interest" as const,
         value: "board games and coffee",
-        tags: ["coffee", "board_games", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"],
+        tags: ["coffee", "board_games", "friendship:gender:woman", "friendship:open_gender:anyone", "friendship:free:sat_pm"],
         scope: "matchable" as const,
         provenance: "said" as const,
         confidence: 0.9,
@@ -398,7 +398,7 @@ describe("P1 matchmaking engine fixes", () => {
         memberId: id,
         kind: "interest" as const,
         value: "board games and coffee",
-        tags: ["coffee", "board_games", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"],
+        tags: ["coffee", "board_games", "friendship:gender:woman", "friendship:open_gender:anyone", "friendship:free:sat_pm"],
         scope: "matchable" as const,
         provenance: "said" as const,
         confidence: 0.9,

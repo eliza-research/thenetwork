@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { attention } from "@thenetwork/engine";
+import { attention, type plans } from "@thenetwork/engine";
 import { calendarSchedulingPurpose, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
 import { readCalendarFreeBusy, type CalendarFreeBusyScope } from "../../core/src/calendar-free-busy.ts";
 import { Mini, START } from "./mini.ts";
@@ -27,7 +27,7 @@ test("only the authorized member's current anonymous observation changes slot se
   expect(ev).toEqual({ observedAt: START, expiresAt: source.grant.expiresAt, coverage: source.observation.coverage, busy: source.observation.busy });
   expect(read({ ...source.observation, busy: [{ ...source.observation.busy[0]!, summary: "private" }] })).toBeUndefined();
   expect(read({ ...source.observation, ownerEmail: "private@example.test" })).toBeUndefined();
-  expect(read({ ...source.observation, app: "friends" })).toBeUndefined();
+  expect(read({ ...source.observation, app: "friendship" })).toBeUndefined();
   expect(read({ ...source.observation, memberId: "b" })).toBeUndefined();
   expect(read({ ...source.observation, purpose: "profile-learning" })).toBeUndefined();
   expect(read({ ...source.observation, connectionId: "other" })).toBeUndefined();
@@ -199,4 +199,73 @@ test.each(["neither works this week sorry", "Neither.", "Thursday 7pm works.", "
   expect(world.to("b").find(message => message.meta.probe?.key === oppId)?.meta.timeOptions).toBeUndefined();
   await world.say("b", "Yes.");
   expect(world.meetings).toMatchObject([{ proposalId: oppId, participants: ids, at: Date.UTC(2026, 9, 10, 15) }]);
+});
+
+test("a plan invitation on a tick uses calendar evidence observed after the tick time was taken", async () => {
+  // spec/calendarFreeBusy.md, "A known busy interval excludes the slot and incomplete coverage cannot make it free"
+  const ids = ["m0", "m1", "m2"];
+  let busy: attention.TimeSlot | undefined;
+  const world: Mini = new Mini(ids.map((id, i) => ({
+    id, name: ["Ada Lane", "Bev Stone", "Cyd Marsh"][i]!, age: 30, area: "Greenpoint",
+    interests: ["climbing", "hiking"], skills: ["belaying"], quietHours: [12, 14] as [number, number],
+    wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }],
+  })), { plans: true, growth: false, inlineJudge: holdEveryItem.inline, calendarFreeBusy: scope => {
+    if (!busy || scope.memberId !== "m0") return;
+    const { grant, observation } = authorized(scope);
+    return { grant, observation: { ...observation, observedAt: world.clock.now(), busy: [busy] } };
+  } });
+  await world.onboard(...ids);
+  await world.say("m0", "CALENDAR");
+  const window = { start: START + 6 * DAY, end: START + 6 * DAY + 2 * HOUR };
+  const plan: plans.Plan = {
+    id: "tick-calendar-climb", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
+    window, invited: ids, alternates: [], partner: false, size: { min: 3, target: 3, max: 3 },
+    quorum: 3, probeDeadline: START + 4 * DAY, score: 0.6, u: {}, familiar: {}, createdAt: START, category: "hobby",
+  };
+  world.net["submitPlan"](plan, world.clock.now());
+  await world.net.tick(world.clock.now());
+  const item = world.net.reviewQueue()[0]!;
+  expect(world.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(world.sent.filter(sent => sent.meta.type === "plan_probe")).toEqual([]);
+  busy = window;
+  world.clock.set(START + HOUR + 100);
+  await world.net.tick(START + HOUR);
+  expect(world.sent.filter(sent => sent.meta.type === "plan_probe" && sent.to === "m0")).toEqual([]);
+  const opp = world.net.exportState().opps.find(entry => entry.id === item.oppId)!;
+  expect(opp.planRun?.answers.m0).toBe("no");
+});
+
+test.each([
+  { name: "overlapping", offset: 10 * MINUTE, booksPicked: false },
+  { name: "adjacent", offset: 30 * MINUTE, booksPicked: true },
+])("a work video slot is rechecked against current calendar busy time ($name busy interval)", async ({ offset, booksPicked }) => {
+  // spec/calendarFreeBusy.md, "A known busy interval excludes the slot and incomplete coverage cannot make it free"
+  let busy: attention.TimeSlot | undefined;
+  const created: number[] = [];
+  const world = new Mini([
+    { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], skills: ["typescript"], quietHours: [23, 7] },
+    { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], skills: ["product"], quietHours: [23, 7] },
+  ], { app: "career", plans: false, growth: false, calendarFreeBusy: scope => {
+    if (!busy || scope.memberId !== "a") return;
+    const { grant, observation } = authorized(scope);
+    return { grant, observation: { ...observation, busy: [busy] } };
+  } }, { createVideoMeeting: req => { created.push(req.startAt); return { url: `https://meet.ntwrk.party/room/${req.oppId}` }; } });
+  await world.onboard("a", "b");
+  await world.say("a", "CALENDAR");
+  const oppId = world.propose(["a", "b"], { category: "professional", objective: "Video intro" });
+  expect(await world.runUntil(() => world.probed("a"), 2 * DAY)).toBe(true);
+  await world.say("a", "a works");
+  expect(await world.runUntil(() => world.probed("b"), DAY)).toBe(true);
+  const picked = world.to("b").find(sent => sent.meta.probe?.key === oppId)?.meta.timeOptions?.[0];
+  expect(picked).toBeDefined();
+  busy = { start: picked!.start + offset, end: picked!.start + offset + 10 * MINUTE };
+  await world.say("b", "a works");
+  const opp = world.net.exportState().opps.find(item => item.id === oppId)!;
+  if (booksPicked) {
+    expect(opp.workIntro?.channel).toBe("ScheduledVideo");
+    expect(created).toEqual([picked!.start]);
+  } else {
+    expect(created).not.toContain(picked!.start);
+    for (const start of created) expect(start + 30 * MINUTE <= busy.start || busy.end <= start).toBe(true);
+  }
 });

@@ -12,11 +12,11 @@ import {
   type AppId,
 } from "@thenetwork/core";
 import {
-  SLOP_ASK_QUESTIONS,
-  SLOP_ONBOARD_QUESTIONS,
-  SLOP_READBACK,
-} from "@thenetwork/engine/src/packs/dating/index.ts";
-import type { MockSessionState } from "../../mock-services/src/state.ts";
+  LOVE_ASK_QUESTIONS,
+  LOVE_ONBOARD_QUESTIONS,
+  LOVE_READBACK,
+} from "@thenetwork/engine/src/packs/love/index.ts";
+import type { MockSessionState } from "@vibestack/thenetwork/state.ts";
 import { decideProposalResponse } from "./fullAppActors.ts";
 import type { FullAppActorProfile, FullAppLane } from "./fullAppTypes.ts";
 import type { DualResponseEngine } from "./responseEngine.ts";
@@ -27,31 +27,31 @@ const PLURAL_GENDER: Readonly<Record<"woman" | "man" | "nonbinary", string>> = {
   nonbinary: "nonbinary people",
 };
 
-const SLOP_QUESTION_ENTRIES: readonly (readonly [string, string])[] = [
-  ...Object.entries(SLOP_ASK_QUESTIONS).map(([reason, text]) => [text, reason] as const),
-  ...Object.entries(SLOP_ONBOARD_QUESTIONS).map(([reason, q]) => [q.text, reason] as const),
+const LOVE_QUESTION_ENTRIES: readonly (readonly [string, string])[] = [
+  ...Object.entries(LOVE_ASK_QUESTIONS).map(([reason, text]) => [text, reason] as const),
+  ...Object.entries(LOVE_ONBOARD_QUESTIONS).map(([reason, q]) => [q.text, reason] as const),
 ];
 
-export function matchSlopOnboardingQuestion(body: string): string | undefined {
-  if (/^(?:.*[.!] )?so: .+\. right\?$/i.test(body.trim())) return SLOP_READBACK;
-  for (const [text, reason] of SLOP_QUESTION_ENTRIES) {
+export function matchLoveOnboardingQuestion(body: string): string | undefined {
+  if (/^(?:.*[.!] )?so: .+\. right\?$/i.test(body.trim())) return LOVE_READBACK;
+  for (const [text, reason] of LOVE_QUESTION_ENTRIES) {
     if (body.endsWith(text) || body.includes(text)) return reason;
   }
   return undefined;
 }
 
 export type OutboundIntentKind =
-  | "slop_onboarding"
+  | "love_onboarding"
   | "onboarding_welcome"
   | "onboarding_availability"
   | "onboarding_area"
   | "onboarding_format"
   | "onboarding_want"
   | "onboarding_age"
-  | "peon_cofounder_intake"
-  | "peon_posting_confirm"
-  | "peon_search_confirm"
-  | "peon_bounce_check"
+  | "career_cofounder_intake"
+  | "career_posting_confirm"
+  | "career_search_confirm"
+  | "career_bounce_check"
   | "probe_with_times"
   | "probe_yes_no"
   | "probe_clarify"
@@ -69,13 +69,13 @@ export type OutboundIntentKind =
   | "weekly_checkin"
   | "info";
 
-export function classifyOutboundSms(body: string, app: AppId): { kind: OutboundIntentKind; slopReason?: string } {
+export function classifyOutboundSms(body: string, app: AppId): { kind: OutboundIntentKind; loveReason?: string } {
   const trimmed = body.trim();
   const lower = trimmed.toLowerCase();
 
-  if (app === "slop") {
-    const slopReason = matchSlopOnboardingQuestion(trimmed);
-    if (slopReason) return { kind: "slop_onboarding", slopReason };
+  if (app === "love") {
+    const loveReason = matchLoveOnboardingQuestion(trimmed);
+    if (loveReason) return { kind: "love_onboarding", loveReason };
   }
 
   // Onboarding / interview prompts
@@ -86,15 +86,15 @@ export function classifyOutboundSms(body: string, app: AppId): { kind: OutboundI
   if (/which neighborhood are you around most/i.test(lower)) return { kind: "onboarding_area" };
   if (/one-on-one or small groups/i.test(lower)) return { kind: "onboarding_format" };
   if (/anything you'd like help finding right now/i.test(lower)) return { kind: "onboarding_want" };
-  if (/cofounder preferences|cofounder role you want/i.test(lower)) return { kind: "peon_cofounder_intake" };
-  if (/confirm peon job search search_[a-p]{16}/i.test(lower)) return { kind: "peon_search_confirm" };
+  if (/cofounder preferences|cofounder role you want/i.test(lower)) return { kind: "career_cofounder_intake" };
+  if (/confirm career job search search_[a-p]{16}/i.test(lower)) return { kind: "career_search_confirm" };
   if (/^here's your job post:|reply yes to post|post this job|save this (?:job|posting)|sound right\? reply yes/i.test(lower)) {
-    return { kind: "peon_posting_confirm" };
+    return { kind: "career_posting_confirm" };
   }
 
   // Feedback / post-meeting check-in (check before general question/probe)
   if (/did the intro with .* come through cleanly/i.test(lower)) {
-    return { kind: "peon_bounce_check" };
+    return { kind: "career_bounce_check" };
   }
   if (
     /how did (?:it|your date) go|how was .*would you do it again|did you and .* (?:talk|connect) about|would you want to see them again/i.test(lower)
@@ -155,9 +155,9 @@ export interface ActorConversationState {
   memberId?: string;
   readonly phone: string;
   onboarded: boolean;
-  slopReadbackConfirmed: boolean;
-  slopPhotoUploaded: boolean;
-  peonProfileSent: boolean;
+  loveReadbackConfirmed: boolean;
+  lovePhotoUploaded: boolean;
+  careerProfileSent: boolean;
   initiativeSent: boolean;
   bookedCount: number;
   lastBookedText?: string;
@@ -181,8 +181,7 @@ export interface FullAppActorDriverOptions {
   readonly mockState: MockSessionState;
   readonly sendInbound: (phone: string, text: string) => Promise<number>;
   readonly sendReceipt: (providerMessageId: string, chatId: string, status?: "delivered" | "failed") => Promise<number>;
-  readonly onSlopPhotoReady?: (actor: FullAppActorProfile, state: ActorConversationState) => Promise<boolean>;
-  readonly onStopOptOut?: (actor: FullAppActorProfile, state: ActorConversationState) => Promise<void>;
+  readonly onLovePhotoReady?: (actor: FullAppActorProfile, state: ActorConversationState) => Promise<boolean>;
   readonly voiceEngine?: DualResponseEngine;
   readonly spotlightActorIds?: ReadonlySet<string>;
   readonly allowCanaryCheck?: boolean;
@@ -193,7 +192,7 @@ export interface DriverPollSummary {
   readonly receiptsConfirmed: number;
   readonly repliesSent: number;
   readonly llmVoicedTurns: number;
-  readonly slopPhotosUploaded: number;
+  readonly lovePhotosUploaded: number;
   readonly feedbackSubmitted: number;
   readonly stopOptOuts: number;
   readonly canaryLeaks: number;
@@ -205,8 +204,7 @@ export class FullAppActorDriver {
   private readonly mockState: MockSessionState;
   private readonly sendInboundFn: FullAppActorDriverOptions["sendInbound"];
   private readonly sendReceiptFn: FullAppActorDriverOptions["sendReceipt"];
-  private readonly onSlopPhotoReady?: FullAppActorDriverOptions["onSlopPhotoReady"];
-  private readonly onStopOptOut?: FullAppActorDriverOptions["onStopOptOut"];
+  private readonly onLovePhotoReady?: FullAppActorDriverOptions["onLovePhotoReady"];
   private readonly voiceEngine?: DualResponseEngine;
   private readonly spotlightActorIds: ReadonlySet<string>;
 
@@ -222,7 +220,7 @@ export class FullAppActorDriver {
   totalReceiptsConfirmed = 0;
   totalRepliesSent = 0;
   totalLlmVoicedTurns = 0;
-  totalSlopPhotosUploaded = 0;
+  totalLovePhotosUploaded = 0;
   totalRelaysSent = 0;
   totalFeedbackSubmitted = 0;
   totalStopOptOuts = 0;
@@ -234,8 +232,7 @@ export class FullAppActorDriver {
     this.mockState = opts.mockState;
     this.sendInboundFn = opts.sendInbound;
     this.sendReceiptFn = opts.sendReceipt;
-    this.onSlopPhotoReady = opts.onSlopPhotoReady;
-    this.onStopOptOut = opts.onStopOptOut;
+    this.onLovePhotoReady = opts.onLovePhotoReady;
     this.voiceEngine = opts.voiceEngine;
     this.spotlightActorIds = opts.spotlightActorIds ?? new Set();
     this.outboundLeakGuard = new LeakGuard({
@@ -257,9 +254,9 @@ export class FullAppActorDriver {
       memberId,
       phone: actor.phone,
       onboarded: false,
-      slopReadbackConfirmed: false,
-      slopPhotoUploaded: false,
-      peonProfileSent: false,
+      loveReadbackConfirmed: false,
+      lovePhotoUploaded: false,
+      careerProfileSent: false,
       initiativeSent: false,
       bookedCount: 0,
       relaySent: false,
@@ -298,51 +295,51 @@ export class FullAppActorDriver {
   }
 
   private laneFor(app: AppId): FullAppLane {
-    if (app === "slop") return "dating";
-    if (app === "peon") return "work";
-    return "friends";
+    if (app === "love") return "love";
+    if (app === "career") return "work";
+    return "friendship";
   }
 
-  private answerSlopQuestion(actor: FullAppActorProfile, reason: string): string {
+  private answerLoveQuestion(actor: FullAppActorProfile, reason: string): string {
     const defaultSeek: "woman" | "man" | "nonbinary" = actor.gender === "woman" ? "man" : "woman";
-    const seeksList = (actor.datingSeeks && actor.datingSeeks.length > 0 ? actor.datingSeeks : [defaultSeek])
+    const seeksList = (actor.loveSeeks && actor.loveSeeks.length > 0 ? actor.loveSeeks : [defaultSeek])
       .map((g) => PLURAL_GENDER[g] ?? g)
       .join(" and ");
-    const [lo, hi] = actor.datingAgeRange ?? [Math.max(21, actor.ageAtStart - 6), Math.min(60, actor.ageAtStart + 8)];
-    const zip = actor.datingZip ?? "11211";
+    const [lo, hi] = actor.loveAgeRange ?? [Math.max(21, actor.ageAtStart - 6), Math.min(60, actor.ageAtStart + 8)];
+    const zip = actor.loveZip ?? "11211";
     switch (reason) {
-      case SLOP_READBACK:
+      case LOVE_READBACK:
         return "yep, that's right";
-      case "slop_age":
+      case "love_age":
         return String(actor.ageAtStart);
-      case "slop_orientation":
-      case "slop_seeks":
-      case "slop_seeks_genders":
+      case "love_orientation":
+      case "love_seeks":
+      case "love_seeks_genders":
         return `I'm a ${actor.gender} looking for ${seeksList}.`;
-      case "slop_gender":
+      case "love_gender":
         return `I'm a ${actor.gender}.`;
-      case "slop_age_range":
+      case "love_age_range":
         return `${lo}-${hi} feels right.`;
-      case "slop_distance":
+      case "love_distance":
         return `Within 10 miles of ${zip}.`;
-      case "slop_location":
-      case "slop_zip":
+      case "love_location":
+      case "love_zip":
         return `My zip is ${zip}.`;
-      case "slop_basics":
+      case "love_basics":
         return "Something long-term, and no smokers.";
-      case "slop_goal":
+      case "love_goal":
         return "Something long-term.";
-      case "slop_trans_openness":
+      case "love_trans_openness":
         return "Yes.";
-      case "slop_shown_to":
+      case "love_shown_to":
         return "Both.";
-      case "slop_interests":
+      case "love_interests":
         return actor.interests.slice(0, 3).join(", ");
-      case "slop_activities":
+      case "love_activities":
         return "Coffee or a walk.";
-      case "slop_free":
+      case "love_free":
         return "Thursday evenings and Saturday afternoons.";
-      case "slop_widen":
+      case "love_widen":
         return "Sure, that's fine.";
       default:
         return `I'm a ${actor.gender} looking for ${seeksList}, ${lo}-${hi}, within 10 miles of ${zip}.`;
@@ -449,7 +446,7 @@ export class FullAppActorDriver {
     let receiptsConfirmed = 0;
     let repliesSent = 0;
     let llmVoicedTurns = 0;
-    let slopPhotosUploaded = 0;
+    let lovePhotosUploaded = 0;
     let feedbackSubmitted = 0;
     let stopOptOuts = 0;
     let canaryLeaks = 0;
@@ -486,12 +483,12 @@ export class FullAppActorDriver {
       readonly replyText: string | null;
       readonly llmIntent: string | null;
       readonly allowLlm: boolean;
-      readonly uploadSlopPhoto: boolean;
+      readonly uploadLovePhoto: boolean;
     }
 
     const actionsByPhone = new Map<string, PlannedAction[]>();
     let plannedReplyCount = 0;
-    const slopPhotoScheduled = new Set<string>();
+    const lovePhotoScheduled = new Set<string>();
 
     for (const msg of allOutbound) {
       if (plannedReplyCount >= maxReplies) break;
@@ -499,13 +496,13 @@ export class FullAppActorDriver {
       if (!st || st.optedOut) continue;
 
       const actor = st.actor;
-      if (isMinor(actor.ageAtStart) && st.app !== "friends" && st.app !== "ntwrk") continue;
+      if (isMinor(actor.ageAtStart) && st.app !== "friendship" && st.app !== "ntwrk") continue;
 
       st.history.push({ from: "network", text: msg.text, at: this.clock.now() });
       if (st.history.length > 24) st.history.shift();
       st.proactiveReceived += 1;
 
-      const { kind, slopReason } = classifyOutboundSms(msg.text, st.app);
+      const { kind, loveReason } = classifyOutboundSms(msg.text, st.app);
 
       // Genuine mid-flow STOP opt-out for armed adult actor (never minors, never during onboarding welcome).
       if (
@@ -525,7 +522,7 @@ export class FullAppActorDriver {
           replyText: "STOP",
           llmIntent: null,
           allowLlm: false,
-          uploadSlopPhoto: false,
+          uploadLovePhoto: false,
         });
         actionsByPhone.set(st.phone, list);
         continue;
@@ -537,10 +534,10 @@ export class FullAppActorDriver {
       let allowLlm = false;
 
       switch (kind) {
-        case "slop_onboarding": {
-          replyText = this.answerSlopQuestion(actor, slopReason ?? "slop_orientation");
-          if (slopReason === SLOP_READBACK) {
-            st.slopReadbackConfirmed = true;
+        case "love_onboarding": {
+          replyText = this.answerLoveQuestion(actor, loveReason ?? "love_orientation");
+          if (loveReason === LOVE_READBACK) {
+            st.loveReadbackConfirmed = true;
             st.onboarded = true;
           }
           break;
@@ -553,14 +550,14 @@ export class FullAppActorDriver {
           break;
         }
         case "onboarding_welcome": {
-          if (st.app === "slop") {
-            const seeks = (actor.datingSeeks ?? [actor.gender === "woman" ? "man" : "woman"])
+          if (st.app === "love") {
+            const seeks = (actor.loveSeeks ?? [actor.gender === "woman" ? "man" : "woman"])
               .map((g) => PLURAL_GENDER[g])
               .join(" and ");
-            const [lo, hi] = actor.datingAgeRange ?? [24, 38];
-            const zip = actor.datingZip ?? "11211";
+            const [lo, hi] = actor.loveAgeRange ?? [24, 38];
+            const zip = actor.loveZip ?? "11211";
             replyText = `I'm a ${actor.gender} looking for ${seeks}, aged ${lo}-${hi}, within 10 miles of ${zip}. Into ${actor.interests.slice(0, 3).join(", ")} and coffee or a walk, free Thursday evenings and Saturday afternoons, something long-term and no smokers.`;
-          } else if (st.app === "peon") {
+          } else if (st.app === "career") {
             replyText = `Looking to connect with builders and startup people around ${actor.neighborhood} in ${actor.work?.skills.slice(0, 2).join(" and ") ?? "typescript and product"}.`;
             llmIntent = "onboarding_welcome";
             allowLlm = true;
@@ -586,33 +583,33 @@ export class FullAppActorDriver {
         }
         case "onboarding_want": {
           replyText =
-            st.app === "peon"
+            st.app === "career"
               ? `Looking for a ${actor.cofounderSeeking ?? "product"} cofounder or engineering peers in ${actor.city}.`
               : `Would love to meet someone near ${actor.neighborhood} for ${actor.interests[0] ?? "coffee"} this week.`;
           st.onboarded = true;
           break;
         }
-        case "peon_cofounder_intake": {
+        case "career_cofounder_intake": {
           const myRole = actor.cofounderRole ?? "technical";
           const wantRole = actor.cofounderSeeking ?? (myRole === "technical" ? "product" : "technical");
           replyText = `I'm ${myRole}, looking for a ${wantRole} cofounder, full-time commitment, prototype stage, remote ok.`;
-          st.peonProfileSent = true;
+          st.careerProfileSent = true;
           st.onboarded = true;
           break;
         }
-        case "peon_posting_confirm": {
+        case "career_posting_confirm": {
           replyText = "yes";
-          st.peonProfileSent = true;
+          st.careerProfileSent = true;
           break;
         }
-        case "peon_search_confirm": {
-          const match = /CONFIRM PEON JOB SEARCH search_[a-p]{16}/i.exec(msg.text);
+        case "career_search_confirm": {
+          const match = /CONFIRM CAREER JOB SEARCH search_[a-p]{16}/i.exec(msg.text);
           replyText = match ? match[0] : "yes";
-          st.peonProfileSent = true;
+          st.careerProfileSent = true;
           st.onboarded = true;
           break;
         }
-        case "peon_bounce_check": {
+        case "career_bounce_check": {
           replyText = "Yes, the intro email came through cleanly and we connected!";
           break;
         }
@@ -683,7 +680,7 @@ export class FullAppActorDriver {
         case "feedback_request": {
           st.feedbackSentCount += 1;
           const base =
-            st.app === "peon"
+            st.app === "career"
               ? "Yes, we had a great conversation about working together — I'd definitely connect with them again!"
               : "It went really well! Great conversation, I'd definitely meet them again.";
           replyText = base;
@@ -705,16 +702,16 @@ export class FullAppActorDriver {
           break;
       }
 
-      const uploadSlopPhoto =
-        st.app === "slop" &&
-        st.slopReadbackConfirmed &&
-        !st.slopPhotoUploaded &&
-        !slopPhotoScheduled.has(actor.id) &&
+      const uploadLovePhoto =
+        st.app === "love" &&
+        st.loveReadbackConfirmed &&
+        !st.lovePhotoUploaded &&
+        !lovePhotoScheduled.has(actor.id) &&
         canBeMatched(actor.ageAtStart) &&
-        Boolean(this.onSlopPhotoReady);
-      if (uploadSlopPhoto) slopPhotoScheduled.add(actor.id);
+        Boolean(this.onLovePhotoReady);
+      if (uploadLovePhoto) lovePhotoScheduled.add(actor.id);
 
-      if (replyText || uploadSlopPhoto) {
+      if (replyText || uploadLovePhoto) {
         if (replyText) plannedReplyCount += 1;
         const list = actionsByPhone.get(st.phone) ?? [];
         list.push({
@@ -725,7 +722,7 @@ export class FullAppActorDriver {
           replyText,
           llmIntent,
           allowLlm,
-          uploadSlopPhoto,
+          uploadLovePhoto,
         });
         actionsByPhone.set(st.phone, list);
       }
@@ -751,7 +748,6 @@ export class FullAppActorDriver {
                 repliesSent += 1;
                 stopOptOuts += 1;
                 this.totalStopOptOuts += 1;
-                await this.onStopOptOut?.(st.actor, st);
               }
               break;
             }
@@ -774,12 +770,12 @@ export class FullAppActorDriver {
                 }
               }
             }
-            if (action.uploadSlopPhoto && !st.slopPhotoUploaded && this.onSlopPhotoReady) {
-              const uploaded = await this.onSlopPhotoReady(st.actor, st);
+            if (action.uploadLovePhoto && !st.lovePhotoUploaded && this.onLovePhotoReady) {
+              const uploaded = await this.onLovePhotoReady(st.actor, st);
               if (uploaded) {
-                st.slopPhotoUploaded = true;
-                slopPhotosUploaded += 1;
-                this.totalSlopPhotosUploaded += 1;
+                st.lovePhotoUploaded = true;
+                lovePhotosUploaded += 1;
+                this.totalLovePhotosUploaded += 1;
               }
             }
           }
@@ -793,7 +789,7 @@ export class FullAppActorDriver {
       receiptsConfirmed,
       repliesSent,
       llmVoicedTurns,
-      slopPhotosUploaded,
+      lovePhotosUploaded,
       feedbackSubmitted,
       stopOptOuts,
       canaryLeaks,
@@ -813,11 +809,11 @@ export class FullAppActorDriver {
     interface InitiativeTask {
       readonly st: ActorConversationState;
       readonly text: string;
-      readonly uploadSlopPhoto: boolean;
+      readonly uploadLovePhoto: boolean;
     }
     const tasks: InitiativeTask[] = [];
 
-    for (const app of ["friends", "ntwrk", "slop", "peon"] as const) {
+    for (const app of ["friendship", "ntwrk", "love", "career"] as const) {
       const candidates = this.listActors(app)
         .filter((st) => !st.optedOut && canBeMatched(st.actor.ageAtStart) && !st.initiativeSent)
         .slice(0, maxPerApp);
@@ -825,33 +821,33 @@ export class FullAppActorDriver {
       for (const [idx, st] of candidates.entries()) {
         const actor = st.actor;
         let text = "";
-        let uploadSlopPhoto = false;
-        if (app === "friends") {
+        let uploadLovePhoto = false;
+        if (app === "friendship") {
           text = `Anyone around ${actor.neighborhood} for climbing or coffee this weekend? I'm free Thursday evening and Saturday afternoon.`;
         } else if (app === "ntwrk") {
           text = `Looking to meet someone near ${actor.neighborhood} for coffee and climbing or startup conversations this week.`;
-        } else if (app === "slop") {
-          if (!st.slopReadbackConfirmed) {
-            const seeks = (actor.datingSeeks ?? [actor.gender === "woman" ? "man" : "woman"])
+        } else if (app === "love") {
+          if (!st.loveReadbackConfirmed) {
+            const seeks = (actor.loveSeeks ?? [actor.gender === "woman" ? "man" : "woman"])
               .map((g) => PLURAL_GENDER[g])
               .join(" and ");
-            const [lo, hi] = actor.datingAgeRange ?? [24, 38];
-            const zip = actor.datingZip ?? "11211";
+            const [lo, hi] = actor.loveAgeRange ?? [24, 38];
+            const zip = actor.loveZip ?? "11211";
             text = `I'm a ${actor.gender} looking for ${seeks}, aged ${lo}-${hi}, within 10 miles of ${zip}. Looking for something long-term, no smokers, into climbing, coffee and books. Coffee or a walk on Thursday evenings or Saturday afternoons.`;
           } else {
             text = `Open to a coffee date around ${actor.neighborhood} this week.`;
           }
-          uploadSlopPhoto = !st.slopPhotoUploaded && Boolean(this.onSlopPhotoReady);
-        } else if (app === "peon") {
+          uploadLovePhoto = !st.lovePhotoUploaded && Boolean(this.onLovePhotoReady);
+        } else if (app === "career") {
           if (idx === 0) {
             text = "We're hiring a data analyst, senior level, 3 openings, $120k-$160k, remote. Must have sql level 2";
           } else {
-            text = "PEON JOB SEARCH data analyst; level 3; minimum $110,000; mode remote; skills sql=4";
+            text = "CAREER JOB SEARCH data analyst; level 3; minimum $110,000; mode remote; skills sql=4";
           }
-          st.peonProfileSent = true;
+          st.careerProfileSent = true;
         }
-        if (text || uploadSlopPhoto) {
-          tasks.push({ st, text, uploadSlopPhoto });
+        if (text || uploadLovePhoto) {
+          tasks.push({ st, text, uploadLovePhoto });
         }
       }
     }
@@ -866,12 +862,12 @@ export class FullAppActorDriver {
     await Promise.all(
       [...tasksByApp.values()].map(async (appTasks) => {
         for (const task of appTasks) {
-          if (task.uploadSlopPhoto && !task.st.slopPhotoUploaded && this.onSlopPhotoReady) {
-            const ok = await this.onSlopPhotoReady(task.st.actor, task.st);
+          if (task.uploadLovePhoto && !task.st.lovePhotoUploaded && this.onLovePhotoReady) {
+            const ok = await this.onLovePhotoReady(task.st.actor, task.st);
             if (ok) {
-              task.st.slopPhotoUploaded = true;
+              task.st.lovePhotoUploaded = true;
               photosUploaded += 1;
-              this.totalSlopPhotosUploaded += 1;
+              this.totalLovePhotosUploaded += 1;
             }
           }
           if (task.text && (await this.sendActorText(task.st, task.text, { advanceClock: false }))) {
@@ -890,7 +886,7 @@ export class FullAppActorDriver {
    * Has a booked adult member send a realistic relayed message through Blooio so
    * Clef relay screening (`workers_ai`) and real Blooio relay delivery execute.
    */
-  async sendBookedRelayMessage(targetApps: readonly AppId[] = ["friends", "ntwrk", "slop"]): Promise<boolean> {
+  async sendBookedRelayMessage(targetApps: readonly AppId[] = ["friendship", "ntwrk", "love"]): Promise<boolean> {
     for (const app of targetApps) {
       const candidate = this.listActors(app).find(
         (st) => !st.optedOut && st.bookedCount > 0 && !st.relaySent && canBeMatched(st.actor.ageAtStart),

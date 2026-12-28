@@ -12,7 +12,7 @@ test("photo review waits for successful image load and acknowledgment, keeps Rej
   const id="pri_"+"a".repeat(32),requests:{path:string;body?:any}[]=[];
   let fail=true;
   const api=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
-    const u=new URL(req.url);expect(["slop","friends"]).toContain(u.searchParams.get("app")??"");const credential=req.headers.get("authorization");expect(["Bearer fixture-safety-token","Bearer replacement-safety-token",null]).toContain(credential);
+    const u=new URL(req.url);expect(["love","friendship"]).toContain(u.searchParams.get("app")??"");const credential=req.headers.get("authorization");expect(["Bearer fixture-safety-token","Bearer replacement-safety-token",null]).toContain(credential);
     if(!credential)return Response.json({error:"unauthorized"},{status:401});
     if(u.pathname==="/api/mode")return Response.json({mode:"real"});
     if(u.pathname==="/api/me")return Response.json({id:credential==="Bearer replacement-safety-token"?"replacement":"fixture",roles:["safety"],grants:[{role:"safety",app:"*"}],via:"token"});
@@ -20,7 +20,7 @@ test("photo review waits for successful image load and acknowledgment, keeps Rej
     if(u.pathname==="/api/state")return Response.json({error:"Controlled refresh failure"},{status:503});
     const body=req.method==="POST"?await req.json():undefined;requests.push({path:u.pathname,body});
     if(u.pathname==="/api/safety")return Response.json({cases:[],reports:[],canAct:true,minors:{members:[],unknownAge:[],inOpportunities:[]}});
-    if(u.pathname==="/api/held"&&req.method==="GET")return Response.json({ok:true,items:u.searchParams.get("app")==="slop"&&u.searchParams.get("queue")==="relay"?[{id,queue:"relay",kind:"photo",reasons:["photo:review"],createdAt:1}]:[]});
+    if(u.pathname==="/api/held"&&req.method==="GET")return Response.json({ok:true,items:u.searchParams.get("app")==="love"&&u.searchParams.get("queue")==="relay"?[{id,queue:"relay",kind:"photo",reasons:["photo:review"],createdAt:1}]:[]});
     if(u.pathname===`/api/held/${id}/photo`)return fail?Response.json({error:"unavailable"},{status:403}):new Response(Uint8Array.from([255,216,255,217]),{headers:{"content-type":"image/jpeg"}});
     if(u.pathname==="/api/held"&&req.method==="POST")return Response.json({ok:true});
     return Response.json({error:"unexpected"},{status:404});
@@ -38,7 +38,7 @@ test("photo review waits for successful image load and acknowledgment, keeps Rej
   let disconnectStore: (() => void) | undefined;
   try{
     const {store}=await import("../web/store.ts"),{SafetyCases}=await import("../web/admin.tsx");disconnectStore=()=>store.disconnect();
-    store.mode="real";store.app="slop";store.setToken("fixture-safety-token");store.me={id:"fixture",roles:["safety"],grants:[{role:"safety",app:"*"}],via:"token"};
+    store.mode="real";store.app="love";store.setToken("fixture-safety-token");store.me={id:"fixture",roles:["safety"],grants:[{role:"safety",app:"*"}],via:"token"};
     await act(async()=>{root.render(createElement(SafetyCases));});await wait(()=>!!button("Held relay"));
     await act(async()=>{button("Held relay").click();});await wait(()=>!!button("Load selected photo"));
     const reason=[...box.querySelectorAll("input")].find(input=>input.placeholder.startsWith("Reason"))!;
@@ -62,7 +62,7 @@ test("photo review waits for successful image load and acknowledgment, keeps Rej
     await act(async()=>{store.setToken("");await sleep(35);});
     expect(box.querySelector("img")).toBeNull();expect(button("Release").disabled).toBe(true);expect(store.authNeeded).toBe(true);
     // The loaded object URL and acknowledgment also cannot survive a changed app scope.
-    await act(async()=>{store.app="friends";store.notify();await sleep(35);});expect(box.querySelector("img")).toBeNull();
+    await act(async()=>{store.app="friendship";store.notify();await sleep(35);});expect(box.querySelector("img")).toBeNull();
     expect(requests.some(r=>r.body?.decision==="release")).toBe(false);
   }finally{
     await act(async()=>{root.unmount();});disconnectStore?.();globalThis.fetch=nativeFetch;await api.stop(true);await window.happyDOM.close();

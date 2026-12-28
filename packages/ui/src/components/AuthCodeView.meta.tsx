@@ -5,7 +5,7 @@ import type { AuthCodeViewProps } from "./AuthCodeView.tsx";
 const formOf = (canvasElement: HTMLElement, name: string) => within(canvasElement).getByRole("button", { name }).closest("form");
 
 export const meta: ComponentMeta<AuthCodeViewProps> = {
-  args: { app: "Friends", rid: "r_0123456789abcdefghijk", last4: "0100" },
+  args: { app: "Friendship", rid: "r_0123456789abcdefghijk", last4: "0100" },
   examples: {
     "Code resent": { fieldError: "CodeResent" },
     "Resend rate limited": { fieldError: "CodeResendRateLimited" },

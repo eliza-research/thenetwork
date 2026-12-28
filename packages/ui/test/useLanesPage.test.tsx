@@ -95,8 +95,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
             Response.json({
               hasAccount: true,
               held: false,
-              enabledDomains: ["business"],
-              availableDomains: ["dating", "friendship", "business"],
+              enabledDomains: ["career"],
+              availableDomains: ["love", "friendship", "career"],
               workModes: {
                 jobsSeeking: true,
                 jobsOffering: false,
@@ -122,8 +122,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
               Response.json(
                 {
                   error: "domain_not_allowed",
-                  enabledDomains: ["business"],
-                  availableDomains: ["dating", "friendship", "business"],
+                  enabledDomains: ["career"],
+                  availableDomains: ["love", "friendship", "career"],
                 },
                 { status: 403 },
               ),
@@ -131,8 +131,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
           }
           return Promise.resolve(
             Response.json({
-              enabledDomains: ["business"],
-              availableDomains: ["dating", "friendship", "business"],
+              enabledDomains: ["career"],
+              availableDomains: ["love", "friendship", "career"],
               workModes: body.workModes,
               exchangeEnabled: body.exchangeEnabled,
               tags: body.tags,
@@ -233,8 +233,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
           app="Ntwrk"
           page={{ ...initial, screen: "LanesEdit", signIn: { ...signInStart, auth: "SignInOtp" } }}
           siteKey=""
-          selectedDomains={["business"]}
-          availableDomains={["dating", "friendship", "business"]}
+          selectedDomains={["career"]}
+          availableDomains={["love", "friendship", "career"]}
           selectedTags={[
             "interest:bouldering",
             "skill:gtm_operator",

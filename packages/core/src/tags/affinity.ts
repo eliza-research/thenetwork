@@ -39,7 +39,7 @@ export interface TagFilterOptions {
 const MASK_UNKNOWN_BIT = 1;
 const ALL_32 = 0xffffffff >>> 0;
 
-// Word 0 bits (1..12): lifestyle, pets, dating relationship structure
+// Word 0 bits (1..12): lifestyle, pets, love relationship structure
 const W0_MONOGAMOUS = 1 << 1;
 const W0_NON_MONOGAMOUS = 1 << 2;
 const W0_SMOKES = 1 << 3;
@@ -101,8 +101,8 @@ export function buildTagBitmasks(
     const isHardAvoid = t.polarity === "avoids" && t.filterMode === "hard";
 
     if (isOwn) {
-      if (id === "dating_preference:monogamous") { own0 |= W0_MONOGAMOUS; acc0 &= ~W0_NON_MONOGAMOUS; }
-      else if (tagSubsumes("dating_preference:non_monogamous", id)) { own0 |= W0_NON_MONOGAMOUS; acc0 &= ~W0_MONOGAMOUS; }
+      if (id === "love_preference:monogamous") { own0 |= W0_MONOGAMOUS; acc0 &= ~W0_NON_MONOGAMOUS; }
+      else if (tagSubsumes("love_preference:non_monogamous", id)) { own0 |= W0_NON_MONOGAMOUS; acc0 &= ~W0_MONOGAMOUS; }
       else if (id === "lifestyle:smokes") own0 |= W0_SMOKES;
       else if (id === "lifestyle:no_smoking" && t.filterMode === "hard") acc0 &= ~W0_SMOKES;
       else if (id === "pet:has_cats" && !hasServiceAnimal) own0 |= W0_HAS_CATS;
@@ -116,9 +116,9 @@ export function buildTagBitmasks(
       else if (id === "lifestyle:strict_sober") { own0 |= W0_STRICT_SOBER; acc0 &= ~W0_HEAVY_DRINKER; }
       else if (id === "lifestyle:420_friendly") own0 |= W0_420_FRIENDLY;
       else if ((id === "lifestyle:no_420" || id === "lifestyle:no_drugs") && t.filterMode === "hard") acc0 &= ~W0_420_FRIENDLY;
-      else if (id === "dating_preference:wants_kids") { own0 |= W0_WANTS_KIDS; acc0 &= ~W0_CHILDFREE; }
-      else if (id === "dating_preference:childfree") { own0 |= W0_CHILDFREE; acc0 &= ~W0_WANTS_KIDS; }
-      else if (id === "dating_preference:has_kids") own0 |= W0_HAS_KIDS;
+      else if (id === "love_preference:wants_kids") { own0 |= W0_WANTS_KIDS; acc0 &= ~W0_CHILDFREE; }
+      else if (id === "love_preference:childfree") { own0 |= W0_CHILDFREE; acc0 &= ~W0_WANTS_KIDS; }
+      else if (id === "love_preference:has_kids") own0 |= W0_HAS_KIDS;
       else if (id === "work_mode:remote_only") { own1 |= W1_REMOTE_ONLY; acc1 &= ~W1_IN_PERSON_ONLY; }
       else if (id === "work_mode:in_person_only") { own1 |= W1_IN_PERSON_ONLY; acc1 &= ~W1_REMOTE_ONLY; }
       else if (id === "work_mode:hybrid") own1 |= W1_HYBRID;
@@ -137,20 +137,20 @@ export function buildTagBitmasks(
       else if (id === "pet:has_dogs" || id === "pet:dog_allergy") acc0 &= ~W0_HAS_DOGS;
       else if (id === "pet:no_pets" || id === "pet:pet_allergy") acc0 &= ~(W0_HAS_CATS | W0_HAS_DOGS | W0_HAS_OTHER_PETS);
       else if (id === "lifestyle:420_friendly" || id === "lifestyle:no_420" || id === "lifestyle:no_drugs") acc0 &= ~W0_420_FRIENDLY;
-      else if (id === "dating_preference:non_monogamous") acc0 &= ~W0_NON_MONOGAMOUS;
-      else if (id === "dating_preference:monogamous") acc0 &= ~W0_MONOGAMOUS;
-      else if (id === "dating_preference:has_kids") acc0 &= ~W0_HAS_KIDS;
-      else if (id === "dating_preference:wants_kids") acc0 &= ~W0_WANTS_KIDS;
-      else if (id === "dating_preference:childfree") acc0 &= ~W0_CHILDFREE;
+      else if (id === "love_preference:non_monogamous") acc0 &= ~W0_NON_MONOGAMOUS;
+      else if (id === "love_preference:monogamous") acc0 &= ~W0_MONOGAMOUS;
+      else if (id === "love_preference:has_kids") acc0 &= ~W0_HAS_KIDS;
+      else if (id === "love_preference:wants_kids") acc0 &= ~W0_WANTS_KIDS;
+      else if (id === "love_preference:childfree") acc0 &= ~W0_CHILDFREE;
       else if (id === "work_mode:in_person_only") acc1 &= ~W1_IN_PERSON_ONLY;
       else if (id === "work_mode:remote_only") acc1 &= ~W1_REMOTE_ONLY;
     }
 
     if (SEEK_POLARITIES.has(t.polarity) && t.filterMode === "hard") {
-      if (id === "dating_preference:monogamous") acc0 &= ~W0_NON_MONOGAMOUS;
-      else if (tagSubsumes("dating_preference:non_monogamous", id)) acc0 &= ~W0_MONOGAMOUS;
-      else if (id === "dating_preference:wants_kids") acc0 &= ~W0_CHILDFREE;
-      else if (id === "dating_preference:childfree") acc0 &= ~W0_WANTS_KIDS;
+      if (id === "love_preference:monogamous") acc0 &= ~W0_NON_MONOGAMOUS;
+      else if (tagSubsumes("love_preference:non_monogamous", id)) acc0 &= ~W0_MONOGAMOUS;
+      else if (id === "love_preference:wants_kids") acc0 &= ~W0_CHILDFREE;
+      else if (id === "love_preference:childfree") acc0 &= ~W0_WANTS_KIDS;
       else if (id === "work_mode:remote_only") acc1 &= ~W1_IN_PERSON_ONLY;
       else if (id === "work_mode:in_person_only") acc1 &= ~W1_REMOTE_ONLY;
     }
@@ -405,7 +405,7 @@ export const TAG_DELTA_CAP_BY_LANE: Readonly<Record<TagLaneContext, number>> = {
   Intro: 120,
   Mentor: 120,
   Invest: 120,
-  Date: 80,
+  Love: 80,
   Hire: 80,
   Gig: 80,
   Cofounder: 80,

@@ -1,5 +1,5 @@
 // spec/brandIdentity.md, "Every site uses the same parts, and only peon.biz adds the browser join flow"
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import type { LegalText } from "../content/legal/types.ts";
 import { Prose, type ProseProps } from "./Prose.tsx";
 import { SmsTerms } from "./SmsTerms.tsx";
