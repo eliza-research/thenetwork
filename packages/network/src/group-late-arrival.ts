@@ -50,6 +50,11 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(/\b(?:very\s+)?(?:slightly|somewhat|kind of|kinda|pretty|quite|rather|a tad)\s+(late|behind schedule)\b/gi, "a little $1")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
+    // A singular "a minute" is a 1-minute amount, like "an hour" is 1 hour; the
+    // report grammar's minute branch only takes digits, so spell it as one.
+    // Rewriting it here, before the minimizer drop below, also lets a just|only
+    // directly before it drop against the digit that follows.
+    .replace(/\ba\s+minute\b/gi, "1 minute")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     .replace(/\bthree[-\s]+quarters?(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "45 minutes")

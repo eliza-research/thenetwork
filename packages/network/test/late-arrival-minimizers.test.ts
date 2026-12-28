@@ -25,6 +25,21 @@ test("an early, negated, or on-time minimizer text is not a late-arrival report"
   expect(parseLateArrivalReport("just on time")).toEqual({ isLate: false });
 });
 
+test("a minimizer before a singular 'a minute' amount reads as one minute late", () => {
+  expect(parseLateArrivalReport("just a minute late")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("only a minute late")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("running just a minute late")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("I'll be only a minute late")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("just a minute early")).toEqual({ isLate: false });
+});
+
+test("a minimizer before a singular 'a minute' amount in arrive/arriving and behind-by reports still reads", () => {
+  expect(parseLateArrivalReport("I'll arrive just a minute late")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("arriving only a minute late")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("We're behind by just a minute")).toEqual({ isLate: true, etaMinutes: 1 });
+  expect(parseLateArrivalReport("I'm behind by only a minute")).toEqual({ isLate: true, etaMinutes: 1 });
+});
+
 test("a minimizer before the amount in arrive/arriving and behind-by reports still reads", () => {
   expect(parseLateArrivalReport("I'll arrive only five minutes late")).toEqual({ isLate: true, etaMinutes: 5 });
   expect(parseLateArrivalReport("We're behind by just half an hour")).toEqual({ isLate: true, etaMinutes: 30 });
