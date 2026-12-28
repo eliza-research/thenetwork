@@ -13,6 +13,11 @@ describe("scrubTagFromAbout underscore spellings", () => {
     expect(scrubTagFromAbout("I love specialty coffee and hiking.", "interest:coffee")).toBe("I love hiking.");
   });
 
+  test("a tag whose slug uses underscores scrubs the spaced spelling in a note", () => {
+    expect(scrubTagFromAbout("I love trail running and movies.", "interest:trail_running")).toBe("I love movies.");
+    expect(scrubTagFromAbout("I love trail running.", "interest:trail_running")).toBe("");
+  });
+
   test("negations and underscore compounds stay verbatim", () => {
     expect(scrubTagFromAbout("Allergic to specialty_coffee and peanuts.", "interest:coffee")).toBe(
       "Allergic to specialty_coffee and peanuts.",
