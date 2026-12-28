@@ -21,6 +21,8 @@ describe("profileAgesFromText", () => {
   test("does not downgrade an already-matching age, adult birth year, or third-person/event year", () => {
     expect(profileAgesFromText("I was born in 2008. Into climbing.", DAY_KEY, [18])).toEqual([]);
     expect(profileAgesFromText("I was born in 2005. Into running.", DAY_KEY, [25])).toEqual([]);
+    expect(profileAgesFromText("I'm 18. I was born in 2008.", DAY_KEY, [25])).toEqual([]);
+    expect(profileAgesFromText("I'm 18 years old and I was born in 2008.", DAY_KEY, [25])).toEqual([18]);
     expect(profileAgesFromText("My birthday is May 5, 2011. I was born in 2011.", DAY_KEY, [25])).toEqual([15]);
     expect(profileAgesFromText("My son was born in 2015 and I moved here in 2011.", DAY_KEY, [29])).toEqual([]);
   });
@@ -115,5 +117,25 @@ describe("Accounts.join signup profile birth date and birth year enforcement", (
       { app: "love", age: 18, isAdultVerified: true },
       { app: "career", age: 18, isAdultVerified: true },
     ]);
+  });
+
+  test("does not raise recorded age above an entered minor browser birth date and honors explicit age matching birth year", async () => {
+    const { accounts, joined, tryJoin } = setup();
+
+    const minor = await tryJoin("+12125550110", "friendship", {
+      birthDate: 20090501,
+      about: "My birthday is May 5, 2005. Into running.",
+    });
+    expect(minor.ok).toBe(true);
+    expect(await accounts.lowestAge("+12125550110", await accounts.personFor("+12125550110"))).toBe(17);
+    expect(joined).toEqual([{ app: "friendship", age: 17, isAdultVerified: false }]);
+
+    const adultStatedInText = await tryJoin("+12125550111", "love", {
+      age: 25,
+      about: "I'm 18 years old and I was born in 2008.",
+    });
+    expect(adultStatedInText.ok).toBe(true);
+    expect(await accounts.lowestAge("+12125550111", await accounts.personFor("+12125550111"))).toBe(18);
+    expect(joined[1]).toEqual({ app: "love", age: 18, isAdultVerified: true });
   });
 });

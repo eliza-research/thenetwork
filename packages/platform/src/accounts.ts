@@ -1341,7 +1341,7 @@ export class Accounts {
     const invitationAvailable = inviteToken !== null && membershipCheck.phase === "AwaitingAge" && !membershipCheck.invalidReferral;
     const signupBirth = input.birthDate !== undefined && verifiedBrowserBirthMayBeKept(invitationAvailable, enteredAge)
       ? privateSignupBirth(input.birthDate, enteredAge) : undefined;
-    const recordedAge = signupBirth ? lowestAge(...profileAges) : statedAge;
+    const recordedAge = signupBirth ? (statedAge < enteredAge ? statedAge : undefined) : statedAge;
     if (recordedAge !== undefined) await this.recordAge(who.e164, person, recordedAge);
     const known = recordedAge === undefined && priorKnown ? priorKnown : await this.knownAges(who.e164, person);
     if (membershipCheck.phase === "NeedsInvite" || inviteToken === null) {

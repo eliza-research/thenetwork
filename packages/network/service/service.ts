@@ -11222,7 +11222,7 @@ export function profileAgesFromText(
   const birthDate = birthDateStated(text, dayKey);
   const birthAge = birthDate === undefined ? undefined : ageOnDay(birthDate, dayKey);
   const stated = agesStated(text);
-  const yearAge = birthYearAge(text, dayKey, [...known, birthAge, stated.age]);
+  const yearAge = birthYearAge(text, dayKey, [...known, birthAge, stated.explicit, stated.age]);
   return [
     { age: birthAge, explicit: true },
     { age: stated.explicit, explicit: true },
