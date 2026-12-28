@@ -3725,14 +3725,9 @@ export class NetworkService implements RuntimeHost {
       },
       onExport: ctx => this.exportMember(ctx),
       onAgeLowered: ctx => this.ageLowered(ctx.personId, ctx.age),
-      // The ages the Network itself would record from the text (statedAge uses the same rule).
+      // The ages the Network itself would record from the text (typed ages, birth dates, and birth years).
       // spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
-      profileAges: text => {
-        const stated = agesStated(text);
-        return [{ age: stated.explicit, explicit: true }, { age: stated.age, explicit: false }]
-          .filter((a): a is { age: number; explicit: boolean } => a.age !== undefined && profileAgeCounts(a.explicit, false, canBeMatched(a.age)))
-          .map(a => a.age);
-      },
+      profileAges: (text, known) => profileAgesFromText(text, BirthDay.earliestDayKeyOf(this.clock.now()), known),
     };
   }
 
@@ -11212,6 +11207,30 @@ export function slaAlerts(network: string, queue: readonly { oppId: string; queu
     out.push(`[alert] review SLA ${network}: item ${q.oppId} waited ${Math.round((now - q.queuedAt) / 60_000)} min (SLA ${hours} h${q.deadline === undefined ? "" : `, expires unsent in ${Math.max(0, Math.round((q.deadline - now) / 60_000))} min`})`);
   }
   return out;
+}
+
+/**
+ * Ages the Network itself would record from signup profile text on `dayKey`: typed/implicit ages,
+ * an explicit birth date, and a birth year that does not already fit `known` ages.
+ */
+// spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
+export function profileAgesFromText(
+  text: string,
+  dayKey: number,
+  known: readonly (number | undefined)[] = [],
+): number[] {
+  const birthDate = birthDateStated(text, dayKey);
+  const birthAge = birthDate === undefined ? undefined : ageOnDay(birthDate, dayKey);
+  const stated = agesStated(text);
+  const yearAge = birthYearAge(text, dayKey, [...known, birthAge, stated.age]);
+  return [
+    { age: birthAge, explicit: true },
+    { age: stated.explicit, explicit: true },
+    { age: stated.age, explicit: false },
+    { age: yearAge, explicit: false },
+  ]
+    .filter((a): a is { age: number; explicit: boolean } => a.age !== undefined && profileAgeCounts(a.explicit, false, canBeMatched(a.age)))
+    .map(a => a.age);
 }
 
 /** Per-app webhook secrets from the environment: <APP>_BLOOIO_WEBHOOK_SECRET. */

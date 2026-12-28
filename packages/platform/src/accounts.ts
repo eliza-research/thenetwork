@@ -383,7 +383,7 @@ export interface AccountHooks {
   onPersonErased?: (personId: string) => Promise<void> | void;
   onExport?(ctx: MemberHookContext): Promise<unknown> | unknown;
   onAgeLowered?(ctx: { personId: string; age: number }): Promise<void> | void;
-  profileAges?(text: string): number[];
+  profileAges?(text: string, known?: readonly (number | undefined)[]): number[];
   /** True when the person currently has an active safety hold or quarantine in any app. */
   hasActiveSafetyHold?(personId: string): Promise<boolean> | boolean;
 }
@@ -1020,12 +1020,14 @@ export class Accounts {
     return { ok: true, e164: newE164, personId: person.id };
   }
 
+  private profileAgesOf(text: string | undefined, known: readonly (number | undefined)[]): number[] {
+    return text ? (this.hooks.profileAges?.(text, known) ?? []).filter(validAge) : [];
+  }
+
   /** The age a join states: the typed age, or a lower one that the profile text states about the person. */
-  private statedJoinAge(input: JoinInput, at: number): number {
-    const text = joinProfileText(input);
-    const ages = text ? (this.hooks.profileAges?.(text) ?? []).filter(validAge) : [];
+  private statedJoinAge(enteredAge: number, profileAges: readonly number[]): number {
     // spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
-    return ages.reduce((age, stated) => profileJoinAge(age, stated, true), readingAge(joinReading(input), at));
+    return profileAges.reduce((age, stated) => profileJoinAge(age, stated, true), enteredAge);
   }
 
 
@@ -1331,15 +1333,17 @@ export class Accounts {
         referral: referral ? "VerifiedReferral" : attemptedReferral ? "InvalidReferral" : "NoReferral",
       },
     });
-    const statedAge = this.statedJoinAge(input, at);
     const enteredAge = readingAge(joinReading(input), at);
+    const profileText = joinProfileText(input);
+    const priorKnown = profileText ? await this.knownAges(who.e164, person) : undefined;
+    const profileAges = this.profileAgesOf(profileText, [priorKnown?.effective, enteredAge]);
+    const statedAge = this.statedJoinAge(enteredAge, profileAges);
     const invitationAvailable = inviteToken !== null && membershipCheck.phase === "AwaitingAge" && !membershipCheck.invalidReferral;
     const signupBirth = input.birthDate !== undefined && verifiedBrowserBirthMayBeKept(invitationAvailable, enteredAge)
       ? privateSignupBirth(input.birthDate, enteredAge) : undefined;
-    const profile = signupBirth ? joinProfileText(input) : undefined;
-    const recordedAge = signupBirth ? lowestAge(...(profile ? this.hooks.profileAges?.(profile) ?? [] : [])) : statedAge;
+    const recordedAge = signupBirth ? lowestAge(...profileAges) : statedAge;
     if (recordedAge !== undefined) await this.recordAge(who.e164, person, recordedAge);
-    const known = await this.knownAges(who.e164, person);
+    const known = recordedAge === undefined && priorKnown ? priorKnown : await this.knownAges(who.e164, person);
     if (membershipCheck.phase === "NeedsInvite" || inviteToken === null) {
       const error = inviteToken === null ? "invalid_invitation" : "invite_only";
       if (known.effective !== undefined && declineEndsUnboundAccess(known.effective)) {
