@@ -26,6 +26,11 @@ describe("standingIntentCommand ordinal positions", () => {
     expect(standingIntentCommand("close the first standing intent")).toEqual({ kind: "CloseIntent", target: { kind: "position", position: 1 } });
   });
 
+  test("reads possessive ordinal 'standing one' targets", () => {
+    expect(standingIntentCommand("keep my second standing one")).toEqual({ kind: "KeepIntent", target: { kind: "position", position: 2 } });
+    expect(standingIntentCommand("pause my second standing one")).toEqual({ kind: "PauseIntent", target: { kind: "position", position: 2 } });
+  });
+
   test("reads a three-digit possessive ordinal standing intent", () => {
     expect(standingIntentCommand("unpause my 112th standing intent")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 112 } });
   });
@@ -37,6 +42,7 @@ describe("standingIntentCommand ordinal positions", () => {
     expect(standingIntentCommand("pause the second song")).toBeUndefined();
     expect(standingIntentCommand("pause my second song")).toBeUndefined();
     expect(standingIntentCommand("pause my second standing")).toBeUndefined();
+    expect(standingIntentCommand("keep my second standing song")).toBeUndefined();
     expect(standingIntentCommand("pause the my second one")).toBeUndefined();
   });
 });
