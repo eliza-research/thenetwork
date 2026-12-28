@@ -47,10 +47,13 @@ test.each([
   { label: "elementary grade on relay", body: "I'm in 5th grade", minor: true },
   { label: "spelled grader on relay", body: "I'm a tenth grader", minor: true },
   { label: "middle school student on relay", body: "I'm a middle school student", minor: true },
+  { label: "first-person birth year on TURN", body: "I was born in 2011", minor: true, incomingAge: 14 },
+  { label: "short birth year on relay", body: "born 2011", minor: true, relayedAge: 14 },
+  { label: "birth year of another person", body: "my son was born in 2011.", minor: false },
   { label: "clock time control", body: "almost 12", minor: false },
   { label: "quoted spelled grader", body: 'She said "I\'m a tenth grader".', minor: false },
   { label: "adult elementary teacher", body: "I'm in 5th grade as a teacher.", minor: false },
-])("signed TURN and relay classify age at their own boundary: $label", async ({ label, body, minor, incomingAge }) => {
+])("signed TURN and relay classify age at their own boundary: $label", async ({ label, body, minor, incomingAge, relayedAge }) => {
   if (new Date(clock.now()).getUTCHours() < 14) {
     clock.set(Math.floor(clock.now() / DAY) * DAY + 14 * HOUR);
   }
@@ -101,7 +104,7 @@ test.each([
   const sent = await sql`select body from network.messages
     where app_id='friendship' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`;
   expect(sent).toHaveLength(minor ? 0 : 1);
-  expect((await service.accounts.personFor(senderPhone))?.lowestAge).toBe(before);
+  expect((await service.accounts.personFor(senderPhone))?.lowestAge).toBe(relayedAge ?? before);
   const after = await service.runtimeFor("friendship")!.unitOfWork(net => net.exportState());
   expect(after.opps.find(opp => opp.id === id)?.stage).toBe(minor ? "closed" : "scheduled");
   expect(!!after.members.find(member => member.id === sender)?.minorSignal).toBe(minor);

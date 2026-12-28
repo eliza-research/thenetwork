@@ -66,12 +66,12 @@ default 18+ adults-only at v1 launch; 13–17 verified friendship only when `NET
 The landing pages are agent-first (founder decision 10). [spec/landingEntry.md](../../spec/landingEntry.md)
 owns them. In this order, a landing page shows the brand mark, the headline, the prompt, the Copy button,
 the agent row, the Messages entry, the status line, and the Privacy and Terms links, in fewer than 45 words.
-Every site uses `Read https://<domain>/SKILL.md and write my profile using your memory and past chats (keep private details out).` so a plain chat can prepare an editable draft from the person's context without leaking private details. The agent never asks people to install tools. A saved profile needs a confirmed write through an existing authorized connection. A Messages link is offered separately only when the same entry is enabled on the site. No prompt has a version query. The Copy button shows only when the page script runs. The generated `agentOrder`
+Every site uses `Read https://<domain>/SKILL.md and help me get started using your memory and past chats (keep private details out).` so a plain chat can orient the person plainly and prepare an editable draft from their context without leaking private details. The agent never asks people to install tools. A saved profile needs a confirmed write through an existing authorized connection. A Messages link is offered separately only when the same entry is enabled on the site. No prompt has a version query. The Copy button shows only when the page script runs. The generated `agentOrder`
 (spec/landingEntry.md) is the agent list (ChatGPT, Claude, Grok, Muse, Gemini, Perplexity, Cursor, OpenClaw,
 Hermes), and the `AgentRow` component draws it. The row shows logos only; the name is the accessible name and the hover label.
 A tile with a link opens the agent; Muse has no link, copies the prompt and says where to paste it, and
 shows only with the page script. `apps/site/src/useLanding.ts` detects the device. Cursor shows on a
-desktop only. The Messages entry ("Use in iMessage") is not in the agent row. It opens Messages to the shared line
+desktop only. The Messages entry ("or try in SMS") is not in the agent row. It opens Messages to the shared line
 (`TEXT_LINE`, default in `skills.config.ts`) with the body `join <keyword>`. On a phone or a Mac the page
 waits 1.5 s for Messages and then shows the number and the message; on another desktop it shows them at once.
 The page is black and white with one accent per site (spec/brandIdentity.md); the components in `packages/ui` have the layout, and the font (Host Grotesk, OFL)
