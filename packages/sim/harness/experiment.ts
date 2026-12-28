@@ -27,7 +27,7 @@ import { PolicyPersonaAgent, PRIMED_MODEL, StubNetwork, World, type NetworkUnder
 import { loadPersonas } from "../synthetic/load.ts";
 import { DATA_DIR } from "../synthetic/common.ts";
 import { createEngine } from "../src/engineAdapter.ts";
-import { simulationSeed } from "../src/input.ts";
+import { requirePositiveSimulationValue, requireSimulationCount, requireSimulationShare, simulationNumber, simulationSeed } from "../src/input.ts";
 import { friendFactory } from "./growth.ts";
 import { ConsentNetwork, type NetworkOptions } from "@thenetwork/network/network";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
@@ -322,15 +322,37 @@ if (import.meta.main) {
     console.error(`unknown experiment arm: ${selected.filter(name => !knownArm(name)).map(name => name || "<empty>").join(", ")}; known: ${EXPERIMENT_ARMS.join(", ")}`);
     process.exit(2);
   }
-  if (a["primed-met"]) PRIMED_MODEL.met = Number(a["primed-met"]);
-  if (a["primed-partial"]) PRIMED_MODEL.partial = Number(a["primed-partial"]);
-  if (a["primed-identity"]) PRIMED_MODEL.identity = Number(a["primed-identity"]);
+  // A mistyped flag must not silently run a different experiment: NaN days, a NaN primed
+  // probability, a NaN daily cap, or a plans value that is neither on nor off all refuse here,
+  // before any arm runs and before PRIMED_MODEL is touched.
+  const days = simulationNumber(a.days);
+  requirePositiveSimulationValue(days, "--days");
+  const primed = (value: string | undefined, field: string) => {
+    if (value === undefined) return undefined;
+    const n = simulationNumber(value);
+    requireSimulationShare(n, field);
+    return n;
+  };
+  const primedMet = primed(a["primed-met"], "--primed-met");
+  const primedPartial = primed(a["primed-partial"], "--primed-partial");
+  const primedIdentity = primed(a["primed-identity"], "--primed-identity");
+  const maxNew = a["max-new"] === undefined ? undefined : simulationNumber(a["max-new"]);
+  if (maxNew !== undefined) requireSimulationCount(maxNew, "--max-new", 0);
+  for (const [flag, value] of [["--plans", a.plans], ["--sim-plans", a["sim-plans"]]] as const) {
+    if (value !== undefined && value !== "on" && value !== "off") {
+      console.error(`unknown ${flag} value: ${value || "<empty>"} (expected on|off)`);
+      process.exit(2);
+    }
+  }
+  if (primedMet !== undefined) PRIMED_MODEL.met = primedMet;
+  if (primedPartial !== undefined) PRIMED_MODEL.partial = primedPartial;
+  if (primedIdentity !== undefined) PRIMED_MODEL.identity = primedIdentity;
   const out: ExperimentResult[] = [];
   for (const arm of selected) {
     const t0 = performance.now();
-    const network: NetworkOptions = { app: a.app, ...(a["max-new"] ? { maxNewPerDay: Number(a["max-new"]) } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
+    const network: NetworkOptions = { app: a.app, ...(maxNew !== undefined ? { maxNewPerDay: maxNew } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
     const r = await runArm(arm, {
-      days: Number(a.days), seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, paraphrase: a.paraphrase,
+      days, seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, paraphrase: a.paraphrase,
       ...(a["sim-plans"] ? { simPlans: a["sim-plans"] === "on" } : {}),
     });
     out.push(r);
