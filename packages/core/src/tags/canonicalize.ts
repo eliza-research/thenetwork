@@ -12,8 +12,46 @@ export interface AliasTarget {
   readonly defaultFilter?: TagFilterMode;
 }
 
+// A leet character standing for a letter: 0 for o, 1 for i, 3 for e, 4 for a,
+// 5 for s, 7 for t, @ for a, $ for s, ! for i, and the rest of the usual set.
+const LEET_TO_LETTER: Readonly<Record<string, string>> = {
+  "0": "o",
+  "1": "i",
+  "2": "z",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "6": "g",
+  "7": "t",
+  "8": "b",
+  "9": "g",
+  "@": "a",
+  "$": "s",
+  "!": "i",
+};
+
+// Fold a leet spelling back to its letters, but only for a leet character
+// flanked by letters on both sides ("w1ne" -> "wine", "c0ffee" -> "coffee",
+// "v3g@n" -> "vegan"). The flanking rule keeps digit aliases ("1br", "a24",
+// "35mm", "no 420"), trailing punctuation ("wine!") and doubled leet
+// ("l33t") exactly as they are.
+function foldLeetSpelling(folded: string): string {
+  let out = "";
+  for (let i = 0; i < folded.length; i++) {
+    const ch = folded[i]!;
+    const letter = LEET_TO_LETTER[ch];
+    const prev = folded[i - 1];
+    const next = folded[i + 1];
+    out +=
+      letter && prev && next && /[a-z]/.test(prev) && /[a-z]/.test(next)
+        ? letter
+        : ch;
+  }
+  return out;
+}
+
 export function normalizeTagPhrase(raw: string): string {
-  return raw
+  const folded = raw
     .normalize("NFKC")
     .toLowerCase()
     .replace(/ß/g, "ss")
@@ -27,7 +65,8 @@ export function normalizeTagPhrase(raw: string): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]+/g, "")
     .replace(/[‘’ʼ`´]/g, "'")
-    .replace(/&/g, " and ")
+    .replace(/&/g, " and ");
+  return foldLeetSpelling(folded)
     .replace(/[^a-z0-9'+]+/g, " ")
     .trim();
 }
