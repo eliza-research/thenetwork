@@ -177,7 +177,7 @@ describe.skipIf(!pgAvailable)("unified domain onboarding & mid-lifecycle SMS exp
     // Enable career via SMS
     const enableCareer = await sendTurn(phone, "enable business", "love");
     expect(enableCareer.outcome).toBe("handled");
-    expect(enableCareer.replies?.[0]).toContain("Enabled Career");
+    expect(enableCareer.replies?.[0]).toContain("Career is on");
     expect(enableCareer.replies?.[0]).toContain("Love");
     expect(enableCareer.replies?.[0]).toContain("Career");
 
@@ -199,7 +199,7 @@ describe.skipIf(!pgAvailable)("unified domain onboarding & mid-lifecycle SMS exp
     // Disable love via SMS without affecting career
     const disableLove = await sendTurn(phone, "disable dating", "love");
     expect(disableLove.outcome).toBe("handled");
-    expect(disableLove.replies?.[0]).toContain("Disabled Love");
+    expect(disableLove.replies?.[0]).toContain("Turned off Love");
     expect(disableLove.replies?.[0]).toContain("Career");
 
     const afterDisable = await service.accounts.memberDomains(person.id, phone);
@@ -214,7 +214,7 @@ describe.skipIf(!pgAvailable)("unified domain onboarding & mid-lifecycle SMS exp
     // Re-enable love via SMS resumes backing partition
     const reEnableLove = await sendTurn(phone, "also match me for dating", "career");
     expect(reEnableLove.outcome).toBe("handled");
-    expect(reEnableLove.replies?.[0]).toContain("Enabled Love");
+    expect(reEnableLove.replies?.[0]).toContain("Love is back on");
     expect((await service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "career"]);
     expect((await service.people.getMembership(person.id, "love"))?.state).toBe("active");
     const loveResumed = await sql`select participation_state from network.members where app_id = 'love' and person_id = ${person.id}::uuid`;
