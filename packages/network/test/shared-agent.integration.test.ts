@@ -124,7 +124,7 @@ test("a domain command must name the domain it turns on or off", async () => {
     expect(response.status).toBe(200);
     return ((await response.json() as any).replies ?? []).join(" ") as string;
   };
-  const domainReply = /^(?:Enabled|Disabled|Active domains)/;
+  const domainReply = /^(?:(?:Love|Friendship|Career).* (?:is|are) (?:back )?on\.|Turned (?:on|off)|Active lanes)/;
   await say("domain-object-start", "hello");
   await say("domain-object-join", "Noa, 31");
   await say("domain-object-apps", "friendship");
@@ -137,8 +137,8 @@ test("a domain command must name the domain it turns on or off", async () => {
     "start dating & friends again please", "pause dating for 2 weeks", "pause dating for a week", "pause dating until January",
     "stop dating for now", "I want to stop dating for a while", "stop dating for a bit", "stop dating, I met someone", "disable dating domain."];
   for (const [i, text] of commands.entries()) expect(await say(`domain-object-command-${i}`, text), text).toMatch(domainReply);
-  expect(await say("domain-object-all-on", "enable dating and friends and business")).toMatch(/Active domains: Love, Friendship, Career\.$/);
-  expect(await say("domain-object-forever", "stop dating forever")).toBe("Disabled Love. Active domains: Friendship, Career.");
+  expect(await say("domain-object-all-on", "enable dating and friends and business")).toMatch(/Active lanes: Love, Friendship, Career\.$/);
+  expect(await say("domain-object-forever", "stop dating forever")).toBe("Turned off Love. Active lanes: Friendship, Career.");
   expect(await apps()).toContain("love:paused");
   await say("domain-object-forever-on", "enable dating");
   const optOuts = ["stop dating, my job is busy", "pause dating until my friends visit", "stop dating, everything else is fine",
@@ -146,16 +146,16 @@ test("a domain command must name the domain it turns on or off", async () => {
     "turn off the dating domain", "pause dating till january", "stop dating for a few weeks", "stop dating thanks", "stop dating ok",
     "stop dating asap", "disable the dating", "disable dating I met someone", "pause dating for two weeks", "no more dating texts"];
   for (const [i, text] of optOuts.entries()) {
-    expect(await say(`domain-object-trailing-${i}`, text), text).toBe("Disabled Love. Active domains: Friendship, Career.");
+    expect(await say(`domain-object-trailing-${i}`, text), text).toBe("Turned off Love. Active lanes: Friendship, Career.");
     await say(`domain-object-trailing-on-${i}`, "enable dating");
   }
-  expect(await say("domain-object-list-off", "turn off dating, work")).toBe("Disabled Love, Career. Active domains: Friendship.");
+  expect(await say("domain-object-list-off", "turn off dating, work")).toBe("Turned off Love, Career. Active lanes: Friendship.");
   expect(await apps()).toEqual(expect.arrayContaining(["love:paused", "career:paused"]));
-  expect(await say("domain-object-oxford-on", "enable dating, friends, and business")).toMatch(/Active domains: Love, Friendship, Career\.$/);
-  expect(await say("domain-object-oxford-off", "disable dating, friends, and work")).toMatch(/^Disabled .*You have no active domains/);
-  expect(await say("domain-object-comma-on", "enable dating, friends")).toMatch(/Active domains: Love, Friendship\.$/);
-  expect(await say("domain-object-work-too", "match me for work too")).toMatch(/^Enabled Career\./);
-  expect(await say("domain-object-everything", "stop everything")).toMatch(/^Disabled .*You have no active domains/);
+  expect(await say("domain-object-oxford-on", "enable dating, friends, and business")).toMatch(/Active lanes: Love, Friendship, Career\.$/);
+  expect(await say("domain-object-oxford-off", "disable dating, friends, and work")).toMatch(/^Turned off .*You have no active lanes/);
+  expect(await say("domain-object-comma-on", "enable dating, friends")).toMatch(/Active lanes: Love, Friendship\.$/);
+  expect(await say("domain-object-work-too", "match me for work too")).toMatch(/^Career is (?:back )?on\./);
+  expect(await say("domain-object-everything", "stop everything")).toMatch(/^Turned off .*You have no active lanes/);
   expect(await say("domain-object-stop-texting", "stop texting me about dating")).toMatch(/^You're unsubscribed/);
   expect(await apps()).toContain("ntwrk:paused");
   expect(escaped).toBe(before);
@@ -179,8 +179,8 @@ test("a polite refusal closes only the current service question and does not res
   const later = await send("offer-later", "No thanks, not now.");
   expect(later).toMatchObject({ outcome: "handled", app: "ntwrk", reason: "membership_status" });
   expect(later.replies).toHaveLength(1);
-  expect(later.replies[0]).toMatch(/didn.t sign you up for another service/i);
-  expect(later.replies[0]).not.toMatch(/\?|Hi Mia|what would you like|tell me/i);
+  expect(later.replies[0]).toMatch(/no lane turned on yet/i);
+  expect(later.replies[0]).not.toMatch(/\?|Hi Mia|what would you like|tell me|solo idea/i);
   expect(await pending()).toBeUndefined();
   expect(await sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`).toHaveLength(0);
 }, 60_000);
@@ -827,7 +827,7 @@ test("a repeat join checks this membership and offers a real solo next step whil
   const info = await ask("before-enrollment", "What is The Network?");
   expect(info).toMatchObject({ reason: "onboarding_asked", memberId: null, accountEligible: false, replyKind: "reply" });
   expect(info.replies.join(" ")).toMatch(/things to do.*people to meet/i);
-  expect(info.replies.at(-1)).toMatch(/JOIN NETWORK/);
+  expect(info.replies.at(-1)).toMatch(/join network/i);
   expect(info.replies.at(-1)).not.toMatch(/birthday|first name/i);
   expect(await service.accounts.personFor(phone)).toBeFalsy();
   expect(await ask("new", "join network")).toMatchObject({ outcome: "handled", reason: "onboarding_asked" });
@@ -905,7 +905,7 @@ test("a repeat join checks this membership and offers a real solo next step whil
     if (target === "friends") {
       const lookup = await send("about", "What is The Network?");
       expect(lookup.app).toBe("ntwrk");
-      expect(lookup.replies.at(-1)).toMatch(/JOIN NETWORK/);
+      expect(lookup.replies.at(-1)).toMatch(/join network/i);
       expect(lookup.replies.at(-1)).not.toMatch(/birthday|first name/i);
     }
     const reply = await send("status", "Any matches?");
@@ -1813,7 +1813,8 @@ test("a bare Friends answer to the pending shared-line question enrolls the curr
   expect(await say("enrollment-route-profile", "Ari, 29")).toMatchObject({ app: "ntwrk", reason: "joined" });
   const pending = () => service.people.getPending(service.accounts.phoneHash(phone), "looking_for");
   expect(await pending()).toMatchObject({ app: "ntwrk" });
-  expect(await sql`select status, body like '%FRIENDSHIP%friends.help%LOVE%slop.date%CAREER%peon.biz%SKIP%Message frequency varies.%' as disclosed
+  expect(await sql`select status,
+      (body like '%friends, dating, work%' and body not like '%friends.help%' and body not like '%slop.date%' and body not like '%peon.biz%' and body not like '%Each app you pick%') as disclosed
     from network.messages where id='ask:in:blooio:enrollment-route-profile'`).toEqual([{ status: "collected", disclosed: true }]);
   expect(await say("enrollment-route-explicit", "join friends")).toMatchObject({ app: publicAppId("friendship"), reason: "join_asked" });
   expect(await pending()).toMatchObject({ app: "ntwrk" });
@@ -1821,7 +1822,8 @@ test("a bare Friends answer to the pending shared-line question enrolls the curr
   expect(await service.people.getMembership(person.id, "friendship")).toBeUndefined();
   const answer = await say("enrollment-route-friendship", "friends");
   expect(await service.people.getMembership(person.id, "friendship")).toMatchObject({ state: "active", firstName: "Ari" });
-  expect(answer).toMatchObject({ outcome: "handled", app: "ntwrk", replies: expect.arrayContaining([expect.stringMatching(/friends\.help/i)]) });
+  expect(answer).toMatchObject({ outcome: "handled", app: "ntwrk", replies: expect.arrayContaining([expect.stringMatching(/set for friends right here/i)]) });
+  expect(answer.replies.join(" ")).not.toMatch(/friends\.help|slop\.date|peon\.biz/i);
   expect(await pending()).toBeUndefined();
   expect(await sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`)
     .toEqual([{ app_id: "friendship" }]);
@@ -1881,9 +1883,9 @@ test("a visitor can ask for a plan after signup prompts and a member can get hel
   for (const text of ["JOIN NETWORK", "hello", "hi"]) await say(text);
   expect(await say("PLAN FOR ME")).toMatch(/local public events|solo hour/i);
   expect(await service.accounts.personFor(phone)).toBeFalsy();
-  expect(await say("Ari, 30")).toContain("FRIENDSHIP");
-  expect(await say("How can I contact support?")).toContain("HELP");
-  expect(await say("Can I get a copy of my data?")).toContain("HELP");
+  expect(await say("Ari, 30")).toMatch(/friends, dating, work/i);
+  expect(await say("How can I contact support?")).toContain("text help");
+  expect(await say("Can I get a copy of my data?")).toContain("text help");
   expect(await say("Anything fun this week?")).toMatch(/home city/i);
   expect(await say("I want a quiet walk by myself. Please don’t introduce me to anyone.")).toMatch(/paused.+walk/i);
   expect(await say("Is matching on?")).toMatch(/you paused/i);
@@ -1902,7 +1904,7 @@ test("finishing the Network interview on the shared line offers a next step", as
   };
   for (const text of ["JOIN NETWORK", "Mia, 29, New York", "FRIENDS", "I live in Brooklyn and like climbing."]) await say(text);
   expect(await say("Tuesday evenings")).toMatch(/small groups/i);
-  expect(await say("One on one")).toMatch(/PLAN FOR ME/i);
+  expect(await say("One on one")).toMatch(/plenty to go on/i);
 }, 60_000);
 
 // spec/textEnrollment.md, "A pending join routes only a possible join answer"

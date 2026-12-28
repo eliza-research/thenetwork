@@ -84,7 +84,9 @@ export function withoutLove(md: string): string {
     .replace(/ntwrk\.party, slop\.date, /g, "ntwrk.party, ")
     .replace(/"leave slop\.date"/g, '"leave peon.biz"')
     .replace(/ Dating details never move\./g, "")
-    .replace(/friends,\s+dating\s+or\s+work/g, "friends or work")
+    .replace(/friends,\s+dating,\s+work,\s+or\s+a\s+mix/g, "friends, work, or both")
+    .replace(/friends,\s+dating,?\s+or\s+work/g, "friends or work")
+    .replace(/never dating or work/g, "never work")
     .replace(/on(\s+)dates\s+or\s+for\s+work/g, "for$1work")
     .replace(/dates(\s+)or\s+work/g, "work");
   const out: string[] = [];

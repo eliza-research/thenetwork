@@ -2103,6 +2103,26 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(directRanked[0]!.id).toBe("luma-chess-best");
   });
 
+  test.skipIf(!pgAvailable)("a saved list is a list in the database and answers after a restart without a new request to the source", async () => {
+    const url = await migratedDb("external_rec_cache_list");
+    const sql = new SQL({ url, max: 2 });
+    try {
+      const clock = new SimClock(START_MS);
+      const ask = { appId: "friendship", city: "sf", domain: "friendship", kind: "ExtPublicEvent", memberAge: 26, candidateTags: [] } as const;
+      const start = () => new CompositeExternalRecProvider({ clock, providers: [new SimulatedExternalProvider()], allowLiveNetwork: false, sql });
+      const first = await start().query(ask);
+      expect(first).toMatchObject({ ok: true, cacheHit: false });
+      expect(first.items.length).toBeGreaterThan(0);
+      expect(await sql`select jsonb_typeof(items) as kind from platform.external_rec_cache`).toEqual([{ kind: "array" }]);
+      const second = await start().query(ask);
+      expect(second).toMatchObject({ ok: true, cacheHit: true, providersCalled: [] });
+      expect(second.items.map(i => i.id)).toEqual(first.items.map(i => i.id));
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
   test.skipIf(!pgAvailable)("migration 0126_external_prospect_recontact_count.sql is idempotent and enforces recontact_count >= 0 on platform.external_prospects", async () => {
     const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0126_external_prospect_recontact_count.sql");
     const sqlText = readFileSync(migrationPath, "utf8");
