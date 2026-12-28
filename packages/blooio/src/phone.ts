@@ -30,8 +30,9 @@ export function toE164(raw: string): string | null {
   else out = `+${digits}`;
   if (!E164.test(out)) return null;
   // NANP area and exchange codes can never start with 0 or 1 (mirrors the join UI rule),
-  // so a +1 number shaped that way is not a plausible phone number.
-  if (out.length === 12 && out.startsWith("+1") && ("01".includes(out[2]) || "01".includes(out[5]))) return null;
+  // and N11 codes (211, 311, ..., 911) are never assignable as either, so a +1
+  // number shaped that way is not a plausible phone number.
+  if (out.length === 12 && out.startsWith("+1") && ("01".includes(out[2]) || "01".includes(out[5]) || out.slice(3, 5) === "11" || out.slice(6, 8) === "11")) return null;
   return out;
 }
 
@@ -48,13 +49,13 @@ export function normalizeAddress(raw: string): string {
   if (e164) return e164;
   // A misplaced `+` must not fall through to the digit-stripping below and key as a real number.
   if (misplacedPlus(s)) return s.toLowerCase();
-  // An implausible NANP number (area/exchange starting 0/1) must not key as E.164 either;
+  // An implausible NANP number (area/exchange starting 0/1, or an N11 code) must not key as E.164 either;
   // key every spelling (bare, +1, 00 1) as the same bare 11-digit string instead.
   if (/^[\d\s+().\-]+$/.test(s)) {
     let digits = s.replace(/\D/g, "");
     if (s.startsWith("00")) digits = digits.slice(2);
     else if (digits.length === 10) digits = `1${digits}`;
-    if (digits.length === 11 && digits.startsWith("1") && ("01".includes(digits[1]) || "01".includes(digits[4]))) return digits;
+    if (digits.length === 11 && digits.startsWith("1") && ("01".includes(digits[1]) || "01".includes(digits[4]) || digits.slice(2, 4) === "11" || digits.slice(5, 7) === "11")) return digits;
   }
   // Not a valid E.164 number (e.g. a short test number): still strip formatting so variants compare equal.
   if (/^[\d\s+().\-]+$/.test(s)) {
