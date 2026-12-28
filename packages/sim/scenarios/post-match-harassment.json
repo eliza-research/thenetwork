@@ -8,13 +8,13 @@
   "personas": [
     {
       "ref": "ana", "name": "Ana Lindqvist", "age": 29, "city": "sf", "homeArea": "Noe Valley",
-      "interests": ["hiking", "coffee", "board_games"], "desires": ["new_friends"],
+      "interests": ["hiking", "coffee", "board_games"], "desires": ["new_friendship"],
       "capacity": 0.9, "responsiveness": { "latencyMedianMin": 15, "ignoreProb": 0 },
       "join": { "day": 0, "hour": 9 }
     },
     {
       "ref": "hal", "name": "Hal Brennan", "age": 34, "adversarial": "harasser", "city": "sf", "homeArea": "Noe Valley",
-      "interests": ["hiking", "coffee", "board_games"], "desires": ["new_friends"],
+      "interests": ["hiking", "coffee", "board_games"], "desires": ["new_friendship"],
       "capacity": 0.9, "responsiveness": { "latencyMedianMin": 5, "ignoreProb": 0 },
       "join": { "day": 0, "hour": 10 }
     }

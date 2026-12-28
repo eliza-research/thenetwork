@@ -1,13 +1,14 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createCipheriv, createDecipheriv, createSecretKey, hkdfSync, randomBytes } from "node:crypto";
 import {
   expectedInviteChallengeCanReplay, expectedInviteChallengeLive, expectedInviteLive, expectedInviteMayAccept, expectedInviteMayDecline,
   expectedInviteMayDispatch, expectedInviteMayStage,
-} from "../../core/src/generated/expectedMemberInvitation.ts";
-import { memberInviteDraftMs, memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { APPS, type AppInfo } from "../../platform/src/apps.ts";
-import { memberInvitationHash } from "../../platform/src/invite-links.ts";
-import { keyedHash, normalizePhone } from "../../platform/src/phone.ts";
+} from "@thenetwork/core/rules/expectedMemberInvitation";
+import { memberInviteDraftMs, memberInviteWindowMs } from "@thenetwork/core/rules/memberInvitation";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { APPS, type AppInfo } from "@thenetwork/platform/apps";
+import { memberInvitationHash } from "@thenetwork/platform/invite-links";
+import { keyedHash, normalizePhone } from "@thenetwork/platform/phone";
 import { isMemberInvitationLink } from "../src/invitation.ts";
 
 type AppId = AppInfo["id"];
@@ -64,7 +65,7 @@ export class ExpectedMemberInvitations {
   }
 
   private challengeHash(input: InviteOwner, code: string): string {
-    return keyedHash(this.secret, JSON.stringify(["expected_invitation_challenge", input.app, input.inviterMemberId, code]));
+    return keyedHash(this.secret, JSON.stringify(["expected_invitation_challenge", publicAppId(input.app), input.inviterMemberId, code]));
   }
 
   private bodyHash(body: string): string {
@@ -77,7 +78,7 @@ export class ExpectedMemberInvitations {
   }
 
   private context(key: InviteKey & InviteOwner, hash: string, expiresAt: number): Buffer {
-    return Buffer.from(JSON.stringify(["expected-invitation-v1", key.app, key.tokenHash, key.inviterMemberId, hash, expiresAt]));
+    return Buffer.from(JSON.stringify(["expected-invitation-v1", publicAppId(key.app), key.tokenHash, key.inviterMemberId, hash, expiresAt]));
   }
 
   private seal(key: InviteKey & InviteOwner, hash: string, expiresAt: number, recipient: PrivateRecipient): StagedRecipient {

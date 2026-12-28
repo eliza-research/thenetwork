@@ -20,7 +20,6 @@
 --  9. Columns: consent_events.ref (a retried message writes one event) and wording_version,
 --     otp_challenges.provider_ref, sessions.started_at, people.phone_hash (a deleted person who joins
 --     again with the same phone comes back as the same person, so blocks still hold).
--- 10. network.capital_events: the network capital (NC) ledger events of every unit of work.
 -- Runs once (public.__migrations). Run it as a role that row-level security does not filter.
 
 -- ---------------------------------------------------------------- 1. buddies -> friends
@@ -249,22 +248,3 @@ alter table platform.sessions add column if not exists started_at timestamptz;
 update platform.sessions set started_at = created_at where started_at is null;
 alter table platform.people add column if not exists phone_hash text;
 create index if not exists people_phone_hash on platform.people (phone_hash) where phone_hash is not null;
-
--- ---------------------------------------------------------------- 10. network capital events
-create table if not exists network.capital_events (
-  app_id    text not null default network.current_app_id() references platform.apps (id),
-  id        text not null,
-  type      text not null,
-  member_id text,
-  t         timestamptz not null,
-  event     jsonb not null,
-  primary key (app_id, id)
-);
-create index if not exists capital_events_member on network.capital_events (app_id, member_id);
-alter table network.capital_events enable row level security;
-alter table network.capital_events force row level security;
-drop policy if exists service_app on network.capital_events;
-create policy service_app on network.capital_events for all to network_service
-  using (app_id = current_setting('app.app_id', true)) with check (app_id = current_setting('app.app_id', true));
-grant select, insert, delete on network.capital_events to network_service;
-revoke select on network.capital_events from network_observatory;

@@ -6,7 +6,7 @@ import { addMember, call, connect, origin, PHONE_A, rpc, setup } from "./harness
 
 for (const [host, surface] of [["friends.help", "full"], ["ntwrk.party", "openai"]] as const) {
   test(`advertised ${surface} output schemas validate actual ${host} tool results`, async () => {
-    const app = host === "friends.help" ? "friends" : "ntwrk";
+    const app = host === "friends.help" ? "friendship" : "ntwrk";
     const url = `${origin(host)}/mcp${surface === "openai" ? "/openai" : ""}`;
     let acceptProfile = true;
     const entry = { ref: "INT-AAAAAAAAAAAA", number: 1, kind: "request" as const, summary: "A climbing partner", status: "active" as const, inProgress: false, endsAt: Date.UTC(2026, 10, 8) };
@@ -47,7 +47,7 @@ for (const [host, surface] of [["friends.help", "full"], ["ntwrk.party", "openai
     };
     // Both app_info variants, nullable keyword/legal links, and every listed public app.
     const all = await invoke("app_info");
-    expect(all.apps.map((a: { id: string }) => a.id)).toEqual(surface === "openai" ? ["ntwrk", "peon", "friends"] : ["ntwrk", "slop", "peon", "friends"]);
+    expect(all.apps.map((a: { id: string }) => a.id)).toEqual(surface === "openai" ? ["ntwrk", "career", "friendship"] : ["ntwrk", "love", "career", "friendship"]);
     for (const item of all.apps) {
       await invoke("app_info", { app: item.id });
       await invoke("start_signup", { app: item.id });
@@ -77,7 +77,7 @@ for (const [host, surface] of [["friends.help", "full"], ["ntwrk.party", "openai
     expect(repeated.body!.result.structuredContent).toBeUndefined();
     expect(validators.get("check_status")!({ app, status: "joined", next_step: "Review it.", manage_url: "mailto:help@ntwrk.party" })).toBe(false);
 
-    const otherApp = app === "friends" ? "ntwrk" : "friends";
+    const otherApp = app === "friendship" ? "ntwrk" : "friendship";
     const person = await addMember(env, PHONE_A, [{ app, state: "active" }, { app: otherApp, state: "active" }]);
     // A grant made before this fixture person existed cannot gain that new identity.
     token = (await connect(env, host, PHONE_A, { resource: url, scope: "membership:read profile:write profile:read" })).token.access_token;
@@ -138,8 +138,8 @@ for (const [host, surface] of [["friends.help", "full"], ["ntwrk.party", "openai
     const prefToken = (await connect(env, host, PHONE_A, { resource: url, scope: "membership:read profile:write" })).token.access_token;
     expect((await invoke("set_availability", { days: ["tue", "thu"], windows: ["after 6pm"], quietHours: { start: "22:00", end: "08:00" } }, prefToken)).saved).toBe(true);
     expect((await invoke("set_red_lines", { redLines: ["halal", "strict_sober"], mode: "merge" }, prefToken)).saved).toBe(true);
-    expect((await invoke("manage_domains", { enable: ["business"], ...(app === "ntwrk" ? { work_modes: { gigsSeeking: true } } : {}) }, prefToken)).updated).toBe(true);
+    expect((await invoke("manage_domains", { enable: ["career"], ...(app === "ntwrk" ? { work_modes: { gigsSeeking: true } } : {}) }, prefToken)).updated).toBe(true);
     expect((await invoke("get_updates", { feedback: { recId: "rec-demo-1", action: "saved" } }, prefToken)).updates).toBeDefined();
-    expect(validators.get("check_status")!({ app: app === "friends" ? "ntwrk" : "friends", status: "active", next_step: "Signed up", manage_url: "https://example.test/settings" })).toBe(false);
+    expect(validators.get("check_status")!({ app: app === "friendship" ? "ntwrk" : "friendship", status: "active", next_step: "Signed up", manage_url: "https://example.test/settings" })).toBe(false);
   });
 }

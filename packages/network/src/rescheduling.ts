@@ -1,6 +1,6 @@
 import { classifyYesNo, DAY, fromLocal, HOUR, localParts, MINUTE, type MemberId } from "@thenetwork/core";
 import { sha256 } from "@thenetwork/engine/src/hash.ts";
-import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+import { rescheduleDraftCurrent } from "@thenetwork/core/rules/meetingReschedule";
 import { NY } from "./outreach.ts";
 
 export type RescheduleDraft = {
@@ -337,12 +337,18 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 }
 
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
-  const clock = parseClockTime(text, preferEvening);
-  if (clock) return clock;
-  for (const [rx, hour] of DAYPART_HOUR) {
-    if (rx.test(text)) return { hour, minute: 0 };
+  const accepted = text.replace(/\b(?:not|never|no|instead of)\s+(?:in the )?(?:morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|tonight|night)(?:\s+at\s+\d{1,2}(?::[0-5]\d)?(?:\s*[ap]m)?)?\b/gi, " ");
+  const daypart = DAYPART_HOUR.find(([rx]) => rx.test(accepted))?.[1];
+  if (daypart !== undefined) {
+    const stated = /\b(?:at|to)\s+((?:1[0-2]|[1-9])(?::[0-5]\d)?)\b(?!:\d|\s*[ap]\.?m\b)/i.exec(accepted);
+    if (stated && (daypart !== 12 || stated[1]!.startsWith("12"))) {
+      return parse12hClock(stated[1]! + (daypart < 12 ? "am" : "pm"));
+    }
   }
-  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
+  const clock = parseClockTime(accepted, preferEvening);
+  if (clock) return clock;
+  if (daypart !== undefined) return { hour: daypart, minute: 0 };
+  const bare = /(?:\b(?:at|to)\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(accepted);
   if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
 }

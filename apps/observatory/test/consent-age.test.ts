@@ -18,7 +18,7 @@ describe("consent-first game mode (NYC)", () => {
     const adult = s.members.find(m => m.joined && !m.minor)!;
     const refused = await g.control({ type: "propose", participants: [kid.id, adult.id] });
     expect(refused.error).toContain("declined at join");
-    // The rows written to Postgres keep only the id and the decline (docs/network.md 6.3).
+    // The rows written to Postgres keep only the id and the decline (archived network guide 6.3).
     const rows = rowsFromGame(g);
     expect(rows.members.find(m => m.id === kid.id)).toMatchObject({ name: null, home_city: null, home_area: null, age: null, bio: null, prefs: {}, invited_by: null, joined_at: null, account_status: "removed" });
     expect(rows.opportunities.filter(o => JSON.stringify(o).includes(kid.id))).toEqual([]);

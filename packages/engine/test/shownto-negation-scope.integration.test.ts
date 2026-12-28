@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { emptyOnboarding, extractSlopProfile } from "../src/packs/dating/extract.ts";
+import { emptyOnboarding, extractLoveProfile } from "../src/packs/love/extract.ts";
 
 describe("dating shownTo answer reading", () => {
   const shownTo = (text: string) => {
-    const seed = extractSlopProfile([{ text: "I'm nonbinary", asked: "gender" }], emptyOnboarding(), { market: "nyc" });
-    return extractSlopProfile([{ text, asked: "shownTo" }], seed, { market: "nyc" }).shownTo?.value;
+    const seed = extractLoveProfile([{ text: "I'm nonbinary", asked: "gender" }], emptyOnboarding(), { market: "nyc" });
+    return extractLoveProfile([{ text, asked: "shownTo" }], seed, { market: "nyc" }).shownTo?.value;
   };
 
   it("keeps the affirmed side when the other side is negated in the same clause", () => {

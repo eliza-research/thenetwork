@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  publicAppId,
+  judgeLLM,
+  recommenderLLM,
+  type FallbackInfo,
   ALL_SEED_VENUES,
   DAY,
   HOUR,
@@ -12,41 +16,37 @@ import {
   type City,
   type LLM,
 } from "@thenetwork/core";
-import { createMarketingServer } from "../../../apps/marketing/src/server.ts";
-import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
-import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
 import { RealSource } from "../../../apps/observatory/src/sources/real.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
-import { createBackend, ipOf, loadConfig, type Logger } from "../../../deploy/backend/backend.ts";
-import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../deploy/backend/ops.ts";
-import { createPublicEventRefresh } from "../../../deploy/backend/public-events.ts";
-import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../blooio/src/index.ts";
-import { judgeLLM, recommenderLLM, type FallbackInfo } from "../../core/src/llm.ts";
-import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
-import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { makeClefRaterFromEnv } from "../../engine/src/packs/dating/clef.ts";
+import { createBackend, ipOf, loadConfig, type Logger } from "../../../apps/backend/backend.ts";
+import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../apps/backend/ops.ts";
+import { createPublicEventRefresh } from "../../../apps/backend/public-events.ts";
+import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "@thenetwork/blooio";
+import { serveHttp, type HttpServer } from "@thenetwork/core/runtime/http";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { TURN_PATH, type TurnRequest, type TurnResponse } from "@thenetwork/core/svc/contract";
+import { svcSign } from "@thenetwork/core/svc/svc-auth";
+import { makeClefRaterFromEnv } from "../../engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
-import type { McpHandler } from "../../mcp/src/index.ts";
-import { startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
-import { createTwinFetch, isLoopbackUrl, TwinExternalLeakError } from "../../mock-services/src/twin-fetch.ts";
-import { BlooioAdapter } from "../../network/service/channel.ts";
-import { CloudChannelAdapter } from "../../network/service/cloud-channel.ts";
-import type { SupplyGapPocketSignal } from "../../network/service/fallback.ts";
-import { createServiceMcp } from "../../network/service/serve.ts";
-import { LUMA_WEBHOOK_PATH, NetworkService, WEBHOOK_PATH } from "../../network/service/service.ts";
-import { turnWatchMetrics } from "../../network/service/turn-watch.ts";
-import { DEFAULT_HOST_MAP } from "../../platform/src/apps.ts";
-import { otpProviderFromEnv } from "../../platform/src/otp.ts";
-import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
-import { photoStorageFromEnv } from "../../platform/src/photos.ts";
-import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { serveSite } from "../../../scripts/sites-dev.ts";
-import { buildSite, SITES, type Site } from "../../../sites/sites.ts";
-import { TwinFleet, type TwinServiceName } from "../../../test/twins/index.ts";
+import type { McpHandler } from "@thenetwork/mcp";
+import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
+import { createTwinFetch, isLoopbackUrl, TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
+import { BlooioAdapter } from "@thenetwork/network/service/channel";
+import { CloudChannelAdapter } from "@thenetwork/network/service/cloud-channel";
+import type { SupplyGapPocketSignal } from "@thenetwork/network/service/fallback";
+import { createServiceMcp } from "@thenetwork/network/service/serve";
+import { LUMA_WEBHOOK_PATH, NetworkService, WEBHOOK_PATH } from "@thenetwork/network/service/service";
+import { turnWatchMetrics } from "@thenetwork/network/service/turn-watch";
+import { DEFAULT_HOST_MAP } from "@thenetwork/platform/apps";
+import { otpProviderFromEnv } from "@thenetwork/platform/otp";
+import { photoScreenFromEnv } from "@thenetwork/platform/photo-screen";
+import { photoStorageFromEnv } from "@thenetwork/platform/photos";
+import { turnstileFromEnv } from "@thenetwork/platform/turnstile";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
+import { serveSite } from "../../../apps/site/dev.ts";
+import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";
+import { TwinFleet, type TwinServiceName } from "@vibestack/thenetwork/twins/index.ts";
 import { trackFullAppTraffic } from "./fullAppWorldSim.ts";
 
 export { pgAvailable };
@@ -57,11 +57,9 @@ export const FULL_APP_SIM_ADMIN_TOKEN = "full-app-sim-admin-token-0123456789abcd
 export const FULL_APP_SIM_CONSOLE_TOKEN = "full-app-sim-console-token-0123456789abcdef";
 export const FULL_APP_SIM_SAFETY_TOKEN = "full-app-sim-safety-token-0123456789abcdef";
 export const FULL_APP_SIM_REVIEWER_TOKEN = "full-app-sim-reviewer-token-0123456789abcdef";
-export const FULL_APP_SIM_MARKETING_TOKEN = "full-app-sim-marketing-token-0123456789abcdef";
 export const FULL_APP_SIM_HASH_KEY = "full-app-sim-platform-hash-key-32bytes";
-export const FULL_APP_SIM_ATTRIBUTION_SECRET = "full-app-sim-attribution-secret-32bytes";
 
-export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "slop", "peon", "friends"];
+export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "love", "career", "friendship"];
 export const ALL_TWENTY_NETWORKS: readonly string[] = FULL_APP_SIM_APPS.flatMap(app =>
   LAUNCH_CITIES.map(city => `${app}:${city}`),
 );
@@ -148,7 +146,7 @@ export class SimElizaGateway {
       text: input.text,
       transport: input.transport ?? "imessage",
       receivedAt,
-      ...(input.app ? { app: input.app } : {}),
+      ...(input.app ? { app: publicAppId(input.app) } : {}),
     };
     const rawBody = JSON.stringify(payload);
     const sig = await svcSign(this.secret, {
@@ -183,7 +181,6 @@ export interface JoinViaWebOptions {
   readonly zip?: string;
   readonly about?: string;
   readonly interests?: readonly string[];
-  readonly attribution?: Readonly<Record<string, string>>;
   readonly code?: string;
   readonly turnstileToken?: string;
   readonly browser?: FullAppSimBrowser;
@@ -220,7 +217,6 @@ export interface FullAppLifecycleStackOptions {
 }
 
 export interface AdvanceOptions {
-  readonly tickMarketing?: boolean;
   readonly tickOps?: boolean;
   readonly tickPublicEvents?: boolean;
 }
@@ -235,11 +231,6 @@ export interface FullAppSimStack {
   readonly mcp: McpHandler;
   readonly backendOrigin: string;
   readonly sites: Record<AppId, FullAppSimSiteHandle>;
-  readonly marketing: Awaited<ReturnType<typeof createMarketingServer>>;
-  readonly marketingStore: PgMarketingStore;
-  readonly marketingBridge: PgNetworkCoreBridge;
-  readonly marketingCampaignId: string;
-  readonly marketingHeaders: Record<string, string>;
   readonly accessVerifier: AccessVerifier;
   readonly gateway: SimElizaGateway;
   readonly env: Record<string, string | undefined>;
@@ -298,7 +289,6 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
   const sql = new SQL({ url, max: 4 });
   const opsSql = new SQL({ url, max: 2 });
   const publicEventsSql = new SQL({ url, max: 2 });
-  const marketingSql = new SQL({ url, max: 4 });
   const pingSql = new SQL({ url, max: 1 });
 
   const fleet = await TwinFleet.start({ clock });
@@ -329,7 +319,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
     mockBaseUrl: mockServices.url,
     strict: true,
     baseFetch: guardedBaseFetch,
-    env: { NODE_ENV: "test", MARKETING_ENV: "dev", PLATFORM_ENV: "dev" },
+    env: { NODE_ENV: "test", PLATFORM_ENV: "dev" },
   });
 
   const wrappedGlobalFetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -366,62 +356,9 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
   let backendServer: HttpServer | undefined;
   let backend: ReturnType<typeof createBackend> | undefined;
   let mcp: McpHandler | undefined;
-  let marketing: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
-  let marketingStore: PgMarketingStore | undefined;
 
   try {
     await sql`update platform.networks set matching_enabled = true`;
-
-    const marketingEnv: Record<string, string> = {
-      NODE_ENV: "test",
-      MARKETING_ENV: "dev",
-      PLATFORM_ENV: "dev",
-      MARKETING_MOCK_BASE_URL: mockServices.url,
-      MARKETING_WEBHOOK_SECRET: "full-app-sim-mkt-webhook-secret-32b",
-      MARKETING_ATTRIBUTION_SECRET: FULL_APP_SIM_ATTRIBUTION_SECRET,
-      RESEND_WEBHOOK_SECRET: "full-app-sim-resend-secret-32bytes",
-      SENDGRID_WEBHOOK_SECRET: "full-app-sim-sendgrid-secret-32bytes",
-      STRIPE_WEBHOOK_SECRET: "whsec_full_app_sim_stripe_32bytes",
-      TWILIO_AUTH_TOKEN: fleet.twilioVerify.authToken,
-      BLOOIO_WEBHOOK_SECRET: fleet.blooio.webhookSecret,
-      TREMENDOUS_WEBHOOK_SECRET: "full-app-sim-tremendous-secret-32b",
-      RENTAHUMAN_WEBHOOK_SECRET: "full-app-sim-rentahuman-secret-32b",
-      DUB_WEBHOOK_SECRET: "full-app-sim-dub-secret-32bytes",
-      LUMA_WEBHOOK_SECRET: fleet.luma.webhookSecret,
-      PLATFORM_HASH_KEY: FULL_APP_SIM_HASH_KEY,
-      MARKETING_UNSUBSCRIBE_SECRET: "full-app-sim-unsub-secret-32bytes",
-    };
-
-    marketingStore = new PgMarketingStore(marketingSql, { clock, hashKey: FULL_APP_SIM_HASH_KEY });
-    const marketingBridge = new PgNetworkCoreBridge({ sql: marketingSql, clock, env: marketingEnv });
-    const seededCampaign = await marketingStore.createCampaign({
-      slug: "full-app-sim-five-cities",
-      name: "Full-App Simulation 5-City Launch",
-      appId: "ntwrk",
-      city: "nyc",
-      monthlyBudgetCents: 1_000_000,
-      dailyCapCents: 200_000,
-      maxTaskCents: 60_000,
-      status: "active",
-      riskDial: "balanced",
-      billingArmed: true,
-    });
-
-    marketing = await createMarketingServer({
-      store: marketingStore,
-      clock,
-      port: 0,
-      hostname: "127.0.0.1",
-      token: FULL_APP_SIM_MARKETING_TOKEN,
-      bridge: marketingBridge,
-      env: marketingEnv,
-      discoveryFetch: wrappedGlobalFetch,
-    });
-
-    const marketingHeaders: Record<string, string> = {
-      authorization: `Bearer ${marketing.token}`,
-      "content-type": "application/json",
-    };
 
     const {
       NETWORK_CLOUD_AUTH_MODE: _dropCloudAuthMode,
@@ -439,7 +376,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       NODE_ENV: "test",
       PLATFORM_ENV: "dev",
       NETWORK_ENV: "dev",
-      MARKETING_ENV: "dev",
+      MOCK_SERVICES_URL: mockServices.url,
       PLATFORM_PROXY_SECRET: FULL_APP_SIM_PROXY_SECRET,
       PLATFORM_HASH_KEY: FULL_APP_SIM_HASH_KEY,
       SERVICE_TURN_SECRET: fleet.elizaCloud.serviceSecret,
@@ -451,9 +388,6 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       NETWORK_CALENDAR_REVEAL_LINKS: "1",
       NETWORK_CALENDAR_FREE_BUSY_SECRET: fleet.elizaCloud.calendarSecret,
       NETWORK_CLOUD_DELIVERY_ORIGIN: fleet.elizaCloud.httpsOrigin,
-      MARKETING_ATTRIBUTION_URL: `${marketing.url}/api/webhooks/network-attribution`,
-      MARKETING_ATTRIBUTION_SECRET: FULL_APP_SIM_ATTRIBUTION_SECRET,
-      MARKETING_ATTRIBUTION_TOKEN: FULL_APP_SIM_MARKETING_TOKEN,
       JUDGE_PROVIDER: "surplus",
       JUDGE_MODEL: "gpt-6-luna",
       RECOMMENDER_PROVIDER: "surplus",
@@ -493,14 +427,14 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       clock,
       env,
       instance: `full-app-sim-${fullAppSimSeq}`,
-      tokens: `admin:${FULL_APP_SIM_ADMIN_TOKEN},admin:${FULL_APP_SIM_CONSOLE_TOKEN},safety@slop:${FULL_APP_SIM_SAFETY_TOKEN},reviewer:${FULL_APP_SIM_REVIEWER_TOKEN}`,
+      tokens: `admin:${FULL_APP_SIM_ADMIN_TOKEN},admin:${FULL_APP_SIM_CONSOLE_TOKEN},safety@love:${FULL_APP_SIM_SAFETY_TOKEN},reviewer:${FULL_APP_SIM_REVIEWER_TOKEN}`,
       consoleToken: FULL_APP_SIM_CONSOLE_TOKEN,
       webhookSecret: fleet.blooio.webhookSecret,
       webhookSecrets: {
         ntwrk: fleet.blooio.webhookSecret,
-        slop: fleet.blooio.webhookSecret,
-        peon: fleet.blooio.webhookSecret,
-        friends: fleet.blooio.webhookSecret,
+        love: fleet.blooio.webhookSecret,
+        career: fleet.blooio.webhookSecret,
+        friendship: fleet.blooio.webhookSecret,
       },
       lumaWebhookSecret: fleet.luma.webhookSecret,
       network: { seed },
@@ -708,9 +642,6 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       if (tickOpts.tickOps !== false) {
         await ops.tick();
       }
-      if (tickOpts.tickMarketing !== false) {
-        await marketing!.daemon.tickNow();
-      }
     };
 
     const site: FullAppSimStack["site"] = async (app, path, init = {}) => {
@@ -762,11 +693,6 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       },
       backendOrigin,
       sites,
-      marketing,
-      marketingStore,
-      marketingBridge,
-      marketingCampaignId: seededCampaign.id,
-      marketingHeaders,
       accessVerifier,
       gateway,
       env,
@@ -864,7 +790,6 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
           ...(joinOpts.zip ? { zip: joinOpts.zip } : {}),
           ...(joinOpts.about ? { about: joinOpts.about } : {}),
           ...(joinOpts.interests ? { interests: [...joinOpts.interests] } : {}),
-          ...(joinOpts.attribution ? { attribution: { ...joinOpts.attribution } } : {}),
         };
         const res = await site(joinOpts.app, "/api/join", {
           browser,
@@ -998,13 +923,10 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
           await backend.shutdown([backendServer]).catch(() => {});
         }
         await (mcp as unknown as { store?: { close?(): Promise<void> } })?.store?.close?.().catch(() => {});
-        await marketing?.stop().catch(() => {});
-        await marketingStore?.close().catch(() => {});
         await Promise.all([
           sql.close().catch(() => {}),
           opsSql.close().catch(() => {}),
           publicEventsSql.close().catch(() => {}),
-          marketingSql.close().catch(() => {}),
           pingSql.close().catch(() => {}),
         ]);
         await fleet.stop().catch(() => {});
@@ -1028,13 +950,10 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       await backend.shutdown([backendServer]).catch(() => {});
     }
     await (mcp as unknown as { store?: { close?(): Promise<void> } })?.store?.close?.().catch(() => {});
-    await marketing?.stop().catch(() => {});
-    await marketingStore?.close().catch(() => {});
     await Promise.all([
       sql.close().catch(() => {}),
       opsSql.close().catch(() => {}),
       publicEventsSql.close().catch(() => {}),
-      marketingSql.close().catch(() => {}),
       pingSql.close().catch(() => {}),
     ]);
     await fleet.stop().catch(() => {});
@@ -1076,15 +995,12 @@ export interface FullAppLifecycleSummary {
   readonly phases: {
     readonly phase0: {
       readonly publicEventsImported: number;
-      readonly marketingLeadsDiscovered: number;
-      readonly marketingBridgeMode: string;
     };
     readonly phase1: {
       readonly coldStartMembersJoined: number;
-      readonly attributionWebhookEvents: number;
-      readonly datingPhotoId: string;
-      readonly datingExternalRecsCount: number;
-      readonly businessExternalRecsCount: number;
+      readonly lovePhotoId: string;
+      readonly loveExternalRecsCount: number;
+      readonly careerExternalRecsCount: number;
       readonly friendshipExternalRecsCount: number;
       readonly teenExternalRecsAllAgesOnly: boolean;
       readonly under13Declined: boolean;
@@ -1136,4 +1052,4 @@ export function simPhone(index: number): string {
 
 export { DAY, HOUR };
 export { runFullAppLifecycle, type RunFullAppLifecycleOptions } from "./fullAppScenario.ts";
-export { runFullAppSimulation, signTestAttributionHeader } from "./fullAppWorldSim.ts";
+export { runFullAppSimulation } from "./fullAppWorldSim.ts";

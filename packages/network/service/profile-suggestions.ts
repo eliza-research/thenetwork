@@ -1,17 +1,17 @@
-import { parseNetworkCollectionCommand, networkCollectionDeadline, NETWORK_COLLECTION_MAX_WINDOW_MS } from "../../core/src/svc/learning-collection-command.ts";
+import { parseNetworkCollectionCommand, networkCollectionDeadline, NETWORK_COLLECTION_MAX_WINDOW_MS } from "@thenetwork/core/svc/learning-collection-command";
 import { createHash, randomUUID } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   cleanupCoversGrant, collectionReceiptHasRoom, collectionRevisionIsOriginal, initial as initialSource, ownerCleanupUsesReceipt,
   sourceUseAllowed, step as stepSource, suggestionCleanupAction,
-} from "../../core/src/generated/profileSuggestionSource.ts";
-import { observedTimeAllowed, storedReviewReplays, type StoredReview } from "../../core/src/generated/profileSuggestionReview.ts";
-import { batchPastRetention, suggestionPastRetention, suggestionRetentionCutoff } from "../../core/src/generated/platformRetention.ts";
-import { personLedgerOptedOut } from "./consent-ledger-read.ts";
+} from "@thenetwork/core/rules/profileSuggestionSource";
+import { observedTimeAllowed, storedReviewReplays, type StoredReview } from "@thenetwork/core/rules/profileSuggestionReview";
+import { batchPastRetention, suggestionPastRetention, suggestionRetentionCutoff } from "@thenetwork/core/rules/platformRetention";
+import { personLedgerOptedOut } from "@thenetwork/platform/postgres";
 import { parseProfileReviewWithdrawalProof, type ProfileReviewWithdrawalRequest,
-  type ProfileReviewWithdrawalProof } from "../../core/src/svc/profile-review-withdrawal.ts";
+  type ProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import { parseProfileReviewDisconnectProof, parseProfileReviewDisconnectRequest,
-  type ProfileReviewDisconnectRequest, type ProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
+  type ProfileReviewDisconnectRequest, type ProfileReviewDisconnectProof } from "@thenetwork/core/svc/profile-review-disconnect";
 import { canBeMatched, fold, isSensitiveTerm, type AppId } from "@thenetwork/core";
 import { effectiveAgesOf } from "./snapshot.ts";
 

@@ -5,4 +5,3 @@ export * from "./surface.ts";
 export * from "./links.ts";
 export * from "./compose.ts";
 export * from "./scheduler.ts";
-export * from "./wiring.ts";

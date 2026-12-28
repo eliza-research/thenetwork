@@ -344,7 +344,7 @@ export class VenueManager {
       const midpoint = chooseFairMidpoint(
         request.city,
         request.memberAreas,
-        request.mode === "group" ? "group" : "date",
+        request.mode === "group" ? "group" : "love",
       );
       const area =
         midpoint?.neighborhood.name ??

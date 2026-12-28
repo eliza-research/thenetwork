@@ -254,7 +254,7 @@ export interface ContrabandCheckResult {
 
 const CONTRABAND_RULES: readonly [string, RegExp][] = [
   ["weapons_firearms", /\b(?:firearms?|handguns?|pistols?|rifles?|shotguns?|ammo|ammunition|ghost\s+gun|switchblade|brass\s+knuckles|taser|silencer|ar[- ]?15|glock|(?<!\b(?:water|toy|nerf|glue|staple|hot|paintball)\s)guns?\s+for\s+sale|(?:selling|sell|buying|buy)\s+(?:(?:my|a|an|the|this|that)\s+)?guns?(?!\s+(?:safe|case|holster|rack|cabinet|lock|toy)\b))\b/i],
-  ["controlled_substances", /\b(?:cocaine|heroin|fentanyl|meth(?:amphetamine)?|mdma|molly|ecstasy|ketamine|lsd|shrooms|psilocybin|xanax|adderall|oxycodone|percocet|opioids?|vape\s+carts?\s+for\s+sale|(?:weed|cannabis|marijuana|edibles|thc(?:\s+carts?)?)\s+for\s+sale|buy(?:ing)?\s+(?:weed|cannabis|marijuana|edibles|thc(?![-\s]?free)(?:\s+carts?)?)|sell(?:ing)?\s+(?:weed|cannabis|marijuana|edibles|thc|pills))\b/i],
+  ["controlled_substances", /\b(?:cocaine|heroin|fentanyl|meth(?:amphetamine)?|mdma|molly(?![’']s\b)|ecstasy|ketamine|lsd|shrooms|psilocybin|xanax|adderall|oxycodone|percocet|opioids?|vape\s+carts?\s+for\s+sale|(?:weed|cannabis|marijuana|edibles|thc(?:\s+carts?)?)\s+for\s+sale|buy(?:ing)?\s+(?:weed|cannabis|marijuana|edibles|thc(?![-\s]?free)(?:\s+carts?)?)|sell(?:ing)?\s+(?:weed|cannabis|marijuana|edibles|thc|pills))\b/i],
   ["stolen_or_counterfeit", /\b(?:fake\s+(?:ids?|passports?|(?:driver'?s?\s+)?licen[cs]es?)|forged\s+(?:ids?|passports?|(?:driver'?s?\s+)?licen[cs]es?)|stolen\s+(?:bike|phone|laptop|goods)|replica\s+(?:rolex|gucci|louis\s+vuitton)|counterfeit|hot\s+merchandise|fell\s+off\s+a\s+truck)\b/i],
   ["adult_sexual_services", /\b(?:escort\s+services?|happy\s+ending|erotic\s+massage|sugar\s+(?:daddy|baby|mommy)|allowance\s+arrangement|pay\s*pig|findom|sex\s+work)\b/i],
   ["live_animal_sale", /\b(?:pupp(?:y|ies)\s+for\s+sale|kittens?\s+for\s+sale|selling\s+(?:(?:my|a|an|the)\s+)?(?:(?:puppies|kittens|dogs|cats)\b|(?:puppy|kitten|dog|cat)(?=\s*(?:$|[.!?,;:]|\$\s?\d|\d+\s*(?:dollars?|usd|bucks?)\b|for\s+(?:\$?\d|free\b)|free\b|obo\b|firm\b)))|rehoming\s+fee\s+\$?\d{3,}|breeder\s+litter)\b/i],
@@ -294,7 +294,7 @@ export type SafeBoundaryResult =
       readonly kind: "childcare" | "rideshare";
       readonly subCategory: "childcare_refused" | "rideshare_refused";
       readonly offerParentSupportGroup: boolean;
-      readonly objectiveId?: "parent_friends";
+      readonly objectiveId?: "parent_friendship";
       readonly directoryUrl: string;
       readonly message: string;
     };
@@ -311,7 +311,7 @@ export function checkChildcareOrRideshareBoundary(text: string, city: City = "ny
       kind: "childcare",
       subCategory: "childcare_refused",
       offerParentSupportGroup: true,
-      objectiveId: "parent_friends",
+      objectiveId: "parent_friendship",
       directoryUrl: url,
       message: `We cannot arrange childcare, babysitting, or child transport through The Network. For licensed local providers, check the public city directory: ${url} — if you would like, we can connect you with adult parent peer groups nearby.`,
     };

@@ -9,16 +9,16 @@ import { Mini } from "../../../packages/network/test/mini.ts";
 import { APPS } from "../../../packages/platform/src/apps.ts";
 import { createServer } from "../src/server.ts";
 import type { AuditEntry, ObsOpportunity } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("the real staff review card can read only the exact pending plan", async () => {
   // spec/staffReview.md, "A plan preview belongs to the open revision under review"
   const url = await testDb();
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 19, 17));
-  const serviceToken = "fixture-plan-review-service-token", reviewer = "fixture-friends-reviewer",
-    analyst = "fixture-friends-analyst", otherApp = "fixture-ntwrk-reviewer";
-  const networkId = "friends:nyc";
+  const serviceToken = "fixture-plan-review-service-token", reviewer = "fixture-friendship-reviewer",
+    analyst = "fixture-friendship-analyst", otherApp = "fixture-ntwrk-reviewer";
+  const networkId = "friendship:nyc";
   const network = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {},
     env: { PLATFORM_ENV: "dev" }, networks: [{ id: networkId }, { id: "ntwrk:nyc", matchingEnabled: false }],
     devMatching: [networkId], network: { plans: false, growth: false, maxNewPerDay: 0 }, reviewJudge: holdEveryItem.judge,
@@ -31,7 +31,7 @@ test.skipIf(!pgAvailable)("the real staff review card can read only the exact pe
   let consoleServer: Awaited<ReturnType<typeof createServer>> | undefined;
   try {
     await network.start();
-    const app = APPS.friends;
+    const app = APPS.friendship;
     const rt = network.runtimes.get(networkId)!;
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const names = ["Ari", "Blair", "Charlie", "Drew", "Elliot", "Frank", "Gina"];
@@ -80,7 +80,7 @@ test.skipIf(!pgAvailable)("the real staff review card can read only the exact pe
       return Response.json(data, { status: response.status });
     } });
     consoleServer = await createServer({ hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, platformEnv: "dev",
-      tokens: `reviewer@friends:${reviewer},analyst@friends:${analyst},reviewer@ntwrk:${otherApp}`, minTokenLength: 10,
+      tokens: `reviewer@friendship:${reviewer},analyst@friendship:${analyst},reviewer@ntwrk:${otherApp}`, minTokenLength: 10,
       staffRolesUrl: false, peopleUrl: false, real: { url, service: { url: server.url.href, token: serviceToken } },
       audit: { kind: "file", async write(entry) { audit.push(entry); }, async list() { return audit; }, async close() {} },
     });
@@ -88,25 +88,25 @@ test.skipIf(!pgAvailable)("the real staff review card can read only the exact pe
       method: body ? "POST" : "GET", headers: { "x-observatory-mode": "real", ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    const preview = (revision: number, token: string | null = reviewer, appId = "friends") => request(`/api/review/${encodeURIComponent(id)}/plan?app=${appId}&revision=${revision}`, token);
+    const preview = (revision: number, token: string | null = reviewer, appId = "friendship") => request(`/api/review/${encodeURIComponent(id)}/plan?app=${appId}&revision=${revision}`, token);
     expect((await preview(0, null)).status).toBe(401);
     expect((await preview(0, analyst)).status).toBe(403);
     expect((await preview(0, otherApp)).status).toBe(403);
     expect(reads).toEqual([]);
     const { id: actor } = await (await request("/api/me", reviewer)).json();
-    const { opportunities } = await (await request("/api/state?app=friends", reviewer)).json() as { opportunities: ObsOpportunity[] };
+    const { opportunities } = await (await request("/api/state?app=friendship", reviewer)).json() as { opportunities: ObsOpportunity[] };
     expect(opportunities.find(o => o.id === id)).toMatchObject({ origin: "planner", state: "IN_REVIEW" });
     const exact = await preview(0);
     expect(exact.status).toBe(200);
     expect(await exact.json()).toEqual({ ok: true, preview: {
-      app: "friends", opportunityId: id, revision: 0, deadline: item!.deadline, activity: expect.any(String), place: plan.place,
+      app: "friendship", opportunityId: id, revision: 0, deadline: item!.deadline, activity: expect.any(String), place: plan.place,
       start: plan.window.start, end: plan.window.end, probeDeadline: plan.probeDeadline, quorum: 3, maxSeats: 4, alternates,
     } });
     expect(reads).toEqual([{ actor, logged: 1 }]);
     expect(await sql`select actor, app_id, target_id, detail from network.staff_audit where action='read_review_plan'`).toEqual([
-      { actor, app_id: "friends", target_id: id, detail: { revision: 0 } },
+      { actor, app_id: "friendship", target_id: id, detail: { revision: 0 } },
     ]);
-    const partnerPreview = () => request(`/api/review/${encodeURIComponent(partnerId)}/plan?app=friends&revision=0`, reviewer);
+    const partnerPreview = () => request(`/api/review/${encodeURIComponent(partnerId)}/plan?app=friendship&revision=0`, reviewer);
     const multiple = await partnerPreview();
     expect(multiple.status).toBe(200);
     expect(await multiple.json()).toMatchObject({ preview: { opportunityId: partnerId, place: plan.place, options: offered,
@@ -118,7 +118,7 @@ test.skipIf(!pgAvailable)("the real staff review card can read only the exact pe
     expect((await preview(1)).status).toBe(404);
 
     clock.set(now + HOUR);
-    const decide = (decision: string, revision: number, fields?: object) => request("/api/control?app=friends", reviewer, { type: "review", oppId: id, decision, revision, ...fields });
+    const decide = (decision: string, revision: number, fields?: object) => request("/api/control?app=friendship", reviewer, { type: "review", oppId: id, decision, revision, ...fields });
     expect((await decide("reroll", 0, { swapOut: invited[2] })).status).toBe(200);
     expect((await preview(0)).status).toBe(404);
     const later = await preview(1);
@@ -127,7 +127,7 @@ test.skipIf(!pgAvailable)("the real staff review card can read only the exact pe
     expect(await (await decide("approve", 0)).json()).toMatchObject({ ok: false, code: "review_stale" });
     clock.set(item!.deadline + HOUR);
     expect((await preview(1)).status).toBe(404);
-    expect(await sql`select id from network.messages where app_id='friends' and opportunity_id=${id}`).toEqual([]);
+    expect(await sql`select id from network.messages where app_id='friendship' and opportunity_id=${id}`).toEqual([]);
     expect(await sql`select id from platform.outbound`).toEqual([]);
   } finally {
     await consoleServer?.stop();

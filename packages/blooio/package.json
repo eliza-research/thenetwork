@@ -7,5 +7,18 @@
   "description": "Blooio (iMessage/SMS) channel layer: typed client, signed webhooks, the consent ledger, quiet hours and the idempotent outbound queue with pre-send enforcement.",
   "dependencies": {
     "@thenetwork/core": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapter": "./src/adapters/blooio-adapter.ts",
+    "./client": "./src/blooio/client.ts",
+    "./line": "./src/line.ts",
+    "./package.json": "./package.json",
+    "./phone": "./src/phone.ts",
+    "./queue": "./src/outbound-queue.ts",
+    "./quiet-hours": "./src/quiet-hours.ts",
+    "./src/*": "./src/*",
+    "./types": "./src/types.ts",
+    "./webhook": "./src/blooio/webhook.ts"
   }
 }

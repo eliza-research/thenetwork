@@ -1,3 +1,4 @@
+import { APP_IDS, publicAppId, toAppId } from "../src/types.ts";
 import { createHash, createHmac } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -28,7 +29,8 @@ test("Eliza v4 wire paths, headers, and signing canonical form match @elizaos/pl
   expect(SET_STATE_PATH).toBe("/internal/set-state");
   expect(RELAY_PATH).toBe("/internal/relay");
   expect(UPDATES_PATH).toBe("/internal/updates");
-  expect(NETWORK_APP_IDS).toEqual(["ntwrk", "slop", "peon", "friends"]);
+  expect(APP_IDS.map(publicAppId)).toEqual(NETWORK_APP_IDS);
+  expect(NETWORK_APP_IDS.map(toAppId)).toEqual(APP_IDS);
   expect(SVC_HEADERS).toEqual({
     ts: "x-ntwrk-svc-ts",
     id: "x-ntwrk-svc-id",
@@ -52,7 +54,7 @@ test("Eliza v4 wire paths, headers, and signing canonical form match @elizaos/pl
     networkAuthority: route,
     memberId: "m_1",
     channel: "blooio",
-    app: "friends",
+    app: publicAppId("friendship"),
     messageId: "msg_1",
     itemId: null,
     text: "tell Sam I am outside",

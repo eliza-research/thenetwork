@@ -1,7 +1,7 @@
 // spec/phonePage.md, "Only a well-formed change code goes to the server, and only a moved number shows the result"
 import { type ComponentProps, type FormEvent, type ReactNode, useId } from "react";
-import { supportEmail } from "../../../core/src/generated/brandIdentity.ts";
-import { type PhoneError, phoneBusy, phoneNumberFormWaiting, phoneScreenWaiting } from "../../../core/src/generated/phonePage.ts";
+import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
+import { type PhoneError, phoneBusy, phoneNumberFormWaiting, phoneScreenWaiting } from "@thenetwork/core/rules/phonePage";
 import { apiMessages } from "../api/client.ts";
 import type { PhoneController } from "../hooks/usePhonePage.ts";
 import { Button } from "./Button.tsx";

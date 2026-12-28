@@ -21,11 +21,11 @@ describe("line queue network scope", () => {
         { array: (v: unknown) => v },
       );
       const adapter = new BlooioAdapter({
-        app: "friends", city, from: "+12125550100", clock, log: () => {},
+        app: "friendship", city, from: "+12125550100", clock, log: () => {},
         provider: { kind: "sim", send: async () => ({ providerMessageId: "sim:1", status: "sent" as const }) },
       });
       adapter.attach({
-        id: `friends:${city}`, app: { id: "friends" }, city, net: {},
+        id: `friendship:${city}`, app: { id: "friendship" }, city, net: {},
         memberOf: () => undefined, db: tx, instance: "test",
         outboundRecipientKey: () => "key",
       } as never);
@@ -33,7 +33,7 @@ describe("line queue network scope", () => {
         { id: `m-${city}`, to: "+12125550102", kind: "transactional", text: "update", city },
       ]);
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.network_id).toBe(`friends:${city}`);
+      expect(rows[0]!.network_id).toBe(`friendship:${city}`);
     }
   });
 });

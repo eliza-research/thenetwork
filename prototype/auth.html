@@ -119,11 +119,11 @@
       const ALLOWED_VIEWS = new Set([...AUTH_VIEWS, ...CONSENT_VIEWS, ...Object.keys(STOP_VIEWS)]);
 
       function defaultLaneMapForBrand(brand) {
-        const set = new Set(brand.defaultLanes || ["Friendship"]);
+        const set = new Set(brand.id === "network" ? [] : (brand.defaultLanes || ["Friendship"]));
         return {
-          Dating: set.has("Dating"),
+          Love: set.has("Love"),
           Friendship: set.has("Friendship"),
-          Business: set.has("Business"),
+          Career: set.has("Career"),
         };
       }
 
@@ -199,7 +199,7 @@
       function activeScopes() {
         const list = ["apps:read", "membership:read", "profile:write"];
         if (state.includeProfileRead) list.push("profile:read");
-        if (state.brand.id === "slop" && state.includePhotosUse) list.push("photos:use");
+        if (state.brand.id === "love" && state.includePhotosUse) list.push("photos:use");
         return list;
       }
 
@@ -211,6 +211,7 @@
 
       function renderPhoneView() {
         return `<div class="stack-md" data-proto-id="auth-phone-view">
+          ${state.brand.id === "network" ? '<p class="auth-sub">Use your own phone number to sign in or finish signup. Enter your code only here. Verification does not sign you up for recurring texts.</p>' : ""}
           <div class="field">
             <label class="field-label" for="auth-phone">Your phone number</label>
             <input id="auth-phone" class="input input-lg" type="tel" placeholder="(212) 555-0100" value="${P.escapeHtml(state.phone)}" data-auth-phone data-proto-id="auth-phone-input" />
@@ -275,9 +276,10 @@
           ? "<strong>An unnamed assistant</strong>"
           : `<strong>${P.escapeHtml(state.clientName)}</strong> <span class="muted">(the name it provided)</span>`;
 
+        const first = state.brand.id === "network" && state.signupAvailable && !isRetry;
         const actions = state.signupAvailable && !isRetry
           ? `<div class="auth-actions" data-proto-id="consent-actions-signup-primary">
-              <button type="button" class="btn btn-primary btn-lg" data-open-signup data-proto-id="consent-finish-signup-btn">Finish signup</button>
+              ${first ? "" : '<button type="button" class="btn btn-primary btn-lg" data-open-signup data-proto-id="consent-finish-signup-btn">Finish signup</button>'}
               <button type="button" class="btn btn-outline btn-md" data-allow-auth data-proto-id="consent-allow-btn">Allow</button>
               <button type="button" class="btn btn-outline btn-md" data-deny-auth data-proto-id="consent-deny-btn">Don't allow</button>
             </div>`
@@ -287,6 +289,10 @@
             </div>`;
 
         return `<div class="stack-md" data-proto-id="auth-consent-view">
+          ${first ? `<p class="auth-sub">Finish signup to join The Network with your invitation. You can decide about assistant access afterward.</p>
+          <button type="button" class="btn btn-primary btn-lg" data-open-signup data-proto-id="consent-finish-signup-btn">Finish signup</button>
+          <strong>Assistant access only</strong>
+          <p class="auth-sub">Allow grants the permissions below, even if you skip signup. It won’t join The Network for you.</p>` : ""}
           ${state.signupConfirmedBanner ? '<div class="alert alert-ok" data-proto-id="signup-confirmed-alert">Signup confirmed.</div>' : ""}
           ${isRetry ? '<div class="alert alert-warn" data-proto-id="consent-retry-alert">We could not finish issuing the connection. Try again below.</div>' : ""}
           <div>
@@ -306,15 +312,21 @@
         const age = P.ageFromBirthdate(state.signupBirthday);
         const isTeen = age !== null && age >= 13 && age < 18;
         const laneCopy = {
-          Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
-          Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
-          Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
+          Love: { title: "Love", desc: "1-on-1 dates", adultOnly: true },
+          Friendship: { title: "Friendship", desc: "Small groups and 1-on-1 friends", adultOnly: false },
+          Career: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
         };
-        const laneOrder = P.LANE_ORDER_BY_APP[b.id] || ["Friendship", "Dating", "Business"];
-        const startingLabel = b.id === "peon" ? "Work" : b.id === "slop" ? "Dating" : b.id === "friends" ? "Friends" : "";
+        const laneOrder = P.LANE_ORDER_BY_APP[b.id] || ["Friendship", "Love", "Career"];
+        const startingLabel = b.id === "career" ? "Work" : b.id === "love" ? "Love" : b.id === "friendship" ? "Friendship" : "";
         const hasAnyError = Boolean(state.signupErr || state.signupBirthdateErr);
         const requiresInvite = b.access === "InviteOnly";
-        const teenFriendlyHost = b.id === "friends" || b.id === "network";
+        const inviteField = `
+          <div class="field">
+            <label class="field-label" for="su-invite">${requiresInvite ? "Invitation link" : "Invitation link (optional)"}</label>
+            <input id="su-invite" autocomplete="off" spellcheck="false" ${requiresInvite ? "required" : ""} class="input mono" value="${P.escapeHtml(state.signupInvite)}" data-su-invite data-proto-id="signup-invite" />
+            ${b.id === "network" && requiresInvite ? '<p class="auth-sub">Keep the invitation link out of your assistant chat.</p>' : ""}
+          </div>`;
+        const teenFriendlyHost = b.id === "friendship" || b.id === "network";
         const birthdateDescription = teenFriendlyHost
           ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
           : "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";
@@ -322,6 +334,7 @@
         return `<div class="stack-md" data-proto-id="auth-signup-view">
           ${startingLabel ? `<p class="auth-sub">One Network account. Starting with ${P.escapeHtml(startingLabel)}.</p>` : ""}
           ${state.signupDraftPrefilled && !hasAnyError ? '<p class="auth-sub" data-proto-id="signup-draft-note">Check the details from your agent, add your birthday and finish.</p>' : ""}
+          ${b.id === "network" && requiresInvite ? inviteField : ""}
           <div class="field">
             <label class="field-label" for="su-name">First name</label>
             <input id="su-name" class="input" maxlength="50" value="${P.escapeHtml(state.signupFirstName)}" data-su-name data-proto-id="signup-first-name" />
@@ -332,6 +345,7 @@
             <p class="field-desc" data-proto-id="signup-bday-hint">${birthdateDescription}</p>
             ${state.signupBirthdateErr ? `<p class="field-error" data-proto-id="signup-bday-error">${P.escapeHtml(state.signupBirthdateErr)}</p>` : ""}
           </div>
+          ${b.id === "network" ? '<p class="auth-sub">Choose what you want introductions for. Leave all unchecked to pause introductions and get solo plans. You can change this later.</p>' : ""}
           <div class="stack-xs" data-lane-picker>
             <span class="field-label">What you're open to</span>
             ${laneOrder.map((key) => {
@@ -357,10 +371,7 @@
               ).join("")}
             </select>
           </div>
-          <div class="field">
-            <label class="field-label" for="su-invite">${requiresInvite ? "Invitation link" : "Invitation link (optional)"}</label>
-            <input id="su-invite" class="input mono" value="${P.escapeHtml(state.signupInvite)}" data-su-invite data-proto-id="signup-invite" />
-          </div>
+          ${b.id === "network" && requiresInvite ? "" : inviteField}
           <label class="consent-row">
             <input type="checkbox" ${state.signupConsent ? "checked" : ""} data-su-consent data-proto-id="signup-consent" />
             <span>${P.escapeHtml(P.consentTextFor(b))}</span>
@@ -434,7 +445,7 @@
         if (state.view === "PhoneView") return ["Confirm your phone number", renderPhoneView()];
         if (state.view === "CodeView") return ["Enter your code", renderCodeView()];
         if (state.view === "CloudView") return ["Confirm your phone", renderCloudView()];
-        if (state.view === "ConsentView") return ["Allow this assistant?", renderConsentView(false)];
+        if (state.view === "ConsentView") return [state.brand.id === "network" && state.signupAvailable ? "Your phone is verified" : "Allow this assistant?", renderConsentView(false)];
         if (state.view === "ConsentRetryView") return ["Allow this assistant?", renderConsentView(true)];
         if (state.view === "SignupView") return ["Join The Network", renderSignupView()];
         if (state.view === "SignupCompleteView") return ["You're signed up", renderSignupCompleteView()];
@@ -558,6 +569,10 @@
           state.recordedAgeFloor = null;
 
           // Preserve birthday when only first name, city, or consent is missing!
+          if (state.brand.access === "InviteOnly" && !state.signupInvite.trim()) {
+            state.signupErr = "Enter your invitation link.";
+            render(); return;
+          }
           if (!state.signupFirstName.trim()) {
             state.signupErr = "Enter your first name.";
             render(); return;
@@ -566,10 +581,7 @@
             state.signupErr = "Choose your home city.";
             render(); return;
           }
-          if (state.brand.joinMode === "InviteOnly" && !state.signupInvite.trim()) {
-            state.signupErr = "Enter your invitation link.";
-            render(); return;
-          }
+
           const age = P.ageFromBirthdate(state.signupBirthday);
           if (age === null) {
             state.signupBirthdateErr = "Enter a valid birthday (yyyy-mm-dd).";
@@ -616,7 +628,7 @@
         onBrandChange(b) {
           state.brand = b;
           state.signupLanes = defaultLaneMapForBrand(b);
-          state.includePhotosUse = b.id === "slop";
+          state.includePhotosUse = b.id === "love";
           render();
         },
         renderExtra() {
@@ -647,7 +659,7 @@
               <div class="proto-pills">
                 <button type="button" class="proto-pill${state.signupAvailable ? " active" : ""}" data-toggle-su>Finish signup 1st</button>
                 <button type="button" class="proto-pill${state.unnamedClient ? " active" : ""}" data-toggle-unnamed>Unnamed client</button>
-                <button type="button" class="proto-pill${state.includePhotosUse ? " active" : ""}" data-toggle-photos>photos:use (slop)</button>
+                <button type="button" class="proto-pill${state.includePhotosUse ? " active" : ""}" data-toggle-photos>photos:use (love)</button>
                 <button type="button" class="proto-pill${!state.signupDraftPrefilled ? " active" : ""}" data-toggle-nodraft>No draft</button>
                 <button type="button" class="proto-pill${Boolean(state.signupBirthdateErr) ? " active" : ""}" data-toggle-bday-err>birthdateError</button>
                 <button type="button" class="proto-pill${Boolean(state.signupErr) ? " active" : ""}" data-toggle-gen-err>General error</button>
@@ -666,7 +678,7 @@
           panel.querySelector("[data-toggle-unnamed]")?.addEventListener("click", () => { state.unnamedClient = !state.unnamedClient; state.view = "ConsentView"; render(); refresh(); });
           panel.querySelector("[data-toggle-photos]")?.addEventListener("click", () => {
             state.includePhotosUse = !state.includePhotosUse;
-            if (state.includePhotosUse) state.brand = P.setBrand("slop");
+            if (state.includePhotosUse) state.brand = P.setBrand("love");
             state.view = "ConsentView";
             render(); refresh();
           });

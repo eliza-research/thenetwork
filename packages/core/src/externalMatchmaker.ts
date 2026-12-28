@@ -11,10 +11,10 @@ import {
   genderNonbinary,
   genderUnknown,
   genderWoman,
-  matchmakerAppFriends,
+  matchmakerAppFriendship,
   matchmakerAppNtwrk,
-  matchmakerAppPeon,
-  matchmakerAppSlop,
+  matchmakerAppCareer,
+  matchmakerAppLove,
   matchmakerPersonaFemale,
   matchmakerPersonaMale,
   personaStatusActive,
@@ -44,8 +44,8 @@ import { ADULT_AGE, canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } f
 import { parseOptOut, parseReply, type ReplyAnswer } from "./replies.ts";
 import { clampSms, cleanPhrase, validateOutboundSms } from "./smsCopy.ts";
 import {
-  isBusinessDomain,
-  isDatingDomain,
+  isCareerDomain,
+  isLoveDomain,
   isFriendshipDomain,
   type AppId,
   type CityId,
@@ -130,7 +130,7 @@ export interface MatchmakerPersona {
   firstName: string;
   tz: string;
   hubs: string[];
-  verticals: ("slop" | "friends")[];
+  verticals: ("love" | "friendship")[];
   humanOperated: boolean;
   operatorMode?: "human_operated" | "autonomous_ai";
   bioDisclosure: string;
@@ -201,7 +201,7 @@ export interface ExternalProspectCacheSnapshot {
 export interface ExternalSourcingTicket {
   id: string;
   city: string;
-  app: "slop" | "friends";
+  app: "love" | "friendship";
   domain?: DomainId;
   memberId: string;
   personaId: string;
@@ -224,9 +224,9 @@ export interface KillSwitchFailoverResult {
 }
 
 export function appToCoreCode(app: AppId | DomainId): number {
-  if (isDatingDomain(app)) return matchmakerAppSlop;
-  if (isBusinessDomain(app)) return matchmakerAppPeon;
-  if (isFriendshipDomain(app)) return matchmakerAppFriends;
+  if (isLoveDomain(app)) return matchmakerAppLove;
+  if (isCareerDomain(app)) return matchmakerAppCareer;
+  if (isFriendshipDomain(app)) return matchmakerAppFriendship;
   return matchmakerAppNtwrk;
 }
 
@@ -333,7 +333,7 @@ function makePersona(
     firstName,
     tz,
     hubs: [...hubs],
-    verticals: ["slop", "friends"],
+    verticals: ["love", "friendship"],
     humanOperated: true,
     bioDisclosure: `Local matchmaker & small-group host in ${cityLabel} (not dating here myself — setting up real offline intros).`,
     status: "active",
@@ -493,7 +493,7 @@ export class CityMatchmakerRegistry {
 
   selectPersona(params: {
     city: CityId;
-    app: "slop" | "friends" | "dating" | "friendship";
+    app: "love" | "friendship";
     memberGender: MemberGender;
     targetProspectGender: MemberGender;
     existingLockGender?: PersonaGender | null;
@@ -608,14 +608,14 @@ const ALLOWED_FACET_EXACT = new Set([
 ]);
 
 const ALLOWED_FACET_PREFIXES = [
-  "slop:goal:",
-  "slop:dealbreaker:",
-  "slop:free:",
-  "slop:wants_kids:",
-  "slop:religion:",
-  "slop:politics:",
-  "slop:drinking:",
-  "slop:smoking:",
+  "love:goal:",
+  "love:dealbreaker:",
+  "love:free:",
+  "love:wants_kids:",
+  "love:religion:",
+  "love:politics:",
+  "love:drinking:",
+  "love:smoking:",
 ];
 
 const FORBIDDEN_FACET_PATTERN =
@@ -745,8 +745,7 @@ export class ExternalProspectCache {
       if (!t.permanent && opts.nowMs !== undefined && t.suppressUntilMs !== undefined && opts.nowMs >= t.suppressUntilMs) {
         continue;
       }
-      cache.tombstones.set(t.dedupeHash, { ...t });
-      if (t.phoneHash) cache.phoneTombstones.set(t.phoneHash, { ...t });
+      cache.storeStrongestTombstone({ ...t });
     }
     for (const [k, v] of Object.entries(snapshot.personaLocks)) {
       cache.personaLocks.set(k, { ...v });
@@ -826,10 +825,16 @@ export class ExternalProspectCache {
         }
       }
     }
-    while (this.phoneTombstones.size > this.maxEntries) {
-      const oldest = this.phoneTombstones.keys().next().value;
-      if (oldest === undefined) break;
-      this.phoneTombstones.delete(oldest);
+    if (this.phoneTombstones.size > this.maxEntries) {
+      for (const [k, t] of this.phoneTombstones) {
+        if (this.phoneTombstones.size <= this.maxEntries) break;
+        if (!t.permanent) this.phoneTombstones.delete(k);
+      }
+      while (this.phoneTombstones.size > this.maxEntries) {
+        const oldest = this.phoneTombstones.keys().next().value;
+        if (oldest === undefined) break;
+        this.phoneTombstones.delete(oldest);
+      }
     }
   }
 
@@ -1005,6 +1010,90 @@ export class ExternalProspectCache {
     return purged;
   }
 
+  private mergeTombstones(
+    existing: ExternalProspectSuppressionTombstone | undefined,
+    incoming: ExternalProspectSuppressionTombstone
+  ): ExternalProspectSuppressionTombstone {
+    if (!existing) {
+      return incoming.permanent
+        ? {
+            dedupeHash: incoming.dedupeHash,
+            ...(incoming.phoneHash ? { phoneHash: incoming.phoneHash } : {}),
+            city: incoming.city,
+            reason: incoming.reason,
+            suppressedAtMs: incoming.suppressedAtMs,
+            permanent: true,
+          }
+        : { ...incoming };
+    }
+    const phoneHash = incoming.phoneHash ?? existing.phoneHash;
+    const city = existing.city && existing.city !== "unknown" ? existing.city : incoming.city;
+    if (existing.permanent && !incoming.permanent) {
+      return {
+        dedupeHash: existing.dedupeHash,
+        ...(phoneHash ? { phoneHash } : {}),
+        city,
+        reason: existing.reason,
+        suppressedAtMs: existing.suppressedAtMs,
+        permanent: true,
+      };
+    }
+    if (!existing.permanent && incoming.permanent) {
+      return {
+        dedupeHash: incoming.dedupeHash,
+        ...(phoneHash ? { phoneHash } : {}),
+        city: incoming.city && incoming.city !== "unknown" ? incoming.city : existing.city,
+        reason: incoming.reason,
+        suppressedAtMs: incoming.suppressedAtMs,
+        permanent: true,
+      };
+    }
+    if (existing.permanent && incoming.permanent) {
+      return {
+        dedupeHash: existing.dedupeHash,
+        ...(phoneHash ? { phoneHash } : {}),
+        city,
+        reason: existing.reason,
+        suppressedAtMs: Math.min(existing.suppressedAtMs, incoming.suppressedAtMs),
+        permanent: true,
+      };
+    }
+    const suppressUntilMs = Math.max(existing.suppressUntilMs ?? 0, incoming.suppressUntilMs ?? 0);
+    return {
+      dedupeHash: incoming.dedupeHash,
+      ...(phoneHash ? { phoneHash } : {}),
+      city: incoming.city && incoming.city !== "unknown" ? incoming.city : existing.city,
+      reason: incoming.reason,
+      suppressedAtMs: Math.max(existing.suppressedAtMs, incoming.suppressedAtMs),
+      ...(suppressUntilMs > 0 ? { suppressUntilMs } : {}),
+      permanent: false,
+    };
+  }
+
+  private storeStrongestTombstone(incoming: ExternalProspectSuppressionTombstone): ExternalProspectSuppressionTombstone {
+    const existingByDedupe = this.tombstones.get(incoming.dedupeHash);
+    const mergedByDedupe = this.mergeTombstones(existingByDedupe, incoming);
+    this.tombstones.set(mergedByDedupe.dedupeHash, mergedByDedupe);
+    if (mergedByDedupe.phoneHash) {
+      const existingByPhone = this.phoneTombstones.get(mergedByDedupe.phoneHash);
+      const mergedByPhone = this.mergeTombstones(existingByPhone, mergedByDedupe);
+      this.phoneTombstones.set(mergedByDedupe.phoneHash, mergedByPhone);
+      if (mergedByPhone.permanent && !mergedByDedupe.permanent) {
+        const promoted: ExternalProspectSuppressionTombstone = {
+          dedupeHash: mergedByDedupe.dedupeHash,
+          phoneHash: mergedByDedupe.phoneHash,
+          city: mergedByDedupe.city && mergedByDedupe.city !== "unknown" ? mergedByDedupe.city : mergedByPhone.city,
+          reason: mergedByPhone.reason,
+          suppressedAtMs: mergedByPhone.suppressedAtMs,
+          permanent: true,
+        };
+        this.tombstones.set(promoted.dedupeHash, promoted);
+        return promoted;
+      }
+    }
+    return mergedByDedupe;
+  }
+
   private writeTombstone(
     dedupeHash: string,
     phoneHash: string | undefined,
@@ -1013,7 +1102,7 @@ export class ExternalProspectCache {
     nowMs: number,
     permanent: boolean
   ): ExternalProspectSuppressionTombstone {
-    const tombstone: ExternalProspectSuppressionTombstone = {
+    const incoming: ExternalProspectSuppressionTombstone = {
       dedupeHash,
       phoneHash,
       city,
@@ -1022,10 +1111,9 @@ export class ExternalProspectCache {
       ...(permanent ? {} : { suppressUntilMs: nowMs + TTL_SUPPRESSION_COOLDOWN_MS }),
       permanent,
     };
-    this.tombstones.set(dedupeHash, tombstone);
-    if (phoneHash) this.phoneTombstones.set(phoneHash, tombstone);
+    const stored = this.storeStrongestTombstone(incoming);
     this.enforceBounds();
-    return tombstone;
+    return stored;
   }
 }
 
@@ -1248,7 +1336,7 @@ function extractUsPhoneE164(text: string): string | undefined {
   return `+1${m[1]}${m[2]}${m[3]}`;
 }
 
-/** Parse a free-text reply from an external dating/friends prospect with fail-closed safety priority. */
+/** Parse a free-text reply from an external love/friendship prospect with fail-closed safety priority. */
 export function parseExternalProspectReply(
   text: string,
   opts: ParseAdult18PlusOptions = {}
@@ -1407,7 +1495,7 @@ export function parseExternalProspectReply(
 
 export const parseMatchmakerReply = parseExternalProspectReply;
 
-export function buildDatingOpenerScript(params: {
+export function buildLoveOpenerScript(params: {
   prospectFirstName: string;
   cityName: string;
   promptDetail?: string;
@@ -1448,7 +1536,7 @@ export function buildDatingOpenerScript(params: {
   );
 }
 
-export function buildFriendsMeetupOpenerScript(params: {
+export function buildFriendshipMeetupOpenerScript(params: {
   prospectFirstName: string;
   hobbyOrNeighborhood: string;
   activity: string;
@@ -1721,8 +1809,8 @@ export function buildKillSwitchFailoverNoticeScript(): string {
 export function buildQualityGatedNetworkInviteScript(
   gateInput: InviteExternalProspectInput,
   params: {
-    variant: "mutual_spark" | "vouched_not_romantic" | "friends_hang";
-    app?: "slop" | "friends" | "dating" | "friendship";
+    variant: "mutual_spark" | "vouched_not_romantic" | "friendship_hang";
+    app?: "love" | "friendship";
     memberFirstName: string;
     cityName: string;
     tone?: MatchmakerTone;
@@ -1734,11 +1822,11 @@ export function buildQualityGatedNetworkInviteScript(
   const tone = params.tone ?? "standard";
   const memberName = cleanPhrase(params.memberFirstName.trim().split(/\s+/)[0] || "your host");
   const city = cleanPhrase(params.cityName);
-  const isFriends = (params.app !== undefined && isFriendshipDomain(params.app)) || params.variant === "friends_hang";
+  const isFriendship = (params.app !== undefined && isFriendshipDomain(params.app)) || params.variant === "friendship_hang";
 
   let raw: string;
   let fallback: string;
-  if (isFriends) {
+  if (isFriendship) {
     if (tone === "casual") {
       raw = `so glad you and ${memberName} had a great time! i run a small vetted circle in ${city} for low-key group hangs and hobby meetups. reply YES and i'll send you an invite link, or reply STOP anytime to opt out.`;
       fallback = `glad you had a great time with ${memberName}! reply YES for an invite link to our ${city} group hangs, or STOP anytime to opt out.`;
@@ -1796,7 +1884,7 @@ function sanitizeUntrustedOpenerDetail(raw: string | undefined, fallback: string
 
 /**
  * Build a transparent, zero-link-spam first-contact script for the autonomous AI matchmaker
- * across dating (`slop`), friendship (`friends`), work/gigs/cofounders (`peon`), and local exchange (`ntwrk`).
+ * across love (`love`), friendship (`friendship`), work/gigs/cofounders (`career`), and local exchange (`ntwrk`).
  */
 export function buildAutonomousMatchmakerOpenerScript(params: {
   appId: AppId;
@@ -1808,14 +1896,14 @@ export function buildAutonomousMatchmakerOpenerScript(params: {
   const name = sanitizeUntrustedOpenerDetail(rawFirst, "there");
   const city = cleanPhrase(params.cityName) || "your city";
 
-  if (params.appId === "slop") {
+  if (params.appId === "love") {
     const detail = sanitizeUntrustedOpenerDetail(params.detail, "your profile");
     return clampSms(
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Loved your note about ${detail} — open to me setting up a real intro?`,
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Open to a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not love myself). Loved your note about ${detail} — open to me setting up a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not love myself). Open to a real intro?`,
     );
   }
-  if (params.appId === "peon") {
+  if (params.appId === "career") {
     const detail = sanitizeUntrustedOpenerDetail(params.detail, "your recent work");
     return clampSms(
       `Hi ${name} — full disclosure: I'm an AI matchmaker representing a vetted builder in ${city} interested in connecting around ${detail}. No pitch links — open to a quick intro?`,
@@ -1838,8 +1926,8 @@ export function buildAutonomousMatchmakerOpenerScript(params: {
 
 /**
  * Build a quality-gated warm Network invite after a positive attended meetup/intro.
- * Delegates `slop`/`friends` to `buildQualityGatedNetworkInviteScript` and enforces the same
- * Dafny `canInviteExternalProspectToNetwork` quality gate for `peon` and `ntwrk`.
+ * Delegates `love`/`friendship` to `buildQualityGatedNetworkInviteScript` and enforces the same
+ * Dafny `canInviteExternalProspectToNetwork` quality gate for `career` and `ntwrk`.
  */
 export function buildAutonomousWarmInviteScript(
   gateInput: InviteExternalProspectInput,
@@ -1850,9 +1938,9 @@ export function buildAutonomousWarmInviteScript(
     tone?: MatchmakerTone;
   },
 ): { ok: true; text: string } | { ok: false; reason: string } {
-  if (params.appId === "slop" || params.appId === "friends") {
+  if (params.appId === "love" || params.appId === "friendship") {
     return buildQualityGatedNetworkInviteScript(gateInput, {
-      variant: params.appId === "friends" ? "friends_hang" : "mutual_spark",
+      variant: params.appId === "friendship" ? "friendship_hang" : "mutual_spark",
       app: params.appId,
       memberFirstName: params.memberFirstName,
       cityName: params.cityName,
@@ -1864,7 +1952,7 @@ export function buildAutonomousWarmInviteScript(
   }
   const memberName = sanitizeUntrustedOpenerDetail(params.memberFirstName.trim().split(/\s+/)[0], "your contact");
   const city = cleanPhrase(params.cityName) || "your city";
-  const raw = params.appId === "peon"
+  const raw = params.appId === "career"
     ? `Glad you and ${memberName} had a great intro! I run a vetted work and founder circle in ${city} for real local collaborations. Reply YES and I'll send an invite link, or reply STOP anytime to opt out.`
     : `Glad your local exchange with ${memberName} went smoothly! I run a small vetted neighbor circle in ${city} for trusted local intros and exchange. Reply YES and I'll send an invite link, or reply STOP anytime to opt out.`;
   const fallback = `Glad your intro with ${memberName} went well! Reply YES for an invite link to our vetted ${city} circle, or reply STOP anytime to opt out.`;
@@ -1937,12 +2025,12 @@ function prospectFacetTokens(facets: Readonly<Record<string, string | number | b
             out.push(item);
           }
         }
-      } else if (k === "dealbreaker" || k === "slop:dealbreaker") {
+      } else if (k === "dealbreaker" || k === "love:dealbreaker") {
         for (const piece of v.split(/[,;/]+/)) {
           const item = piece.trim();
           if (item) {
             out.push(`dealbreaker:${item}`);
-            out.push(`slop:dealbreaker:${item}`);
+            out.push(`love:dealbreaker:${item}`);
           }
         }
       } else {
@@ -1958,7 +2046,7 @@ function prospectFacetTokens(facets: Readonly<Record<string, string | number | b
           || k === "age_min"
           || k === "age_max"
         ) {
-          out.push(`slop:${k}:${v}`);
+          out.push(`love:${k}:${v}`);
         }
       }
     }
@@ -1983,11 +2071,11 @@ function extractProspectInterestTags(tokens: readonly string[]): Set<string> {
   for (const raw of tokens) {
     const t = normalizeFacetToken(raw);
     if (!t) continue;
-    if (t.startsWith("slop:interest:")) {
-      const rest = t.slice("slop:interest:".length);
+    if (t.startsWith("love:interest:")) {
+      const rest = t.slice("love:interest:".length);
       if (rest) out.add(rest);
-    } else if (t.startsWith("friends:interest:")) {
-      const rest = t.slice("friends:interest:".length);
+    } else if (t.startsWith("friendship:interest:")) {
+      const rest = t.slice("friendship:interest:".length);
       if (rest) out.add(rest);
     } else if (t.startsWith("interest:")) {
       const rest = t.slice("interest:".length);
@@ -2008,11 +2096,11 @@ function checkProspectDealbreakers(
 ): string[] {
   const clashes: string[] = [];
   const pSet = new Set(prospectFacets.map(normalizeFacetToken));
-  const pSmoking = extractProspectFacetValues(prospectFacets, "slop:smoking:")[0];
-  const pDrinking = extractProspectFacetValues(prospectFacets, "slop:drinking:")[0];
-  const pHasKids = extractProspectFacetValues(prospectFacets, "slop:has_kids:")[0];
-  const pWantsKids = extractProspectFacetValues(prospectFacets, "slop:wants_kids:")[0];
-  const pPolitics = extractProspectFacetValues(prospectFacets, "slop:politics:")[0];
+  const pSmoking = extractProspectFacetValues(prospectFacets, "love:smoking:")[0];
+  const pDrinking = extractProspectFacetValues(prospectFacets, "love:drinking:")[0];
+  const pHasKids = extractProspectFacetValues(prospectFacets, "love:has_kids:")[0];
+  const pWantsKids = extractProspectFacetValues(prospectFacets, "love:wants_kids:")[0];
+  const pPolitics = extractProspectFacetValues(prospectFacets, "love:politics:")[0];
 
   for (const rawDb of member.dealbreakers ?? []) {
     const db = normalizeFacetToken(rawDb);
@@ -2030,7 +2118,7 @@ function checkProspectDealbreakers(
 
   const mTags = new Set((member.tags ?? []).map(normalizeFacetToken));
   const mv = member.values;
-  for (const pdb of extractProspectFacetValues(prospectFacets, "slop:dealbreaker:")) {
+  for (const pdb of extractProspectFacetValues(prospectFacets, "love:dealbreaker:")) {
     if (pdb === "smoker" && mv?.smoking === "regular") clashes.push("prospect_dealbreaker_clash:smoker");
     else if ((pdb === "heavy_drinker" || pdb === "strict_sober" || pdb === "non_drinker") && mv?.drinking === "regular") {
       clashes.push(`prospect_dealbreaker_clash:${pdb}`);
@@ -2084,8 +2172,8 @@ export function scoreExternalProspectForMember(
   if (member.ageMax !== undefined && prospect.statedAge > member.ageMax) hardReasons.push("age_above_member_max");
 
   const facetTokens = prospectFacetTokens(prospect.facets);
-  const pAgeMinRaw = Number(extractProspectFacetValues(facetTokens, "slop:age_min:")[0]);
-  const pAgeMaxRaw = Number(extractProspectFacetValues(facetTokens, "slop:age_max:")[0]);
+  const pAgeMinRaw = Number(extractProspectFacetValues(facetTokens, "love:age_min:")[0]);
+  const pAgeMaxRaw = Number(extractProspectFacetValues(facetTokens, "love:age_max:")[0]);
   if (Number.isFinite(pAgeMinRaw) && pAgeMinRaw >= ADULT_AGE && member.age < pAgeMinRaw) {
     hardReasons.push("age_below_prospect_min");
   }
@@ -2123,7 +2211,7 @@ export function scoreExternalProspectForMember(
   if (hardReasons.length > 0) return zeroResult(hardReasons);
 
   let compatibility = 520;
-  const pGoal = extractProspectFacetValues(facetTokens, "slop:goal:")[0];
+  const pGoal = extractProspectFacetValues(facetTokens, "love:goal:")[0];
   const mGoal = member.goal?.trim().toLowerCase();
   if (mGoal && pGoal) {
     if (mGoal === pGoal) compatibility += 200;
@@ -2182,7 +2270,7 @@ const PRE_CONTACT_SPAM_SCAM_RE =
   /\b(onlyfans|linktr\.ee|t\.me\/|telegram\s*@|whatsapp\s*me|crypto\s*(?:signals?|fx|trading)|guaranteed\s*returns|dm\s*for\s*collab|mlm|forex\s*mentor|sugar\s*(?:daddy|baby)|cashapp\s*flip)\b/i;
 
 export interface ExternalProspectScoringInput {
-  readonly app?: "slop" | "friends" | "ntwrk" | "peon" | "dating" | "friendship" | "business";
+  readonly app?: AppId;
   readonly statedAge?: number | null;
   readonly bioText?: string;
   readonly accountAgeDays?: number;
@@ -2242,7 +2330,7 @@ const clampRange = (x: number, lo: number, hi: number): number =>
  */
 export function scoreExternalProspectPps(input: ExternalProspectScoringInput): ExternalProspectScoreResult {
   const blockReasons: string[] = [];
-  if (input.app === "peon" || input.app === "business") {
+  if (input.app === "career") {
     blockReasons.push("app_isolation_blocked");
   }
   if (input.suppressed === true) {

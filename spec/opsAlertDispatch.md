@@ -1,6 +1,6 @@
 # Operations alert dispatch
 
-The [runtime operations model](models/runtime_ops.md) includes alert dispatch alongside retention, ticks, and recovery. The VibeLang shell reads alert history and executes the generated decisions through the backend's existing transaction and webhook adapters. The turn watch shell (`packages/network/service/turn-watch.ts`) reads the signed gateway turns and the queued deliveries of the shared line, and the alert evaluation in `deploy/backend/ops.ts` turns its counts into alerts.
+The [runtime operations model](models/runtime_ops.md) includes alert dispatch alongside retention, ticks, and recovery. The VibeLang shell reads alert history and executes the generated decisions through the backend's existing transaction and webhook adapters. The turn watch shell (`packages/network/service/turn-watch.ts`) reads the signed gateway turns and the queued deliveries of the shared line, and the alert evaluation in `apps/backend/ops.ts` turns its counts into alerts.
 
 ## Story: Receive useful operations alerts without duplicate notices
 
@@ -234,7 +234,7 @@ pure def lawNewProcessWaitsForFirstScan(scanAgeMs: int): bool =
 
 ### The review judge alerts when it cannot run or approves above its qualified rate
 
-More than 10 `cannot_run` results in 24 hours raise a bad alert. With at least 20 judge decisions (approved and held) in 24 hours, an approval rate more than 0.1 above the qualified `mayApproveRate` raises a warning. Without a qualification record there is no rate alert. Rates are in basis points, so the rule uses integers. Changed (owner decisions of 2026-11-22): this rule is new, because the judge approves every introduction and its failure and its drift need an alert; before, `deploy/backend/ops.ts` compared the counts in the shell.
+More than 10 `cannot_run` results in 24 hours raise a bad alert. With at least 20 judge decisions (approved and held) in 24 hours, an approval rate more than 0.1 above the qualified `mayApproveRate` raises a warning. Without a qualification record there is no rate alert. Rates are in basis points, so the rule uses integers. Changed (owner decisions of 2026-11-22): this rule is new, because the judge approves every introduction and its failure and its drift need an alert; before, `apps/backend/ops.ts` compared the counts in the shell.
 
 ```quint
 pure val judgeCannotRunAlertAbove: int = 10
@@ -261,4 +261,4 @@ pure def lawTenCannotRunIsQuiet(cannotRun: int): bool =
   cannotRun <= judgeCannotRunAlertAbove implies not(judgeDownRaises(cannotRun))
 ```
 
-Conformance. test/fixtures/opsAlertDispatchWorker.ts runs one alert round of AlertDispatcher for each key, each on its own database, because a round takes a database-wide advisory lock. prepareDispatch makes the given number of new alerts and recorded posts in the last hour and sets the hourly limit. The webhook holds each post until recordDelivery answers it, so PostingNotices is a round that waits on its post.
+Conformance. packages/test/fixtures/opsAlertDispatchWorker.ts runs one alert round of AlertDispatcher for each key, each on its own database, because a round takes a database-wide advisory lock. prepareDispatch makes the given number of new alerts and recorded posts in the last hour and sets the hourly limit. The webhook holds each post until recordDelivery answers it, so PostingNotices is a round that waits on its post.

@@ -1,40 +1,52 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { setTimeout as waitForMs } from "node:timers/promises";
 import { createHmac } from "node:crypto";
-import { devShortcutsAllowed, INVALID_BIRTHDATE_MESSAGE, ipBucket, parseJoin, type Env } from "@thenetwork/platform";
+import {
+  ATTRIBUTION_COOKIE_NAME,
+  devShortcutsAllowed,
+  INVALID_BIRTHDATE_MESSAGE,
+  ipBucket,
+  parseAttribution,
+  parseAttributionCookieHeader,
+  parseJoin,
+  type Env,
+  type SignupAttribution,
+} from "@thenetwork/platform";
 import { verifyProxyHeaders } from "@thenetwork/platform/src/proxy.ts";
-import { readCappedText } from "@thenetwork/platform/src/body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 import {
   browserEntryMayResume, browserFormOf, browserSignupAppAllowed, browserSignupConsentAllowed,
   browserSignupJoinAllowed, browserSignupMemberAllowed, browserSignupOpenAllowed, browserSignupOwnerBindingAllowed,
   initial as browserInitial, mayCompareBrowserDigest, sessionMatchesConsent, step as stepBrowser, storedPageOf,
-} from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { requestIsLive } from "../../core/src/generated/oauthGrantIssuance.ts";
+} from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { requestIsLive } from "@thenetwork/core/rules/oauthGrantIssuance";
 import {
   type AuthPage, type AuthView, type CalendarDate, type Reply as PageReply, canApprove, canCancelRequest, canChangePhone, canLeaveSignup, canOpenPage, canOpenSignup, canResendCode, canRetryConnection, canReturnFromCloud,
   ageOnDate, birthdateAccepted, calendarDateOfDay, canSolveCheck, canSubmitCode, canSubmitPhone, canSubmitSignup, checkFor, codeSendFailureReply, initial as pageInitial,
   openSignup, signupAdultDate, signupClockDay, solveCheck, storedStepView,
-} from "../../core/src/generated/authorizationPages.ts";
+} from "@thenetwork/core/rules/authorizationPages";
 import { issueConnectorGrant } from "../../core/src/vibe/oauthGrantIssuanceShell.js";
 import {
   type TokenAuthority, type TokenFlow, type TokenReason, accessTokenAuthority, canReadAuthority, canReadCodeBinding, canReadRefreshBinding,
   canRecordRotation, codeCanBeConsumed, initial as tokenInitial, step as stepToken, tokenRevocation,
-} from "../../core/src/generated/oauthTokenLifecycle.ts";
+} from "@thenetwork/core/rules/oauthTokenLifecycle";
 import {
   browserGrantVisibility, browserOwnsLiveGrant, browserRemovalProofMatches, consentsPageReadsSession, grantCardNamesItsApp, removalConfirmationEndsAt,
   removalFormMayRevoke, removalListRetry, type RemoveReply,
-} from "../../core/src/generated/connectedAssistants.ts";
+} from "@thenetwork/core/rules/connectedAssistants";
 import {
   configuredHostServes, connectorAddressCeilingMinute, connectorAnonymousPerAddressMinute, connectorLimitKey, connectorRegisterBucket,
   connectorRegisterLimit, connectorRequestsPerGrantMinute, connectorTokenAddressCeilingMinute,
   connectorTokenPerGrantMinute, grantServesApp, hostBindsApp, profileDailyCap, profileLimitReached, type RegisterBucket, siteOffersOpenAi,
-} from "../../core/src/generated/connectorTools.ts";
-import { assistantGrantCounts, projectAssistantActivity } from "../../core/src/generated/notificationDelivery.ts";
-import { signupDraftAfterAgeRecorded, signupDraftAfterSignup, signupDraftAppEnabled, signupDraftClaimRoute, signupDraftRefusedRoute } from "../../core/src/generated/mcpSignupDraft.ts";
+} from "@thenetwork/core/rules/connectorTools";
+import { assistantGrantCounts, projectAssistantActivity } from "@thenetwork/core/rules/notificationDelivery";
+import { signupDraftAfterAgeRecorded, signupDraftAfterSignup, signupDraftAppEnabled, signupDraftClaimRoute, signupDraftRefusedRoute } from "@thenetwork/core/rules/mcpSignupDraft";
 import { confirmHandoff, grantHandoff, offerHandoff } from "./signup-handoff.ts";
+import { toAppId } from "../../core/src/types.ts";
 import { appAtPath, connectorApp, connectorSurface, defaultApps, defaultHostMap, domainsOn, isDomainId, mcpPath, type DomainId, type McpApp, type McpAppId, type Surface } from "./apps.ts";
 import type { AssistantKind, BrowserSignup, PlatformHooks, SignedIn } from "./hooks.ts";
 import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPrefill } from "./pages.ts";
-import { UNNAMED_HUB_APP_PREFIX } from "../../ui/src/components/ConnectedAssistantsView.tsx";
+import { UNNAMED_HUB_APP_PREFIX } from "@thenetwork/ui/auth";
 import { DEFAULT_SCOPES, FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore, samePendingAuthPage, type AssistantGrantCandidate, type AuthCode, type AuthRequest, type ClientAuthMethod, type Grant, type BrowserGrantRemoval, type OAuthClient, type OAuthStore, type Scope, SCOPES, scopesOn, type Token } from "./store.ts";
 import { callTool, canCallTool, checkArgs, checkGrantOwner, connectionOf, TOOL_NAMES, TOOL_SCOPE, tokenCovers, type ToolName, toolDefs, toolInstructions } from "./tools.ts";
 import { cookieValue, isLoopbackHost, json, pkceS256, randomId, randomToken, readForm, readJson, safeEqual, sha256hex, validChallenge, validVerifier } from "./util.ts";
@@ -176,7 +188,7 @@ const cloudReturnAllows = (reply: PageReply, turnstileOn: boolean): boolean =>
 
 /** Bind the displayed form to this request, browser, owner and action without exposing their identity. */
 const signupFormProof = (r: AuthRequest, action: "signup" | "approval") =>
-  createHmac("sha256", r.browserHash).update(JSON.stringify(["oauth-browser-signup/v1", r.id, r.app, r.personId, action])).digest("hex");
+  createHmac("sha256", r.browserHash).update(JSON.stringify(["oauth-browser-signup/v1", r.id, publicAppId(r.app), r.personId, action])).digest("hex");
 
 function signupInvitation(app: McpApp, value: string | null): string | undefined {
   const typed = value?.trim() ?? "";
@@ -395,7 +407,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
 
   function openAiUnavailable(c: Pick<Ctx, "app" | "host">, client: OAuthClient): boolean {
     const openAi = assistantOf(client) === "chatgpt" || (client.kind === "cimd" && isOpenAiHost(new URL(client.id).hostname));
-    return openAi && !openAiOn(c) && !slopChatGptClient(c, client) && (client.kind !== "dcr" || !privateOpenAiApps.has(c.app.id));
+    return openAi && !openAiOn(c) && !loveChatGptClient(c, client) && (client.kind !== "dcr" || !privateOpenAiApps.has(c.app.id));
   }
 
   function chatGptRedirects(uris: readonly string[]): boolean {
@@ -405,8 +417,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     });
   }
 
-  function slopChatGptClient(c: Pick<Ctx, "app">, client: OAuthClient): boolean {
-    return c.app.id === "slop" && client.app === "slop" && client.kind === "dcr" && chatGptRedirects(client.redirectUris);
+  function loveChatGptClient(c: Pick<Ctx, "app">, client: OAuthClient): boolean {
+    return c.app.id === "love" && client.app === "love" && client.kind === "dcr" && chatGptRedirects(client.redirectUris);
   }
 
   function grantAllowsUpdates(grant: Grant, client: OAuthClient): boolean {
@@ -423,7 +435,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (grant.revokedAt !== null || grant.expiresAt <= at || !grantAllowsUpdates(grant, client)) return;
     const authority = grant.cloudAuthority;
     if (grant.id.startsWith("grant_cloud_") || authority) {
-      if (!authority || authority.app !== grant.app || authority.resource !== grant.resource || authority.phoneKey !== grant.phoneKey
+      if (!authority || toAppId(authority.app) !== grant.app || authority.resource !== grant.resource || authority.phoneKey !== grant.phoneKey
         || grant.expiresAt > authority.expiresAt || authority.expiresAt <= at) return;
     }
     const assistant = assistantOf(client);
@@ -494,8 +506,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (b.scope !== undefined && (typeof b.scope !== "string" || !parseScopes(b.scope, scopesOn(c.app.id)))) return bad(`Supported scopes: ${scopesOn(c.app.id).join(", ")}.`);
     const rawName = typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) : null;
     const name = rawName && rawName.trim() ? rawName : null;
-    const slopChatGpt = c.app.id === "slop" && c.host.id === "slop" && chatGptRedirects(uris as string[]);
-    const surface: Surface = !slopChatGpt && !privateOpenAiApps.has(c.app.id) && (uris as string[]).some(r => isOpenAiHost(new URL(r).hostname)) ? "openai" : "full";
+    const loveChatGpt = c.app.id === "love" && c.host.id === "love" && chatGptRedirects(uris as string[]);
+    const surface: Surface = !loveChatGpt && !privateOpenAiApps.has(c.app.id) && (uris as string[]).some(r => isOpenAiHost(new URL(r).hostname)) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return bad("This app is not available for this client.");
     const secret = method === "none" ? null : randomToken("ntws_");
     const client: OAuthClient = { id: `mcp_${randomId()}`, secretHash: secret ? sha256hex(secret) : null, name, redirectUris: uris as string[], authMethod: method, app: c.host.id, surface, kind: "dcr", createdAt: now() };
@@ -946,10 +958,35 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       : undefined;
     const today = calendarDateOfDay(signupClockDay(now()));
     if (!birth || !birthdateAccepted(birth, today)) return showSignup(undefined, sent, "Enter your birthday. It must be a real date, not after today.", submittedDomains);
+    const cookieAttr = parseAttributionCookieHeader(c.req.headers.get("cookie"));
+    const queryRawAttr: Record<string, string> = {};
+    for (const [param, field] of [
+      ["utm_source", "utmSource"],
+      ["utm_medium", "utmMedium"],
+      ["utm_campaign", "utmCampaign"],
+      ["utm_content", "utmContent"],
+      ["utm_term", "utmTerm"],
+      ["qr", "qrBatch"],
+      ["qr_batch", "qrBatch"],
+      ["ref", "ref"],
+    ] as const) {
+      const val = c.url.searchParams.get(param)?.trim();
+      if (val) queryRawAttr[field] = val;
+    }
+    const parsedQueryAttr = Object.keys(queryRawAttr).length > 0 ? parseAttribution(queryRawAttr) : undefined;
+    const mergedMcpAttr: SignupAttribution | undefined =
+      cookieAttr || (parsedQueryAttr && parsedQueryAttr !== "invalid")
+        ? {
+          ...(cookieAttr ?? {}),
+          ...(parsedQueryAttr && parsedQueryAttr !== "invalid" ? parsedQueryAttr : {}),
+          entrySurface: "mcp_oauth",
+        }
+        : undefined;
     const input = parseJoin({
       firstName: form.get("firstName"), birthdate,
       homeCity: form.get("homeCity"), consent: { sms: true, version },
       ...(submittedDomains !== undefined ? { domains: submittedDomains } : {}),
+      ...(mergedMcpAttr ? { attribution: mergedMcpAttr } : {}),
     });
     if (!input) return showSignup("Enter your first name, birthday and home city.", sent, undefined, submittedDomains);
     const typedInvitation = form.get("invitation");
@@ -967,6 +1004,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
         if (joined.error === "under_age") {
           const response = showSignup(undefined, sent, "You can’t join this app with the birthday entered.", submittedDomains);
           if (r.personId === null) response.headers.append("set-cookie", `${browserCookie(c.host, r.app)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookies(c.host) ? "; Secure" : ""}`);
+          response.headers.append("set-cookie", `${ATTRIBUTION_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0${secureCookies(c.host) ? "; Secure" : ""}`);
           return response;
         }
         const error = joined.error === "invalid_invitation" || joined.error === "invite_only" ? "Enter a current invitation for this app."

@@ -19,7 +19,7 @@ test("ordinary standing follows the current app, lane, and owner-approved matchi
   expect(profileWith({})).toMatchObject({ standing: 20, uncertainty: 20 });
   expect(profileWith({ provenance: "connected_source", confirmedByMember: true })).toMatchObject({ standing: 40, uncertainty: 18 });
   for (const excluded of [
-    { scope: "agent_private" }, { scope: "opportunity_specific" }, { app: "peon" },
+    { scope: "agent_private" }, { scope: "opportunity_specific" }, { app: "career" },
     { provenance: "connected_source" }, { inferred: true }, { sensitive: "health" },
     { validTo: input.now - 1 }, { tags: ["lane:Invest", "evidence:40"] },
   ] satisfies Partial<Facet>[]) {

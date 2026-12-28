@@ -32,7 +32,7 @@ interface ComposedGroup {
 }
 
 export function groupLane(category: Category): MatchLane {
-  return category === "romance" ? "Date" : category === "professional" ? "Intro" : "Friend";
+  return category === "romance" ? "Love" : category === "professional" ? "Intro" : "Friend";
 }
 
 export const formsGroups = (lane: MatchLane): boolean => laneShape(lane) === "Peers" && laneLimits(lane).circleMaximum > 0;

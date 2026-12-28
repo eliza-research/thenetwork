@@ -4,18 +4,31 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./handler": "./src/handler.ts",
+    "./hooks": "./src/hooks.ts",
+    "./package.json": "./package.json",
+    "./postgres": "./src/pg-store.ts",
+    "./src/*": "./src/*",
+    "./store": "./src/store.ts",
+    "./tools": "./src/tools.ts",
+    "./util": "./src/util.ts"
+  },
   "scripts": {
     "build:css": "corepack pnpm@10.24.0 --filter @thenetwork/design-system run build && node --import tsx src/pages/build-css.ts",
     "dev": "corepack pnpm@10.24.0 run build:css && node --import tsx --env-file-if-exists=.env src/dev-server.ts"
   },
   "dependencies": {
     "@tailwindcss/node": "^4.3.5",
+    "@thenetwork/core": "workspace:*",
+    "@thenetwork/design-system": "workspace:*",
+    "@thenetwork/notify": "workspace:*",
     "@thenetwork/platform": "workspace:*",
+    "@thenetwork/ui": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "tailwindcss": "catalog:",
-    "@thenetwork/design-system": "workspace:*",
-    "@thenetwork/ui": "workspace:*"
+    "tailwindcss": "catalog:"
   },
   "devDependencies": {
     "@types/react": "catalog:",

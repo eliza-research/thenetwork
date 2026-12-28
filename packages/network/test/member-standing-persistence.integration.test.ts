@@ -2,7 +2,7 @@
 // spec/memberStanding.md, "Standing exists only for an adult who consented to the lane"
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -60,7 +60,7 @@ async function enroll(e164: string, firstName: string) {
 }
 
 async function signedTurn(from: string, messageId: string, text: string) {
-  const input: TurnRequest = { messageId, app: app.id, from, to: null, text, receivedAt: clock.now(), channel: "blooio", transport: "imessage" };
+  const input: TurnRequest = { messageId, app: publicAppId(app.id), from, to: null, text, receivedAt: clock.now(), channel: "blooio", transport: "imessage" };
   const body = JSON.stringify(input);
   return service.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", body, headers: {
     "content-type": "application/json",
