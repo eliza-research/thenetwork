@@ -1,10 +1,10 @@
-// Reports about another member (PRD 36.3, 40.5; docs/admin-console.md 3.7.1): "report X ..." in any
-// app, and the answer to slop's check-in after a date. A report keeps ids and a kind, never the
+// Reports about another member (PRD 36.3, 40.5; archived admin console guide 3.7.1): "report X ..." in any
+// app, and the answer to love's check-in after a date. A report keeps ids and a kind, never the
 // reporter's words. Urgent kinds (harassment, unsafe, scam, minor) have a 1-hour staff target; the
 // others 24 hours.
 import { classifyYesNo, type MemberId } from "@thenetwork/core";
 import { ADULT_AGE, isMinor, quoteStillOpen, validAge } from "@thenetwork/core";
-import { acceptsMinorReportEvidence, acceptsReportEvidence } from "../../core/src/generated/safetyCase.ts";
+import { acceptsMinorReportEvidence, acceptsReportEvidence } from "@thenetwork/core/rules/safetyCase";
 
 export type ReportKind = "harassment" | "lying" | "no_show" | "unsafe" | "scam" | "minor" | "older_than_stated" | "self_promotion" | "other";
 export type ReportStatus = "open" | "held" | "banned" | "dismissed";
@@ -75,7 +75,7 @@ export function otherAgeStated(body: string): number | undefined {
 }
 
 const KINDS: [ReportKind, RegExp][] = [
-  ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
+  ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|strangled|kicked|attacked) me|(?:was|got|been) (?:choked|strangled)(?!\s+(?:on|up)\b)|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
   ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
   ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
   ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
@@ -118,7 +118,6 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:llama\s+al\s+911|no\s+me\s+deja\s+salir|me\s+est[aá]\s+siguiendo|estoy\s+en\s+peligro)\b/i,
 ];
 const COUNTERPART_SUBJECT = /^(?:he|she|they|my date|the person i met)\b/i;
-const DIRECT_CHOKING_REPORT = /^(?:he|she|they|my date|the person i met) choked me[.!]?$/i;
 
 const LEADING_CONDITION = /\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically)\b/i;
 const FIRST_PERSON_UNSAFE_FEELING = /^\s*(?:help[,!\s]+)?(?:(?:i(?:'m| am)|we(?:'re| are))\s+(?:(?:feeling\s+)?(?:unsafe|not\s+safe)|not\s+feeling\s+safe)|(?:i|we)\s+(?:feel\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe)|(?:feel|feeling)\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe|not\s+feeling\s+safe)(?:\s+(?:here|now|right\s+now))?\s*$/i;
@@ -275,8 +274,11 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
     const statement = clause.replace(/[.!;:]$/, "").trim();
     if (/^(?:nobody|no one) else (?:came|showed(?: up)?|turned up)$/i.test(statement)) return attendees.map(attendee => attendee.id);
     const [match] = statement.matchAll(ABSENCE_PHRASE);
-    if (!match || !match.index || statement.slice(match.index + match[0].length).trim()) continue;
-    const subjects = statement.slice(0, match.index).trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
+    const named = match?.index && !statement.slice(match.index + match[0].length).trim()
+      ? statement.slice(0, match.index)
+      : ABSENT_COUNTERPART.exec(statement)?.[1];
+    if (!named) continue;
+    const subjects = named.trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
     const ids = subjects.map(subject => {
       const names = attendees.filter(attendee => attendee.names.some(name => name.normalize("NFKC").trim().toLowerCase() === subject));
       return names.length === 1 ? names[0]!.id : undefined;
@@ -293,8 +295,7 @@ export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
-    const directHarm = k === "unsafe" && DIRECT_CHOKING_REPORT.test(t.trim());
-    if (reportsHarm(t, re) || directHarm || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
+    if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
   return "other";

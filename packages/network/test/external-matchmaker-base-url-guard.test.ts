@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { SimClock, type MemberId } from "@thenetwork/core";
 import { serveHttp } from "../../core/src/runtime/http.ts";
-import { createTwinFetch } from "../../mock-services/src/twin-fetch.ts";
+import { createTwinFetch } from "@vibestack/thenetwork/twin-fetch.ts";
 import {
-  DatingTwinAdapter,
+  LoveTwinAdapter,
   ExchangeTwinAdapter,
   LinkedInTwinAdapter,
   UpworkTwinAdapter,
@@ -16,7 +16,7 @@ const START_MS = Date.UTC(2026, 11, 6, 16, 0, 0);
 
 const request: SparseMemberSourcingRequest = {
   ticketId: "tkt-base-url",
-  appId: "peon",
+  appId: "career",
   city: "nyc",
   memberId: "m-base-url" as MemberId,
   memberAge: 31,
@@ -54,7 +54,7 @@ function ctx(env: Record<string, string | undefined>, calls: Array<{ url: string
       firstName: "Alex",
       tz: "America/New_York",
       hubs: [],
-      verticals: ["slop"],
+      verticals: ["love"],
       humanOperated: false,
       operatorMode: "autonomous_ai",
       bioDisclosure: "AI matchmaker",
@@ -170,7 +170,7 @@ describe("external matchmaker adapter base URL guard", () => {
       UPWORK_API_TOKEN: "upwork-secret-token",
       APOLLO_API_KEY: "apollo-secret-key",
     };
-    expect(await new DatingTwinAdapter("hinge").scout(request, ctx(env, calls))).toEqual([]);
+    expect(await new LoveTwinAdapter("hinge").scout(request, ctx(env, calls))).toEqual([]);
     expect(await new ExchangeTwinAdapter("craigslist").scout(request, ctx(env, calls))).toEqual([]);
     await new UpworkTwinAdapter().scout(request, ctx(env, calls));
     await new LinkedInTwinAdapter().scout(request, ctx(env, calls));
@@ -185,14 +185,14 @@ describe("external matchmaker adapter base URL guard", () => {
   test("a loopback mock root is a dev/test affordance only", async () => {
     const prodCalls: Array<{ url: string; headers: Record<string, string> }> = [];
     const prodEnv = { PLATFORM_ENV: "production", MOCK_SERVICES_URL: "http://127.0.0.1:4999" };
-    expect(await new DatingTwinAdapter("hinge").scout(request, ctx(prodEnv, prodCalls))).toEqual([]);
+    expect(await new LoveTwinAdapter("hinge").scout(request, ctx(prodEnv, prodCalls))).toEqual([]);
     expect(prodCalls).toEqual([]);
     const devCalls: Array<{ url: string; headers: Record<string, string> }> = [];
     const devEnv = { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" };
-    await new DatingTwinAdapter("hinge").scout(request, ctx(devEnv, devCalls));
+    await new LoveTwinAdapter("hinge").scout(request, ctx(devEnv, devCalls));
     await new ExchangeTwinAdapter("craigslist").scout(request, ctx(devEnv, devCalls));
     expect(devCalls.map((c) => c.url)).toEqual([
-      "http://127.0.0.1:4999/dating/hinge/v1/profiles?city=nyc",
+      "http://127.0.0.1:4999/love/hinge/v1/profiles?city=nyc",
       "http://127.0.0.1:4999/exchange/craigslist/nyc",
     ]);
   });

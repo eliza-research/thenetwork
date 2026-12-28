@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { readCappedText } from "../src/body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 const req = (declared: string, text = "hello") => ({
   headers: new Headers({ "content-length": declared }),
   body: new Response(text).body,

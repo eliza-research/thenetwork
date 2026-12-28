@@ -3,7 +3,7 @@ import { MemoryPhotoStore, type PhotoRow } from "../src/photos.ts";
 
 const admit = async () => undefined;
 const row = (id: string, personId: string): PhotoRow => ({
-  id, personId, app: "slop", storageKey: "a".repeat(48), contentType: "image/jpeg",
+  id, personId, app: "love", storageKey: "a".repeat(48), contentType: "image/jpeg",
   bytes: 100, sha256: "b".repeat(64), consentVersion: "2026-11-23",
   createdAt: 1_000, label: null, batchId: null,
 });

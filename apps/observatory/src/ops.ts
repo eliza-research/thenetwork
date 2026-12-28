@@ -1,9 +1,9 @@
-// The console's cost panel (mvp-plan item 12; docs/deploy.md section 7.3). It reads network.cost_ledger
+// The console's cost panel (mvp-plan item 12; archived deployment guide section 7.3). It reads network.cost_ledger
 // (migration 0020) through the app's own read login (OBSERVATORY_DATABASE_URL_<APP>, else the shared
 // login), read-only. Row-level security shows each app's read role its own rows and the shared ones
 // (the line). The budgets are the backend's COST_BUDGET_DAILY_USD[_<APP>]: set the same values on the
 // console service. Real mode only: game mode has no costs.
-import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import { budgetLines, costBudgetsFromEnv, dayOf, type BudgetLine, type CostApp } from "../../../packages/network/service/cost.ts";
 import { appUrlEnv, type AppId } from "./apps.ts";
 import { peopleUrl } from "./people.ts";

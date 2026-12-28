@@ -28,7 +28,7 @@ const draft: HomeHelpDraft = { task: "CarryBoxes", area: "Greenpoint", alternati
 describe.skipIf(!pgAvailable)("reviewed home-help consent (Postgres)", () => {
   let sql: SQL;
   const clock = new SimClock(START);
-  const scoped = <T>(run: (tx: SQL) => Promise<T>, scope: "ntwrk" | "friends" = app) => sql.begin(async tx => {
+  const scoped = <T>(run: (tx: SQL) => Promise<T>, scope: "ntwrk" | "friendship" = app) => sql.begin(async tx => {
     await tx.unsafe("set local role network_service");
     await tx`select set_config('app.app_id',${scope},true)`;
     return run(tx);
@@ -78,7 +78,7 @@ describe.skipIf(!pgAvailable)("reviewed home-help consent (Postgres)", () => {
     const key = await makeApproved();
     let store = makeStore();
     expect(await scoped(tx => store.stage(tx, { ...key, revision: 1 }))).toBe(false);
-    expect(await scoped(tx => store.stage(tx, key), "friends")).toBe(false);
+    expect(await scoped(tx => store.stage(tx, key), "friendship")).toBe(false);
     expect(await scoped(tx => store.stage(tx, key))).toBe(true);
     const pending = (recipientId: string) => scoped(tx => store.pendingNotice(tx, { ...key, recipientId }));
     const accept = (actor: typeof requester, receivedAt?: number) => scoped(tx => store.respond(tx, { ...key, actor, decision: "accept", receivedAt }));

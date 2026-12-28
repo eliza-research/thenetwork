@@ -40,7 +40,7 @@ export function inv(current: Enrollment): boolean {
 /** Story: Find the app's public signup entry / Public signup uses the app's supported surface (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function publicSignupUsesBrowser(app: string): boolean {
-  return app === "peon";
+  return app === "career";
 }
 
 /** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) @throws {never} */

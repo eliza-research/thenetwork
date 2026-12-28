@@ -1,21 +1,21 @@
 // spec/product/stories.md, "Story F61 — Capture and match interests, skills, and needs through the Universal Tag Graph"
 import { expect, test } from "vitest";
-import { SimClock } from "@thenetwork/core";
+import { publicAppId, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
 test.runIf(pgAvailable)("a member who texts that they stopped an interest removes it from the next engine input", async () => {
   const url = await migratedDb("member_tag_removal");
   const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = "synthetic-member-tag-removal-secret";
   const people = [
     { first: "Ari", e164: "+12125550491", interests: ["climbing", "hiking"] },
@@ -33,7 +33,7 @@ test.runIf(pgAvailable)("a member who texts that they stopped an interest remove
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0 },
-    tokens: "safety@friends:tag-removal-safety",
+    tokens: "safety@friendship:tag-removal-safety",
   });
   let loopback: HttpServer | undefined;
   const request = (path: string, init?: RequestInit) => fetch(new URL(path, loopback!.url), init);
@@ -43,7 +43,7 @@ test.runIf(pgAvailable)("a member who texts that they stopped an interest remove
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const say = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -68,7 +68,7 @@ test.runIf(pgAvailable)("a member who texts that they stopped an interest remove
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.first}`);
       ids.push(joined.membership.memberId);
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer tag-removal-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Member tag removal fixture" }),
       });
@@ -175,8 +175,8 @@ test.runIf(pgAvailable)("a member who texts that they stopped an interest remove
 test.runIf(pgAvailable)("a tag removed through a connected agent's profile leaves the next engine input", async () => {
   const url = await migratedDb("member_tag_removal_agent");
   const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const e164 = "+12125550493";
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550489", clock, log: () => {}, provider: {
     kind: "sim", send: async request => ({ providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }),
@@ -186,7 +186,7 @@ test.runIf(pgAvailable)("a tag removed through a connected agent's profile leave
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: "synthetic-member-tag-removal-agent-secret" }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0 },
-    tokens: "safety@friends:tag-removal-agent-safety",
+    tokens: "safety@friendship:tag-removal-agent-safety",
   });
   try {
     await service.start();
@@ -198,7 +198,7 @@ test.runIf(pgAvailable)("a tag removed through a connected agent's profile leave
     if (!joined.ok) throw new Error("Fixture join refused for Cass");
     const cass = joined.membership.memberId;
     await adapter.engaged(e164);
-    for (const check of ["age", "liveness"]) await service.fetch(new Request(`http://127.0.0.1/apps/friends/members/${encodeURIComponent(cass)}/verify`, {
+    for (const check of ["age", "liveness"]) await service.fetch(new Request(`http://127.0.0.1/apps/friendship/members/${encodeURIComponent(cass)}/verify`, {
       method: "POST", headers: { authorization: "Bearer tag-removal-agent-safety", "content-type": "application/json" },
       body: JSON.stringify({ check, result: "pass", note: "Member tag removal fixture" }),
     }));

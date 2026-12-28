@@ -1,6 +1,6 @@
 // spec/photosCheckPage.md, "Photo check page"
 import { useEffect, useRef, useState } from "react";
-import { enabled, type Event, initial, type PhotoCheck, proposalEnded, step } from "../../../core/src/generated/photosCheckPage.ts";
+import { enabled, type Event, initial, type PhotoCheck, proposalEnded, step } from "@thenetwork/core/rules/photosCheckPage";
 import { photoTokenWellFormed } from "../api/photoUpload.ts";
 import { answerPhotoCheck, type CheckPhoto, type CheckReply, type CheckRequest, loadCheckPhoto, openPhotoCheck } from "../api/photosCheck.ts";
 import { takeLinkFragment } from "../lib/stepLink.ts";

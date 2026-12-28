@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
-import type { RunRecord } from "@thenetwork/core";
-import type { NetworkContext } from "@thenetwork/sim";
+import type { NetworkContext, RunRecord } from "@thenetwork/core";
 import { computeMetrics } from "../../sim/src/judge/metrics.ts";
 import { Mini, type Spec } from "./mini.ts";
 

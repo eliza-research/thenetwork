@@ -38,8 +38,8 @@ Apply [AGENTS.md, "Tests"](../../../AGENTS.md#tests) and [principle-test-behavio
 | End-to-end journey tests through real `src/` for every story that leaves the verified core (never touching only `gen/`) | Tests restating guards, transitions, rules, or laws the spec already proves (outside a shell journey) |
 | Real local services (DB, server, queue, filesystem, `workerd`) — fake only costly, irreversible, or unrunnable external services once at the network boundary; never mock own code | Mocks of internal application code, assertions on helper call counts, or checks `vibelang` types already enforce |
 | Valid spec citations on every test; search and extend an existing journey before adding a test or file | Assertions on UI copy, labels, page titles, markup, styles, snapshots, or screenshots |
-| Conformance drivers in `test/drivers/` (`import type` from `gen/` only) for shells keeping state via `machineOver`/`apply`; property tests for `src/**/*.schema.*` and `*.contract.*` | Weakening or deleting existing tests to pass (fix code, update assertions only when the spec changed and cite the rule, propose deletions to the user) |
-| `pnpm test:browser` + `pnpm check` `explore` (Bombadil, with `test/bombadil.ts` properties where warranted) for packages serving `index.html`; `pnpm test:deploy` for Workers/Static Assets/DOs | Separate ad-hoc test scripts or manual setup steps required to run tests |
+| Conformance drivers in `packages/test/drivers/` (`import type` from `gen/` only) for shells keeping state via `machineOver`/`apply`; property tests for `src/**/*.schema.*` and `*.contract.*` | Weakening or deleting existing tests to pass (fix code, update assertions only when the spec changed and cite the rule, propose deletions to the user) |
+| `pnpm run spec:explore` + `pnpm run check` `explore` (Bombadil, with `packages/test/bombadil.ts` properties where warranted) for packages serving `index.html`; `pnpm test:deploy` for Workers/Static Assets/DOs | Separate ad-hoc test scripts or manual setup steps required to run tests |
 
 ## 3. Existing documentation discipline
 
@@ -49,7 +49,7 @@ Check whether any **existing** docs reference changed behavior, commands, config
 
 ## 4. Production environment variables and secrets
 
-Audit every env var, secret, and platform binding read at build, runtime, or deploy time (`process.env`, Worker bindings, `alchemy.run.ts`, `turbo.json` `env`/`passThroughEnv`, `.github/workflows/ci.yml`, deploy workflows):
+Audit every env var, secret, and platform binding read at build, runtime, or deploy time (`process.env`, Worker bindings, `packages/deploy/alchemy.run.ts`, `turbo.json` `env`/`passThroughEnv`, `.github/workflows/ci.yml`, deploy workflows):
 
 - **Validate at the boundary:** Parse required config into typed domain values and fail fast when missing or invalid — never silently fall back to dev-only or insecure defaults in production.
 - **Keep secrets safe:** Never commit secrets, log them, expose them to client bundles (`VITE_*`), or pass them through cached Turborepo tasks (`CLOUDFLARE_*` / `ALCHEMY_*` belong only in `passThroughEnv` on `cache: false` tasks; see [alchemy skill](../alchemy/SKILL.md)).
@@ -61,7 +61,7 @@ Audit every env var, secret, and platform binding read at build, runtime, or dep
 ## 5. Deployment and merge-to-main readiness
 
 - **When the code will be deployed** (follow [alchemy skill](../alchemy/SKILL.md)):
-  - Confirm `alchemy.run.ts` / `deploy/` typechecks via its isolated `deploy/tsconfig.json`, uses `resolveStage` + `assertStageGuard`, and retains stateful resources (`Alchemy.RemovalPolicy.retain()`).
+  - Confirm `packages/deploy/alchemy.run.ts` / `apps/site/deploy/` typechecks via its isolated `packages/deploy/tsconfig.alchemy.json`, uses `resolveStage` + `assertStageGuard`, and retains stateful resources (`Alchemy.RemovalPolicy.retain()`).
   - Run `pnpm deploy:plan` (or `pnpm exec alchemy --fast-distilled plan --adopt --stage <stage>`) to confirm safe bindings and zero unintended Durable Object `deleted_classes` or destructive replacements.
   - Confirm `pnpm test:deploy` passes in local `workerd`, prebuilt assets hash cleanly, post-deploy `Alchemy.Action` (`verifyDeploymentEndpoints`) covers new endpoints/routes, and CI/deploy workflows keep PR checks secret-free.
 - **Run full automated gates after the final edit:**

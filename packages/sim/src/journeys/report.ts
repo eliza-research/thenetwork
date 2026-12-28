@@ -1,4 +1,4 @@
-import { writePath } from "../../../core/src/runtime/files.ts";
+import { writePath } from "@thenetwork/core/runtime/files";
 import type { JourneyOutcome, JourneyTelemetry } from "./rubric.ts";
 
 export interface JourneySimSummary {

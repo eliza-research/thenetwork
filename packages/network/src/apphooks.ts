@@ -1,16 +1,16 @@
-// What an app's engine pack adds to the ConsentNetwork (founder decision 5; the slop, peon and friends
+// What an app's engine pack adds to the ConsentNetwork (founder decision 5; the love, career and friendship
 // wiring lives in packages/network/service/packs.ts). The Network keeps every core rule: review
 // first, consent first, the leak guard on every text, blocks,
 // STOP and the caps. A hook only supplies app data and app words at fixed points:
-//   engineInput   app fields for the pack (slop: verification and zip presence)
+//   engineInput   app fields for the pack (love: verification and zip presence)
 //   onboarding    the app's onboarding loop: tags from each answer and the next question or read-back
-//                 (slop: the engine's extractSlopProfile -> slopOnboardTags -> readBack / nextQuestion)
-//   timeOptions   the first member's time options (slop: the date plan's slots)
-//   probe         the anonymous probe text (slop: a date, an age band and a distance band)
-//   venue         the meeting place after everyone said yes (slop: a public place near the midpoint)
-//   booked        the booked-plan reveal (slop: share-my-date and the check-in)
-//   checkIn       the question after the meeting (slop: how it went, and how to report)
-//   postings      peon: job posts by text (read back, saved on the manager's yes; jobs.ts)
+//                 (love: the engine's extractLoveProfile -> loveOnboardTags -> readBack / nextQuestion)
+//   timeOptions   the first member's time options (love: the date plan's slots)
+//   probe         the anonymous probe text (love: a date, an age band and a distance band)
+//   venue         the meeting place after everyone said yes (love: a public place near the midpoint)
+//   booked        the booked-plan reveal (love: share-my-date and the check-in)
+//   checkIn       the question after the meeting (love: how it went, and how to report)
+//   postings      career: job posts by text (read back, saved on the manager's yes; jobs.ts)
 // Every hook is optional. Without hooks (The Network) nothing changes.
 import type { Category, Facet, MemberId } from "@thenetwork/core";
 import type { EngineInput } from "@thenetwork/engine";
@@ -18,7 +18,7 @@ import type { EngineInput } from "@thenetwork/engine";
 /** A profile tag the app learned from a member's words. It is kept in the Network's state and goes to the engine as a facet. */
 export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"]; at: number }
 
-/** The same private dating facts feed discovery and the final queued claim. */
+/** The same private love facts feed discovery and the final queued claim. */
 export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
   return { id: `${memberId}:app:${tag.tag}`, memberId, kind: tag.kind, value: tag.tag, tags: [tag.tag], scope: tag.scope, provenance: "said",
     confidence: 0.9, validFrom: tag.at, source: "chat", observedAt: tag.at, inferred: false, confirmedByMember: true };
@@ -46,7 +46,7 @@ export interface HookOpp {
   /** Slot starts each member picked. */
   picks?: Readonly<Record<MemberId, readonly number[]>>;
   meetingAt?: number;
-  /** peon: the job seat the engine proposed (`job:<posting>`) and the hiring manager who answers for it (jobs.ts). */
+  /** career: the job seat the engine proposed (`job:<posting>`) and the hiring manager who answers for it (jobs.ts). */
   seat?: { id: MemberId; manager: MemberId; title?: string };
 }
 
@@ -56,8 +56,8 @@ export interface HookVenue { id: string; name: string; neighborhood: string; lat
 export interface AppHooks {
   /** The pack's input, from the Network's own (minors are already removed). Pure. */
   engineInput?(input: EngineInput): EngineInput;
-  /** Slop's current hard dating constraints for an already reviewed pair. Pure. */
-  hardDatingPairCurrent?(input: EngineInput, participants: readonly MemberId[]): boolean;
+  /** Love's current hard love constraints for an already reviewed pair. Pure. */
+  hardLovePairCurrent?(input: EngineInput, participants: readonly MemberId[]): boolean;
   /** The app's onboarding loop; undefined: the Network's own interview and each engine ask's own text. */
   onboarding?: AppOnboarding;
   /** The first member's time options; undefined: the Network's own (attention.chooseTimeOptions). */
@@ -70,6 +70,6 @@ export interface AppHooks {
   booked?(o: HookOpp, id: MemberId, ctx: { others: string[]; where: string; when: string }): string | undefined;
   /** The question after the meeting; undefined: the Network's own ("How did it go with ...?"). */
   checkIn?(o: HookOpp, id: MemberId, others: string): string | undefined;
-  /** peon: hiring managers post, update and close jobs by text in a handled turn, read back and confirmed (jobs.ts). */
+  /** career: hiring managers post, update and close jobs by text in a handled turn, read back and confirmed (jobs.ts). */
   postings?: boolean;
 }

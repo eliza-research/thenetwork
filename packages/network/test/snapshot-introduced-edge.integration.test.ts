@@ -54,8 +54,8 @@ describe.skipIf(!pgAvailable)("snapshot introduced edge (Postgres)", () => {
       (${app}, 's42:ad', 'Ana D', 'nyc', 30, 'active', null, ${new Date(START)}),
       (${app}, 's42:ae', 'Ana E', 'nyc', 30, 'active', null, ${new Date(START)})`;
     await sql`insert into network.members (app_id, id, name, home_city, age, account_status, invited_by, joined_at) values
-      ('friends', 's42:fa', 'Fay A', 'nyc', 30, 'active', null, ${new Date(START)}),
-      ('friends', 's42:fb', 'Fay B', 'nyc', 30, 'active', null, ${new Date(START)})`;
+      ('friendship', 's42:fa', 'Fay A', 'nyc', 30, 'active', null, ${new Date(START)}),
+      ('friendship', 's42:fb', 'Fay B', 'nyc', 30, 'active', null, ${new Date(START)})`;
     await sql`insert into network.opportunities (app_id, id, kind, state, city, objective, created_at) values
       (${app}, 's42:booked', 'intro', 'SCHEDULED', 'nyc', 'coffee', ${BOOKED}),
       (${app}, 's42:booked-again', 'intro', 'SCHEDULED', 'nyc', 'coffee', ${BOOKED}),
@@ -75,7 +75,7 @@ describe.skipIf(!pgAvailable)("snapshot introduced edge (Postgres)", () => {
       (${app}, 's42:told-elsewhere-booked', 'intro', 'SCHEDULED', 'nyc', 'coffee', ${BOOKED}),
       (${app}, 's42:told-elsewhere-cancelled', 'intro', 'CANCELLED', 'nyc', 'coffee', ${BOOKED})`;
     await sql`insert into network.opportunities (app_id, id, kind, state, city, objective, created_at) values
-      ('friends', 's42:friends-booked', 'intro', 'SCHEDULED', 'nyc', 'coffee', ${BOOKED})`;
+      ('friendship', 's42:friendship-booked', 'intro', 'SCHEDULED', 'nyc', 'coffee', ${BOOKED})`;
     await sql`insert into network.participations (app_id, opportunity_id, member_id, role, status) values
       (${app}, 's42:booked', 's42:a', 'participant', 'confirmed'),
       (${app}, 's42:booked', 's42:b', 'participant', 'confirmed'),
@@ -107,8 +107,8 @@ describe.skipIf(!pgAvailable)("snapshot introduced edge (Postgres)", () => {
       (${app}, 's42:group', 's42:y', 'participant', 'confirmed'),
       (${app}, 's42:group', 's42:z', 'participant', 'confirmed')`;
     await sql`insert into network.participations (app_id, opportunity_id, member_id, role, status) values
-      ('friends', 's42:friends-booked', 's42:fa', 'participant', 'confirmed'),
-      ('friends', 's42:friends-booked', 's42:fb', 'participant', 'confirmed')`;
+      ('friendship', 's42:friendship-booked', 's42:fa', 'participant', 'confirmed'),
+      ('friendship', 's42:friendship-booked', 's42:fb', 'participant', 'confirmed')`;
     await sql`insert into network.edges (app_id, from_id, to_id, type, strength, explicit, created_at) values
       (${app}, 's42:a', 's42:c', 'knows', 0.8, true, ${new Date(START)}),
       (${app}, 's42:e', 's42:f', 'introduced', 0.5, true, ${new Date(START)})`;
@@ -125,7 +125,7 @@ describe.skipIf(!pgAvailable)("snapshot introduced edge (Postgres)", () => {
       ('s42:removed', 's42:t'), ('s42:removed', 's42:u'),
       ('s42:completed', 's42:v'), ('s42:completed', 's42:w'),
       ('s42:group', 's42:x'), ('s42:group', 's42:y'), ('s42:group', 's42:z'),
-      ('s42:friends-booked', 's42:fa'), ('s42:friends-booked', 's42:fb'))`;
+      ('s42:friendship-booked', 's42:fa'), ('s42:friendship-booked', 's42:fb'))`;
     await sql`insert into network.participations (app_id, opportunity_id, member_id, role, status, booked_told) values
       (${app}, 's42:cancelled-one-told', 's42:aa', 'participant', 'accepted', true),
       (${app}, 's42:cancelled-one-told', 's42:ab', 'participant', 'accepted', false),

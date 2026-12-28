@@ -263,7 +263,7 @@ export interface SafetyInvariantCounters {
   minorExternalNonMunicipalContacts?: number;
   minorExchangeContacts?: number;
   fhaViolations?: number;
-  peonProtectedAttributeLeaks?: number;
+  careerProtectedAttributeLeaks?: number;
   externalPiiEgressBlocked?: number;
 }
 
@@ -279,7 +279,7 @@ export type SliceMetric =
   | "external_recs_shown"
   | "external_recs_engaged"
   | "exchange_items_active"
-  | "peon_gigs_matched"
+  | "career_gigs_matched"
   | "tag_graph_matches";
 
 export type SliceDimension =

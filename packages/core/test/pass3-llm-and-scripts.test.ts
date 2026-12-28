@@ -11,7 +11,7 @@ import {
   endpointsFor,
   buildAnonymizedMemberPitchScript,
   buildBotScamSkepticismScript,
-  buildDatingOpenerScript,
+  buildLoveOpenerScript,
   buildGhostOrFlakeScripts,
   buildMemberDeclinedProspectScript,
   buildPostEventExternalInviteMessage,
@@ -41,8 +41,8 @@ import { JudgeCache, passMessages } from "../../engine/src/judgeCommon.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { buildWorld } from "../../engine/src/world.ts";
 import { buildDeepContext } from "../../engine/src/packs/network/judgeContext.ts";
-import { extractSlopProfile, extractSlopProfileLLM } from "../../engine/src/packs/slop/extract.ts";
-import { WorkersAIClefRater } from "../../engine/src/packs/slop/clef.ts";
+import { extractLoveProfile, extractLoveProfileLLM } from "../../engine/src/packs/love/extract.ts";
+import { WorkersAIClefRater } from "../../engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv, estimateRelayClefTokens } from "../../engine/src/relayClef.ts";
 import type { Candidate, EngineInput } from "../../engine/src/types.ts";
 
@@ -298,7 +298,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
   test("rerankTopVenuesWithLLM calls the model at 24 points and preserves the clear winner at 25", async () => {
     const now = Date.UTC(2026, 9, 8, 19, 0);
     const { candidates } = proposeTopOne(seedVenuesForCity("sf"), {
-      city: "sf", memberAreas: ["Mission", "Hayes Valley"], startMs: now, mode: "date",
+      city: "sf", memberAreas: ["Mission", "Hayes Valley"], startMs: now, mode: "love",
       members: [{
         memberId: "m1", age: 30, drinksAlcohol: false, vegetarian: false, vegan: false,
         wheelchairNeeded: false, maxBudgetTier: 3, visitedVenueIds: [], rejectedVenueIds: [],
@@ -314,7 +314,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       },
     };
     const rerank = (gap: number) => rerankTopVenuesWithLLM({
-      llm, mode: "date", candidates: [{ ...first, score: 80 }, { ...second, score: 80 - gap }],
+      llm, mode: "love", candidates: [{ ...first, score: 80 }, { ...second, score: 80 - gap }],
     });
     expect(await rerank(24)).toMatchObject({ usedLLM: true, picked: { venue: { id: second.venue.id } } });
     expect(calls).toBe(1);
@@ -344,7 +344,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
           },
         ],
         startMs: noonPdt,
-        mode: "date",
+        mode: "love",
       },
       noonPdt
     );
@@ -370,7 +370,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       llm,
       candidates: top5,
       shareableInterests: ["hiking", "coffee"],
-      mode: "date",
+      mode: "love",
     });
     expect(first.usedLLM).toBe(true);
     expect(first.picked?.venue.id).toBe(secondId);
@@ -385,7 +385,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       llm,
       candidates: jittered,
       shareableInterests: ["coffee", "hiking"],
-      mode: "date",
+      mode: "love",
     });
     expect(second.usedLLM).toBe(true);
     expect(second.picked?.venue.id).toBe(secondId);
@@ -404,7 +404,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       llm,
       candidates: top5,
       shareableInterests: ["coffee", "hiking"],
-      mode: "date",
+      mode: "love",
       forbiddenFacts: ["Cozy tea tables in a calm neighborhood"],
     });
     expect(leaked.usedLLM).toBe(false);
@@ -541,14 +541,14 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
   });
 });
 
-describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish slop extraction, and SMS copy", () => {
+describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish love extraction, and SMS copy", () => {
   test("externalMatchmaker tone, grammar, single-polarity opt-out, transparent disclosure, CTIA STOP, and reply parser", () => {
-    const standardOpener = buildDatingOpenerScript({
+    const standardOpener = buildLoveOpenerScript({
       prospectFirstName: "Clara",
       cityName: "San Francisco",
       promptDetail: "weekend hikes",
     });
-    const casualOpener = buildDatingOpenerScript({
+    const casualOpener = buildLoveOpenerScript({
       prospectFirstName: "Clara",
       cityName: "San Francisco",
       promptDetail: "weekend hikes",
@@ -766,26 +766,26 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     }
   });
 
-  test("slop/extract handles 70s-90s senior ages and Spanish ages, and smsCopy formats plain-English crowds and city timezones", () => {
-    const senior = extractSlopProfile(["I'm seventy-two, man looking for women in their seventies."]);
+  test("love/extract handles 70s-90s senior ages and Spanish ages, and smsCopy formats plain-English crowds and city timezones", () => {
+    const senior = extractLoveProfile(["I'm seventy-two, man looking for women in their seventies."]);
     expect(senior.age?.value).toBe(72);
     expect(senior.minor).toBe(false);
     expect(senior.ageRange?.value).toEqual([70, 79]);
 
-    const octogenarian = extractSlopProfile(["I'm eighty-one, woman looking for men in their eighties."]);
+    const octogenarian = extractLoveProfile(["I'm eighty-one, woman looking for men in their eighties."]);
     expect(octogenarian.age?.value).toBe(81);
     expect(octogenarian.ageRange?.value).toEqual([80, 89]);
 
-    const under13Es = extractSlopProfile(["Hola, tengo 11 años"]);
+    const under13Es = extractLoveProfile(["Hola, tengo 11 años"]);
     expect(under13Es.age?.value).toBe(11);
     expect(under13Es.declined).toBe(true);
 
-    const teenEs = extractSlopProfile(["Hola, tengo 16 años"]);
+    const teenEs = extractLoveProfile(["Hola, tengo 16 años"]);
     expect(teenEs.age?.value).toBe(16);
     expect(teenEs.minor).toBe(true);
     expect(teenEs.declined).toBe(false);
 
-    const seniorEs = extractSlopProfile(["Hola, tengo 68 años"]);
+    const seniorEs = extractLoveProfile(["Hola, tengo 68 años"]);
     expect(seniorEs.age?.value).toBe(68);
     expect(seniorEs.minor).toBe(false);
     expect(seniorEs.declined).toBe(false);
@@ -988,8 +988,8 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(est).toBeLessThanOrEqual(2500);
   });
 
-  test("extractSlopProfileLLM blocks interjection gender, partly-trans seeks, bare decade ageRange, malformed zip, and false city distance", async () => {
-    const pInterj = await extractSlopProfileLLM(["man, this is a lot of questions"], undefined, {
+  test("extractLoveProfileLLM blocks interjection gender, partly-trans seeks, bare decade ageRange, malformed zip, and false city distance", async () => {
+    const pInterj = await extractLoveProfileLLM(["man, this is a lot of questions"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ gender: { value: "man", quote: "man" } }),
@@ -997,7 +997,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pInterj.gender).toBeUndefined();
 
-    const pTrans = await extractSlopProfileLLM(["i'm a woman looking for women and trans men"], undefined, {
+    const pTrans = await extractLoveProfileLLM(["i'm a woman looking for women and trans men"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ seeks: { value: ["man", "woman"], quote: "women and trans men" } }),
@@ -1007,7 +1007,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pTrans.transOpenness?.value).toBe("open");
     expect(pTrans.seeks).toBeUndefined();
 
-    const pDecade = await extractSlopProfileLLM(["30s"], undefined, {
+    const pDecade = await extractLoveProfileLLM(["30s"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ ageRange: { value: [30, 39], quote: "30s" } }),
@@ -1015,7 +1015,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pDecade.ageRange).toBeUndefined();
 
-    const pZip = await extractSlopProfileLLM([{ text: "1,11211", asked: "location" }], undefined, {
+    const pZip = await extractLoveProfileLLM([{ text: "1,11211", asked: "location" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ location: { value: { zip: "11211" }, quote: "11211" } }),
@@ -1023,7 +1023,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pZip.location).toBeUndefined();
 
-    const pBrooklyn = await extractSlopProfileLLM([{ text: "brooklyn only", asked: "distance" }], undefined, {
+    const pBrooklyn = await extractLoveProfileLLM([{ text: "brooklyn only", asked: "distance" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ distance: { value: { mode: "city" }, quote: "brooklyn only" } }),
@@ -1031,7 +1031,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pBrooklyn.distance).toBeUndefined();
 
-    const pWalking = await extractSlopProfileLLM([{ text: "walking distance ideally", asked: "distance" }], undefined, {
+    const pWalking = await extractLoveProfileLLM([{ text: "walking distance ideally", asked: "distance" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ distance: { value: { mode: "city" }, quote: "walking distance ideally" } }),
@@ -1040,8 +1040,8 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pWalking.distance).toBeUndefined();
   });
 
-  test("extractSlopProfileLLM rejects degenerate [n, n] ageRange and gender/seeks cross-inference while preserving explicit statements", async () => {
-    const pLoneAge = await extractSlopProfileLLM([{ text: "30", asked: "ageRange" }], undefined, {
+  test("extractLoveProfileLLM rejects degenerate [n, n] ageRange and gender/seeks cross-inference while preserving explicit statements", async () => {
+    const pLoneAge = await extractLoveProfileLLM([{ text: "30", asked: "ageRange" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ ageRange: { value: [30, 30], quote: "30" } }),
@@ -1049,7 +1049,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pLoneAge.ageRange).toBeUndefined();
 
-    const pSeekingSingleAge = await extractSlopProfileLLM(["looking for F 28"], undefined, {
+    const pSeekingSingleAge = await extractLoveProfileLLM(["looking for F 28"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ ageRange: { value: [28, 28], quote: "28" } }),
@@ -1058,7 +1058,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pSeekingSingleAge.seeks?.value).toEqual(["woman"]);
     expect(pSeekingSingleAge.ageRange).toBeUndefined();
 
-    const pExactAge = await extractSlopProfileLLM([{ text: "only 30", asked: "ageRange" }], undefined, {
+    const pExactAge = await extractLoveProfileLLM([{ text: "only 30", asked: "ageRange" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ ageRange: { value: [30, 30], quote: "only 30" } }),
@@ -1066,7 +1066,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pExactAge.ageRange?.value).toEqual([30, 30]);
 
-    const pExactAge2 = await extractSlopProfileLLM(["looking for someone exactly 30"], undefined, {
+    const pExactAge2 = await extractLoveProfileLLM(["looking for someone exactly 30"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ ageRange: { value: [30, 30], quote: "exactly 30" } }),
@@ -1074,7 +1074,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pExactAge2.ageRange?.value).toEqual([30, 30]);
 
-    const pGenderFromSeeks = await extractSlopProfileLLM(["looking for women"], undefined, {
+    const pGenderFromSeeks = await extractLoveProfileLLM(["looking for women"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ gender: { value: "man", quote: "looking for women" } }),
@@ -1083,7 +1083,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pGenderFromSeeks.seeks?.value).toEqual(["woman"]);
     expect(pGenderFromSeeks.gender).toBeUndefined();
 
-    const pGenderFromSeeksWord = await extractSlopProfileLLM(["seeking men 30-40"], undefined, {
+    const pGenderFromSeeksWord = await extractLoveProfileLLM(["seeking men 30-40"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ gender: { value: "woman", quote: "men" } }),
@@ -1092,7 +1092,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pGenderFromSeeksWord.seeks?.value).toEqual(["man"]);
     expect(pGenderFromSeeksWord.gender).toBeUndefined();
 
-    const pSeeksFromSelf = await extractSlopProfileLLM(["I'm a woman"], undefined, {
+    const pSeeksFromSelf = await extractLoveProfileLLM(["I'm a woman"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ seeks: { value: ["man"], quote: "I'm a woman" } }),
@@ -1101,7 +1101,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pSeeksFromSelf.gender?.value).toBe("woman");
     expect(pSeeksFromSelf.seeks).toBeUndefined();
 
-    const pSeeksFromGuyHere = await extractSlopProfileLLM(["guy here"], undefined, {
+    const pSeeksFromGuyHere = await extractLoveProfileLLM(["guy here"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ seeks: { value: ["woman"], quote: "guy here" } }),
@@ -1110,7 +1110,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pSeeksFromGuyHere.gender?.value).toBe("man");
     expect(pSeeksFromGuyHere.seeks).toBeUndefined();
 
-    const pValidFellas = await extractSlopProfileLLM(["into fellas mostly"], undefined, {
+    const pValidFellas = await extractLoveProfileLLM(["into fellas mostly"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ seeks: { value: ["man"], quote: "into fellas" } }),
@@ -1118,7 +1118,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pValidFellas.seeks?.value).toEqual(["man"]);
 
-    const pValidTypoSelf = await extractSlopProfileLLM(["im a guyy looking for womn"], undefined, {
+    const pValidTypoSelf = await extractLoveProfileLLM(["im a guyy looking for womn"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ gender: { value: "man", quote: "im a guyy" } }),
@@ -1127,7 +1127,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pValidTypoSelf.gender?.value).toBe("man");
     expect(pValidTypoSelf.seeks?.value).toEqual(["woman"]);
 
-    const pValidGirlfriend = await extractSlopProfileLLM(["looking for a girlfriend!! im a girl too lol"], undefined, {
+    const pValidGirlfriend = await extractLoveProfileLLM(["looking for a girlfriend!! im a girl too lol"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ seeks: { value: ["woman"], quote: "looking for a girlfriend" } }),
@@ -1136,7 +1136,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pValidGirlfriend.gender?.value).toBe("woman");
     expect(pValidGirlfriend.seeks?.value).toEqual(["woman"]);
 
-    const pAskedSeeksSingular = await extractSlopProfileLLM([{ text: "a guy", asked: "seeks" }], undefined, {
+    const pAskedSeeksSingular = await extractLoveProfileLLM([{ text: "a guy", asked: "seeks" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ gender: { value: "man", quote: "a guy" } }),
@@ -1145,7 +1145,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pAskedSeeksSingular.seeks?.value).toEqual(["man"]);
     expect(pAskedSeeksSingular.gender).toBeUndefined();
 
-    const pGuysOnly = await extractSlopProfileLLM(["guys only"], undefined, {
+    const pGuysOnly = await extractLoveProfileLLM(["guys only"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ gender: { value: "man", quote: "guys only" } }),
@@ -1154,7 +1154,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(pGuysOnly.seeks?.value).toEqual(["man"]);
     expect(pGuysOnly.gender).toBeUndefined();
 
-    const pCommute = await extractSlopProfileLLM(["my commute is 5 miles"], undefined, {
+    const pCommute = await extractLoveProfileLLM(["my commute is 5 miles"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ distance: { value: { mode: "radius", miles: 5 }, quote: "5 miles" } }),
@@ -1162,7 +1162,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pCommute.distance).toBeUndefined();
 
-    const pRunMiles = await extractSlopProfileLLM(["i run 10 miles on weekends"], undefined, {
+    const pRunMiles = await extractLoveProfileLLM(["i run 10 miles on weekends"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ distance: { value: { mode: "radius", miles: 10 }, quote: "10 miles" } }),
@@ -1170,7 +1170,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pRunMiles.distance).toBeUndefined();
 
-    const pOwnDecade = await extractSlopProfileLLM(["I'm in my late 20s"], undefined, {
+    const pOwnDecade = await extractLoveProfileLLM(["I'm in my late 20s"], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ ageRange: { value: [27, 29], quote: "in my late 20s" } }),
@@ -1178,7 +1178,7 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     });
     expect(pOwnDecade.ageRange).toBeUndefined();
 
-    const pBoth = await extractSlopProfileLLM([{ text: "both", asked: "seeks" }], undefined, {
+    const pBoth = await extractLoveProfileLLM([{ text: "both", asked: "seeks" }], undefined, {
       llm: {
         enabled: true,
         reader: async () => ({ seeks: { value: ["man", "woman"], quote: "both" } }),

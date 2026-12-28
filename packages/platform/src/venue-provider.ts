@@ -1,4 +1,4 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { km } from "../../core/src/geo.ts";
 import {
   DAY,
@@ -32,7 +32,7 @@ import {
   type VenueRankRequest,
   type VenueRecord,
 } from "../../core/src/index.ts";
-import { readCappedText } from "./body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 import {
   currentVenueCatalog,
   getCachedSearch,
@@ -104,6 +104,36 @@ function mapYelpPrice(price?: string): VenuePriceTier {
   return 4;
 }
 
+const YELP_ALCOHOL_BAR_ALIASES = new Set([
+  "bars",
+  "divebars",
+  "cocktailbars",
+  "pubs",
+  "irish_pubs",
+  "beerbar",
+  "beergardens",
+  "sportsbars",
+  "whiskeybars",
+  "tikibars",
+  "speakeasies",
+  "vermouthbars",
+  "absinthebars",
+  "champagne_bars",
+  "cigarbars",
+  "gaybars",
+  "hotelbar",
+  "pianobars",
+  "lounges",
+  "nightlife",
+  "danceclubs",
+  "taverns",
+  "sakebars",
+  "cidery",
+  "distilleries",
+  "meaderies",
+  "wineries",
+]);
+
 function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> = []): {
   category: VenueCategory;
   isBarOnly: boolean;
@@ -112,6 +142,20 @@ function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> =
   ageMin: number;
 } {
   const aliases = categories.map(c => (c.alias ?? "").toLowerCase());
+  // Fail-closed: evaluate alcohol-centric categories before cafe/bakery/food tags
+  // so bar/cafe hybrids never classify as ageMin-0, non-alcohol-centric coffee shops.
+  if (aliases.some(a => a.includes("brewer") || a.includes("brewpub") || a.includes("taproom"))) {
+    return { category: "brewery", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
+  }
+  if (aliases.some(a => a.includes("wine_bar") || a.includes("winebar"))) {
+    return { category: "wine_bar", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
+  }
+  if (aliases.some(a => a.includes("cocktail") || YELP_ALCOHOL_BAR_ALIASES.has(a))) {
+    return { category: "cocktail_bar", isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, ageMin: 21 };
+  }
+  if (aliases.some(a => a === "gastropubs")) {
+    return { category: "cocktail_bar", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
+  }
   if (aliases.some(a => a.includes("food_court") || a.includes("foodhall"))) {
     return { category: "food_hall", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   }
@@ -126,15 +170,6 @@ function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> =
   }
   if (aliases.some(a => a.includes("park"))) {
     return { category: "park", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
-  }
-  if (aliases.some(a => a.includes("brewer"))) {
-    return { category: "brewery", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
-  }
-  if (aliases.some(a => a.includes("wine_bar"))) {
-    return { category: "wine_bar", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
-  }
-  if (aliases.some(a => a.includes("cocktail") || a === "bars" || a === "divebars")) {
-    return { category: "cocktail_bar", isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, ageMin: 21 };
   }
   return { category: "diner", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
 }
@@ -343,13 +378,28 @@ function mapGoogleTypes(types: string[] = []): {
   ageMin: number;
 } {
   const set = new Set(types.map(t => t.toLowerCase()));
+  // Fail-closed: evaluate alcohol-centric Google Place types before cafe/bakery/park
+  // so bar/cafe hybrids never classify as ageMin-0, non-alcohol-centric coffee shops.
+  if (set.has("brewery") || set.has("brewpub")) return { category: "brewery", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
+  if (set.has("wine_bar")) return { category: "wine_bar", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
+  const hasBarType =
+    set.has("bar") ||
+    set.has("pub") ||
+    set.has("night_club") ||
+    set.has("cocktail_bar") ||
+    set.has("sports_bar") ||
+    set.has("lounge") ||
+    set.has("liquor_store");
+  if (hasBarType) {
+    if (!set.has("restaurant")) {
+      return { category: "cocktail_bar", isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, ageMin: 21 };
+    }
+    return { category: "cocktail_bar", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
+  }
   if (set.has("coffee_shop") || set.has("cafe")) return { category: "coffee_shop", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   if (set.has("bakery")) return { category: "bakery_cafe", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   if (set.has("book_store")) return { category: "bookstore_cafe", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
   if (set.has("park")) return { category: "park", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
-  if (set.has("brewery")) return { category: "brewery", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
-  if (set.has("wine_bar")) return { category: "wine_bar", isBarOnly: false, isAlcoholCentric: true, alcoholOptional: true, ageMin: 21 };
-  if (set.has("bar") && !set.has("restaurant")) return { category: "cocktail_bar", isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, ageMin: 21 };
   return { category: "diner", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
 }
 

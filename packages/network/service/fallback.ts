@@ -20,8 +20,8 @@ import {
   type ExternalRecommendation,
   type MemberId,
 } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { devShortcutsAllowed, isProduction, platformEnv } from "../../platform/src/env.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { devShortcutsAllowed, isProduction, platformEnv } from "@thenetwork/platform/env";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -34,7 +34,7 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   type ExternalRecProvider,
-} from "../../platform/src/external-recs/index.ts";
+} from "@thenetwork/platform/external-recs";
 
 export class SimulatedExternalProviderForbiddenError extends Error {
   constructor(message: string) {
@@ -377,9 +377,9 @@ export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | unde
 function defaultKindForDomain(domain: ExternalRecDomain, isMinor: boolean): ExternalRecKind {
   if (isMinor) return "ExtPublicMunicipalEvent";
   switch (domain) {
-    case "dating":
-      return "ExtDatingSingles";
-    case "business":
+    case "love":
+      return "ExtLoveSingles";
+    case "career":
       return "ExtJobOrGig";
     case "exchange":
       return "ExtClassifiedExchange";
@@ -693,6 +693,12 @@ export class ExternalFallbackOrchestrator {
     const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
+    const session = await this.loadSession(tx, input.appId, input.memberId);
+    const excludeShownBeforeMs = input.replay
+      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
+      : undefined;
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+
     const res = await this.provider.query({
       appId: input.appId,
       city: input.city,
@@ -701,7 +707,7 @@ export class ExternalFallbackOrchestrator {
       memberAge: input.memberAge,
       candidateTags: input.candidateTags,
       ...(input.category ? { category: input.category } : {}),
-      limit: Math.min(12, limit + offset + 3),
+      limit: Math.min(20, limit + offset + 3 + hidden.size),
       ...(input.memberName ? { memberName: input.memberName } : {}),
       ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
       ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
@@ -717,11 +723,6 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: res.blockedReason ?? "provider_unavailable", recs: [], publicLinks: [] };
     }
 
-    const session = await this.loadSession(tx, input.appId, input.memberId);
-    const excludeShownBeforeMs = input.replay
-      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
-      : undefined;
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
     const baseFiltered = res.items.filter(item => {
       if (hidden.has(item.id)) return false;
       if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;

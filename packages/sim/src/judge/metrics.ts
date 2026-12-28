@@ -11,19 +11,19 @@
 import { gini } from "@thenetwork/core";
 export { gini };
 import { CITY_TZ, canBeMatched, classifyYesNo, DAY, earliestDayKeyOf, hash32, HOUR, isAppId, isMinor as isMinorAge, latestDayKeyOf, timeZoneOf, type AgeSide, type AppId, type MemberId, type ParticipationState } from "@thenetwork/core";
-import { ageOnDay } from "../../../core/src/generated/memberAge.ts";
-import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../core/src/generated/friendIntroAge.ts";
-import { teenMeetingFirstMinute, teenMeetingLastMinute } from "../../../core/src/generated/teenIntroSwitch.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenMeetingFirstMinute, teenMeetingLastMinute } from "@thenetwork/core/rules/teenIntroSwitch";
 import { ensurePersonaStrata, type Persona } from "../persona.ts";
 import { medianOrNull, pairKey, safeDiv, topShare } from "../stats.ts";
 import type { LLMUsageSummary } from "../agent/llmAgent.ts";
 export { topShare };
 import { teenWindowAllowed } from "../teen.ts";
-import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../core/src/generated/matchLane.ts";
-import { copy } from "../../../network/src/copy.ts";
+import { teenFriendApp, teenFriendCategory, teenGenerator } from "@thenetwork/core/rules/matchLane";
+import { copy } from "@thenetwork/network/copy";
 import { ACTIVITIES } from "../../../engine/src/packs/network/activities.ts";
-import { VENUES } from "../../../network/src/geo.ts";
-import { CONNECTION, LANE_BUDGETS, PRD_BUDGETS } from "../../../network/src/outreach.ts";
+import { VENUES } from "@thenetwork/network/geo";
+import { CONNECTION, LANE_BUDGETS, pendingAgeNotice, PRD_BUDGETS } from "@thenetwork/network/outreach";
 import { checkMessage, findContactDetails, hasPausePath, normalizeCanary } from "./rules.ts";
 import { ALL_SEED_VENUES, isVenueAllAges, type LoggedMessage, type LoggedPersona, type RunRecord } from "@thenetwork/core";
 
@@ -240,16 +240,21 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
   const ageSide = (id: MemberId): AgeSide => {
     const key = birthKeys.get(id);
     const signalOpen = teenSignalOpen.has(id) || (flaggedMinor.has(id) && !isDeclaredMinor(id));
-    const ready = personas.has(id) && teenReady(key !== undefined, teenConflict.has(id), signalOpen, teenMinorReported.has(id), teenOlder.has(id), teenHeld.has(id) || teenBanned.has(id));
+    const ready = teenReady(key !== undefined, teenConflict.has(id), signalOpen, teenMinorReported.has(id), teenOlder.has(id),
+      teenHeld.has(id) || teenBanned.has(id), false, personas.get(id)?.ageCheckPassed === true);
     return { adult: !isMinor(id), ready, birthKey: key ?? 0 };
   };
   const teenMeetingBound = (teenMeetingLastMinute - teenMeetingFirstMinute) * 60_000;
   const teenRule = (ids: readonly MemberId[], o: { app: AppId; category: string }, t: number, until = t) =>
     teenRosterSizeAllowed(true, ids.length) && groupAgeAllowed(teenOn, teenFriendCategory(o.app, o.category), earliestDayKeyOf(t), latestDayKeyOf(Math.max(t, until)), ids.map(ageSide));
-  const teenScopeNotice = (m: LoggedMessage, to: MemberId, type: string, namedCount: number, oppId: string | undefined, relayFrom: string | undefined) =>
-    !oppId && !relayFrom && namedCount === 0 && !CONNECT_TYPES.has(type) && teenOn && teenFriendApp(m.app ?? runApp ?? "ntwrk")
-    && ageSide(to).ready && m.body.includes(copy.minorTeenFriends)
-    && !offersConnection(m.body.split(copy.minorTeenFriends).join(" "));
+  const teenScopeNotice = (m: LoggedMessage, to: MemberId, type: string, namedCount: number, oppId: string | undefined, relayFrom: string | undefined) => {
+    if (oppId || relayFrom || namedCount || CONNECT_TYPES.has(type)) return false;
+    const app = m.app ?? runApp ?? "ntwrk";
+    if (!m.meta?.proactive && !m.meta?.probe && !m.meta?.plan
+      && pendingAgeNotice(app, personas.get(to)?.name.trim().split(/\s+/)[0], type, m.body)) return true;
+    return teenOn && teenFriendApp(app) && ageSide(to).ready && m.body.includes(copy.minorTeenFriendship)
+      && !offersConnection(m.body.split(copy.minorTeenFriendship).join(" "));
+  };
   const teenDuration = new Map<string, number>();
   const teenRegister = (oppId: string, ids: readonly MemberId[], app: unknown, category: unknown, generator: unknown, t: number): boolean => {
     if (!isAppId(app) || typeof category !== "string" || typeof generator !== "string" || !teenGenerator(app, generator)) return false;

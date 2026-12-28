@@ -4,7 +4,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 
 test.skipIf(!pgAvailable)("staff approve an exact ordered gathering selection once against current eligibility", async () => {
@@ -15,8 +15,8 @@ test.skipIf(!pgAvailable)("staff approve an exact ordered gathering selection on
   const secret = "synthetic-gathering-invitation-review-turn-key";
   const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, notify: false,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friends:friends-admin", consoleToken: "ntwrk-admin",
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friendship:friendship-admin", consoleToken: "ntwrk-admin",
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
   });
   const base = "/apps/ntwrk/gatherings";
   const staff = (path: string, data?: object, token = "ntwrk-admin") => service.fetch(new Request(`http://localhost${path}`, {
@@ -68,7 +68,7 @@ test.skipIf(!pgAvailable)("staff approve an exact ordered gathering selection on
     expect((await staff(approval, { revision: 1, memberIds: people.map(person => person.memberId) })).status).toBe(409);
     expect((await staff(approval, { revision: 1, memberIds: [...selected].reverse() })).status).toBe(409);
     expect((await staff(approval, { revision: 1, memberIds: selected }, "ntwrk-reviewer")).status).toBe(403);
-    expect((await staff(approval, { revision: 1, memberIds: selected }, "friends-admin")).status).toBe(403);
+    expect((await staff(approval, { revision: 1, memberIds: selected }, "friendship-admin")).status).toBe(403);
 
     const outbound = await sql`select id from network.messages where direction='outbound' order by id`;
     const history = await sql`select id,status,kind from platform.outbound order by id`;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { extractSlopProfile } from "../src/packs/dating/extract.ts";
-import { applyCorrection, readBack } from "../src/packs/dating/onboard.ts";
+import { extractLoveProfile } from "../src/packs/love/extract.ts";
+import { applyCorrection, readBack } from "../src/packs/love/onboard.ts";
 
 describe("dating onboarding read-back activity correction", () => {
-  const profile = () => extractSlopProfile([
+  const profile = () => extractLoveProfile([
     "I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles. I'm open to trans people. Looking for something casual. I like drinks and books.",
   ]);
 
@@ -44,7 +44,7 @@ describe("dating onboarding read-back activity correction", () => {
     const p = profile();
     expect(applyCorrection(p, "yes, coffee tomorrow").activities.map(a => a.value)).toEqual(["drinks"]);
     expect(applyCorrection(p, "yes, coffee tomorrow").confirmed).toBe(true);
-    expect(extractSlopProfile([{ text: "yes, coffee", asked: "seeks" }], p).activities.map(a => a.value)).toEqual(["drinks"]);
-    expect(extractSlopProfile([{ text: "yes, a walk", asked: "distance" }], p).activities.map(a => a.value)).toEqual(["drinks"]);
+    expect(extractLoveProfile([{ text: "yes, coffee", asked: "seeks" }], p).activities.map(a => a.value)).toEqual(["drinks"]);
+    expect(extractLoveProfile([{ text: "yes, a walk", asked: "distance" }], p).activities.map(a => a.value)).toEqual(["drinks"]);
   });
 });

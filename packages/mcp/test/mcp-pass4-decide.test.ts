@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { PgOAuthStore } from "../src/pg-store.ts";
 import { FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore } from "../src/store.ts";
 import type { PublicUpdate, SetAvailabilityInput, SetRedLinesInput } from "../src/hooks.ts";
@@ -36,11 +36,11 @@ describe("Pass 4 [DECIDE-1]: direct finish_signup_url step-up re-entry", () => {
     });
     const conn = await connect(env, "friends.help", PHONE_A);
     const token = conn.token.access_token as string;
-    const siteCookie = conn.flow.siteCookie!.split(", ").find(h => h.startsWith("sid_friends="))!.split(";")[0]!;
+    const siteCookie = conn.flow.siteCookie!.split(", ").find(h => h.startsWith("sid_friendship="))!.split(";")[0]!;
 
     const st0 = await call(env, `${origin("friends.help")}/mcp`, "check_status", {}, { token });
     expect(st0.body!.result.structuredContent).toMatchObject({
-      app: "friends",
+      app: "friendship",
       status: "not_joined",
       finish_signup_url: expect.stringMatching(/^https:\/\/friends\.help\/oauth\/finish-signup\?t=[A-Za-z0-9_-]{22}$/),
     });
@@ -105,7 +105,7 @@ describe("Pass 4 [DECIDE-1]: direct finish_signup_url step-up re-entry", () => {
     const env = setup();
     const connA = await connect(env, "friends.help", PHONE_A);
     const connB = await connect(env, "friends.help", PHONE_B);
-    const cookieB = connB.flow.siteCookie!.split(", ").find(h => h.startsWith("sid_friends="))!.split(";")[0]!;
+    const cookieB = connB.flow.siteCookie!.split(", ").find(h => h.startsWith("sid_friendship="))!.split(";")[0]!;
 
     const prep = await call(env, `${origin("friends.help")}/mcp`, "prepare_signup", { firstName: "SecretName", homeCity: "nyc" }, { token: connA.token.access_token });
     const finishUrl = prep.body!.result.structuredContent.finish_signup_url as string;
@@ -295,13 +295,13 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
         { summary: "Coffee on Saturday at 11 AM in Mission.", at: "2026-10-08T12:05:00.000Z", kind: "plan_confirmed" },
       ],
     });
-    const person = await addMember(env, PHONE_A, [{ app: "friends", state: "active" }]);
-    const saved = (await env.people.getMembership(person, "friends"))!;
+    const person = await addMember(env, PHONE_A, [{ app: "friendship", state: "active" }]);
+    const saved = (await env.people.getMembership(person, "friendship"))!;
     await env.people.putMembership({
       ...saved,
       profile: { about: "Board games and hiking.", interests: ["hiking"], neighborhood: "Mission", homeCity: "sf", redLines: ["halal"] },
     });
-    await env.accounts.recordConsent({ e164: PHONE_A, app: "friends", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "friendship", state: "opted_in", source: "keyword:start", at: env.clock.t });
 
     // Without profile:read scope: profile & looking_for MUST be null and profile_read_granted false.
     const basic = await connect(env, "friends.help", PHONE_A, { scope: "membership:read" });
@@ -309,7 +309,7 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
     expect(ctxNoRead.res.status).toBe(200);
     expect(ctxNoRead.body!.result.isError).toBe(false);
     expect(ctxNoRead.body!.result.structuredContent).toEqual({
-      app: "friends",
+      app: "friendship",
       status: "active",
       next_step: "You are signed up.",
       profile_read_granted: false,
@@ -317,7 +317,7 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
       looking_for: null,
       updates: [{ summary: "Coffee on Saturday at 11 AM in Mission.", at: "2026-10-08T12:05:00.000Z", kind: "plan_confirmed" }],
       enabled_domains: ["friendship"],
-      available_domains: ["dating", "friendship", "business"],
+      available_domains: ["love", "friendship", "career"],
     });
     expect(lookingForCalls).toBe(0);
 
@@ -326,7 +326,7 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
     const ctxWithRead = await call(env, `${origin("friends.help")}/mcp`, "get_context", {}, { token: full.token.access_token });
     expect(ctxWithRead.res.status).toBe(200);
     expect(ctxWithRead.body!.result.structuredContent).toMatchObject({
-      app: "friends",
+      app: "friendship",
       status: "active",
       profile_read_granted: true,
       profile: { first_name: "Rae", about: "Board games and hiking.", red_lines: ["halal"] },
@@ -353,14 +353,14 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
     // Not-joined member is refused (saved: false, hooks never called).
     const unjoined = await connect(env, "friends.help", PHONE_B);
     const avUnjoined = await call(env, `${origin("friends.help")}/mcp`, "set_availability", { days: ["tue"] }, { token: unjoined.token.access_token });
-    expect(avUnjoined.body!.result.structuredContent).toMatchObject({ saved: false, app: "friends" });
+    expect(avUnjoined.body!.result.structuredContent).toMatchObject({ saved: false, app: "friendship" });
     const rlUnjoined = await call(env, `${origin("friends.help")}/mcp`, "set_red_lines", { redLines: ["halal"] }, { token: unjoined.token.access_token });
-    expect(rlUnjoined.body!.result.structuredContent).toMatchObject({ saved: false, app: "friends", red_lines: [] });
+    expect(rlUnjoined.body!.result.structuredContent).toMatchObject({ saved: false, app: "friendship", red_lines: [] });
     expect(availCalls).toHaveLength(0);
     expect(redLineCalls).toHaveLength(0);
 
     // Active member with profile:write.
-    await addMember(env, PHONE_A, [{ app: "friends", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "friendship", state: "active" }]);
     const readOnly = await connect(env, "friends.help", PHONE_A, { scope: "membership:read" });
     expect((await call(env, `${origin("friends.help")}/mcp`, "set_availability", { days: ["tue"] }, { token: readOnly.token.access_token })).res.status).toBe(403);
     expect((await call(env, `${origin("friends.help")}/mcp`, "set_red_lines", { redLines: ["halal"] }, { token: readOnly.token.access_token })).res.status).toBe(403);
@@ -386,13 +386,13 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
       days: ["tue", "thu"], windows: ["after 6pm"], quietHours: { start: "22:00", end: "08:00" }, timezone: "America/Los_Angeles",
     }, { token });
     expect(r1.body!.result.structuredContent).toEqual({
-      saved: true, app: "friends", summary: "Tue/Thu after 6pm, quiet 22:00-08:00", next_step: "Saved availability for friends.help.",
+      saved: true, app: "friendship", summary: "Tue/Thu after 6pm, quiet 22:00-08:00", next_step: "Saved availability for friends.help.",
     });
     const r2 = await call(env, `${origin("friends.help")}/mcp`, "set_red_lines", {
       redLines: ["halal", "strict_sober", "low_noise"], mode: "replace",
     }, { token });
     expect(r2.body!.result.structuredContent).toEqual({
-      saved: true, app: "friends", red_lines: ["halal", "strict_sober", "low_noise"], next_step: "Saved private venue red lines for friends.help.",
+      saved: true, app: "friendship", red_lines: ["halal", "strict_sober", "low_noise"], next_step: "Saved private venue red lines for friends.help.",
     });
     expect(availCalls).toHaveLength(1);
     expect(redLineCalls).toEqual([{ redLines: ["halal", "strict_sober", "low_noise"], mode: "replace" }]);

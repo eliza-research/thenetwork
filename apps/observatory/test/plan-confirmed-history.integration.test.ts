@@ -6,7 +6,7 @@ import { Mini } from "../../../packages/network/test/mini.ts";
 import { eventOf } from "../src/events.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { OpportunityDetail } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const ids = ["a", "b", "c"];
 
