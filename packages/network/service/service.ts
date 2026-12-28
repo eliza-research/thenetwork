@@ -704,7 +704,7 @@ const JOIN_BIRTH_YEAR_RX = /(?<![\w/.-])(?:(born(?:\s+in)?)\s+)?((?:19[2-9]\d|20
 const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?|since(?:\s+(?:about|around|like|early|mid|late|at\s+least))*|graduated|class\s+of|started|living\s+here\s+since|in(?:\s+(?:about|around|like|early|mid|late))*|the)\s*$/i;
 // "my birthday is in 2012" gives a birth year. "my birthday party was in 2020" does not.
 const BIRTH_WORD_RX = /\b(?:born|birth(?:[\s-]?(?:year|date))?|dob|(?:birth|b)-?day(?:['\u2019]?s)?(?=\s*(?:$|[^\p{L}\s]|(?:is|was|in|on)\b)))(?!\p{L})/iu;
-const RELATIVE_BORN_RX = /(?<!\b(?:me|i)\s+and\s+)\b(?:my|our)\s+(?:(?!i\b)[\p{L}'\u2019-]+\s+){1,3}(?:was|were)\s+born(?:\s+in)?\s*$/iu;
+const RELATIVE_BORN_RX = /(?<!\b(?:me|i)\s+and\s+)\b(?:my|our)\s+(?:(?!(?:i|me|myself)\b)[\p{L}'\u2019-]+\s+){1,3}(?:was|were)\s+born(?:\s+in)?\s*$/iu;
 
 const RELATIVES = "kids?|child|children|baby|babies|boys?|girls?|twins?|triplets|(?:step|grand)?(?:sons?|daughters?|child|children)|(?:step)?(?:brothers?|sisters?)|siblings?|nieces?|nephews?|cousins?|godsons?|goddaughters?|wife|husband|partner|(?:girl|boy)?friends?|mom|mum|mother|dad|father|dog|cat";
 // "my daughter born in 2012", "my kid's birthday is in 2012", "a son born in 2012": someone else's birth, up to the year.
