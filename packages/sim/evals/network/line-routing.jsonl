@@ -35,10 +35,10 @@
 {"kind": "join", "text": "Name's Lee, 45", "reading": {"age": 45, "name": "Lee"}, "decision": {"outcome": "joined"}}
 {"kind": "join", "text": "my name is Pat and I am 52 years old", "reading": {"age": 52, "name": "Pat"}, "decision": {"outcome": "joined"}}
 {"kind": "join", "text": "hey I'm Kai, 22", "reading": {"age": 22, "name": "Kai"}, "decision": {"outcome": "joined"}}
-{"kind": "join", "text": "Kim 16", "reading": {"age": 16, "name": "Kim"}, "decision": {"outcome": "joined"}}
-{"kind": "join", "text": "I'm 15, Tay", "reading": {"age": 15, "name": "Tay"}, "decision": {"outcome": "joined"}}
-{"kind": "join", "text": "Ben, 13", "reading": {"age": 13, "name": "Ben"}, "decision": {"outcome": "joined"}}
-{"kind": "join", "text": "Ola 17", "reading": {"age": 17, "name": "Ola"}, "decision": {"outcome": "joined"}}
+{"kind": "join", "text": "Kim 16", "reading": {"age": 16, "name": "Kim"}, "decision": {"outcome": "under_age"}}
+{"kind": "join", "text": "I'm 15, Tay", "reading": {"age": 15, "name": "Tay"}, "decision": {"outcome": "under_age"}}
+{"kind": "join", "text": "Ben, 13", "reading": {"age": 13, "name": "Ben"}, "decision": {"outcome": "under_age"}}
+{"kind": "join", "text": "Ola 17", "reading": {"age": 17, "name": "Ola"}, "decision": {"outcome": "under_age"}}
 {"kind": "join", "text": "Ray 18", "reading": {"age": 18, "name": "Ray"}, "decision": {"outcome": "joined"}}
 {"kind": "join", "text": "Lu 12", "reading": {"age": 12, "name": "Lu"}, "decision": {"outcome": "under_age"}}
 {"kind": "join", "text": "I am 11 years old", "reading": {"age": 11}, "decision": {"outcome": "under_age"}}
@@ -52,11 +52,11 @@
 {"kind": "lookingFor", "text": "new friends", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "a job", "reading": {"friendship": "MentionAbsent", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["career"]}}
 {"kind": "lookingFor", "text": "hiring for my startup", "reading": {"friendship": "MentionAbsent", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["career"]}}
-{"kind": "lookingFor", "text": "romance", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
-{"kind": "lookingFor", "text": "a relationship", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
+{"kind": "lookingFor", "text": "romance", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}, "explicitChoice": true}
+{"kind": "lookingFor", "text": "a relationship", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "looking for love", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "a girlfriend", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
-{"kind": "lookingFor", "text": "career stuff and hanging out", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["friendship", "career"]}}
+{"kind": "lookingFor", "text": "career stuff and hanging out", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["friendship", "career"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "people to hang out with and gigs", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["friendship", "career"]}}
 {"kind": "lookingFor", "text": "all of them", "reading": {"friendship": "MentionAbsent", "love": "MentionAbsent", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friendship", "love", "career"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "everything", "reading": {"friendship": "MentionAbsent", "love": "MentionAbsent", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friendship", "love", "career"]}, "explicitChoice": true}
@@ -221,9 +221,9 @@
 {"kind": "lookingFor", "text": "friends or partner", "reading": {"friendship": "MentionWanted", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship", "love"]}}
 {"kind": "lookingFor", "text": "everything without partner", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friendship", "career"]}}
 {"kind": "lookingFor", "text": "neither work nor partner, just friends", "reading": {"friendship": "MentionWanted", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["friendship"]}}
-{"kind": "first", "text": "slop, I'm 15", "reading": {"command": "LineNoCommand", "app": null}, "decision": {"outcome": "join_asked", "app": "ntwrk"}}
+{"kind": "first", "text": "slop, I'm 15", "reading": {"command": "LineNoCommand", "app": null}, "decision": {"outcome": "under_age", "app": "ntwrk"}}
 {"kind": "first", "text": "I'm 12, slop", "reading": {"command": "LineNoCommand", "app": null}, "decision": {"outcome": "under_age", "app": "ntwrk"}}
-{"kind": "first", "text": "Kim, 16", "reading": {"command": "LineNoCommand", "app": null}, "decision": {"outcome": "joined", "app": "ntwrk"}}
+{"kind": "first", "text": "Kim, 16", "reading": {"command": "LineNoCommand", "app": null}, "decision": {"outcome": "under_age", "app": "ntwrk"}}
 {"kind": "first", "text": "STOP ALL", "reading": {"command": "LineStop", "app": null}, "decision": {"outcome": "stopped", "app": "ntwrk"}}
 {"kind": "first", "text": "stop all", "reading": {"command": "LineStop", "app": null}, "decision": {"outcome": "stopped", "app": "ntwrk"}}
 {"kind": "first", "text": "stop texting me", "reading": {"command": "LineStop", "app": null}, "decision": {"outcome": "stopped", "app": "ntwrk"}}
@@ -231,7 +231,7 @@
 {"kind": "first", "text": "can you stop by later?", "reading": {"command": "LineNoCommand", "app": null}, "decision": {"outcome": "join_asked", "app": "ntwrk"}}
 {"kind": "first", "text": "HELP!", "reading": {"command": "LineHelp", "app": null}, "decision": {"outcome": "handled", "app": "ntwrk"}}
 {"kind": "join", "text": "Tay, 19, my brother is 12", "reading": {"age": null, "name": "Tay"}, "decision": {"outcome": "join_asked"}}
-{"kind": "join", "text": "Jo, 16, slop", "reading": {"age": 16, "name": "Jo"}, "decision": {"outcome": "joined"}}
+{"kind": "join", "text": "Jo, 16, slop", "reading": {"age": 16, "name": "Jo"}, "decision": {"outcome": "under_age"}}
 {"kind": "join", "text": "STOP", "reading": {"age": null}, "decision": {"outcome": "stopped"}}
 {"kind": "lookingFor", "text": "anything apart from dating", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friendship", "career"]}}
 {"kind": "lookingFor", "text": "anything aside from work", "reading": {"friendship": "MentionAbsent", "love": "MentionAbsent", "work": "MentionRefused", "everything": true}, "decision": {"apps": ["friendship", "love"]}}

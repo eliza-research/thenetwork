@@ -425,4 +425,35 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const housingById = new Map(housing.tags.map(t => [t.tagId, t]));
     expect(housingById.get("housing_type:furnished")?.polarity).toBe("seeks");
   });
+
+  test("negated, avoidance, and dealbreaker clauses never extract disliked topics as positive interest tags", () => {
+    for (const draft of [
+      "I'm into indie films and specialty coffee. Not interested in flaky people or pushy crypto bros.",
+      "I'm into indie films and specialty coffee. I'd rather avoid flaky people and pushy crypto bros.",
+      "Into specialty coffee. Dealbreakers: flaky people, loud bars, or pushy crypto bros.",
+      "Love specialty coffee. I don't like flaky people or crypto bros.",
+      "Love specialty coffee. Can't stand pushy crypto bros; skip crypto.",
+      "Love specialty coffee. Not into loud clubs or crypto.",
+    ]) {
+      const { tags } = extractTagsDeterministic(draft, { lane: "Friend", isMinor: false });
+      const byId = new Map(tags.map(t => [t.tagId, t]));
+      expect(byId.get("interest:coffee")?.polarity, draft).toBe("has");
+      const crypto = byId.get("interest:crypto");
+      if (crypto) {
+        expect(crypto.polarity, draft).toBe("avoids");
+        expect(crypto.filterMode, draft).toBe("hard");
+      }
+    }
+
+    // Positive clause restart after negation still preserves genuine positive interest.
+    const restart = extractTagsDeterministic("I don't drink alcohol and I love specialty coffee", { lane: "Friend", isMinor: false });
+    expect(restart.tags.find(t => t.tagId === "interest:coffee")?.polarity).toBe("has");
+
+    // Dealbreaker prefix never cancels self-avoidance tags like no smoking.
+    const dealbreakerSmoke = extractTagsDeterministic("Dealbreakers: no smoking", { lane: "Love", isMinor: false });
+    expect(dealbreakerSmoke.tags.find(t => t.tagId === "lifestyle:no_smoking")).toMatchObject({
+      polarity: "avoids",
+      filterMode: "hard",
+    });
+  });
 });
