@@ -31,6 +31,14 @@ describe("CI change classification", () => {
     });
     expect(normalizeRepoPath("//etc/passwd").traversalEscape).toBe(true);
     expect(normalizeRepoPath("%2fetc/passwd").traversalEscape).toBe(true);
+    // Multiply-encoded absolute paths decode until stable, not for 3 rounds.
+    expect(normalizeRepoPath("%2525252fetc/passwd")).toEqual({
+      normalized: "etc/passwd",
+      traversalEscape: true,
+    });
+    expect(normalizeRepoPath("%2525255cetc\\passwd").traversalEscape).toBe(true);
+    // Encoding nested past the round cap fails closed.
+    expect(normalizeRepoPath(`%${"25".repeat(11)}2fetc/passwd`).traversalEscape).toBe(true);
     expect(normalizeRepoPath("etc/passwd").traversalEscape).toBe(false);
     expect(classifyAffectedPaths(["/etc/passwd"]).tier).toBe("Tier2Protected");
 

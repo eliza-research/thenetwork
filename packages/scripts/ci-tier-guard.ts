@@ -29,7 +29,10 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
     working = working.replace(/\0/g, "").replace(/%00/gi, "");
   }
 
-  for (let round = 0; round < 3; round += 1) {
+  // Decode until stable so multiply-encoded spellings (e.g. a quadruple-
+  // encoded leading slash) cannot slip past the absolute-path check below.
+  // Encoding still changing after the round cap is itself an escape attempt.
+  for (let round = 0; round < 10; round += 1) {
     if (!/%[0-9a-fA-F]{2}/.test(working)) break;
     try {
       const decoded = decodeURIComponent(working);
@@ -38,6 +41,13 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
     } catch {
       traversalEscape = true;
       break;
+    }
+    if (round === 9 && /%[0-9a-fA-F]{2}/.test(working)) {
+      try {
+        if (decodeURIComponent(working) !== working) traversalEscape = true;
+      } catch {
+        traversalEscape = true;
+      }
     }
   }
 
