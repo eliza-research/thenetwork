@@ -103,7 +103,7 @@ async function recipientCurrent(tx: SQL, accounts: GatheringAccounts, app: AppIn
 export async function queueReviewedGatheringInvitations(rt: NetworkRuntime, accountsFor: (tx: SQL) => GatheringAccounts, now: () => number): Promise<void> {
   const { app, adapter } = rt;
   const city = rt.city || "nyc";
-  if (!isAppId(app.id) || !isCity(city) || !rt.matchingAllowed || !rt.net.matchingEnabled() || !(adapter instanceof BlooioAdapter)) return;
+  if (!isAppId(app.id) || !isCity(city) || !rt.matchingAllowed || !rt.net.matchingEnabled() || rt.net.quietProactiveEnabled() || !(adapter instanceof BlooioAdapter)) return;
   const candidates = await rt.scoped(tx => tx<InviteeRow[]>`select g.id,g.revision,i.member_id
     from network.monthly_gatherings g join network.monthly_gathering_invitees i on i.app_id=g.app_id and i.gathering_id=g.id and i.revision=g.revision
     where g.app_id=${app.id} and g.city=${city} and g.status='approved' and g.starts_at>${new Date(now())}

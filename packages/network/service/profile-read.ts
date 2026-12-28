@@ -81,6 +81,83 @@ export interface SavedProfileExtras {
 
 const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review):/i;
 
+const RED_LINE_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  strict_sober: "alcohol-free",
+  non_drinker: "no alcohol",
+  nondrinker: "no alcohol",
+  no_alcohol: "no alcohol",
+  alcohol_free: "alcohol-free",
+  alcohol_optional: "alcohol-optional",
+  halal: "halal",
+  kosher: "kosher",
+  gluten_free: "gluten-free",
+  vegetarian: "vegetarian",
+  vegan: "vegan",
+  severe_allergen: "severe allergy",
+  nut_allergy: "nut allergy",
+  peanut_allergy: "peanut allergy",
+  shellfish_allergy: "shellfish allergy",
+  wheelchair: "wheelchair accessible",
+  wheelchair_accessible: "wheelchair accessible",
+  low_walking: "minimal walking",
+  smoke_free: "smoke-free",
+  no_smoking: "smoke-free",
+  low_noise: "quiet spots",
+  daytime_only: "daytime only",
+  women_only: "women only",
+  all_ages: "all ages",
+};
+
+const RED_LINE_EQUIVALENT_TAG_LABELS: Readonly<Record<string, readonly string[]>> = {
+  strict_sober: ["strict sober", "sober", "alcohol-free", "alcohol free"],
+  alcohol_free: ["strict sober", "sober", "alcohol-free", "alcohol free"],
+  non_drinker: ["non-drinker", "non drinker", "no alcohol"],
+  nondrinker: ["non-drinker", "non drinker", "no alcohol"],
+  no_alcohol: ["non-drinker", "non drinker", "no alcohol"],
+  alcohol_optional: ["alcohol optional", "alcohol-optional"],
+  smoke_free: ["smoke-free", "smoke free", "no smoking"],
+  no_smoking: ["smoke-free", "smoke free", "no smoking"],
+  gluten_free: ["gluten-free", "gluten free"],
+  severe_allergen: ["severe food allergy", "severe allergy"],
+  severe_allergy: ["severe food allergy", "severe allergy"],
+  wheelchair: ["wheelchair accessible", "wheelchair"],
+  wheelchair_accessible: ["wheelchair accessible", "wheelchair"],
+  low_walking: ["low walking", "minimal walking"],
+  low_noise: ["low noise", "quiet spots"],
+  daytime_only: ["daytime only"],
+  women_only: ["women-only venues", "women only"],
+  all_ages: ["all ages"],
+};
+
+function redLineCoveredTagLabels(rawRedLines: readonly string[], displayedRedLines: readonly string[] | undefined): Set<string> {
+  const covered = new Set<string>();
+  if (!displayedRedLines?.length) return covered;
+  const shownSet = new Set(displayedRedLines.map((v) => v.trim().toLowerCase()));
+  for (const label of shownSet) covered.add(label);
+  for (const raw of rawRedLines) {
+    const label = formatRedLineLabel(raw);
+    if (!label || !shownSet.has(label.toLowerCase())) continue;
+    const key = raw.trim().toLowerCase().replace(/^redline:/, "").replace(/[\s-]+/g, "_");
+    for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[key] ?? []) covered.add(eq);
+    const labelKey = label.toLowerCase().replace(/[\s-]+/g, "_");
+    for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[labelKey] ?? []) covered.add(eq);
+  }
+  return covered;
+}
+
+export function formatRedLineLabel(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "";
+  const stripped = clean.replace(/^redline:/i, "").trim();
+  const key = stripped.toLowerCase();
+  const mapped = RED_LINE_DISPLAY_LABELS[key];
+  if (mapped) return mapped;
+  if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(stripped)) {
+    return stripped.replace(/_/g, " ").toLowerCase();
+  }
+  return stripped;
+}
+
 function dedupeClean(values: readonly string[] | undefined): string[] | undefined {
   if (!values?.length) return undefined;
   const seen = new Set<string>();
@@ -112,6 +189,7 @@ function compactProfileText(
     about?: string;
     interests?: string[];
     entityTags?: string[];
+    dealbreakers?: string[];
     redLines?: string[];
     availability?: string[];
     activeLanes?: string[];
@@ -131,6 +209,7 @@ function compactProfileText(
   const extraLines = [
     compactListLine("Interests", parts.interests, 6, 200),
     compactListLine("Tags", parts.entityTags, 6, 200),
+    compactListLine("Dealbreakers", parts.dealbreakers, 6, 200),
     compactListLine("Red lines", parts.redLines, 5, 180),
     compactListLine("Availability", parts.availability, 4, 160),
     compactListLine("Active intents", parts.activeIntents, 3, 200),
@@ -157,12 +236,14 @@ function compactProfileText(
 
 export function savedProfileText(app: AppInfo, membership: Membership, age?: number, extras?: SavedProfileExtras): string {
   const p = membership.profile;
+  const waitlistCity = typeof p.waitlistCity === "string" && p.waitlistCity.trim() ? p.waitlistCity.trim() : undefined;
   const neighborhood = typeof p.neighborhood === "string" ? p.neighborhood : undefined;
   const label = savedProfileLocation(!!neighborhood?.trim(), typeof p.homeCity === "string" ? p.homeCity : "");
-  const location = label === "NeighborhoodLabel" ? neighborhood
-    : label === "BayAreaLabel" ? "San Francisco / Bay Area"
-      : label === "NewYorkLabel" ? "New York City"
-        : typeof p.homeCity === "string" ? getCity(p.homeCity)?.name : undefined;
+  const location = waitlistCity ? `${waitlistCity} (waitlist)`
+    : label === "NeighborhoodLabel" ? neighborhood
+      : label === "BayAreaLabel" ? "San Francisco / Bay Area"
+        : label === "NewYorkLabel" ? "New York City"
+          : typeof p.homeCity === "string" ? getCity(p.homeCity)?.name : undefined;
   const title = [membership.firstName, age === undefined ? undefined : String(age), location]
     .filter(Boolean)
     .join(" · ");
@@ -170,11 +251,25 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const interests = Array.isArray(p.interests) && p.interests.every((v) => typeof v === "string") && p.interests.length
     ? p.interests
     : undefined;
+  const dealbreakers = dedupeClean(
+    Array.isArray(p.dealbreakers)
+      ? p.dealbreakers.filter((v): v is string => typeof v === "string")
+      : undefined,
+  );
+  const dealbreakerSet = new Set((dealbreakers ?? []).map((v) => v.toLowerCase()));
   const profileRedLines = Array.isArray(p.redLines)
     ? p.redLines.filter((v): v is string => typeof v === "string")
     : [];
-  const entityTags = dedupeClean(extras?.entityTags);
-  const redLines = dedupeClean([...profileRedLines, ...(extras?.redLines ?? [])]);
+  const rawRedLines = [...profileRedLines, ...(extras?.redLines ?? [])];
+  const redLines = dedupeClean(
+    rawRedLines
+      .map(formatRedLineLabel)
+      .filter((v) => v && !dealbreakerSet.has(v.trim().toLowerCase())),
+  );
+  const coveredTagLabels = redLineCoveredTagLabels(rawRedLines, redLines);
+  const entityTags = dedupeClean(
+    extras?.entityTags?.filter((tag) => !coveredTagLabels.has(tag.trim().toLowerCase())),
+  );
   const availability = dedupeClean(extras?.availability);
   const activeLanes = dedupeClean(extras?.activeLanes);
   const activeIntents = dedupeClean(extras?.activeIntents);
@@ -187,6 +282,7 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     googleConnected ? "Google: connected (Gmail & Calendar)" : undefined,
     interests ? `Interests: ${interests.join(", ")}` : undefined,
     entityTags ? `Tags: ${entityTags.join(", ")}` : undefined,
+    dealbreakers ? `Dealbreakers: ${dealbreakers.join(", ")}` : undefined,
     redLines ? `Red lines: ${redLines.join(", ")}` : undefined,
     availability ? `Availability: ${availability.join(", ")}` : undefined,
     activeIntents ? `Active intents: ${activeIntents.join("; ")}` : undefined,
@@ -195,5 +291,5 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const text = `Here's your ${profileLabel(app)} profile:\n${fields.join("\n")}\n\nReply anytime to update it.`;
   return savedProfileFitsReply(text.length)
     ? text
-    : compactProfileText(app, { title, about, interests, entityTags, redLines, availability, activeLanes, activeIntents, zip, googleConnected });
+    : compactProfileText(app, { title, about, interests, entityTags, dealbreakers, redLines, availability, activeLanes, activeIntents, zip, googleConnected });
 }
