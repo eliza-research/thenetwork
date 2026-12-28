@@ -62,7 +62,8 @@ export function maskPii(text: string): string {
 function scrubTraceText(text: string): { value: string; leakDetected: boolean } {
   const leaks = findLeaks(text);
   const masked = maskContactPatterns(text);
-  return { value: guardMasked(masked, text === masked ? leaks : findLeaks(masked)), leakDetected: leaks.length > 0 };
+  const value = guardMasked(masked, text === masked ? leaks : findLeaks(masked));
+  return { value, leakDetected: leaks.length > 0 || value !== text };
 }
 
 const SENSITIVE_KEYS = new Set([
