@@ -827,7 +827,7 @@ const YEAR_WORD = `(?:yob|birth ?year|year (?:of birth|born)|born year|a[nñ]o d
 /** A birth year is the sender's own only behind their own words: "I was born in", "my birth year is", or a whole message such as "born 2011". */
 const OWN_BIRTH_YEAR_RX = [
   new RegExp(`\\b(?:i was|${ME}) ${BORN_ADVERB}born(?:${BORN_PLACE})?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
-  new RegExp(`\\b(?:my|mi) (?:(?:real|actual|true) )?(?:${YEAR_WORD}(?: (?:is|was|es))? ?[:=-]?|${BIRTH_WORD}(?: (?:is|was|es) ?[:=-]?| ?[:=-]))${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
+  new RegExp(`\\b(?:my|mi) (?:(?:real|actual|true) )?(?:${YEAR_WORD}(?: (?:is|was|es))? ?[:=-]?|${BIRTH_WORD}(?: (?:is|es) ?[:=-]?| ?[:=-]))${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
   new RegExp(`\\b${ME} a (?<year>(?:19|20)\\d{2}) (?:baby|kid)(?![\\w'])`, "g"),
   new RegExp(`\\bmy (?:mom|mum|mother) had me${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
   new RegExp(`\\bnac[ií](?:${BORN_PLACE})?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
