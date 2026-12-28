@@ -63,7 +63,7 @@ export const friendshipPrivacy: LegalText = {
     },
     {
       heading: "Age",
-      body: <p>You must be 18 or older to join. We ask for your birth date or your age at signup to apply this rule. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
+      body: <p>You must be 18 or older to join. We ask for your birth date or your age at signup to apply this rule. If you tell us different ages, we use the lowest one. We do not knowingly collect data from anyone under 18; if we learn of any, we delete it.</p>,
     },
     {
       heading: "Security and changes",
