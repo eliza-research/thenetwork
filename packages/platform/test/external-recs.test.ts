@@ -2468,6 +2468,18 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-6",
+                title: "TypeScript Zero-Month Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-6",
+                descriptionPlain: "TypeScript platform role.",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "0 MONTH", minValue: 50_000, maxValue: 50_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2476,7 +2488,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(9);
+    expect(res.candidates).toHaveLength(10);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
@@ -2497,6 +2509,8 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(res.candidates.find(c => c.id.endsWith(":ash-4"))?.priceCents).toBe(1_000_000);
     // A 1 TIME amount is not a monthly salary and must not become priceCents.
     expect(res.candidates.find(c => c.id.endsWith(":ash-5"))?.priceCents).toBeUndefined();
+    // A 0 MONTH span covers no time, so its amount is not a monthly salary either.
+    expect(res.candidates.find(c => c.id.endsWith(":ash-6"))?.priceCents).toBeUndefined();
   });
 
   test("Indeed MCP supports Streamable HTTP SSE + structuredContent + results/job_key/snippet + RPC error, and Adzuna prefers redirect_url", async () => {

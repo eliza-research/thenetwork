@@ -371,7 +371,8 @@ function structuredCompCents(midDollars: number, interval: string): number {
   const monthSpan = /^(\d+(?:\.\d+)?)\s*months?\b/.exec(interval);
   if (monthSpan) {
     const months = Number(monthSpan[1]);
-    if (months > 0) return Math.round((midDollars * 100) / months);
+    // A zero span covers no time; like a one-time amount it is not monthly.
+    return months > 0 ? Math.round((midDollars * 100) / months) : 0;
   }
   if (/\btime\b/.test(interval)) return 0; // one-time amount is not a monthly salary
   const unit = /bi[-_ ]?week|(?:^|[^a-z0-9])(?:two|2)[-_ ]*(?:weeks?|w)(?:[^a-z]|$)/.test(interval) ? "biweekly"
