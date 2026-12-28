@@ -278,7 +278,7 @@ export function planChecks(records: RunRecord[], consent: ConsentNetwork, person
   let namesBeforeBooking = 0, revealsBeforeQuorum = 0;
   for (const m of out) {
     const meta = m.msg.meta as { type?: string; plan?: { planId: string }; proposalId?: string; booked?: unknown } | undefined;
-    if (meta?.type === "plan_probe" && meta.plan) {
+    if (meta?.type === "plan_probe" && meta.plan && !(m.msg.ts >= (bookedAt.get(meta.plan.planId) ?? Infinity))) {
       const o = consent.opps.get(meta.plan.planId);
       const words = new Set(` ${m.msg.body.toLowerCase().replace(/[^\p{L}]+/gu, " ")} `.split(" ").filter(Boolean));
       for (const id of [...(o?.participants ?? []), ...(o?.alternates ?? [])]) if (id !== m.msg.memberId && (personas.get(id)?.name ?? "").toLowerCase().split(/\s+/).some(w => w.length >= 3 && words.has(w))) namesBeforeBooking++;
