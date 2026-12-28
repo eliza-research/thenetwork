@@ -129,8 +129,10 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
 
   const v4 = parseIpv4Octets(stripped);
   if (v4) return isPrivateIpv4Octets(v4);
-  const lastLabel = stripped.slice(stripped.lastIndexOf(".") + 1);
-  if (/^(?:0x[0-9a-f]*|\d+)$/i.test(lastLabel)) return true;
+  if (!unbracketed.includes(":")) {
+    const lastLabel = stripped.slice(stripped.lastIndexOf(".") + 1);
+    if (/^(?:0x[0-9a-f]*|\d+)$/i.test(lastLabel)) return true;
+  }
 
   if (unbracketed.includes(":")) {
     const h = parseIpv6Hextets(unbracketed);

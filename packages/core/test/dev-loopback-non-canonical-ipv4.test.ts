@@ -31,7 +31,15 @@ describe("isPrivateOrLoopbackHost non-canonical IPv4 literals", () => {
   });
 
   test("keeps canonical public IPv4 literals and public hostnames allowed", () => {
-    for (const host of ["8.8.8.8", "1.1.1.1", "example.com", "0x7f.example.com", "123.example.com"]) {
+    for (const host of [
+      "8.8.8.8",
+      "1.1.1.1",
+      "example.com",
+      "0x7f.example.com",
+      "123.example.com",
+      "[2606:4700:4700:0:0:0:1.1.1.1]",
+      "2606:4700:4700::1.1.1.1",
+    ]) {
       expect(isPrivateOrLoopbackHost(host)).toBe(false);
     }
   });
