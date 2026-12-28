@@ -54,6 +54,11 @@ const CONFUSABLES: Record<string, string> = {
 for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ": "i", "Ꭺ": "a", "Ꭻ": "j", "Ꭼ": "e", "Ꮃ": "w", "Ꮇ": "m", "Ꮋ": "h", "Ꮐ": "g", "Ꮓ": "z", "Ꮟ": "b", "Ꮤ": "w", "Ꮩ": "v", "Ꮪ": "s", "Ꮯ": "c", "Ꮮ": "l", "Ꮲ": "p", "Ꮶ": "k", "Ᏼ": "b", "Ꮻ": "o", "Ꭹ": "y", "Ꮍ": "y" })) {
   CONFUSABLES[c.toLowerCase()] = l;
 }
+
+/** Map one confusable look-alike character to its Latin skeleton letter, if any. */
+export function confusableToLatin(c: string): string | undefined {
+  return CONFUSABLES[c];
+}
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "|": "l" };
 
 /**
