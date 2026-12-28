@@ -64,3 +64,44 @@ describe("a birth year in the member's own words", () => {
     expect(birthYearStated(text, DAY)).toBeUndefined();
   });
 });
+
+describe("Spanish birth-word/year leads and colon-separated birth-word leads", () => {
+  test.each([
+    "mi cumpleaños es en mayo 2011",
+    "mi cumpleaños es 2011",
+    "mi fecha de nacimiento es 2011",
+    "mi año de nacimiento es 2011",
+    "mi cumpleaños: 2011",
+    "mi fecha de nacimiento: 2011",
+    "mi año de nacimiento: 2011",
+    "my dob: 2011",
+    "my dob = 2011",
+    "my birthday: May 2011",
+    "my bday: 2011",
+    "my date of birth: 2011",
+    "cumpleaños es 2011",
+    "fecha de nacimiento es 2011",
+    "hola, fecha de nacimiento es 2011",
+    "hola, mi cumpleaños es 2011",
+    "sí, mi fecha de nacimiento es 2011",
+  ])("reads own birth year: %s", text => {
+    expect(birthYearStated(text, DAY)).toEqual({ worstAge: 14, bestAge: 15 });
+  });
+
+  test.each([
+    "mi cumpleaños es en mayo. En 2012 me mudé aquí",
+    "mi fecha de nacimiento es en mayo 2012 cuando me mudé",
+    "mi cumpleaños es en mayo, 2012 fue mi mejor año",
+    "my dob: 2011 was wild",
+    "my birthday: May 2011 was fun",
+    "my birthday 2011",
+    "mi hijo dice que mi cumpleaños es 2011",
+    "no es verdad que mi fecha de nacimiento es 2011",
+    "mi cumpleaños no es 2011",
+    "my dob is not 2011",
+    "su fecha de nacimiento es 2011",
+    "mi hijo tiene cumpleaños en 2011",
+  ])("rejects non-birth or third-party phrasing: %j", text => {
+    expect(birthYearStated(text, DAY)).toBeUndefined();
+  });
+});
