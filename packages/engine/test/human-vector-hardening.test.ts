@@ -20,7 +20,7 @@ describe("humanVector vouch, canonical lookup, spend-tier fail-closed, and coord
     expect(venueCostFitsTier("unknown" as SpendComfortTier, 4)).toBe(false);
   });
 
-  test("vouchQuality ignores minor and blocked neighbors and fbStats ignores feedback from minors", () => {
+  test("vouchQuality and fbStats ignore minor, blocked, and self neighbors", () => {
     const now = Date.UTC(2026, 10, 16, 12);
     const input = emptyInput(now);
     input.members.push(
@@ -37,6 +37,8 @@ describe("humanVector vouch, canonical lookup, spend-tier fail-closed, and coord
     );
     input.feedback = [
       { id: "fb1", from: "minor", about: "adult", sentiment: "negative", wouldMeetAgain: false, at: now - 1000 } as never,
+      { id: "fb2", from: "blockedPeer", about: "adult", sentiment: "negative", wouldMeetAgain: false, at: now - 1000 } as never,
+      { id: "fb3", from: "adult", about: "adult", sentiment: "negative", wouldMeetAgain: false, at: now - 1000 } as never,
     ];
 
     const baselineInput = emptyInput(now);
@@ -48,6 +50,7 @@ describe("humanVector vouch, canonical lookup, spend-tier fail-closed, and coord
     const v = humanVectorOf(w, "adult")!;
     expect(v.capital.social.vouchQuality.value).toBeCloseTo(vBase.capital.social.vouchQuality.value, 6);
     expect(v.behavioral.reciprocalApprovalRate).toBeCloseTo(vBase.behavioral.reciprocalApprovalRate, 6);
+    expect(v.behavioral.extractionRiskScore).toBeCloseTo(vBase.behavioral.extractionRiskScore, 6);
     expect(v.explicitSignals.reliabilityPenalty).toBe(false);
   });
 

@@ -416,6 +416,7 @@ function buildWorldVectorCache(w: World): WorldVectorCache {
     const fromId = w.canonical(f.from);
     if (w.minors.has(fromId)) continue;
     const aboutId = w.canonical(f.about);
+    if (fromId === aboutId || w.blocked.has(pairKey(fromId, aboutId))) continue;
     const st = fbStats.get(aboutId) ?? { pos: 0, neg: 0, explicitNeg: 0, total: 0 };
     st.total++;
     if (f.sentiment === "negative") {
