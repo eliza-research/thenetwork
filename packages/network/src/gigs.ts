@@ -279,6 +279,9 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const periodUnit = unitTokens.some(t => ["hr", "hour", "hourly", "day", "daily"].includes(t))
     && !unitTokens.some(t => ["fixed", "flat", "total"].includes(t));
   if (/^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year|annum)|per\s+(?:two|2)\s+weeks?)\b/i.test(tail)) return { conflict: true };
+  // A per-shift/event/session rate is not a fixed total and has no unit slug either,
+  // so it conflicts like a per-week rate instead of saving as fixed.
+  if (/^(?:(?:\/\s*|(?:per|an?|each)\s+)(?:shift|event|session|lesson|visit|class))\b/i.test(tail)) return { conflict: true };
   if (!periodUnit && /^(?:weekly|monthly|annually|yearly|bi[- ]?weekly|(?:every|each)\s+(?:wk|week|mo|month|yr|year|(?:two|2)\s+weeks?)|for\s+the\s+(?:week|month|year))\b/i.test(tail)) return { conflict: true };
   if (/\b(?:weekly|monthly|annually|yearly|annual|bi[- ]?weekly|per[- ](?:week|month|year))\s+(?:rate|pay|fee|salary|wage)\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i.test(prefix)) return { conflict: true };
   const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
