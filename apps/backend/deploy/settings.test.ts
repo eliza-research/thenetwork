@@ -76,6 +76,8 @@ describe("apps/backend/deploy/settings", () => {
       "postgresql://u:p@127.0.0.1:5432/network_staging",
       "postgresql://u:p@[::1]:5432/network_staging",
       "postgresql://u:p@0.0.0.0:5432/network_staging",
+      "postgresql://u:p@0.0.0.1:5432/network_staging",
+      "postgresql://u:p@[::ffff:0:1]:5432/network_staging",
       "postgresql://u:p@[::ffff:127.0.0.1]:5432/network_staging",
       "postgresql://u:p@[::ffff:7f00:1]:5432/network_staging",
       "postgresql://u:p@[0:0:0:0:0:ffff:127.0.0.1]:5432/network_staging",

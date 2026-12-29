@@ -18,7 +18,7 @@ const DATABASES = [
 const DISALLOWED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isLoopbackOrUnspecifiedIpv4(ip: string): boolean {
-  return ip === "0.0.0.0" || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(ip);
+  return /^(?:0|127)\.(?:\d{1,3}\.){2}\d{1,3}$/.test(ip);
 }
 
 function isUnreachableDatabaseHost(rawHostname: string): boolean {
