@@ -24,6 +24,7 @@ export interface VisibleProfile {
 
 /** Defaults a matcher may assume for a field the agent has not learned yet (documented in the doc). */
 export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
+const milesOf = (s: string): number => { const n = Number(s); return s !== "" && Number.isFinite(n) && n >= 0 ? n : 0; };
 
 type ProbeProfile = Pick<VisibleProfile, "interests" | "shareableInterests">;
 
@@ -47,7 +48,7 @@ export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> 
     const age = has("romance:age:")[0];
     const sc = has("love:scope:")[0];
     const scope: LocationScope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
-      : sc.startsWith("radius:") ? { mode: "radius", zip, miles: Number(sc.slice(7)) }
+      : sc.startsWith("radius:") ? { mode: "radius", zip, miles: milesOf(sc.slice(7)) }
       : { mode: "multi_city", cities: sc.slice(6).split(",") as LoveCity[] };
     const values: Record<string, string> = {};
     for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) {
@@ -62,7 +63,7 @@ export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> 
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       love: loveStatementOf(loveFactsOf(tags.map(x => x.t))),
       ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
-      scope, maxMiles: has("love:max_miles:")[0] ? Number(has("love:max_miles:")[0]) : undefined,
+      scope, maxMiles: has("love:max_miles:")[0] !== undefined ? milesOf(has("love:max_miles:")[0]!) : undefined,
       goal: has("love:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("love:dealbreaker:") as Dealbreaker[],
       interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
