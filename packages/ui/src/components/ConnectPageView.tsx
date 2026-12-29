@@ -51,6 +51,8 @@ export function ConnectPageView({
   onCheckPassed,
   onCheckFailed,
   onCheckExpired,
+  identityCheck,
+  onStartIdentityCheck,
   onConnectGoogle,
   onDisconnect,
   messagesHref = DEFAULT_MESSAGES_HREF,
@@ -103,12 +105,14 @@ export function ConnectPageView({
       case "SignIn":
         return (
           <div className="flex flex-col gap-6">
-            {agentCard}
+            {identityCheck === "NotAsked" ? agentCard : null}
             <StepSignInView
               signIn={signIn}
               siteKey={siteKey}
-              title="Connect Google (Gmail & Calendar)"
-              lead="Confirm your phone number to connect Gmail & Calendar in one tap."
+              title={identityCheck === "NotAsked" ? "Connect Google (Gmail & Calendar)" : "ID check"}
+              lead={identityCheck === "NotAsked"
+                ? "Confirm your phone number to connect Gmail & Calendar in one tap."
+                : "Confirm your phone number to start the ID check."}
               note={help}
               phone={phone}
               code={code}
@@ -157,6 +161,30 @@ export function ConnectPageView({
           </StepFrame>
         );
       case "Ready":
+        if (identityCheck === "Returned") {
+          return (
+            <StepFrame title="ID check">
+              <p className="text-foreground">Thanks. Your check is with our ID partner now, and we use the result as soon as it is in.</p>
+              <Button asChild>
+                <a href={messagesHref}>Open Messages</a>
+              </Button>
+            </StepFrame>
+          );
+        }
+        if (identityCheck === "Asked") {
+          return (
+            <StepFrame title="ID check" loading={busy}>
+              <p className="text-foreground">
+                Before an introduction, we check that you are you and 18 or older. You take a photo of your ID and a selfie. We only keep the result.
+              </p>
+              <Button type="button" loading={busy} onClick={onStartIdentityCheck}>
+                Start the ID check
+              </Button>
+              <FieldError>{error}</FieldError>
+              <p className="text-xs text-muted-foreground">{help}</p>
+            </StepFrame>
+          );
+        }
         return (
           <StepFrame title="Build your profile" loading={busy}>
             <p className="text-sm text-muted-foreground">

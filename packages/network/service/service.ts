@@ -6852,11 +6852,12 @@ export class NetworkService implements RuntimeHost {
         const textSignup = !!signedDirect && !!stageIntent && !keyword && rt.app.id === "ntwrk" && n.member(memberId).awaiting?.kind === "interview"
           && (await this.people.lastConsent(signedDirect.from, rt.app.id)).app?.source === "inbound_message";
         if (!keyword && !fromAssistant) this.networkRead.add(ev);
+        rt.identityCheckLink = await this.identityCheckLink(rt.app, ev.from);
         disposition = await n.onInbound({ id: rowId, memberId, body: ev.text, ts: signedDirect ? Math.min(t, ev.receivedAt) : t, channel,
           ...(signedDirect ? { signedReceivedAt: ev.receivedAt, textSignup } : {}),
           ...(replyToDeliveryId === undefined ? {} : { replyToDeliveryId }),
           ...(keyword ? { keyword } : {}), ...(fromAssistant ? { source: "mcp" as const, ...(allowOnboardingReply ? { allowOnboardingReply: true } : {}) } : {}) }, stageIntent, reportReply?.choice);
-      } finally { rt.replyingTo = undefined; }
+      } finally { rt.replyingTo = undefined; rt.identityCheckLink = undefined; }
       if (rt.unit.memberCommand) return "cofounder_intent" as const;
       // Carrier keywords: the app's own confirmation (packages/platform apps.ts). START gets the Network's own welcome back.
       if (systemReply) rt.system(memberId, `sys:${rowId}`, systemReply);
@@ -6895,6 +6896,14 @@ export class NetworkService implements RuntimeHost {
     }
     if (droppedFacts) await dropSharedTags(this.sharedGroupDeps(), droppedFacts.personId, droppedFacts.tags, rt.app.id);
     return outcome;
+  }
+
+  // spec/memberRequest.md, "A member who lacks their own identity check hears about it once"
+  private async identityCheckLink(app: AppInfo, from: string): Promise<string | undefined> {
+    if (!isFriendshipDomain(app.id) || !this.env.STRIPE_SECRET_KEY?.trim() || !this.env.STRIPE_IDENTITY_WEBHOOK_SECRET?.trim()) return undefined;
+    const e164 = normalizePhone(from);
+    const network = e164 && await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
+    return `${this.siteOrigin(network ? this.apps.ntwrk : app)}/connect?check=id`;
   }
 
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {

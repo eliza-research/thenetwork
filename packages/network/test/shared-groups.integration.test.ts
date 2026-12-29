@@ -1,4 +1,5 @@
 // spec/lineRouting.md, "Story: Reach the groups I joined from The Network"
+// spec/memberRequest.md, "A member who lacks their own identity check hears about it once"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE, SimClock, type AppId } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -8,27 +9,35 @@ import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
+import { signStripeIdentityWebhookPayload, STRIPE_IDENTITY_START_PATH, STRIPE_IDENTITY_WEBHOOK_PATH } from "../service/stripe-identity.ts";
+import { styleViolations } from "../src/copy.ts";
 import { START } from "./mini.ts";
 
 const T = 600_000;
 const SECRET = "synthetic-shared-groups-turn-secret-20261229";
+const LINK = "https://ntwrk.party/connect?check=id";
 const LANES = ["friendship:nyc", "love:nyc", "career:nyc"];
+const CHECK_SESSION = "vs_shared_groups_fixture";
+const CHECK_ENV = { STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_IDENTITY_WEBHOOK_SECRET: "whsec_fixture" };
 const STATEMENT = "I love climbing and bouldering in Greenpoint. I'm free Tuesday evenings. One-on-one is good.";
 
-interface StoredMember { id: string; stage: string; area?: string; learned: { interests: string[]; skills: string[]; desires: [string, number][]; redLines?: string[] }; availability?: { tags: string[] }[]; appTags?: { tag: string }[] }
+interface StoredMember { id: string; stage: string; area?: string; learned: { interests: string[]; skills: string[]; desires: [string, number][]; redLines?: string[] }; availability?: { tags: string[] }[]; appTags?: { tag: string }[]; identityCheckToldAt?: number }
 
 let url: string;
 let sql: SQL;
 let seq = 0;
 const open: NetworkService[] = [];
 
-async function world(o: { matching?: string[]; judged?: boolean } = {}) {
+async function world(o: { env?: Record<string, string>; matching?: string[]; judged?: boolean } = {}) {
   const clock = new SimClock(START);
   const s = new NetworkService({
     url, clock, instance: `shared-groups-${++seq}`, log: () => {}, photoStorage: null,
-    env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "0", SERVICE_TURN_SECRET: SECRET },
+    env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "0", SERVICE_TURN_SECRET: SECRET, ...o.env },
     networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, ...LANES.map(id => ({ id, matchingEnabled: true }))],
-    devMatching: o.matching ?? LANES, tokens: "admin:adm-tok", network: { seed: 1 }, ...(o.judged ? { reviewJudge: simulatedServiceJudge({ exceptions: false }) } : {}), adapter: () => new DryRunAdapter(() => {}),
+    devMatching: o.matching ?? LANES, tokens: "admin:adm-tok", network: { seed: 1 },
+    publicApi: { minStartMs: 0, minVerifyMs: 0, otp: { name: "fake", send: async () => ({ code: "123456" }) } },
+    stripeIdentityFetch: (async () => Response.json({ id: CHECK_SESSION, status: "requires_input", url: `https://verify.example.test/${CHECK_SESSION}` })) as typeof fetch,
+    ...(o.judged ? { reviewJudge: simulatedServiceJudge({ exceptions: false }) } : {}), adapter: () => new DryRunAdapter(() => {}),
   });
   open.push(s);
   await s.start();
@@ -76,13 +85,27 @@ async function world(o: { matching?: string[]; judged?: boolean } = {}) {
       expect(res.status).toBe(200);
     }
   };
+  /** What the page behind the link does: sign in with the phone, start the check, and the result of the check comes back. */
+  const checkFromLink = async () => {
+    const site = (path: string, body: unknown, cookie?: string) => s.publicFetch(new Request(`http://localhost:5101${path}`, { method: "POST",
+      headers: { host: "localhost:5101", origin: "http://localhost:5101", "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) }));
+    await site("/api/auth/otp/start", { phone });
+    const cookie = (await site("/api/auth/otp/verify", { phone, code: "123456" })).headers.getSetCookie()[0]!.split(";")[0]!;
+    const started = await (await site(STRIPE_IDENTITY_START_PATH, { returnUrl: "https://ntwrk.party/connect?check=done" }, cookie)).json() as { url: string };
+    const event = JSON.stringify({ id: "evt_shared_groups", type: "identity.verification_session.verified",
+      data: { object: { id: CHECK_SESSION, status: "verified", metadata: {}, verified_outputs: { dob: { year: 1994, month: 3, day: 4 } } } } });
+    const res = await s.fetch(new Request(`http://127.0.0.1${STRIPE_IDENTITY_WEBHOOK_PATH}`, { method: "POST", body: event,
+      headers: { "content-type": "application/json", "stripe-signature": signStripeIdentityWebhookPayload(event, CHECK_ENV.STRIPE_IDENTITY_WEBHOOK_SECRET, Math.floor(clock.now() / 1000)) } }));
+    expect(res.status).toBe(200);
+    return started.url;
+  };
   const friend = async (name: string, checked: boolean) => {
     const from = `+1646555${String(3000 + ++seq).padStart(4, "0")}`;
     for (const t of ["friends.help", `${name}, 1995, 11211`, "Climbing, ramen and film cameras. Free Tuesday evenings. One-on-one is good."]) await say(t, from);
     if (checked) await check(from);
     return from;
   };
-  return { s, clock, phone, say, join, idOf, stored, everything, texts, inReview, check, friend };
+  return { s, clock, phone, say, join, idOf, stored, everything, texts, inReview, check, checkFromLink, friend };
 }
 
 describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the groups they joined (Postgres)", () => {
@@ -226,7 +249,7 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     expect(await w.everything("love")).toContain("board games");
   }, T);
 
-  test("a member who turns out to be under 18 and a member who sent STOP pass nothing on", async () => {
+  test("a member under 18, a member on a safety hold and a member who sent STOP pass nothing on", async () => {
     const w = await world();
     await w.join("Jordan", "friends");
     await w.say("STOP");
@@ -241,6 +264,12 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     await w.say("Find me a climbing partner.", young);
     expect((await w.stored("friendship", young))?.learned.interests ?? []).toEqual([]);
     expect(await w.texts("friendship", "inbound", young)).toEqual([]);
+
+    const held = "+17185553998";
+    await w.join("Robin", "friends", held);
+    await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at) select person_id, 'ntwrk', gen_random_uuid(), now() from platform.phone_identities where e164 = ${held}`;
+    await w.say(STATEMENT, held);
+    expect((await w.stored("friendship", held))!.learned.interests).toEqual([]);
   }, T);
 
   test("after the group answers a request, the conversation is back with The Network until the group writes again", async () => {
@@ -266,7 +295,7 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
   }, T);
 
   test("with matching off, a group joined from The Network sends nothing by itself", async () => {
-    const w = await world({ matching: [] });
+    const w = await world({ matching: [], env: CHECK_ENV });
     await w.friend("Sam", true);
     await w.join("Jordan", "friends and dating");
     await w.say(STATEMENT);
@@ -283,15 +312,55 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     expect((await w.stored("friendship"))!.learned.interests).toEqual([]);
   }, T);
 
-  test("one unchecked member does not end the request of a checked member, and is never named", async () => {
+  test("the missing identity check is named once, with the link, and only to the person who asked", async () => {
+    const w = await world({ env: CHECK_ENV });
+    const sam = await w.friend("Sam", true);
+    await w.join("Jordan", "friends");
+    await w.say(STATEMENT);
+    const told = await w.say("Find me a climbing partner.");
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(LINK);
+    expect(told[0]).toContain("photo of your ID and a selfie");
+    expect(told[0]).not.toMatch(/—|Sam|Got it|On it/);
+    expect(styleViolations(told[0]!, { contactAllow: [LINK] })).toEqual([]);
+    expect(await w.inReview()).toEqual([]);
+
+    w.clock.advance(2 * HOUR);
+    expect((await w.say("Find me a climbing partner.")).join(" ")).not.toContain("check=id");
+    const before = await w.texts("friendship", "outbound");
+    for (let day = 0; day < 3; day++) { w.clock.advance(DAY); await w.s.tick(); }
+    expect((await w.texts("friendship", "outbound")).slice(before.length).join(" ")).not.toMatch(/check=id|didn't come together/);
+    expect((await w.texts("friendship", "outbound", sam)).join(" ")).not.toContain("check=id");
+
+    expect(await w.checkFromLink()).toBe(`https://verify.example.test/${CHECK_SESSION}`);
+    expect((await w.say("Find me a climbing partner.")).join(" ")).toContain("I'll check with a couple of people");
+    expect(await w.inReview()).toEqual([await w.idOf("friendship"), await w.idOf("friendship", sam)].sort());
+  }, T);
+
+  test("no check link when the service cannot start one, when the check failed, or for a person who passed it", async () => {
     const w = await world();
+    await w.friend("Sam", true);
+    await w.join("Jordan", "friends");
+    await w.say(STATEMENT);
+    expect((await w.say("Find me a climbing partner.")).join(" ")).toContain("I couldn't find someone");
+
+    const v = await world({ env: CHECK_ENV });
+    const failed = "+17185553001";
+    await v.join("Kit", "friends", failed);
+    await v.say(STATEMENT, failed);
+    await v.check(failed, "fail");
+    expect((await v.say("Find me a climbing partner.", failed)).join(" ")).not.toContain("check=id");
+  }, T);
+
+  test("one unchecked member does not end the request of a checked member, and is never named", async () => {
+    const w = await world({ env: CHECK_ENV });
     const sam = await w.friend("Sam", true);
     await w.join("Jordan", "friends");
     await w.say(STATEMENT);
     const asker = await w.friend("Maya", true);
     const replies = await w.say("Find me a climbing partner.", asker);
     expect(replies.join(" ")).toContain("I'll check with a couple of people");
-    expect(replies.join(" ")).not.toMatch(/Jordan/);
+    expect(replies.join(" ")).not.toMatch(/Jordan|check=id/);
     expect(await w.inReview()).toEqual([await w.idOf("friendship", asker), await w.idOf("friendship", sam)].sort());
   }, T);
 });
