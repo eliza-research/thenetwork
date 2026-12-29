@@ -4957,9 +4957,12 @@ export class NetworkService implements RuntimeHost {
       const lid = routedId ?? membership?.memberId;
       if (!lid || leaveReply(!!routedId, membership?.state === "invited", membership?.state === "removed", !!membership) === "NotInAppReply") {
         const at = this.consentAt(ev);
-        if (!await this.accounts.leave(leaving, { e164, personId: person?.id ?? null }, { at, line, ref: rowId, expectedMemberId: undefined })) return "held";
+        const verdict = await this.accounts.leaveVerdict(leaving, { e164, personId: person?.id ?? null }, { at, line, ref: rowId, expectedMemberId: undefined });
+        if (verdict === "refused") return "held";
         // SD-105: a newer START kept the membership, so do not tell the member they are not in the app.
-        if (person && membership && membership.state !== "removed" && await this.accounts.optedIn(leaving.id, e164)) return "handled";
+        // The verdict is decided inside the join lock; a START landing after it
+        // must not swallow this confirmation or the pending cleanup below.
+        if (verdict === "superseded") return "handled";
         await this.people.deletePending(this.phoneKey(e164), "join", leaving.id);
         this.clearPendingPhoneMaps(this.phoneKey(e164), leaving.id);
         if (turn) { turn.consent = {state: "opted_out", scope: "app", app: leaving.id, at}; turn.confirmation = {id: `sys:${rowId}`, body: this.copyOf(leaving).notInApp}; }
@@ -4968,13 +4971,14 @@ export class NetworkService implements RuntimeHost {
       if (!person && !await lrt.scoped(async tx => (await tx`select id from network.members
         where app_id=${leaving.id} and id=${lid} and person_id is null`).length > 0)) return "held";
       const at = this.consentAt(ev);
-      const left = await this.accounts.leave(leaving, { e164, personId: person?.id ?? null },
+      const verdict = await this.accounts.leaveVerdict(leaving, { e164, personId: person?.id ?? null },
         { at, line, ref: rowId, expectedMemberId: person && lid ? lid : undefined });
-      if (!left) return "held";
+      if (verdict === "refused") return "held";
       // SD-105: a newer START superseded this leave and kept the membership; the
       // member stays in, so send no "left" reply and keep their pending state.
-      if (person && (await this.people.getMembership(person.id, leaving.id))?.state !== "removed"
-        && await this.accounts.optedIn(leaving.id, e164)) return "handled";
+      // The verdict is decided inside the join lock; a START landing after a
+      // real leave must not swallow the confirmation or pending cleanup below.
+      if (verdict === "superseded") return "handled";
       if (!person && lid && !(await this.accounts.optedIn(leaving.id, e164))) await this.forget(leaving, lid);
       await this.people.deletePending(this.phoneKey(e164), "join", leaving.id);
       this.clearPendingPhoneMaps(this.phoneKey(e164), leaving.id);

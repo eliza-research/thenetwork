@@ -1610,14 +1610,22 @@ export class Accounts {
    * (service.ts), so the ledger read below and the forget that follows it cannot
    * interleave with a START landing in between (SD-105 under concurrent handling).
    * True means the leave event was recorded; a superseded leave (a newer START
-   * kept the membership) also returns true, so callers that reply to the member
-   * must check `optedIn` before saying they left.
+   * kept the membership) also returns true. Callers that reply to the member
+   * must use `leaveVerdict`, decided inside the lock: re-reading `optedIn`
+   * after the lock is released lets a START that lands in between swallow the
+   * leave confirmation and its pending-state cleanup.
    */
   async leave(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<boolean> {
+    return await this.leaveVerdict(app, who, evidence) !== "refused";
+  }
+
+  /** "left": the leave took effect. "superseded": a newer START kept the
+   * membership, so no left reply and no pending cleanup. "refused": not recorded. */
+  async leaveVerdict(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<"left" | "superseded" | "refused"> {
     return this.store.withLock(`join:${who.e164}`, () => this.leaveLocked(app, who, evidence));
   }
 
-  private async leaveLocked(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<boolean> {
+  private async leaveLocked(app: AppInfo, who: Who, evidence?: Partial<Pick<AppLeaveInput, "at" | "expectedMemberId" | "line" | "ref">>): Promise<"left" | "superseded" | "refused"> {
     const at = evidence?.at ?? this.now();
     const request = stepPrivacy(accountPrivacyInitial, { type: "beginPrivacyRequest", operation: "LeaveApp" });
     const admission = await this.store.beginAppLeave({ app: app.id, ...who, ...evidence, at });
@@ -1634,9 +1642,10 @@ export class Accounts {
       await this.store.forgetMembership(who.personId, app.id, at, m.memberId);
       const domain = APP_TO_DOMAIN[app.id];
       if (domain) await this.store.disableMemberDomains(who.personId, [domain], "leave", at);
-      return stepPrivacy(optedOut, { type: "recordAppForget" }).phase === "CompletePrivacyRequest";
+      return stepPrivacy(optedOut, { type: "recordAppForget" }).phase === "CompletePrivacyRequest" ? "left" : "refused";
     }
-    return optedOut.phase === "CompletePrivacyRequest";
+    if (optedOut.phase !== "CompletePrivacyRequest") return "refused";
+    return superseded ? "superseded" : "left";
   }
 
   /** Delete everything: every membership (forget path each), the phone, grants, own blocks, sessions; keep a tombstone and the suppression hash. */

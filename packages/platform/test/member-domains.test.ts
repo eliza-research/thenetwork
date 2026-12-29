@@ -595,6 +595,30 @@ for (const s of stores) {
       expect(forgotten).toEqual([]);
     });
 
+    test("leave verdict is decided in the lock: leave-then-START still reports left (SD-105)", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "career", phone);
+      expect((await callApi(c, "career", "POST", "/api/join", {
+        firstName: "Order", age: 31, consent: consentOf("career"), domains: ["career"],
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      const t = c.clock.t;
+
+      // A delayed leave older than a newer START is superseded...
+      await c.api.accounts.recordConsent(
+        { e164: phone, app: "career", state: "opted_in", source: "keyword:start", at: t + 4_000 }, person.id);
+      expect(await c.api.accounts.leaveVerdict(APPS.career, { e164: phone, personId: person.id }, { at: t })).toBe("superseded");
+
+      // ...but a leave that takes effect reports "left" even though a START
+      // lands right after it: the caller must still confirm and clean up,
+      // which re-reading optedIn after the lock would have swallowed.
+      expect(await c.api.accounts.leaveVerdict(APPS.career, { e164: phone, personId: person.id }, { at: t + 8_000 })).toBe("left");
+      await c.api.accounts.recordConsent(
+        { e164: phone, app: "career", state: "opted_in", source: "keyword:start", at: t + 12_000 }, person.id);
+      expect(await c.api.accounts.optedIn("career", phone)).toBe(true);
+    });
+
     test("unchecking all lanes on ntwrk or unchecking the primary lane on love persists disabled rows without fallback", async () => {
       const pausedApps: AppId[] = [];
       const clock = { t: Date.UTC(2026, 10, 28, 12) };
