@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 export const MATCH_RECEIPT_SCHEMA = "thenetwork/match-receipt/1" as const;
 export const MATCH_RECEIPT_CAVEAT = "self-run non-private run; not production; no chain; no token" as const;
 export const MATCH_RECEIPT_MODEL = "appearance-free-match-receipt-v1" as const;
+export const MAX_MATCH_RECEIPT_SEED = 0xffffffff;
+export const MAX_MATCH_RECEIPT_MATCHES = 10_000;
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 export interface PublicMatch {
   match_id: string;
@@ -270,7 +276,14 @@ function normalizeBody(input: unknown): MatchReplayBody {
   if (typeof body.run_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{2,63}$/i.test(body.run_id)) {
     throw new ReceiptPrivacyError("body.run_id");
   }
-  if (typeof body.seed !== "number" || !Number.isFinite(body.seed) || !Number.isInteger(body.seed)) {
+  if (
+    typeof body.seed !== "number" ||
+    !Number.isFinite(body.seed) ||
+    !Number.isInteger(body.seed) ||
+    Object.is(body.seed, -0) ||
+    body.seed < 0 ||
+    body.seed > MAX_MATCH_RECEIPT_SEED
+  ) {
     throw new ReceiptPrivacyError("body.seed");
   }
   if (
@@ -285,9 +298,11 @@ function normalizeBody(input: unknown): MatchReplayBody {
   if (typeof body.app !== "string" || !/^[a-z0-9][a-z0-9_.-]{1,63}$/i.test(body.app)) {
     throw new ReceiptPrivacyError("body.app");
   }
-  if (!Array.isArray(body.matches)) throw new ReceiptPrivacyError("body.matches");
+  if (!Array.isArray(body.matches) || body.matches.length > MAX_MATCH_RECEIPT_MATCHES) {
+    throw new ReceiptPrivacyError("body.matches");
+  }
   const matches = body.matches.map((m, i) => validateAndNormalizeMatch(m, i));
-  const sorted = [...matches].sort((a, b) => a.match_id.localeCompare(b.match_id));
+  const sorted = [...matches].sort((a, b) => compareCodeUnits(a.match_id, b.match_id));
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i - 1]!.match_id === sorted[i]!.match_id) throw new ReceiptPrivacyError("body.matches.match_id");
   }

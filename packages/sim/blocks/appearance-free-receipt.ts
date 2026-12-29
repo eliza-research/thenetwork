@@ -3,6 +3,8 @@ import {
   MATCH_RECEIPT_CAVEAT,
   MATCH_RECEIPT_MODEL,
   MATCH_RECEIPT_SCHEMA,
+  MAX_MATCH_RECEIPT_MATCHES,
+  MAX_MATCH_RECEIPT_SEED,
   ReceiptPrivacyError,
   buildAppearanceFreeMatchReceipt,
   canonicalJson,
@@ -492,6 +494,9 @@ function buildRejections(): [string, unknown][] {
     ["body appearance_hash", { ...SAMPLE, appearance_hash: "d".repeat(64) }],
     ["body extra key", { ...SAMPLE, extra: "x" }],
     ["body bad days", { ...SAMPLE, days: 0 }],
+    ["body negative zero seed", { ...SAMPLE, seed: -0 }],
+    ["body negative seed", { ...SAMPLE, seed: -1 }],
+    ["body oversized seed", { ...SAMPLE, seed: MAX_MATCH_RECEIPT_SEED + 1 }],
     ["body string seed", { ...SAMPLE, seed: "7" as unknown as number }],
     ["body string days", { ...SAMPLE, days: "14" as unknown as number }],
     ["body bad run_id", { ...SAMPLE, run_id: "!" }],
@@ -1000,6 +1005,47 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     sourceFindings.length === 0 && syntheticSourceFindings.length === 0 && allowedSourceFindings.length === 0,
     [...sourceFindings, ...syntheticSourceFindings, ...allowedSourceFindings.map(snippet => `benign:${snippet}`)].join(",") || `source clean; ${FORBIDDEN_SOURCE_SYNTHETIC.length}/${FORBIDDEN_SOURCE_SYNTHETIC.length} synthetic bypasses rejected; ${ALLOWED_SOURCE_SYNTHETIC.length}/${ALLOWED_SOURCE_SYNTHETIC.length} benign snippets accepted`,
   );
+
+  await b.run("appearance-free receipt sorts match_id by UTF-16 code units ('-' before '_')", () => {
+    const mUnderscore = { match_id: "m_a", lane: "friend" as const, member_a: "p001", member_b: "p002", outcome: "completed" as const };
+    const mHyphen = { match_id: "m-a", lane: "intro" as const, member_a: "p003", member_b: "p004", outcome: "scheduled" as const };
+    const r1 = buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: [mUnderscore, mHyphen] });
+    const r2 = buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: [mHyphen, mUnderscore] });
+    expect(r1.body.matches.map(m => m.match_id)).toEqual(["m-a", "m_a"]);
+    expect(r1.body_hash).toBe(r2.body_hash);
+    expect(verifyAppearanceFreeMatchReceipt(r1).ok).toBe(true);
+    const badOrder = structuredClone(r1);
+    badOrder.body.matches = [mUnderscore, mHyphen];
+    expect(verifyAppearanceFreeMatchReceipt(badOrder).ok).toBe(false);
+  });
+
+  await b.run("appearance-free receipt enforces seed uint32 bounds and rejects oversized match arrays", () => {
+    expect(verifyAppearanceFreeMatchReceipt(buildAppearanceFreeMatchReceipt({ ...SAMPLE, seed: 0 })).ok).toBe(true);
+    expect(verifyAppearanceFreeMatchReceipt(buildAppearanceFreeMatchReceipt({ ...SAMPLE, seed: MAX_MATCH_RECEIPT_SEED })).ok).toBe(true);
+    for (const badSeed of [-0, -1, MAX_MATCH_RECEIPT_SEED + 1]) {
+      let threw = false;
+      try {
+        buildAppearanceFreeMatchReceipt({ ...SAMPLE, seed: badSeed });
+      } catch (err) {
+        threw = err instanceof ReceiptPrivacyError;
+      }
+      expect(threw).toBe(true);
+    }
+    const oversized = Array.from({ length: MAX_MATCH_RECEIPT_MATCHES + 1 }, (_, i) => ({
+      match_id: `m-${String(i).padStart(5, "0")}`,
+      lane: "friend" as const,
+      member_a: "p001",
+      member_b: "p002",
+      outcome: "pending" as const,
+    }));
+    let threwOversized = false;
+    try {
+      buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: oversized });
+    } catch (err) {
+      threwOversized = err instanceof ReceiptPrivacyError;
+    }
+    expect(threwOversized).toBe(true);
+  });
 
   await b.run("appearance-free receipt handles an empty match list", () => {
     const empty = buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: [] });
