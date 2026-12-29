@@ -80,6 +80,7 @@ export interface ArmResult {
 /** Fairness fields (NET-41): from per-member proposal and meeting counts over the population. */
 export function fairnessOf(population: readonly string[], proposals: ReadonlyMap<string, number>, meetings: ReadonlyMap<string, number>): NonNullable<ArmResult["fairness"]> {
   const r3 = (x: number) => Math.round(x * 1000) / 1000;
+  if (!population.length) return { population: 0, zeroProposalShare: NaN, zeroMeetingShare: NaN, meetingGini: r3(gini([])), top10Share: NaN };
   const n = Math.max(1, population.length);
   const m = population.map(id => meetings.get(id) ?? 0);
   const total = m.reduce((a, b) => a + b, 0);
