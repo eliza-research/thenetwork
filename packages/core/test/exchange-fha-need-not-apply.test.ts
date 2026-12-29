@@ -13,6 +13,11 @@ describe("FHA need-not-apply phrasing", () => {
       ["1BR Brooklyn, voucher holders need not apply", "fha_source_of_income"],
       ["1BR Brooklyn, section 8 tenants need not apply", "fha_source_of_income"],
       ["1BR Brooklyn, women need not apply", "fha_gender_non_shared_living"],
+      ["1BR Brooklyn, ESA owners need not apply", "fha_disability_or_service_animal"],
+      ["1BR Brooklyn, service animals need not apply", "fha_disability_or_service_animal"],
+      ["1BR Brooklyn, CityFHEPS applicants need not apply", "fha_source_of_income"],
+      ["1BR Brooklyn, HRA tenants need not apply", "fha_source_of_income"],
+      ["1BR Brooklyn, pregnant applicants need not apply", "fha_familial_status"],
       ["1BR Brooklyn, men needn't apply", "fha_gender_non_shared_living"],
     ];
     for (const [text, violation] of cases) {
