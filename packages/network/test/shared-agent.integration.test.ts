@@ -3096,6 +3096,7 @@ test("domain enable tie rules: app opt-out and turn-off lose a tie, global STOP 
   expect(mixedLove.membership).toBe("paused");
   expect((await laneState("friendship")).domains).toContain("friendship");
   expect(mixed.body.replies.join(" ")).not.toMatch(/Love (is|are)/);
+  expect(mixed.body.replies.join(" ")).toContain("Love stays paused.");
 
   // Domain turn-off tie: an enable received at exactly the turn-off time
   // wins, matching the app opt-out rule (the enable is recorded later).
@@ -3113,6 +3114,22 @@ test("domain enable tie rules: app opt-out and turn-off lose a tie, global STOP 
   expect(leaveTie.optedIn).toBe(true);
   expect(leaveTie.domains).toContain("love");
   expect(leaveTie.membership).toBe("active");
+
+  // Mixed command where the stale domain is stale because of a newer leave
+  // (not a turn-off): dating stays opted out and paused, friendship is fresh,
+  // and the reply names the lane that stayed paused.
+  const leave2 = await say("leave-dating-2", "leave dating");
+  expect(leave2.status).toBe(200);
+  expect((await laneState("love")).optedIn).toBe(false);
+  const mixedLeave = await say("mixed-stale-leave-fresh", "enable dating and friends", leave2.at - 30_000);
+  expect(mixedLeave.status).toBe(200);
+  const mixedLeaveLove = await laneState("love");
+  expect(mixedLeaveLove.optedIn).toBe(false);
+  expect(mixedLeaveLove.domains).not.toContain("love");
+  expect(mixedLeaveLove.membership).not.toBe("active");
+  expect((await laneState("friendship")).domains).toContain("friendship");
+  expect(mixedLeave.body.replies.join(" ")).toContain("Love stays paused.");
+  expect(mixedLeave.body.replies.join(" ")).not.toMatch(/Love (is|are)/);
 
   // Global STOP tie: an enable received at exactly the STOP time loses
   // (spec/carrierConsent.md: a global STOP beats a simultaneous app opt-in),

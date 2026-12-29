@@ -8037,12 +8037,18 @@ export class NetworkService implements RuntimeHost {
         const turnedOffAt = row && !row.enabled && row.disabledAt !== undefined ? row.disabledAt : Number.NEGATIVE_INFINITY;
         if (consentAt >= appOptOutAt && consentAt > globalOptOutAt && consentAt >= turnedOffAt) freshDomains.push(domain);
       }
+      // Domains filtered out as stale stay paused; name them in the reply so
+      // a mixed stale/fresh command does not read as if every lane turned on.
+      const staleDomains = cmd.domains.filter(d => !freshDomains.includes(d));
+      const pausedText = staleDomains.length
+        ? ` ${formatList(staleDomains)} ${staleDomains.length === 1 ? "stays" : "stay"} paused.`
+        : "";
       // No fresh domain: write nothing. manageMemberDomains would only record
       // consent/provisioning for an enable, and a stale enable must not record
       // an opt-in; the reply lists the lanes that are actually active.
       if (!freshDomains.length) {
         const { enabledDomains } = await this.memberDomains(person.id, e164);
-        body = `Active lanes: ${formatList(enabledDomains)}.`;
+        body = `Active lanes: ${formatList(enabledDomains)}.${pausedText}`;
         return rt.unitOfWork(async () => {
           rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(this.clock.now()) };
           rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "domain_update");
@@ -8077,6 +8083,7 @@ export class NetworkService implements RuntimeHost {
       } else {
         body = `Active lanes: ${activeText}.`;
       }
+      body += pausedText;
     } else {
       const res = await this.manageMemberDomains({
         personId: person.id,
