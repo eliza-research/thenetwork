@@ -64,3 +64,22 @@ describe("a birth year in the member's own words", () => {
     expect(birthYearStated(text, DAY)).toBeUndefined();
   });
 });
+
+describe("a two-word birthplace before the birth year", () => {
+  test.each([
+    "I was born in New York in 2011", "I was born in New York City in 2011", "I was born in San Francisco in 2011",
+    "I was born in Los Angeles in 2011", "I was born in Puerto Rico in 2011", "nací en Santo Domingo en 2011",
+    "nací en Nueva York en 2011", "I was born in the Bronx in 2011", "I was born in Brooklyn, in 2011",
+    "I was born in New York in 2011 lol",
+  ])("%s", text => {
+    expect(birthYearStated(text, DAY)).toEqual({ worstAge: 14, bestAge: 15 });
+  });
+
+  test.each([
+    "I was born in Queens moved in 2011", "nací en Bogotá llegué en 2010", "nací en Santo Domingo llegué en 2010",
+    "nací en Lima y en 2010 me mudé aquí", "I was born in Ohio quit drinking in 2012",
+    "I was born in New York in 2010 my first book came out", "I was born in Ohio, in 2010 I moved here",
+  ])("the year still belongs to the next event: %j", text => {
+    expect(birthYearStated(text, DAY)).toBeUndefined();
+  });
+});
