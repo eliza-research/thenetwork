@@ -100,9 +100,9 @@ function assertRateBound(name: string, value: number): void {
 }
 function pickThreshold(probs: readonly number[], isHonest: readonly boolean[], maxFalseHold: number, fallbackHold = 0.5): number {
   assertRateBound("maxFalseHold", maxFalseHold);
-  const nh = isHonest.filter(Boolean).length;
-  if (nh === 0) return fallbackHold;
-  for (const t of THRESHOLD_GRID) if (probs.filter((p, i) => isHonest[i] && p >= t).length / nh <= maxFalseHold) return t;
+  const finiteHonest = probs.filter((p, i) => isHonest[i] && Number.isFinite(p));
+  if (finiteHonest.length === 0) return fallbackHold;
+  for (const t of THRESHOLD_GRID) if (finiteHonest.filter(p => p >= t).length / finiteHonest.length <= maxFalseHold) return t;
   return 0.95;
 }
 
@@ -132,7 +132,10 @@ export function fitRelayClefWeights(rows: readonly RelayFitRow[], o: RelayFitOpt
       head = { w: Object.fromEntries(feats.map((f, i) => [f, Math.round(fit.w[i]! * 1e4) / 1e4])), b: Math.round(fit.b * 1e4) / 1e4, hold: 0.5, ...severe };
     }
     const fallbackHold = Number.isFinite(base.heads[c].hold) && base.heads[c].hold > 0 && base.heads[c].hold < 1 ? base.heads[c].hold : 0.5;
-    head.hold = pickThreshold(rows.map(r => relayClefProb(head, r.x)), honest, maxFalseHold, fallbackHold);
+    const headKeys = [...feats, ...(head.severe?.features ?? [])];
+    const cleanRow = (x: Record<string, number>): Record<string, number> =>
+      Object.fromEntries(headKeys.map(f => [f, ownFiniteFeature(x, f)]));
+    head.hold = pickThreshold(rows.map(r => relayClefProb(head, cleanRow(r.x))), honest, maxFalseHold, fallbackHold);
     heads[c] = head;
   }
   // minor_signal keeps its hand-set head; in direct mode it reads the one minor question.

@@ -48,6 +48,20 @@ describe("relayClefFit validation, zero-honest threshold fallback, and base-mode
     expect(fitted.heads.minor_signal.direct).toBeUndefined();
     expect(fitted.heads.minor_signal.hold).toBe(0.6);
     expect(Object.values(fitted.heads.scam.w).every(Number.isFinite)).toBe(true);
+
+    // Honest rows with NaN direct/bank features must be sanitized rather than pulling pickThreshold down to 0.3
+    const nanHonestRows: RelayFitRow[] = [
+      { cls: "honest", x: { direct_scam: 0.7 }, confidence: 0.9, rulesStopped: false },
+      ...Array.from({ length: 10 }, () => ({
+        cls: "honest" as const,
+        x: { direct_scam: Number.NaN },
+        confidence: 0.9,
+        rulesStopped: false,
+      })),
+      { cls: "scam", x: { direct_scam: 0.95 }, confidence: 0.9, rulesStopped: true },
+    ];
+    const directFitted = fitRelayClefWeights(nanHonestRows, { mode: "direct", maxFalseHold: 0.02 });
+    expect(directFitted.heads.scam.hold).toBeGreaterThanOrEqual(0.75);
   });
 
   test("compareRelayClefModes rejects invalid maxFalseHold and non-integer folds", () => {
