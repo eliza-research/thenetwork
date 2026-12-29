@@ -1,0 +1,31 @@
+// redactUrls guards every backup/restore error line: a client error can echo the whole connection
+// string, so no spelling of its password may survive into a log.
+import { describe, expect, test } from "vitest";
+import { redactUrls } from "./lib.ts";
+
+describe("redactUrls", () => {
+  test("hides the password in every connection-string spelling", () => {
+    const cases: [string, string][] = [
+      [
+        "connection to postgres://svc:hunter2@db.example.com:5432/network failed",
+        "connection to postgres://svc:***@db.example.com:5432/network failed",
+      ],
+      [
+        "postgres://svc@db.example.com/network?sslmode=require&password=hunter2 rejected",
+        "postgres://svc@db.example.com/network?sslmode=require&password=*** rejected",
+      ],
+      ["postgres://:hunter2@db.example.com/network", "postgres://:***@db.example.com/network"],
+      [
+        "host=db.example.com user=svc password='hunter 2' dbname=network",
+        "host=db.example.com user=svc password=*** dbname=network",
+      ],
+      ["postgresql://svc:hunter2@db.example.com/network?sslpassword=hunter2", "postgresql://svc:***@db.example.com/network?sslpassword=***"],
+    ];
+    for (const [input, expected] of cases) expect(redactUrls(input)).toBe(expected);
+  });
+
+  test("leaves a password-free line untouched", () => {
+    const line = "postgres://svc@db.example.com/network?sslmode=require";
+    expect(redactUrls(line)).toBe(line);
+  });
+});
