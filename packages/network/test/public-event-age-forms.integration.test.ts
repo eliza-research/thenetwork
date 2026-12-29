@@ -263,6 +263,11 @@ test("listedEventMinimumAge reads bare over-N age gates without a must-be tail",
     ["Strictly over 21", 21],
     ["Over 18 only", 18],
     ["Over 25 only", 25],
+    ["Over 21 party", 21],
+    ["Over 21 event", 21],
+    ["Over 21 mixer", 21],
+    ["An over 21 gathering", 21],
+    ["Over-18 party", 18],
   ];
   for (const [title, want] of cases) {
     expect(listedEventMinimumAge({ title, tags: [] })).toBe(want);
@@ -273,8 +278,10 @@ test("listedEventMinimumAge reads bare over-N age gates without a must-be tail",
   expect(listedEventMinimumAge({ title: "Over 21 years in business", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 21 miles of trails", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 21 minutes long", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 events this weekend", tags: [] })).toBe(0);
   // Quantity copy is not an age gate: the bare "over N" form needs an
-  // age-gate context (only / welcome / admitted / ID required / strictly).
+  // age-gate context (only / welcome / admitted / ID required / strictly,
+  // or the event noun itself: party / event / mixer / gathering).
   expect(listedEventMinimumAge({ title: "Family fair: over 30 rides and games", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 50 stalls", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 100 prizes to win", tags: [] })).toBe(0);
