@@ -47,12 +47,21 @@ function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolea
   );
 }
 
+const SCRIPT_TYPE_ATTR_RE = /(?<![-\w])type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+
+function isJsonLdScriptTag(attrs: string): boolean {
+  const match = SCRIPT_TYPE_ATTR_RE.exec(attrs);
+  const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim().toLowerCase();
+  return value === "application/ld+json";
+}
+
 export function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html)) !== null) {
-    const raw = (match[1] ?? "").trim();
+    if (!isJsonLdScriptTag(match[1] ?? "")) continue;
+    const raw = (match[2] ?? "").trim();
     if (!raw) continue;
     try {
       const parsed: unknown = JSON.parse(raw);
