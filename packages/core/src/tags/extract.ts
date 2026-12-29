@@ -113,8 +113,25 @@ function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clause
   return "soft";
 }
 
+// A tag word spelled with dots between its letters ("w.i.n.e", "c.o.f.f.e.e")
+// never reaches the alias trie: CLAUSE_SPLIT_RE splits on "." before the
+// trie walk, so each letter lands in its own clause. The same split drops
+// dot-separated cue words ("n.e.v.e.r", "d.e.a.l.b.r.e.a.k.e.r"), so a
+// negation or hard filter written that way is missed too. Join a run of
+// short letter chunks separated by dots back into one word before splitting
+// clauses. Each chunk is at most 3 letters, so a sentence boundary
+// ("wine.Coffee", "Dr.Jones") is left alone, and the join follows the same
+// rule guard.ts folds vocabulary with ("d.i.v.o.r.c.e" -> "divorce").
+// Ordinary dotted abbreviations ("e.g." -> "eg", "U.S.A." -> "USA") join to
+// words that are not tags, so they stay untagged.
+function joinDotSeparatedLetters(text: string): string {
+  return text.replace(/\b(?:[a-zA-Z]{1,3}\.)+[a-zA-Z]{1,3}\b/g, (m) =>
+    m.replace(/\./g, ""),
+  );
+}
+
 export function extractTagsDeterministic(text: string, ctx: TagExtractContext): TagExtractResult {
-  const trimmed = text.trim();
+  const trimmed = joinDotSeparatedLetters(text.trim());
   if (!trimmed) return { tags: [], rejectedProtected: [], rejectedMinor: [] };
 
   const culturalOptIn = ctx.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
