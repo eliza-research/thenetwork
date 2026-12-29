@@ -92,6 +92,9 @@ describe("generic domain wiring (packs.ts)", () => {
       "rejoin dating, I do not know",
       "rejoin dating, never-mind",
       "rejoin dating, don’t know",
+      "rejoin dating, I'm not really sure",
+      "rejoin dating, idk",
+      "rejoin dating, I guess",
       // Whole-message matching is deliberate (fail closed on consent): the
       // uncertainty need not attach to the enabled domain.
       "turn on friends, maybe dating later",
@@ -107,6 +110,12 @@ describe("generic domain wiring (packs.ts)", () => {
     expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. Actually never mind")).toBeUndefined();
     expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering, actually never-mind")).toBeUndefined();
     expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. I'm not sure")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nI'm not really sure about this whole thing")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nidk, maybe later on")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nI guess I could try this out")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. I'm not really sure")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. idk")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering. I guess")).toBeUndefined();
     // keywordApp only matches a whole-message keyword, so qualified forms
     // already name no app; pin that beside the smsDomainCommand cases above.
     expect(keywordApp("join love maybe")).toBeUndefined();

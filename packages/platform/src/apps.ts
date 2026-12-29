@@ -277,8 +277,8 @@ export function parseJoinWithDraft(
   // NYC, into bouldering. Actually never mind"). A profile that merely
   // mentions uncertainty mid-draft and does not retract still parses.
   const draftNorm = draft.replace(/[‘’]/g, "'");
-  if (/^(?:i'?m\s+(?:still\s+)?not\s+sure|not\s+sure|not\s+certain|uncertain\b|actually,?\s+no|never[-\s]?mind|maybe\b|perhaps\b|unsure\b|don'?t\s+know|do\s+not\s+know|no\s+thank(?:s|\s+you))/i.test(draftNorm)) return undefined;
-  if (/(?:^|[.!?\n]\s*|\s+)(?:actually,?\s+)?(?:never[-\s]?mind|actually,?\s+no|i'?m\s+(?:still\s+)?not\s+sure|no\s+thank(?:s|\s+you))\s*[.!?]*\s*$/i.test(draftNorm)) return undefined;
+  if (/^(?:i'?m\s+(?:still\s+)?not\s+(?:really\s+)?sure|not\s+(?:really\s+)?sure|idk\b|i\s+guess\b|not\s+certain|uncertain\b|actually,?\s+no|never[-\s]?mind|maybe\b|perhaps\b|unsure\b|don'?t\s+know|do\s+not\s+know|no\s+thank(?:s|\s+you))/i.test(draftNorm)) return undefined;
+  if (/(?:^|[.!?\n]\s*|\s+)(?:actually,?\s+)?(?:never[-\s]?mind|actually,?\s+no|i'?m\s+(?:still\s+)?not\s+(?:really\s+)?sure|idk|i\s+guess|no\s+thank(?:s|\s+you))\s*[.!?]*\s*$/i.test(draftNorm)) return undefined;
   return { app, draft: draft.slice(0, 1200) };
 }
 
