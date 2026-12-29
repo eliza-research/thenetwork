@@ -78,9 +78,7 @@ export function aggregateMeetupRuns(
   const sparseCityMatchLift =
     sparseBaselinePerMemberMonth > 0
       ? sparseMeetupPerMemberMonth / sparseBaselinePerMemberMonth
-      : sparseMeetupPerMemberMonth > 0
-        ? Infinity
-        : 0;
+      : 0;
 
   const nycAttempts = sum(r => r.cities.nyc.externalSourcingAttempts);
   const nycAllowed = sum(r => r.cities.nyc.externalSourcingAllowed);
