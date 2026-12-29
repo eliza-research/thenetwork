@@ -724,22 +724,28 @@ export function normalizeLumaWebhookEvent(
       ? (data.registration_answers as Array<Record<string, unknown>>)
       : [];
 
-    let confirmedAdult18Plus = false;
+    let sawAdult18Plus = false;
+    let adult18PlusRejected = false;
     let interestAnswer = "";
     let injectionDetected = false;
     for (const a of answers) {
+      if (!a || typeof a !== "object") continue;
       const label = String(a.label ?? a.question_id ?? "").toLowerCase();
       const value = a.answer ?? a.value;
       if (typeof value === "string" && detectExternalPromptInjection(value)) {
         injectionDetected = true;
       }
       if (label.includes("18+") || label.includes("18 or older") || label.includes("adult_18_plus")) {
-        confirmedAdult18Plus = parseAdult18PlusAnswer(value, { nowYear: isoYearOf(occurredAtIso) });
+        sawAdult18Plus = true;
+        if (!parseAdult18PlusAnswer(value, { nowYear: isoYearOf(occurredAtIso) })) {
+          adult18PlusRejected = true;
+        }
       } else if (typeof value === "string" && value.trim().length > 0) {
         interestAnswer = value.trim().slice(0, 240);
       }
     }
 
+    const confirmedAdult18Plus = !injectionDetected && sawAdult18Plus && !adult18PlusRejected;
     const safeAnswer = interestAnswer || undefined;
     return {
       kind: "rsvp",
@@ -749,8 +755,8 @@ export function normalizeLumaWebhookEvent(
       guestExternalId,
       firstName: extractFirstName(data.user_first_name ?? data.user_name ?? data.name),
       status: mapLumaApprovalStatus(data.approval_status),
-      confirmedAdult18Plus: !injectionDetected && confirmedAdult18Plus,
-      answeredScreeningQuestion: !injectionDetected && confirmedAdult18Plus && interestAnswer.length >= 2,
+      confirmedAdult18Plus,
+      answeredScreeningQuestion: confirmedAdult18Plus && interestAnswer.length >= 2,
       screeningAnswerText: safeAnswer,
       fencedScreeningAnswer: safeAnswer ? fenceExternalEventText(safeAnswer, "luma_screening_answer") : undefined,
       ...(injectionDetected ? { injectionDetected: true } : {}),
