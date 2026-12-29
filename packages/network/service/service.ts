@@ -3700,6 +3700,12 @@ export class NetworkService implements RuntimeHost {
       commitExistingBrowserBirth: (ctx, at) => this.commitExistingBrowserBirth(ctx, at),
       onStop: ctx => this.stopped(ctx.app, ctx.personId, "global"),
       onForget: async (ctx, reason) => {
+        if (ctx.e164) {
+          this.clearPendingPhoneMaps(
+            this.phoneKey(ctx.e164),
+            reason === "account_erasure" ? undefined : ctx.app.id,
+          );
+        }
         if (reason === "account_erasure" && ctx.e164) {
           await recordBridgeSuppressionDigest(this.sql, this.env, {
             channel: "phone",
@@ -7361,8 +7367,10 @@ export class NetworkService implements RuntimeHost {
         if (effectiveForApp !== undefined && knownName && !ageRefused) {
           if (suppressed || phoneHeld || safetyHeld) return "held";
           const saved = await this.pendingOf(e164, "join", app.id);
-          const pendingLane = this.pendingLaneConsents.get(draftKey) ?? (saved && await this.savedLaneOffer(e164, saved));
+          const inMemPending = this.pendingLaneConsents.get(draftKey);
+          const pendingLane = saved ? (inMemPending ?? await this.savedLaneOffer(e164, saved)) : undefined;
           const freshPending = pendingLane && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
+          if (inMemPending && !freshPending) this.pendingLaneConsents.delete(draftKey);
           const keepOffer = async (offer: Omit<LaneOffer, "at">) => {
             this.pendingLaneConsents.set(draftKey, { ...offer, at: t });
             await this.people.putPending({
