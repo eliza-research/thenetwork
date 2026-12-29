@@ -97,8 +97,18 @@ const NATURAL_ROLE_HINTS: readonly [RegExp, string][] = [
   [/\b(?:warehouse|logistics|supply\s+chain|fulfillment)\b/i, "warehouse_logistics"],
 ];
 
+const NATURAL_SEEK_NEGATION_RE = /\b(?:not|never|no|no longer|do not|does not|did not|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|can['’]t|cannot|won['’]t|wouldn['’]t|don['’]t|doesn['’]t|didn['’]t)(?:\s+(?:really|currently|actively))?\s*$/;
+
+function hasAffirmativeCandidateSeek(normalized: string): boolean {
+  const seek = new RegExp(NATURAL_CANDIDATE_SEEK_RE.source, "gi");
+  for (const match of normalized.matchAll(seek)) {
+    if (!NATURAL_SEEK_NEGATION_RE.test(normalized.slice(0, match.index))) return true;
+  }
+  return false;
+}
+
 function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
-  if (!NATURAL_CANDIDATE_SEEK_RE.test(normalized) || NATURAL_HIRING_GUARD_RE.test(normalized)) return undefined;
+  if (!hasAffirmativeCandidateSeek(normalized) || NATURAL_HIRING_GUARD_RE.test(normalized)) return undefined;
   const role = NATURAL_ROLE_HINTS.find(([rx]) => rx.test(normalized))?.[1];
   if (!role || !careerSearchRoles.includes(role)) return undefined;
   let level = 3;
