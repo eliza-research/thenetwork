@@ -20,12 +20,20 @@ describe("redactUrls", () => {
         "host=db.example.com user=svc password=*** dbname=network",
       ],
       ["postgresql://svc:hunter2@db.example.com/network?sslpassword=hunter2", "postgresql://svc:***@db.example.com/network?sslpassword=***"],
+      ["PostgreSQL://svc:hunter2@db.example.com/network", "PostgreSQL://svc:***@db.example.com/network"],
+      [
+        "postgres://svc@db.example.com/network?password=hunter2&sslmode=require",
+        "postgres://svc@db.example.com/network?password=***&sslmode=require",
+      ],
+      ["host=db.example.com user=svc password = 'hunter2' sslmode=require", "host=db.example.com user=svc password=*** sslmode=require"],
     ];
     for (const [input, expected] of cases) expect(redactUrls(input)).toBe(expected);
   });
 
   test("leaves a password-free line untouched", () => {
-    const line = "postgres://svc@db.example.com/network?sslmode=require";
+    const line = "postgres://db.example.com:5432/net@work";
     expect(redactUrls(line)).toBe(line);
+    const plain = "postgres://svc@db.example.com/network?sslmode=require";
+    expect(redactUrls(plain)).toBe(plain);
   });
 });
