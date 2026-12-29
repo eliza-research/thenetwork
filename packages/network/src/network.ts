@@ -713,6 +713,8 @@ interface MemberState {
   olderReported?: true;
   statedAgeDay?: number;
   minorScopeToldAt?: number;
+  /** The time of this group's reply to a request that The Network handed over. */
+  handedOverAt?: number;
   state: string;
   /** Age from the member record (attested at join) and the youngest age they stated in a message. */
   age?: number; statedAge?: number;
@@ -4851,12 +4853,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!opp) {
       if (req.closed) return;
       this.ctx.log("request_result", { requestId: req.id, memberId: m.id, outcome: "waiting", reason: "density_gap" });
-      if (o.quiet) req.outcome = "none"; else this.tellNoneYet(m, req);
+      if (o.quiet || this.asksFirstQuestion(m)) req.outcome = "none"; else this.tellNoneYet(m, req);
       return;
     }
     // The requester hears "On it" at once; the opportunity itself waits for review (PRD 32.8).
     if (!o.quiet) this.send(m, copy.requestAck, { type: "info" }, "reply");
     this.submit(opp);
+  }
+
+  /** A member who joined this group from The Network never got its first question: a request with no match yet asks it. */
+  private asksFirstQuestion(m: MemberState): boolean {
+    return !this.asks.some(ask => ask.memberId === m.id) && this.onboardNext(m, []);
   }
 
   /** Matching is off: the request is acknowledged and waits as a standing request (retried when matching is back on). */
@@ -4973,10 +4980,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const o of this.opps.values()) if (o.origin === "request" && now - o.createdAt < 7 * DAY) for (const p of o.participants) if (p !== o.requester) load.set(p, (load.get(p) ?? 0) + 1);
     const out: { id: MemberId; score: number; fit: number; why: string; whyBack: string; tie: number }[] = [];
     const opps = this.oppsByMember(), met = this.metRecently(m.id);
+    const checked = this.friendshipRosterVerificationCurrent([m.id]);
     for (const x of this.members.values()) {
       if (x.id === m.id || !this.eligible(x.id, undefined, false, opps.get(x.id) ?? []) || !this.allowsMatchCategory(x.id, req.category)
         || !this.pairAllowed(m.id, x.id) || !this.requestAgeFits(m.id, x.id, req.category)) continue;
       if (req.category === "romance" && this.romanceGate([m.id, x.id])) continue;
+      if (checked && !this.friendshipRosterVerificationCurrent([m.id, x.id])) continue;
       // Never two people with one first name in a request: the reveal "meet Bilal B." must be unambiguous.
       if (x.first.toLowerCase() === m.first.toLowerCase()) continue;
       if (x.state === "receiving") continue; // Receiving members are never asked to help others (support-only)
@@ -14550,6 +14559,42 @@ export class ConsentNetwork implements NetworkUnderTest {
     m.stage = "active";
     m.awaiting = undefined;
     this.dirty = true;
+  }
+
+  /** What the member said on the shared line, for a group they joined there: learned, with no reply and no answer (spec/lineRouting.md). */
+  learnShared(id: MemberId, text: string): void {
+    this.markOnboarded(id);
+    const m = this.members.get(id);
+    if (!m || this.declinedIds.has(id) || m.stage === "new" || m.minor || m.minorSignal || m.ageUnknown || m.ageConflict || m.optedOut || m.account
+      || !this.trust.ok(id) || this.reportHeld(id)) return;
+    this.learnFrom(m, text);
+  }
+
+  /** The member removed these interests or skills, or made them private. */
+  unlearn(id: MemberId, tags: readonly string[]): void {
+    const m = this.members.get(id);
+    if (!m) return;
+    for (const tag of tags) for (const learned of [m.learned.interests, m.learned.skills]) if (learned.delete(tag)) this.dirty = true;
+  }
+
+  /** This turn was a request from The Network: when the group's reply asks nothing, the conversation goes back there. */
+  markHandedOver(id: MemberId): void {
+    const m = this.members.get(id);
+    if (!m || m.lastSent === undefined || m.handedOverAt === m.lastSent.at) return;
+    m.handedOverAt = m.lastSent.at;
+    this.dirty = true;
+  }
+
+  /** Set while the newest text of this group is its reply to a request that The Network handed over. */
+  handedOver(id: MemberId): { questionOpen: boolean } | undefined {
+    const m = this.members.get(id);
+    return m?.handedOverAt !== undefined && m.handedOverAt === m.lastSent?.at ? { questionOpen: m.awaiting !== undefined } : undefined;
+  }
+
+  /** Can this request start here, or do the words answer the first interview? */
+  takesRequest(id: MemberId, direct: boolean): boolean {
+    const m = this.members.get(id);
+    return !!m && !learnDuringRequestIntake(m.awaiting?.kind === "interview", m.stage !== "active", direct) && (!m.awaiting || m.awaiting.kind === "interview");
   }
 
   /**

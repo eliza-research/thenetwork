@@ -16,6 +16,12 @@ export type LeaveReply = "LeftAppReply" | "NotInAppReply";
 export type LookingForMention = "MentionAbsent" | "MentionWanted" | "MentionRefused";
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
 export interface LookingForReading { friendship: LookingForMention; love: LookingForMention; work: LookingForMention; everything: boolean }
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) */
+export type SharedGroup = "SharedFriends" | "SharedDating" | "SharedWork";
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) */
+export type SharedWords = "GeneralWords" | "DatingWords" | "WorkWords";
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) */
+export interface SharedWordsFacts { networkMember: boolean; joined: boolean; adult: boolean; held: boolean; stopped: boolean; withheld: boolean }
 /** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
 export type LineCommandStopsLineCommand = Extract<LineCommand, "LineStop">;
 /** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
@@ -431,6 +437,79 @@ export function lawFirstClaimLeads(at: number): boolean {
 export function lawEqualTimeKeepsTheLead(at: number): boolean {
   //@ ensures \result === true
   return !safetyClaimLeads(true, at, at);
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function wordsBelongToGroup(topic: SharedWords, sharedGroup: SharedGroup): boolean {
+  return topic === "GeneralWords" || (topic === "DatingWords" && sharedGroup === "SharedDating") || (topic === "WorkWords" && sharedGroup === "SharedWork");
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function groupLearnsWords(wordsFacts: SharedWordsFacts, topic: SharedWords, sharedGroup: SharedGroup): boolean {
+  return wordsFacts.networkMember && wordsFacts.joined && wordsFacts.adult && !wordsFacts.held && !wordsFacts.stopped && !wordsFacts.withheld && wordsBelongToGroup(topic, sharedGroup);
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawUnjoinedGroupLearnsNothing(networkMember: boolean, adult: boolean, held: boolean, stopped: boolean, withheld: boolean, topic: SharedWords, sharedGroup: SharedGroup): boolean {
+  //@ ensures \result === true
+  return !groupLearnsWords(({ networkMember: networkMember, joined: false, adult: adult, held: held, stopped: stopped, withheld: withheld } as SharedWordsFacts), topic, sharedGroup);
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawWithheldWordsReachNoGroup(networkMember: boolean, joined: boolean, adult: boolean, held: boolean, stopped: boolean, topic: SharedWords, sharedGroup: SharedGroup): boolean {
+  //@ ensures \result === true
+  return !groupLearnsWords(({ networkMember: networkMember, joined: joined, adult: adult, held: held, stopped: stopped, withheld: true } as SharedWordsFacts), topic, sharedGroup);
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawMinorHeldOrStoppedWordsReachNoGroup(networkMember: boolean, joined: boolean, adult: boolean, held: boolean, stopped: boolean, withheld: boolean, topic: SharedWords, sharedGroup: SharedGroup): boolean {
+  //@ ensures \result === true
+  return !(!adult || held || stopped) || !groupLearnsWords(({ networkMember: networkMember, joined: joined, adult: adult, held: held, stopped: stopped, withheld: withheld } as SharedWordsFacts), topic, sharedGroup);
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawDatingWordsReachOnlyDating(sharedGroup: SharedGroup): boolean {
+  //@ ensures \result === true
+  return wordsBelongToGroup("DatingWords", sharedGroup) === (sharedGroup === "SharedDating");
+}
+
+/** Story: Reach the groups I joined from The Network / A joined group learns only the words that belong to it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawWorkWordsReachOnlyWork(sharedGroup: SharedGroup): boolean {
+  //@ ensures \result === true
+  return wordsBelongToGroup("WorkWords", sharedGroup) === (sharedGroup === "SharedWork");
+}
+
+/** Story: Reach the groups I joined from The Network / A request goes to the joined group that offers it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function requestGoesToGroup(networkMember: boolean, joined: boolean, offered: boolean, answersQuestion: boolean): boolean {
+  return networkMember && joined && offered && !answersQuestion;
+}
+
+/** Story: Reach the groups I joined from The Network / A request goes to the joined group that offers it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function conversationReturnsToNetwork(networkMember: boolean, handedOver: boolean, questionOpen: boolean): boolean {
+  return networkMember && handedOver && !questionOpen;
+}
+
+/** Story: Reach the groups I joined from The Network / A request goes to the joined group that offers it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawOpenQuestionKeepsTheGroup(networkMember: boolean, handedOver: boolean): boolean {
+  //@ ensures \result === true
+  return !conversationReturnsToNetwork(networkMember, handedOver, true);
+}
+
+/** Story: Reach the groups I joined from The Network / A request goes to the joined group that offers it (spec/lineRouting.md) @throws {never} */
+//@ pure
+export function lawRequestNeedsAJoinedGroup(networkMember: boolean, offered: boolean, answersQuestion: boolean): boolean {
+  //@ ensures \result === true
+  return !requestGoesToGroup(networkMember, false, offered, answersQuestion);
 }
 
 /** Do the rules allow this event in this state? @throws {never} */

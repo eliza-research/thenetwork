@@ -243,3 +243,70 @@ pure def lawFirstClaimLeads(at: int): bool =
 pure def lawEqualTimeKeepsTheLead(at: int): bool =
   not(safetyClaimLeads(true, at, at))
 ```
+
+## Story: Reach the groups I joined from The Network
+
+> As a person who joined The Network and picked friends, dating or work, I want my words in the shared conversation to reach the groups I picked and no other group, so that a group can match me.
+
+### A joined group learns only the words that belong to it
+
+New rule on 2026-12-29: before, The Network kept each statement for itself. A person who picked friends, dating or work had an empty profile in that group, and no other member of the group could meet them.
+
+A group is joined while the person has a live membership in its app that is not under review, and its domain is on. For a member of The Network, each joined group learns the sentences of a shared-line message that belong to it. It learns with its own rules, sends nothing and takes nothing as an answer. The shell reads each sentence. Dating words go to the dating group only. Work words go to the work group only. A sentence with dating words and work words counts as dating words. All other words are general and go to each joined group. A sentence with no "I" or "my" that follows a dating or work sentence keeps the words of that sentence. When the message went to the dating or work group, its general words stay in that group. A question, a report and the words of another person teach nothing. A cofounder goal is not passed on, because only a signed request of the person can save one ([cofounder intent](cofounderIntent.md)).
+
+The Network also keeps the interests in general words as facts of the person (scope matchable). The person can see and edit them, and a group that the person joins later starts with them. A group that the person joined from The Network counts them as a member of its pool at once and sends no second welcome.
+
+The person can withhold words. When a message asks to keep something private, or to forget something, no group learns any part of it. A fact that the person made private in The Network (scope agent private) keeps each later sentence about it out of every group, and a fact made private in one group keeps it out of that group. When the person removes a tag or a fact in the conversation, or makes it private, each other joined group drops it too.
+
+The shell reads the lowest known age, the open minor signals, the safety holds and the STOP state after The Network handled the message. An age under 18, an unknown age, a hold or a STOP keeps the words out of the group.
+
+```quint
+type SharedGroup = SharedFriends | SharedDating | SharedWork
+type SharedWords = GeneralWords | DatingWords | WorkWords
+type SharedWordsFacts = { networkMember: bool, joined: bool, adult: bool, held: bool, stopped: bool, withheld: bool }
+
+pure def wordsBelongToGroup(topic: SharedWords, sharedGroup: SharedGroup): bool =
+  topic == GeneralWords or (topic == DatingWords and sharedGroup == SharedDating) or (topic == WorkWords and sharedGroup == SharedWork)
+
+pure def groupLearnsWords(wordsFacts: SharedWordsFacts, topic: SharedWords, sharedGroup: SharedGroup): bool =
+  wordsFacts.networkMember and wordsFacts.joined and wordsFacts.adult and not(wordsFacts.held) and not(wordsFacts.stopped) and
+    not(wordsFacts.withheld) and wordsBelongToGroup(topic, sharedGroup)
+
+pure def lawUnjoinedGroupLearnsNothing(networkMember: bool, adult: bool, held: bool, stopped: bool, withheld: bool, topic: SharedWords, sharedGroup: SharedGroup): bool =
+  not(groupLearnsWords({ networkMember: networkMember, joined: false, adult: adult, held: held, stopped: stopped, withheld: withheld }, topic, sharedGroup))
+
+pure def lawWithheldWordsReachNoGroup(networkMember: bool, joined: bool, adult: bool, held: bool, stopped: bool, topic: SharedWords, sharedGroup: SharedGroup): bool =
+  not(groupLearnsWords({ networkMember: networkMember, joined: joined, adult: adult, held: held, stopped: stopped, withheld: true }, topic, sharedGroup))
+
+pure def lawMinorHeldOrStoppedWordsReachNoGroup(networkMember: bool, joined: bool, adult: bool, held: bool, stopped: bool, withheld: bool, topic: SharedWords, sharedGroup: SharedGroup): bool =
+  (not(adult) or held or stopped) implies
+    not(groupLearnsWords({ networkMember: networkMember, joined: joined, adult: adult, held: held, stopped: stopped, withheld: withheld }, topic, sharedGroup))
+
+pure def lawDatingWordsReachOnlyDating(sharedGroup: SharedGroup): bool =
+  wordsBelongToGroup(DatingWords, sharedGroup) iff sharedGroup == SharedDating
+
+pure def lawWorkWordsReachOnlyWork(sharedGroup: SharedGroup): bool =
+  wordsBelongToGroup(WorkWords, sharedGroup) iff sharedGroup == SharedWork
+```
+
+### A request goes to the joined group that offers it
+
+New rule on 2026-12-29: before, The Network kept "Find me a climbing partner" for itself. It makes no introductions while the groups run, so the person heard that new introductions had not started.
+
+When no question, safety claim, pending join or open item takes the message, a request to meet someone goes to the joined group whose categories include it, and that group answers. An answer to an open question is not a request. A request that no joined group offers stays with the app that the message goes to.
+
+After the group's reply, the conversation goes back to The Network, so that its own commands keep working. While the reply of the group asks a question, the next message stays with the group, which reads the answer. A later text of the group, for example an invitation, makes the group the last app again.
+
+```quint
+pure def requestGoesToGroup(networkMember: bool, joined: bool, offered: bool, answersQuestion: bool): bool =
+  networkMember and joined and offered and not(answersQuestion)
+
+pure def conversationReturnsToNetwork(networkMember: bool, handedOver: bool, questionOpen: bool): bool =
+  networkMember and handedOver and not(questionOpen)
+
+pure def lawOpenQuestionKeepsTheGroup(networkMember: bool, handedOver: bool): bool =
+  not(conversationReturnsToNetwork(networkMember, handedOver, true))
+
+pure def lawRequestNeedsAJoinedGroup(networkMember: bool, offered: bool, answersQuestion: bool): bool =
+  not(requestGoesToGroup(networkMember, false, offered, answersQuestion))
+```
