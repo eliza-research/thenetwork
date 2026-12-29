@@ -26,6 +26,9 @@ describe("redactUrls", () => {
         "postgres://svc@db.example.com/network?password=***&sslmode=require",
       ],
       ["host=db.example.com user=svc password = 'hunter2' sslmode=require", "host=db.example.com user=svc password=*** sslmode=require"],
+      ['host=db.example.com password="correct horse" sslmode=require', "host=db.example.com password=*** sslmode=require"],
+      ["postgres://admin:p@ssw0rd@db.internal:5432/app", "postgres://admin:***@db.internal:5432/app"],
+      ['{"error":"password=hunter2"}', '{"error":"password=***"}'],
     ];
     for (const [input, expected] of cases) expect(redactUrls(input)).toBe(expected);
   });
