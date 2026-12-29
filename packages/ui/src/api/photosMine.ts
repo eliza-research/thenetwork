@@ -171,9 +171,11 @@ export async function takeBackShare(token: string, shareRef: string): Promise<Ta
  * @model spec/photosMinePage.md
  */
 export function holdingDayShown(addedOn: string): string {
-  const [year, month, day] = addedOn.split("-").map(Number);
-  if (!year || !month || !day) return addedOn;
+  const parts = addedOn.split("-");
+  if (parts.length !== 3 || !parts.every((part) => /^\d+$/.test(part))) return addedOn;
+  const [year, month, day] = parts.map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return addedOn;
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(date);
   const rest = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
   return `${weekday} ${rest}`;
