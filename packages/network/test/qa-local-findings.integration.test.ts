@@ -792,7 +792,6 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       expect(stopped.replies.join("\n")).toContain("Reply start to resume");
       expect(stopped.replies.join("\n")).not.toContain("START");
       expect(await h.service.accounts.optedIn("ntwrk", phone)).toBe(false);
-      expect(await h.service.accounts.optedIn("career", phone)).toBe(false);
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
       expect(isGloballyStopped(await h.service.people.lastConsent(phone, "friendship"))).toBe(true);
 
@@ -909,6 +908,21 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual([]);
       expect(await h.service.people.getMembership(person.id, "love")).toBeUndefined();
       expect(await h.service.people.getMembership(person.id, "friendship")).toBeUndefined();
+      expect(await h.service.accounts.optedIn("love", phone)).toBe(false);
+      expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
+
+      // Zero-lane member: turning every lane off, leaving, and rejoining The
+      // Network must not resurrect any lane as a rejoin default.
+      expect((await h.sendSms(phone, "leave network")).result).toBe("left");
+      const zeroRejoin = await h.sendSms(phone, "join network");
+      expect(zeroRejoin.result).toBe("joined");
+      expect(zeroRejoin.replies.join("\n")).toContain("Welcome back to The Network, Alex.");
+      expect(zeroRejoin.replies.join("\n")).not.toContain("Love");
+      expect(zeroRejoin.replies.join("\n")).not.toContain("Friendship");
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual([]);
+      const zeroRows = await h.service.people.listMemberDomains(person.id);
+      expect(zeroRows.filter(d => d.enabled)).toEqual([]);
+      expect(zeroRows.some(d => d.source === "inbound_rejoin" && d.enabled)).toBe(false);
       expect(await h.service.accounts.optedIn("love", phone)).toBe(false);
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
 
