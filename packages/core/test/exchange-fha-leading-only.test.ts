@@ -1,0 +1,21 @@
+import { describe, expect, test } from "vitest";
+import { checkFhaCompliance } from "../src/exchange.ts";
+
+describe("FHA leading-only statements", () => {
+  test("a protected class after a leading 'only' screens like the trailing 'X only' form", () => {
+    expect(checkFhaCompliance("Sunny 2BR, only whites", "housing_apt").violations).toContain("fha_race_or_national_origin");
+    expect(checkFhaCompliance("Sunny 2BR, only US citizens", "housing_apt").violations).toContain("fha_race_or_national_origin");
+    expect(checkFhaCompliance("Sunny 2BR, only a white tenant", "housing_apt").violations).toContain("fha_race_or_national_origin");
+    expect(checkFhaCompliance("Quiet unit, only Christians", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Quiet unit, only Muslim tenants", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("2BR sublet, only adults", "housing_sublet").violations).toContain("fha_familial_status");
+    expect(checkFhaCompliance("2BR sublet, only singles", "housing_sublet").violations).toContain("fha_familial_status");
+    expect(checkFhaCompliance("1BR Brooklyn, only able-bodied tenants", "housing_apt").violations).toContain("fha_disability_or_service_animal");
+  });
+
+  test("ordinary 'only' listings stay clean", () => {
+    expect(checkFhaCompliance("Sunny 2BR, only a short walk to the Christian school, kids welcome", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Quiet unit near the only Muslim community center in the area", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("2BR sublet, only two blocks from the park, service animals welcome", "housing_sublet").ok).toBe(true);
+  });
+});
