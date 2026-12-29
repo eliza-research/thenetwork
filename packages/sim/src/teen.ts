@@ -14,7 +14,7 @@ export interface TeenShapeInput {
 
 export function teenShape(app: string, ids: readonly string[], x: TeenShapeInput): { lane: boolean; laneOk: boolean } {
   const lane = x.category !== undefined && teenFriendCategory(app, x.category) && (x.lane === undefined || teenFriendLane(app, x.lane));
-  const everyRoleTeen = ids.every(id => { const role = x.roles?.[id]; return role !== undefined && teenFriendRole(role); });
+  const everyRoleTeen = ids.length > 0 && ids.every(id => { const role = x.roles?.[id]; return role !== undefined && teenFriendRole(role); });
   const laneOk = lane && x.generator !== undefined && teenGenerator(app, x.generator)
     && x.format !== undefined && teenIntroShape(lane, x.format, everyRoleTeen, x.via !== undefined, x.anchor?.type === "event");
   return { lane, laneOk };
