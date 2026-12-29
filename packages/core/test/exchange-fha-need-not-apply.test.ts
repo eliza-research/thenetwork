@@ -19,6 +19,9 @@ describe("FHA need-not-apply phrasing", () => {
       ["1BR Brooklyn, HRA tenants need not apply", "fha_source_of_income"],
       ["1BR Brooklyn, pregnant applicants need not apply", "fha_familial_status"],
       ["1BR Brooklyn, men needn't apply", "fha_gender_non_shared_living"],
+      ["1BR Brooklyn, families need not apply for this unit", "fha_familial_status"],
+      ["1BR Brooklyn, voucher holders need not apply here", "fha_source_of_income"],
+      ["1BR Brooklyn, pregnant applicants need not apply to this listing", "fha_familial_status"],
     ];
     for (const [text, violation] of cases) {
       const result = checkFhaCompliance(text, "housing_apt");
@@ -32,6 +35,10 @@ describe("FHA need-not-apply phrasing", () => {
       "1BR Brooklyn, smokers need not apply",
       "1BR Brooklyn, no experience needed and all are welcome to apply",
       "1BR Brooklyn, families and voucher holders are welcome to apply",
+      // Transitive "apply <object>" is not an application exclusion.
+      "1BR Brooklyn, women need not apply makeup to attend the open house",
+      "1BR Brooklyn, families need not apply sunscreen before the tour",
+      "1BR Brooklyn, disabled tenants need not apply in person, online applications welcome",
     ];
     for (const text of clean) {
       expect(checkFhaCompliance(text, "housing_apt").ok, text).toBe(true);
