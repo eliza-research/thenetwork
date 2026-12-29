@@ -15,6 +15,8 @@ describe("exchange contraband number forms", () => {
       ["Looking for sugar daddies", "adult_sexual_services"],
       ["Gift cards payment only", "financial_scam"],
       ["Selling prescription med", "prescription_medical"],
+      ["Selling edible gummies, $20", "controlled_substances"],
+      ["Selling pill, cheap", "controlled_substances"],
     ];
     for (const [text, reason] of cases) {
       const result = checkExchangeContraband(text);
@@ -28,6 +30,9 @@ describe("exchange contraband number forms", () => {
       "Selling a bike, a phone and a laptop",
       "Edible flowers for sale at the market stall",
       "Gift card for sale, $25 value",
+      "Selling edible cake toppers",
+      "Buying edible arrangements",
+      "Selling edible plants",
     ];
     for (const text of clean) {
       expect(checkExchangeContraband(text).ok, text).toBe(true);
