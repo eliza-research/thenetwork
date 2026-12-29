@@ -566,6 +566,21 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
   });
 
+  test("extractJsonLdEvents reads every valid HTML spelling of the ld+json script type", () => {
+    const body = JSON.stringify({ "@type": "Event", name: "Spaced Event" });
+    for (const open of [
+      `<script type = "application/ld+json">`,
+      `<script type= "application/ld+json" >`,
+      `<script type='application/ld+json '>`,
+      `<script type=application/ld+json>`,
+      `<script type="APPLICATION/LD+JSON">`,
+    ]) {
+      expect(extractJsonLdEvents(`<html>${open}${body}</script></html>`).map(e => e.name)).toEqual(["Spaced Event"]);
+    }
+    expect(extractJsonLdEvents(`<html><script type="text/javascript">${body}</script></html>`)).toEqual([]);
+    expect(extractJsonLdEvents(`<html><script data-type="application/ld+json">${body}</script></html>`)).toEqual([]);
+  });
+
   test("Luma and Eventbrite JSON-LD parsers drop cancelled or postponed events", () => {
     const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
     const page = (events: unknown[]) =>
