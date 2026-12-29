@@ -85,6 +85,11 @@ describe("platformHooks session ban, manageDomains ok, cookie max-age, and profi
     expect(cookie).toBeDefined();
     expect(cookie).toContain("Max-Age=2592000");
     expect(cookie).not.toContain("NaN");
+
+    const fractionalHooks = platformHooks(makeParts({ sessionMaxAge: 0.9 }));
+    const fractionalCookie = await fractionalHooks.createSession!("ntwrk", { e164: "+14155550101", personId: "person-1" });
+    expect(fractionalCookie).toContain("Max-Age=2592000");
+    expect(fractionalCookie).not.toContain("Max-Age=0;");
   });
 
   it("readProfile ignores array lanesPreferences and strips padded/cased agent_private tags", async () => {

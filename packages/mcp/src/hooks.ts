@@ -246,7 +246,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     ? `${secure ? "__Host-" : ""}mcp_sid_${id}`
     : p.cookieName?.(id) ?? "__Host-sid";
   const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-  const maxAgeSeconds = typeof p.sessionMaxAge === "number" && Number.isFinite(p.sessionMaxAge) && p.sessionMaxAge > 0
+  const maxAgeSeconds = typeof p.sessionMaxAge === "number" && Number.isFinite(p.sessionMaxAge) && Math.floor(p.sessionMaxAge) >= 1
     ? Math.floor(p.sessionMaxAge)
     : 30 * 24 * 3600;
   const siteCookie = (name: string, token: string) =>
