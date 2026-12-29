@@ -83,6 +83,40 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
   return out;
 }
 
+function jsonLdOfferPriceCents(ev: Record<string, unknown>): number | undefined {
+  const raw = ev.offers;
+  const offers = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
+  let cheapest: number | undefined;
+  let cheapestAvailable: number | undefined;
+  for (const offer of offers) {
+    if (!offer || typeof offer !== "object") continue;
+    const record = offer as Record<string, unknown>;
+    const currency =
+      typeof record.priceCurrency === "string" ? record.priceCurrency.trim().toUpperCase() : "";
+    // priceCents is compared with USD budget caps, so a non-USD or
+    // currencyless offer stays unknown instead of being mislabeled as USD.
+    if (currency !== "USD") continue;
+    const formatted =
+      typeof record.price === "string"
+        ? /^\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*$/.exec(record.price)
+        : null;
+    const price =
+      typeof record.price === "number"
+        ? record.price
+        : formatted
+          ? Number(`${formatted[1].replaceAll(",", "")}${formatted[2] ?? ""}`)
+          : Number.NaN;
+    if (!Number.isFinite(price) || price < 0) continue;
+    const cents = Math.round(price * 100);
+    if (cheapest === undefined || cents < cheapest) cheapest = cents;
+    const availability = typeof record.availability === "string" ? record.availability : "";
+    if (!/(?:^|\/)SoldOut$/i.test(availability.trim())) {
+      if (cheapestAvailable === undefined || cents < cheapestAvailable) cheapestAvailable = cents;
+    }
+  }
+  return cheapestAvailable ?? cheapest;
+}
+
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isDateOnlyString(raw: unknown): raw is string {
@@ -366,6 +400,7 @@ export function parseLumaPublicCityHtml(
       stripInlineContacts(cleanExternalSnippet(ev.description, 220)) ||
       `Public Luma event in ${spec?.name ?? city}`;
     const slugTail = canonical.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    const priceCents = jsonLdOfferPriceCents(ev);
     const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
     candidates.push({
       id: `luma_pub_${city}_${slugTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}`,
@@ -378,6 +413,7 @@ export function parseLumaPublicCityHtml(
       ...(venue ? { venue } : {}),
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
+      ...(priceCents !== undefined ? { priceCents } : {}),
       tags: extractEventTags([title, summary, category, venue], kind, "luma"),
       vettedAllAges: false,
       ttlMs,
@@ -635,6 +671,7 @@ export function parseEventbriteCityJsonLd(
       stripInlineContacts(cleanExternalSnippet(ev.description, 220)) ||
       `Eventbrite listing in ${spec?.name ?? city}`;
     const idTail = evUrl.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    const priceCents = jsonLdOfferPriceCents(ev);
     const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
     candidates.push({
       id: `eb_${city}_${idTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`,
@@ -648,6 +685,7 @@ export function parseEventbriteCityJsonLd(
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(startsBefore !== undefined ? { startsBefore } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
+      ...(priceCents !== undefined ? { priceCents } : {}),
       tags: extractEventTags([title, summary, category, venue], kind, "eventbrite"),
       vettedAllAges: false,
       ttlMs,
@@ -970,6 +1008,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ),
         ) || `Member-submitted public Partiful event in ${getCity(query.city)?.shortName ?? query.city}`;
         const slugId = url.split("/e/")[1] ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
+        const priceCents = ld ? jsonLdOfferPriceCents(ld) : undefined;
         candidates.push({
           id: `partiful_${query.city}_${slugId}`,
           provider: this.id,
@@ -980,6 +1019,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           url,
           ...(venue ? { venue } : {}),
           ...(startsAt !== undefined ? { startsAt } : {}),
+          ...(priceCents !== undefined ? { priceCents } : {}),
           tags: extractEventTags([title, summary, venue], "ExtPublicEvent", "partiful"),
           vettedAllAges: false,
           ttlMs: this.pacing.cacheTtlMs,
