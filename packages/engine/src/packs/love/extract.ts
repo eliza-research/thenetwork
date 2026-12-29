@@ -996,6 +996,23 @@ function slotsIn(text: string): Slot[] {
   if (/\b(?:any ?time|whenever|always free|anytime really|wide open)\b/.test(text)) SLOTS.forEach(s => out.add(s));
   return SLOTS.filter(s => out.has(s));
 }
+// Markers that scope over a whole day list rather than one segment:
+// "never free Fridays, or Saturdays" refuses both days. A bare "not"/"no"
+// segment after positive segments is a local exclusion instead
+// ("Saturdays, not Sundays, or Mondays" keeps Monday).
+const SCOPAL_NEG = /^(?:never|no|unavailable|can(?:not|'t|t| not) do|(?:don'?t|doesn'?t|do not|does not|won'?t) work(?: for me)?|i work|working|busy|booked|slammed)$/;
+
+// A comma segment that only continues a day list: a leading conjunction
+// ("or Saturdays") or nothing but day and day-part words (" Saturdays").
+function isListContinuation(segment: string): boolean {
+  if (/^\s*(?:or|and|nor)\b/.test(segment)) return true;
+  const rest = segment
+    .replace(new RegExp(String.raw`\b(?:${DAY_PART}|${EVE_PART})\b`, "g"), " ")
+    .replace(/\b(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|weekdays?|weekends?|or|and|nor|the|on)\b/g, " ")
+    .replace(/[\s&/]+/g, "");
+  return rest === "";
+}
+
 function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>[]; remove: Slot[] } {
   const add: Cand<Slot>[] = [], remove: Slot[] = [];
   for (const s of sentences(t)) {
@@ -1008,8 +1025,18 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
       // rejoined before slotsIn so day/day-part pairing still works.
       const headParts: string[] = [];
       const segments = clause.split(",");
-      for (const segment of segments) {
+      // Refusal polarity carries across trailing comma continuations when
+      // the refusal governs the clause's list (see SCOPAL_NEG). A segment
+      // with its own marker or an availability cue starts fresh; only a
+      // bare day-list continuation inherits the refusal.
+      let refusing = false;
+      for (let si = 0; si < segments.length; si++) {
+        const segment = segments[si]!;
         const ex = /\b(except|but not|apart from|other than|besides|excluding|never|without|not(?!\s+(?:only|just)\b)|no|isn'?t|aren'?t|unavailable|can(?:not|'t|t| not) do|(?:don'?t|doesn'?t|do not|does not|won'?t) work(?: for me)?|i work|working|busy|booked|slammed|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(segment);
+        if (refusing && !ex && !FREE_CTX.test(segment) && isListContinuation(segment)) {
+          remove.push(...slotsIn(segment));
+          continue;
+        }
       if (!ex) { headParts.push(segment); continue; }
         const marker = ex[1]!;
         const before = segment.slice(0, ex.index);
@@ -1017,10 +1044,11 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
         if (["except", "but not", "apart from", "other than", "besides", "excluding", "but"].includes(marker) || FREE_CTX.test(before)) {
           headParts.push(before);
           remove.push(...slotsIn(tail));
+          refusing = true;
           continue;
         }
         // "I don't work Fridays" / "I never work Fridays" is a day off.
-        if (/\bi(?:'m)?\s*$/.test(before) && /^\s*(?:really\s+)?(?:work|working)\b/.test(tail)) { headParts.push(segment); continue; }
+        if (/\bi(?:'m)?\s*$/.test(before) && /^\s*(?:really\s+)?(?:work|working)\b/.test(tail)) { headParts.push(segment); refusing = false; continue; }
         // Contrast with no availability cue ("Saturdays not Sundays",
         // "weekends without kids") keeps the named day.
         if (["never", "without", "not", "no", "isn't", "isnt", "aren't", "arent"].includes(marker) && slotsIn(before).length && !FREE_CTX.test(tail) && (slotsIn(tail).length || marker === "without")) {
@@ -1034,6 +1062,10 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
         // free") retracts every slot.
         const refused = slotsIn(before + " " + tail);
         remove.push(...refused);
+        // The refusal governs the rest of the list only when it opens the
+        // clause or its marker scopes over a list; a local "not" after
+        // positive segments refuses its own segment only.
+        if (si === 0 || SCOPAL_NEG.test(marker)) refusing = true;
         if (!refused.length && segments.length === 1 && (marker === "unavailable" || /\b(?:free|availab\w*|open)\b/.test(tail)) && !/\b(?:tonight|today|tomorrow|now|this week)\b/.test(tail)) remove.push(...SLOTS);
       }
       const head = headParts.join(" ");

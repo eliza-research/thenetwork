@@ -58,4 +58,23 @@ describe("free-time negation (issue #10121)", () => {
   it("retracts only the refused day from a recorded weekend", () => {
     expect(free("I'm free weekends", "not available Sundays")).toEqual(["sat_day", "sat_eve"]);
   });
+
+  // Review on PR #11819: the comma split inverted multi-day refusals —
+  // "never free Fridays, or Saturdays" recorded Saturday as available.
+  // A refusal that governs the list carries across its bare comma
+  // continuations; a local "not" after positive segments does not.
+  it("carries a governing refusal across comma continuations", () => {
+    expect(free("I'm never free Fridays, or Saturdays")).toEqual([]);
+    expect(free("I'm never free Fridays, Saturdays")).toEqual([]);
+    expect(free("I'm never available Fridays, Saturdays or Sundays")).toEqual([]);
+    expect(free("Not free Fridays, or Saturdays")).toEqual([]);
+    expect(free("I'm free weekends except Saturdays, or Sundays")).toEqual([]);
+  });
+
+  it("keeps positive structure beside a governing refusal", () => {
+    expect(free("I'm never free Fridays, or Saturdays, but I'm free Sundays")).toEqual(["sun_day", "sun_eve"]);
+    expect(free("I'm free weekends, never Fridays, or Saturdays")).toEqual(["sun_day", "sun_eve"]);
+    expect(free("Saturdays, not Sundays, or Mondays")).toEqual(["mon_eve", "sat_day", "sat_eve"]);
+    expect(free("I never work Fridays, or Saturdays")).toEqual(["fri_eve", "sat_day", "sat_eve"]);
+  });
 });
