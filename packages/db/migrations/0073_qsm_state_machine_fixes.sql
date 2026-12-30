@@ -46,9 +46,6 @@ alter table platform.outbound add constraint outbound_kind_check
 -- SD-235: track when an ops alert post last failed so failed alerts post their resolution cleanly.
 alter table network.ops_alerts add column if not exists last_failed_at timestamptz;
 
--- SD-153: preserve exact insert order for Network Capital ledger replay within the same timestamp.
-alter table network.capital_events add column if not exists seq bigint generated always as identity;
-
 -- SD-341: preserve notify.surface_signals when another live or invited membership exists.
 -- Matches packages/notify/db/retention.sql (9003_notify_retention runs after this on fresh databases).
 do $mig$

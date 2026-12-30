@@ -64,7 +64,7 @@ export interface ExternalRecProvider {
 }
 
 export interface ExternalRecQueryOptions {
-  readonly appId: "ntwrk" | "slop" | "peon" | "friends";
+  readonly appId: "ntwrk" | "love" | "career" | "friendship";
   readonly city: City;
   readonly domain: ExternalRecDomain;
   readonly kind: ExternalRecKind;
@@ -167,7 +167,7 @@ export function stripInlineContacts(text: string): string {
     .replace(/\bwww\.\S+/gi, "")
     .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "")
     .replace(/(?:\+?1[\s().-]?)?\(?\d{3}\)?[\s().-]?\d{3}[\s().-]?\d{4}\b/g, "")
-    .replace(/(?:^|\s)@[a-z0-9_]{2,30}\b/gi, " ")
+    .replace(/(^|[^\w@])@[a-z0-9_][a-z0-9_.]{1,29}/gi, "$1 ")
     .replace(/\s+/g, " ")
     .trim();
 }

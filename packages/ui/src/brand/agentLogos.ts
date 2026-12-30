@@ -1,5 +1,5 @@
 // spec/landingEntry.md, "The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link"
-import type { AgentId } from "../../../core/src/generated/landingEntry.ts";
+import type { AgentId } from "@thenetwork/core/rules/landingEntry";
 
 /** The drawing of one agent logo: monochrome paths that fill with the current text color. */
 export interface AgentLogoDrawing {

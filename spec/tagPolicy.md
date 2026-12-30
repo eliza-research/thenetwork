@@ -4,7 +4,7 @@ This library holds pure rules for the eighteen canonical tag facets, their priva
 
 ## Story: Keep tags private when sensitive and firewalled by lane
 
-> As a member, I want sensitive facts kept private, protected traits kept out of work, housing, and minor matching, and dating preferences kept strictly inside dating.
+> As a member, I want sensitive facts kept private, protected traits kept out of work, housing, and minor matching, and dating preferences kept strictly inside love.
 
 ### Sensitive tags always stay in the private scope
 
@@ -28,7 +28,7 @@ type TagFacet =
   | FacetArtType
   | FacetMusicType
   | FacetRentalCategory
-  | FacetDatingPreference
+  | FacetLovePreference
   | FacetLifestyle
 
 type TagScope = MatchableTag | AgentPrivateTag
@@ -36,7 +36,7 @@ type TagFilterMode = FilterHard | FilterSoft | FilterInfo
 type TagProvenance = ProvenanceExplicit | ProvenanceConnected | ProvenanceInferred | ProvenanceVouched
 type TagContext =
   | TagFriend
-  | TagDate
+  | TagLove
   | TagHire
   | TagGig
   | TagCofounder
@@ -58,14 +58,14 @@ pure def lawSensitiveAlwaysAgentPrivate(isSensitive: bool): bool =
 
 ### Lane firewalls block protected traits in work, housing, and minor matching
 
-Protected cultural facets (`FacetNationality` and `FacetEthnicity`) are never allowed in work contexts (`TagHire`, `TagGig`, `TagCofounder`), housing (`TagHousing`), general exchange (`TagExchange`), or any minor context. Outside those contexts, a protected cultural facet is allowed only when the member explicitly stated it (`ProvenanceExplicit`) and cultural preference opt-in is enabled. Dating preferences (`FacetDatingPreference`) are allowed only for adults in `TagDate`. Adult-only facets (`FacetDatingPreference`, `FacetJobType`, `FacetGigType`, `FacetServiceType`, `FacetHousingType`, `FacetRentalCategory`) are never allowed for minors. Inferred tags never act as hard filters.
+Protected cultural facets (`FacetNationality` and `FacetEthnicity`) are never allowed in work contexts (`TagHire`, `TagGig`, `TagCofounder`), housing (`TagHousing`), general exchange (`TagExchange`), or any minor context. Outside those contexts, a protected cultural facet is allowed only when the member explicitly stated it (`ProvenanceExplicit`) and cultural preference opt-in is enabled. Love preferences (`FacetLovePreference`) are allowed only for adults in `TagLove`. Adult-only facets (`FacetLovePreference`, `FacetJobType`, `FacetGigType`, `FacetServiceType`, `FacetHousingType`, `FacetRentalCategory`) are never allowed for minors. Inferred tags never act as hard filters.
 
 ```quint
 pure def isProtectedCulturalFacet(facet: TagFacet): bool =
   facet == FacetNationality or facet == FacetEthnicity
 
 pure def isAdultOnlyFacet(facet: TagFacet): bool =
-  facet == FacetDatingPreference
+  facet == FacetLovePreference
     or facet == FacetJobType
     or facet == FacetGigType
     or facet == FacetServiceType
@@ -89,8 +89,8 @@ pure def tagFacetAllowedInLane(
   if (filterMode == FilterHard and provenance == ProvenanceInferred) false
   else if (isMinor)
     ctx == TagFriend and not(isAdultOnlyFacet(facet)) and not(isProtectedCulturalFacet(facet))
-  else if (facet == FacetDatingPreference)
-    ctx == TagDate
+  else if (facet == FacetLovePreference)
+    ctx == TagLove
   else if (isProtectedCulturalFacet(facet))
     not(isWorkContext(ctx))
       and not(isHousingContext(ctx))
@@ -135,13 +135,13 @@ pure def lawNoInferredCulturalPref(
   isProtectedCulturalFacet(facet)
     implies not(tagFacetAllowedInLane(facet, ctx, filterMode, ProvenanceInferred, isMinor, culturalOptIn))
 
-pure def lawDatingPrefOnlyInDate(
+pure def lawLovePrefOnlyInDate(
   ctx: TagContext,
   filterMode: TagFilterMode,
   provenance: TagProvenance,
   isMinor: bool,
   culturalOptIn: bool
 ): bool =
-  tagFacetAllowedInLane(FacetDatingPreference, ctx, filterMode, provenance, isMinor, culturalOptIn)
-    implies (ctx == TagDate and not(isMinor))
+  tagFacetAllowedInLane(FacetLovePreference, ctx, filterMode, provenance, isMinor, culturalOptIn)
+    implies (ctx == TagLove and not(isMinor))
 ```

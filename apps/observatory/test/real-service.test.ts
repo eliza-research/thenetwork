@@ -11,7 +11,7 @@ import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { serviceAlerts, type ServiceHealth } from "../src/sources/service.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const SERVICE_TOKEN = "svc-console-7f2a";

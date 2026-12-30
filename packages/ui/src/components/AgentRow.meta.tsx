@@ -1,5 +1,5 @@
 import { expect, fn, within } from "storybook/test";
-import { ntwrkBrand, slopBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { ntwrkBrand, loveBrand } from "@thenetwork/core/rules/brandIdentity";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { AgentRowProps } from "./AgentRow.tsx";
@@ -9,13 +9,13 @@ export const meta: ComponentMeta<AgentRowProps> = {
   examples: {
     Phone: { device: "Phone" },
     "Without script": { mounted: false, device: "NotDetected" },
-    Slop: { app: slopBrand.app, links: landingLinks(slopBrand.app, { textLine: "+15555550100" }) },
+    Love: { app: loveBrand.app, links: landingLinks(loveBrand.app, { textLine: "+15555550100" }) },
   },
   play: {
     Default: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
       await expect(within(canvasElement).getByRole("link", { name: "Open in ChatGPT" })).toBeTruthy();
     },
-    Slop: async ({ args, canvasElement }: { args: AgentRowProps; canvasElement: HTMLElement }) => {
+    Love: async ({ args, canvasElement }: { args: AgentRowProps; canvasElement: HTMLElement }) => {
       const row = within(canvasElement);
       const chatGpt = new URL(row.getByRole("link", { name: "Open in ChatGPT" }).getAttribute("href") ?? "");
       await expect(chatGpt.origin).toBe("https://chatgpt.com");

@@ -1,6 +1,6 @@
 import {expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
-import {MINUTE,DAY,HOUR} from "@thenetwork/core";
+import { publicAppId, MINUTE, DAY, HOUR } from "@thenetwork/core";
 import {TURN_PATH,RELAY_PATH,type RelaySendRequest} from "../../core/src/svc/contract.ts";
 import {ServiceClient} from "../../../apps/observatory/src/sources/service.ts";
 import {sql,service,server,ari,bo,clock,phones,logs,start,signed,turn,open,ask,post,staff,enrollRelayMember,sharesQueued,pendingNumberSwaps,resetSwapMatch,startNumberSwap,swapMatchTemplate,useRelayFixture} from "./relay-fixture.ts";
@@ -18,9 +18,9 @@ test("a relayed text is signed, size-checked, bound to the open turn, idempotent
   const [offered]=await sql`select response from platform.inbound where id='msg:blooio:relay-1'`;
   expect(offered.response.context.activeItems).toEqual([{id:"relay-op",kind:"match",summary:"Match with Bo"}]);
   expect((await post({...ok,itemId:"relay-op-not-offered"})).status).toBe(403);
-  const fixtureOpps=async(edit:(opps:any[])=>any[])=>service.runtimeFor("friends")!.unitOfWork(net=>{const st=net.exportState();st.opps=edit(st.opps as any[]) as any;net.importState(st);});
+  const fixtureOpps=async(edit:(opps:any[])=>any[])=>service.runtimeFor("friendship")!.unitOfWork(net=>{const st=net.exportState();st.opps=edit(st.opps as any[]) as any;net.importState(st);});
   await fixtureOpps(opps=>[...opps,{...opps.find(o=>o.id==="relay-op"),id:"relay-op-2",objective:"a picnic",createdAt:clock.now()}]);
-  expect((await service.runtimeFor("friends")!.readState(n=>n.relayLiveMatches(ari as any).map(x=>x.match.id))).sort()).toEqual(["relay-op","relay-op-2"]);
+  expect((await service.runtimeFor("friendship")!.readState(n=>n.relayLiveMatches(ari as any).map(x=>x.match.id))).sort()).toEqual(["relay-op","relay-op-2"]);
   expect((await post({...ok,itemId:"relay-op-2"})).status).toBe(403);
   await fixtureOpps(opps=>opps.filter(o=>o.id!=="relay-op-2"));
   expect((await post({...ok,allow:["+12125550100"]} as RelaySendRequest)).status).toBe(400);
@@ -31,54 +31,54 @@ test("a relayed text is signed, size-checked, bound to the open turn, idempotent
   const passed=await first.json() as any;
   expect(passed).toMatchObject({decision:"pass",delivered:false,replayed:false});expect(passed.senderNotice).not.toBe("Sent.");
   expect(await (await post(ok)).json()).toEqual({...passed,replayed:true});
-  const rows=await sql`select id,member_id,body,type from network.messages where app_id='friends' and id like 'relay:%'`;
+  const rows=await sql`select id,member_id,body,type from network.messages where app_id='friendship' and id like 'relay:%'`;
   expect(rows.map((r:any)=>[r.member_id,r.body,r.type])).toEqual([[bo,'Ari says: "running 10 min late, see you at the trailhead"',"relay"]]);
-  const records=await sql`select * from network.relay_records where app_id='friends'`;
+  const records=await sql`select * from network.relay_records where app_id='friendship'`;
   expect(records).toHaveLength(1);expect(records[0]).toMatchObject({from_member:ari,to_member:bo,decision:"pass",kind:"text"});
   expect(JSON.stringify(records)).not.toContain("trailhead");
   // Nothing to relay is answered with "none"; a photo is not on this wire and is refused. Neither queues anything.
   expect(await (await post(await ask("ari","relay-none","what should I wear tonight?"))).json()).toEqual({decision:"none",senderNotice:"",delivered:false,replayed:false});
   expect(await (await post(await ask("ari","relay-photo","send Bo this photo"))).json()).toMatchObject({decision:"block",delivered:false});
-  expect((await sql`select id from network.messages where app_id='friends' and id like 'relay:%'`).length).toBe(1);
+  expect((await sql`select id from network.messages where app_id='friendship' and id like 'relay:%'`).length).toBe(1);
   const pending = await post(await ask("ari", "refusal-pending", "send Bo my number"));
   expect(await pending.json()).toMatchObject({ decision: "hold" });
   const refused = await post(await ask("bo", "refusal-deny", "I will not give Ari my number"));
   expect(await refused.json()).toMatchObject({ decision: "none", delivered: false });
   expect(await (await post(await ask("bo", "refusal-would", "I would not give Ari my number"))).json()).toMatchObject({ decision: "none", delivered: false });
-  expect(await sql`select id from network.messages where app_id='friends' and body like '%asked me to send you%'`).toHaveLength(0);
+  expect(await sql`select id from network.messages where app_id='friendship' and body like '%asked me to send you%'`).toHaveLength(0);
   await open(phones.ari, "refusal-cleanup", "don't send my number");
 },60_000);
 
 test("a scam is blocked at once and the sender is told; no staff queue holds it and staff cannot release it, also after a restart",async()=>{
   const blocked=await post(await ask("ari","relay-scam","tell Bo can you venmo me 200 for the tickets? my card got frozen"));
   expect(await blocked.json()).toEqual({decision:"block",senderNotice:"I didn't send that, so it didn't reach them.",delivered:false,replayed:false});
-  expect((await staff("/staff/relay/held?app=friends","nobody")).status).toBe(401);
-  const reviewerRead=await staff("/staff/relay/held?app=friends","rev-tok");
+  expect((await staff("/staff/relay/held?app=friendship","nobody")).status).toBe(401);
+  const reviewerRead=await staff("/staff/relay/held?app=friendship","rev-tok");
   expect(reviewerRead.status).toBe(403);
   expect(await reviewerRead.json()).toMatchObject({code:"forbidden"});
-  expect(await (await staff("/staff/relay/held?app=friends","saf-tok")).json()).toMatchObject({ok:true,items:[]});
-  const [record]=await sql`select item_id,decision,reasons,review from network.relay_records where app_id='friends' and from_member=${ari} order by at desc limit 1`;
+  expect(await (await staff("/staff/relay/held?app=friendship","saf-tok")).json()).toMatchObject({ok:true,items:[]});
+  const [record]=await sql`select item_id,decision,reasons,review from network.relay_records where app_id='friendship' and from_member=${ari} order by at desc limit 1`;
   expect(record).toMatchObject({decision:"block",review:null});
   expect((record.reasons as string[]).some(r=>r.startsWith("scam:"))).toBe(true);
   const id=record.item_id as string;
-  expect((await sql`select id from network.messages where app_id='friends' and id=${`relay:${id}`}`).length).toBe(0);
-  expect(await (await staff(`/staff/relay/${id}/release?app=friends`,"saf-tok","POST",{note:"release it anyway"})).json()).toMatchObject({ok:false,reason:"not_held"});
-  expect(await (await staff(`/staff/relay/${id}/reject?app=friends`,"saf-tok","POST",{note:"asks for money: a scam"})).json()).toMatchObject({ok:false,reason:"not_held"});
+  expect((await sql`select id from network.messages where app_id='friendship' and id=${`relay:${id}`}`).length).toBe(0);
+  expect(await (await staff(`/staff/relay/${id}/release?app=friendship`,"saf-tok","POST",{note:"release it anyway"})).json()).toMatchObject({ok:false,reason:"not_held"});
+  expect(await (await staff(`/staff/relay/${id}/reject?app=friendship`,"saf-tok","POST",{note:"asks for money: a scam"})).json()).toMatchObject({ok:false,reason:"not_held"});
   await server.stop(true);await service.close();await start();
-  expect((await (await staff("/staff/relay/held?app=friends","saf-tok")).json() as any).items).toEqual([]);
-  const console_=new ServiceClient({url:server.url.href,token:"saf-tok",app:"friends"});
+  expect((await (await staff("/staff/relay/held?app=friendship","saf-tok")).json() as any).items).toEqual([]);
+  const console_=new ServiceClient({url:server.url.href,token:"saf-tok",app:"friendship"});
   expect(await console_.held("safety@example.org","relay")).toEqual({ok:true,items:[]});
   expect(await console_.held("safety@example.org","leak")).toMatchObject({ok:false,code:"not_available"});
-  expect((await sql`select actor from network.staff_audit where action='read_relay_held' and app_id='friends'`).length).toBeGreaterThanOrEqual(3);
-  const [row]=await sql`select state from network.network_state where id='friends:nyc'`;
+  expect((await sql`select actor from network.staff_audit where action='read_relay_held' and app_id='friendship'`).length).toBeGreaterThanOrEqual(3);
+  const [row]=await sql`select state from network.network_state where id='friendship:nyc'`;
   const state=typeof row.state==="string"?JSON.parse(row.state):row.state;
   expect(JSON.stringify(state)).not.toContain("venmo");
   expect(Object.keys(state.relay).sort()).toEqual(["log","swaps","threads"]);
-  expect((await sql`select id from network.messages where app_id='friends' and direction='outbound' and body like '%venmo%'`).length).toBe(0);
+  expect((await sql`select id from network.messages where app_id='friendship' and direction='outbound' and body like '%venmo%'`).length).toBe(0);
 },60_000);
 
 test("a swap request lasts only as long as the engine's consent (15 min, never backdated) and a member can take it back",async()=>{
-  const numbers=async()=>(await sql`select id from network.messages where app_id='friends' and (body like ${"%"+phones.ari.slice(2)+"%"} or body like ${"%"+phones.bo.slice(2)+"%"})`).length;
+  const numbers=async()=>(await sql`select id from network.messages where app_id='friendship' and (body like ${"%"+phones.ari.slice(2)+"%"} or body like ${"%"+phones.bo.slice(2)+"%"})`).length;
   clock.advance(10*MINUTE);
   expect(await (await post(await ask("ari","ttl-ari","send Bo my number"))).json()).toMatchObject({decision:"hold"});
   // 16 minutes later Bo asks: Ari's consent is stale, so nothing is shared; Bo's request now waits for Ari instead.
@@ -103,22 +103,22 @@ test("a number goes out only after both members asked for the swap",async()=>{
   clock.advance(10*MINUTE);
   const first=await post(await ask("ari","swap-ari","send Bo my number"));
   expect(await first.json()).toMatchObject({decision:"hold",delivered:false});
-  expect((await sql`select id from network.messages where app_id='friends' and body like ${"%"+phones.ari.slice(2)+"%"}`).length).toBe(0);
+  expect((await sql`select id from network.messages where app_id='friendship' and body like ${"%"+phones.ari.slice(2)+"%"}`).length).toBe(0);
   await open(phones.ari, "swap-go-ahead", "Don't hesitate, send my number");
   const second=await post(await ask("bo","swap-bo","send Ari my number"));
   expect(await second.json()).toMatchObject({decision:"pass",delivered:false});
-  const shares=await sql<{ member_id: string; body: string }[]>`select member_id,body from network.messages where app_id='friends' and id like 'relay:%' and body like '%asked me to send you%' order by member_id`;
+  const shares=await sql<{ member_id: string; body: string }[]>`select member_id,body from network.messages where app_id='friendship' and id like 'relay:%' and body like '%asked me to send you%' order by member_id`;
   expect(shares.map(r=>r.member_id).sort()).toEqual([ari,bo].sort());
   expect(shares.find(r=>r.member_id===bo)?.body).toContain(phones.ari);
   expect(shares.find(r=>r.member_id===ari)?.body).toContain(phones.bo);
-  expect(JSON.stringify(await sql`select * from network.relay_records where app_id='friends'`)).not.toContain(phones.ari.slice(2));
+  expect(JSON.stringify(await sql`select * from network.relay_records where app_id='friendship'`)).not.toContain(phones.ari.slice(2));
   // The relay thread (stored state, and the classifier's context) keeps that a number was shared, never the number.
-  const [{state}]=await sql`select state from network.network_state where id='friends:nyc'`;
+  const [{state}]=await sql`select state from network.network_state where id='friendship:nyc'`;
   const threads=JSON.stringify((typeof state==="string"?JSON.parse(state):state).relay.threads);
   expect(threads).toContain("shared their number.");
   for(const p of Object.values(phones))expect(threads).not.toContain(p.slice(2));
   // Relay rows carry their network (migration 0031).
-  expect((await sql`select distinct network_id from network.relay_records where app_id='friends'`).map((r:any)=>r.network_id)).toEqual(["friends:nyc"]);
+  expect((await sql`select distinct network_id from network.relay_records where app_id='friendship'`).map((r:any)=>r.network_id)).toEqual(["friendship:nyc"]);
 },60_000);
 
 test("the thread persists after the date: a text 9 days after the meeting is still relayed (founder decision P7, #22)",async()=>{
@@ -127,7 +127,7 @@ test("the thread persists after the date: a text 9 days after the meeting is sti
   const late=await post(await ask("ari","relay-late","tell Bo thanks again for the hike, want to go again next weekend?"));
   expect(late.status).toBe(200);
   expect(await late.json()).toMatchObject({decision:"pass",delivered:false});
-  const rows=await sql`select body from network.messages where app_id='friends' and id like 'relay:%' and member_id=${bo} order by ts desc limit 1`;
+  const rows=await sql`select body from network.messages where app_id='friendship' and id like 'relay:%' and member_id=${bo} order by ts desc limit 1`;
   expect(rows[0]?.body).toContain("want to go again next weekend");
 },60_000);
 
@@ -136,13 +136,13 @@ test("a polite signed relay keeps the payload's negation and uses the named matc
   expect(modal.status).toBe(200);
   expect(await modal.json()).toMatchObject({ decision: "pass", delivered: false });
   const delivered = await sql<{ member_id: string; body: string }[]>`select member_id, body from network.messages
-    where app_id='friends' and direction='outbound' and body like '%dairy%'`;
+    where app_id='friendship' and direction='outbound' and body like '%dairy%'`;
   expect([...delivered]).toEqual([{ member_id: bo, body: 'Ari says: "I don\'t eat dairy"' }]);
 
   const wrong = await post(await ask("ari", "relay-named-other", "Could you tell Charlie I don't eat meat?"));
   expect(wrong.status).toBe(200);
   expect(await wrong.json()).toMatchObject({ decision: "block", delivered: false });
-  expect(await sql`select id from network.messages where app_id='friends' and direction='outbound' and body like '%eat meat%'`).toHaveLength(0);
+  expect(await sql`select id from network.messages where app_id='friendship' and direction='outbound' and body like '%eat meat%'`).toHaveLength(0);
 });
 
 const namedRelayPhones = ["+12125550183", "+12125550184"] as const;
@@ -160,7 +160,7 @@ async function namedRelaySams(): Promise<[string, string]> {
 }
 
 async function setNamedRelayMatches(matches: { id: string; other: string; dayOffset: number }[]) {
-  await service.runtimeFor("friends")!.unitOfWork(net => {
+  await service.runtimeFor("friendship")!.unitOfWork(net => {
     const state = net.exportState();
     const nextDay = Math.floor(clock.now() / DAY) + 1;
     clock.set(nextDay * DAY + 16 * HOUR);
@@ -180,7 +180,7 @@ test("an unselected named relay refuses two different counterparts with the same
     { id: "same-name-text-old", other: older, dayOffset: 1 },
     { id: "same-name-text-new", other: newer, dayOffset: 1 },
   ]);
-  const outgoing = () => sql`select id from network.messages where app_id='friends' and direction='outbound' and type='relay' and body like '%shellfish%'`;
+  const outgoing = () => sql`select id from network.messages where app_id='friendship' and direction='outbound' and type='relay' and body like '%shellfish%'`;
   const before = (await outgoing()).length;
   const request = await ask("bo", "same-name-text", "Could you tell Sam I don't eat shellfish?");
   expect((await post({ ...request, itemId: "same-name-text-old" })).status).toBe(403);
@@ -199,7 +199,7 @@ test("an unselected named number refusal preserves the other member's existing m
   ]);
   const messageId = "same-name-sam-first", text = "Please send Bo my number.";
   expect(await open(namedRelayPhones[1], messageId, text)).toBe(newer);
-  const first = await post({ channel: "blooio", messageId, app: "friends", itemId: null, memberId: newer, text });
+  const first = await post({ channel: "blooio", messageId, app: publicAppId("friendship"), itemId: null, memberId: newer, text });
   expect(await first.json()).toMatchObject({ decision: "hold", delivered: false });
   const original = await pendingNumberSwaps();
   expect(original).toEqual([expect.objectContaining({ from: newer, matchId: newestMatch })]);
@@ -222,7 +222,7 @@ test("an unselected named relay uses the newest opportunity with the same person
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ decision: "pass", delivered: false });
   const sent = await sql`select member_id, opportunity_id from network.messages
-    where app_id='friends' and direction='outbound' and type='relay' and body like '%drink milk%'`;
+    where app_id='friendship' and direction='outbound' and type='relay' and body like '%drink milk%'`;
   expect([...sent]).toEqual([{ member_id: sam, opportunity_id: "same-person-new" }]);
   const number = await post(await ask("bo", "same-person-number", "Please send Sam my number."));
   expect(await number.json()).toMatchObject({ decision: "hold", delivered: false });
@@ -431,8 +431,8 @@ test.each(["Ari said “Don't send my number.”", "Ari said ‘don't send it pl
 );
 test("a swap question that cannot go to the other person now is not recorded, and the asker is told it did not go (SD-138)", async () => {
   const id = "quiet-swap-" + randomUUID();
-  const swapQuestions = async () => (await sql`select id from network.messages where app_id='friends' and member_id=${bo} and body like '%would like to swap numbers%'`).length;
-  await service.runtimeFor("friends")!.unitOfWork(net => {
+  const swapQuestions = async () => (await sql`select id from network.messages where app_id='friendship' and member_id=${bo} and body like '%would like to swap numbers%'`).length;
+  await service.runtimeFor("friendship")!.unitOfWork(net => {
     const state = net.exportState();
     clock.advance(DAY - ((clock.now() - Date.UTC(2026, 0, 1, 7)) % DAY));
     const now = clock.now();
@@ -453,8 +453,8 @@ test("a swap question that cannot go to the other person now is not recorded, an
 }, 60_000);
 test("a swap asked again less than 10 minutes after the same question went to the other person does not wait, and one asked 10 minutes after it does", async () => {
   const id = "reask-swap-" + randomUUID();
-  const swapQuestions = async () => (await sql`select id from network.messages where app_id='friends' and member_id=${bo} and body like '%would like to swap numbers%'`).length;
-  await service.runtimeFor("friends")!.unitOfWork(net => {
+  const swapQuestions = async () => (await sql`select id from network.messages where app_id='friendship' and member_id=${bo} and body like '%would like to swap numbers%'`).length;
+  await service.runtimeFor("friendship")!.unitOfWork(net => {
     const state = net.exportState();
     clock.advance(DAY - ((clock.now() - Date.UTC(2026, 0, 1, 7)) % DAY) + 9 * 60 * MINUTE);
     const now = clock.now();
@@ -522,7 +522,7 @@ test("a reported delegation beside a direct sentence can finish a signed number 
 }, 60_000);
 
 test("a relayed text that says the sender is under 18 is blocked and starts the minors policy: the minor signal on the person, a safety case, and the match closed (audit ST-D2)",async()=>{
-  await service.runtimeFor("friends")!.unitOfWork(net=>{
+  await service.runtimeFor("friendship")!.unitOfWork(net=>{
     const st=net.exportState();
     if(st.opps.some(o=>o.id==="relay-op"))return;
     const now=clock.now();
@@ -530,8 +530,8 @@ test("a relayed text that says the sender is under 18 is blocked and starts the 
     if(st.relay)st.relay.swaps=[];
     net.importState(st);
   });
-  const relayed=async()=>(await sql`select id from network.messages where app_id='friends' and id like 'relay:%'`).length,before=await relayed();
-  const state=async()=>{const [{state:s}]=await sql`select state from network.network_state where id='friends:nyc'`;return typeof s==="string"?JSON.parse(s):s;};
+  const relayed=async()=>(await sql`select id from network.messages where app_id='friendship' and id like 'relay:%'`).length,before=await relayed();
+  const state=async()=>{const [{state:s}]=await sql`select state from network.network_state where id='friendship:nyc'`;return typeof s==="string"?JSON.parse(s):s;};
   const req=await ask("ari","relay-minor","tell Bo I have homeroom on weekday mornings so only weekends work for me");
   const prior=(await state()).members.find((m:any)=>m.id===ari);
   expect([!!prior.minor,!!prior.minorSignal]).toEqual([false,false]);
@@ -540,7 +540,7 @@ test("a relayed text that says the sender is under 18 is blocked and starts the 
   expect(r.status).toBe(200);
   expect(await r.json()).toMatchObject({decision:"block",delivered:false,replayed:false});
   expect(await relayed()).toBe(before);
-  expect((await sql`select age_signal,decision from network.relay_records where app_id='friends' and from_member=${ari} order by at desc limit 1`)[0]).toMatchObject({age_signal:true,decision:"block"});
+  expect((await sql`select age_signal,decision from network.relay_records where app_id='friendship' and from_member=${ari} order by at desc limit 1`)[0]).toMatchObject({age_signal:true,decision:"block"});
   const st=await state();
   expect(st.members.find((m:any)=>m.id===ari)).toMatchObject({minor:true,minorSignal:true});
   const kinds=(id:string)=>st.cases.filter((c:any)=>c.memberId===id).flatMap((c:any)=>c.events.map((e:any)=>e.kind));
@@ -549,7 +549,7 @@ test("a relayed text that says the sender is under 18 is blocked and starts the 
   expect(kinds(bo)).toContain("contact_with_minor");
   expect(st.opps.find((o:any)=>o.id==="relay-op").stage).toBe("closed");
   expect(JSON.stringify(st.cases)).not.toContain("homeroom");
-  const [{person_id:person}]=await sql`select person_id::text from network.members where app_id='friends' and id=${ari}`;
+  const [{person_id:person}]=await sql`select person_id::text from network.members where app_id='friendship' and id=${ari}`;
   expect(person).toBeTruthy();
   expect((await sql`select person_id::text from platform.person_minor_signals where person_id=${person}::uuid`).map((x:any)=>x.person_id)).toEqual([person]);
 },60_000);

@@ -6,8 +6,7 @@
 // confidence (match_probability), and only last a short member-facing "why" (shareable items only).
 //
 // pass1-screen-v3 (2026-10-07) won on the dev split but lost on the held-out test split
-// (docs/results/2026-10-07-judge-v2.md); the engine ships v2. The v3 text is kept only for the
-// evals' historical replay, in packages/evals/src/historicalPrompts.ts.
+// (archived 2026-10-07 judge v2 report). The engine ships v2.
 import type { ChatMessage, LLM, MemberId } from "@thenetwork/core";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { attendingRefs, passMessages, ReplyFields, runPass, str, type CitedFact, type JudgeRequest, type PassVerdict } from "./judgeCommon.ts";

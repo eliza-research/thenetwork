@@ -10,7 +10,7 @@ import {
   type PhotosViewPage,
   step,
   viewPhotosHeld,
-} from "../../../core/src/generated/photosViewPage.ts";
+} from "@thenetwork/core/rules/photosViewPage";
 import { loadPhotoView, openPhotoView, photoViewTokenWellFormed, reportPhotoView } from "../api/photosView.ts";
 import { takeLinkFragment } from "../lib/stepLink.ts";
 

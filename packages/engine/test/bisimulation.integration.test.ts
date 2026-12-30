@@ -16,19 +16,19 @@ import {
   type SelectionMember,
 } from "../../core/src/generated/selectionRun.ts";
 import {
-  initial as initialSlopRun,
-  inv as invSlopRun,
-  memberCount as slopMemberCount,
-  step as stepSlopRun,
-  type Event as SlopEvent,
-} from "../../core/src/generated/slopAssignment.ts";
+  initial as initialLoveRun,
+  inv as invLoveRun,
+  memberCount as loveMemberCount,
+  step as stepLoveRun,
+  type Event as LoveEvent,
+} from "../../core/src/generated/loveAssignment.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { computeCitySupplyDemand, runEngine } from "../src/engine.ts";
 import { JudgeCache, judgeCandidates, type JudgeRunStats } from "../src/judge.ts";
-import { ProjectedSlopAssignmentRun } from "../src/packs/slop/assign.ts";
-import { slopProfiles } from "../src/packs/slop/profile.ts";
-import { slopHorizontalCompatibility, slopRedLinesOf } from "../src/packs/slop/score.ts";
+import { ProjectedLoveAssignmentRun } from "../src/packs/love/assign.ts";
+import { loveProfiles } from "../src/packs/love/profile.ts";
+import { loveHorizontalCompatibility, loveRedLinesOf } from "../src/packs/love/score.ts";
 import { ProjectedAskRun, ProjectedSelectionRun } from "../src/policy.ts";
 import { worldStatusBeliefs } from "../src/status.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
@@ -67,19 +67,19 @@ test("ProjectedAskRun is 100% bisimilar to monolithic engineAsks.step over K=100
   }
 });
 
-test("ProjectedSlopAssignmentRun is 100% bisimilar to monolithic slopAssignment.step over K=100 seeded events", () => {
+test("ProjectedLoveAssignmentRun is 100% bisimilar to monolithic loveAssignment.step over K=100 seeded events", () => {
   const rng = new Rng(20261128);
-  let mono = initialSlopRun;
-  const proj = new ProjectedSlopAssignmentRun();
+  let mono = initialLoveRun;
+  const proj = new ProjectedLoveAssignmentRun();
   const members = Array.from({ length: 40 }, (_, i) => `d_${i}`);
 
-  const applyBoth = (ev: SlopEvent) => {
-    const nextMono = stepSlopRun(mono, ev);
+  const applyBoth = (ev: LoveEvent) => {
+    const nextMono = stepLoveRun(mono, ev);
     const monoAccepted = nextMono !== mono;
     mono = nextMono;
     const projAccepted = proj.apply(ev);
     expect(projAccepted).toBe(monoAccepted);
-    expect(invSlopRun(mono)).toBe(true);
+    expect(invLoveRun(mono)).toBe(true);
     expect(proj.currentPhase).toBe(mono.phase);
     expect(proj.currentRound).toBe(mono.round);
     expect(proj.proposedCount).toBe(mono.proposed);
@@ -100,7 +100,7 @@ test("ProjectedSlopAssignmentRun is 100% bisimilar to monolithic slopAssignment.
   }
 
   for (const id of members) {
-    expect(proj.countOf(id)).toBe(slopMemberCount(mono.memberCounts, id));
+    expect(proj.countOf(id)).toBe(loveMemberCount(mono.memberCounts, id));
   }
 });
 
@@ -324,23 +324,23 @@ test("postSelection enforces topK cap and computeCitySupplyDemand emits privacy-
   expect(JSON.stringify(signals)).not.toContain("u_0");
 });
 
-test("SlopProfile precomputes core red lines and slopHorizontalCompatibility scores horizontal signals cleanly", () => {
+test("LoveProfile precomputes core red lines and loveHorizontalCompatibility scores horizontal signals cleanly", () => {
   const input = emptyInput();
   input.members.push(
     baseMember("a", { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }),
     baseMember("b", { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }),
   );
   input.facets.push(
-    facet("a", 0, "fact", "sober", ["slop:drinking:never", "humor:dry_wit", "spend:moderate"], "matchable"),
-    facet("b", 0, "fact", "social", ["slop:drinking:social", "humor:dry_wit", "spend:moderate"], "matchable"),
+    facet("a", 0, "fact", "sober", ["love:drinking:never", "humor:dry_wit", "spend:moderate"], "matchable"),
+    facet("b", 0, "fact", "social", ["love:drinking:social", "humor:dry_wit", "spend:moderate"], "matchable"),
   );
-  const profs = slopProfiles(input);
+  const profs = loveProfiles(input);
   const pa = profs.get("a")!;
   const pb = profs.get("b")!;
   expect(pa.redLines?.nonDrinker).toBe(true);
   expect(pb.redLines?.nonDrinker).toBe(false);
-  expect(slopRedLinesOf(pa, pb).anyNonDrinker).toBe(true);
+  expect(loveRedLinesOf(pa, pb).anyNonDrinker).toBe(true);
 
   const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
-  expect(slopHorizontalCompatibility(w, "a", "b")).toBeGreaterThan(1);
+  expect(loveHorizontalCompatibility(w, "a", "b")).toBeGreaterThan(1);
 });

@@ -3,10 +3,10 @@ import { birthKeyOfParts, earliestDayKeyOf, latestDayKeyOf } from "../../core/sr
 import {
   ageOnDay, birthDateExact, birthDateLower, birthKeyUsable, type BirthReadings, effectiveAge, effectiveBirthKey, laterBirthKey,
   lowerAge, readingsConflict, signupAgeAt, signupAgeCapNeeded, statedAgeBeforeBirthDates, verifiedBrowserBirthMayBeKept, statedAgeLower, statedAgeUpper,
-} from "../../core/src/generated/memberAge.ts";
-import { signupAdultDate } from "../../core/src/generated/authorizationPages.ts";
-import { teenBarOnConflict } from "../../core/src/generated/friendIntroAge.ts";
-import { exactReadingKept, firstReadingExact, floorAgeAfterReading, mergeAgeReadings } from "../../core/src/generated/siteEnrollment.ts";
+} from "@thenetwork/core/rules/memberAge";
+import { signupAdultDate } from "@thenetwork/core/rules/authorizationPages";
+import { teenBarOnConflict } from "@thenetwork/core/rules/friendIntroAge";
+import { exactReadingKept, firstReadingExact, floorAgeAfterReading, mergeAgeReadings } from "@thenetwork/core/rules/siteEnrollment";
 import type { AppInfo } from "./apps.ts";
 import type { AgeFloorRecord, Person, SignupAge } from "./store.ts";
 
@@ -155,7 +155,7 @@ export const createdFirstExact = (floor: AgeFloorRecord | undefined): boolean | 
 
 export function ageWrite(s: AgeStanding, stated: AgeReading, at: number): AgeWrite | undefined {
   const today = earliestDayKeyOf(at);
-  if (stated.kind === "birthDate" && !birthKeyUsable(stated.birthDate, today)) return undefined;
+  if (stated.kind === "birthDate" && !joinBirthDateUsable(stated.birthDate, at)) return undefined;
   const statedAge = readingAge(stated, at);
   if (!validAge(statedAge)) return undefined;
   const typed = typedReading(statedAge, today);

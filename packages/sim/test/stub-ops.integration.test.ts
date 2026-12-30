@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { StubNetwork, runScenario, type Scenario, type ScenarioPersonaSpec } from "../src/index.ts";
 
 const adult = (ref: string, name: string, city: "sf" | "nyc", hour: number, ignoreProb = 0): ScenarioPersonaSpec => ({
-  ref, name, age: 31, city, homeArea: city === "sf" ? "Noe Valley" : "Astoria", interests: ["hiking", "coffee", "board_games"], desires: ["new_friends"],
+  ref, name, age: 31, city, homeArea: city === "sf" ? "Noe Valley" : "Astoria", interests: ["hiking", "coffee", "board_games"], desires: ["new_friendship"],
   capacity: 0.95, flakiness: 0, responsiveness: { latencyMedianMin: 10, ignoreProb }, join: { day: 0, hour, city },
 });
 const stub = (s: Scenario) => new StubNetwork({ seed: s.seed, ...s.stub });

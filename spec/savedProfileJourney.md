@@ -1,7 +1,7 @@
 # Read a saved profile after leaving an app
 
-A member begins with separate memberships and saved details in slop and
-friends. The [saved profile rules](savedProfileRead.md) authorize each
+A member begins with separate memberships and saved details in love and
+friendship. The [saved profile rules](savedProfileRead.md) authorize each
 read. The [account privacy rules](accountPrivacy.md) handle leaving and the
 [carrier consent rules](carrierConsent.md) recognize the app named in a leave. This
 journey observes the stored memberships and saved fields returned through
@@ -20,19 +20,19 @@ profile or a different app on a dedicated line carries no saved fields.
 A read changes neither membership.
 
 ```quint
-type ProfileApp = Slop | Friends
+type ProfileApp = Love | Friendship
 type ProfileReadKind = ReadOwn | ReadSomeoneElse | ReadOnOtherLine
-type ProfileShown = SlopProfile | FriendsProfile
-type ProfileMemberships = { inSlop: bool, inFriends: bool }
+type ProfileShown = LoveProfile | FriendshipProfile
+type ProfileMemberships = { inLove: bool, inFriendship: bool }
 type ProfileTurn = { state: ProfileMemberships, out: List[ProfileShown] }
 
-pure val initial: ProfileMemberships = { inSlop: true, inFriends: true }
+pure val initial: ProfileMemberships = { inLove: true, inFriendship: true }
 
 pure def canReadProfile(s: ProfileMemberships, app: ProfileApp, kind: ProfileReadKind): bool = true
 pure def readProfile(s: ProfileMemberships, app: ProfileApp, kind: ProfileReadKind): ProfileTurn =
-  val hasMembership = if (app == Slop) s.inSlop else s.inFriends
+  val hasMembership = if (app == Love) s.inLove else s.inFriendship
   { state: s, out: if (kind == ReadOwn and hasMembership)
-    List(if (app == Slop) SlopProfile else FriendsProfile) else List() }
+    List(if (app == Love) LoveProfile else FriendshipProfile) else List() }
 
 pure def stepReadingKeepsMemberships(before: ProfileMemberships, via: str, after: ProfileMemberships): bool =
   via == "readProfile" implies after == before
@@ -49,11 +49,11 @@ the other app's permission unchanged.
 ```quint
 pure def canLeaveProfileApp(s: ProfileMemberships, app: ProfileApp): bool = true
 pure def leaveProfileApp(s: ProfileMemberships, app: ProfileApp): ProfileTurn =
-  { state: if (app == Slop) { ...s, inSlop: false } else { ...s, inFriends: false }, out: List() }
+  { state: if (app == Love) { ...s, inLove: false } else { ...s, inFriendship: false }, out: List() }
 
-pure def sometimesKeepsOnlySlop(s: ProfileMemberships): bool = s.inSlop and not(s.inFriends)
-pure def sometimesKeepsOnlyFriends(s: ProfileMemberships): bool = s.inFriends and not(s.inSlop)
-pure def sometimesLeavesBothApps(s: ProfileMemberships): bool = not(s.inFriends) and not(s.inSlop)
+pure def sometimesKeepsOnlyLove(s: ProfileMemberships): bool = s.inLove and not(s.inFriendship)
+pure def sometimesKeepsOnlyFriendship(s: ProfileMemberships): bool = s.inFriendship and not(s.inLove)
+pure def sometimesLeavesBothApps(s: ProfileMemberships): bool = not(s.inFriendship) and not(s.inLove)
 ```
 
 ### A displayed profile uses the saved location and the signed-turn size limit

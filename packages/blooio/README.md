@@ -2,8 +2,8 @@
 
 The Blooio (iMessage/SMS) channel layer for The Network: PRD 32.2 (channel gateway) and 36.1 (compliance and
 deliverability). Used by the Network service (`packages/network/service`), the shared backend
-(`deploy/backend/server.ts`) and the notifier (`packages/notify`). Research and live verification results are in
-[docs/research/blooio.md](../../docs/research/blooio.md).
+(`apps/backend/server.ts`) and the notifier (`packages/notify`). See the
+[Blooio research and live verification results](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/blooio.md).
 
 Nothing here sends a real message unless the backend runs with a configured channel (`NETWORK_CHANNEL`, otherwise `DryRunAdapter`).
 Promoted from `prototypes/messaging-blooio` on 2026-10-08; the standalone receiver, the simulated bus, the one-off

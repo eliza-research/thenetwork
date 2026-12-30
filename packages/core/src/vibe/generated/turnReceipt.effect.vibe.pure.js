@@ -40,6 +40,12 @@ export function recordReceipt(receipt) { return M.recordReceipt(receipt); }
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} @throws {never} */
 export function receiptAccepted(delivery) { return M.receiptAccepted(delivery); }
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} @throws {never} */
+export function bindReplyParents(delivery, replyCount, providerCount) { return M.bindReplyParents(delivery, replyCount, providerCount); }
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} @throws {never} */
+export function lawAmbiguousReceiptHasNoParent(delivery, replyCount, providerCount) { return M.lawAmbiguousReceiptHasNoParent(delivery, replyCount, providerCount); }
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} @throws {never} */
+export function lawAcceptedSingleReplyKeepsParent(providerCount) { return M.lawAcceptedSingleReplyKeepsParent(providerCount); }
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} @throws {never} */
 export function receiptFinal(delivery) { return M.receiptFinal(delivery); }
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} @throws {never} */
 export function receiptMessageStatus(delivery) { return M.receiptMessageStatus(delivery); }

@@ -1,4 +1,4 @@
-import { canCheckSiteStatus, checkSiteStatus, initial, step, type PhoneHandoff } from "../../core/src/generated/agentPhoneHandoff.ts";
+import { canCheckSiteStatus, checkSiteStatus, initial, step, type PhoneHandoff } from "@thenetwork/core/rules/agentPhoneHandoff";
 
 export interface SignupConfirmation {
   sameApp: boolean;

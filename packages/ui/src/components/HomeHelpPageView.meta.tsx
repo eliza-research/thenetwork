@@ -1,6 +1,6 @@
 import { expect, within } from "storybook/test";
-import { type HomeHelpPage, initial } from "../../../core/src/generated/homeHelpPage.ts";
-import { signInStart } from "../../../core/src/generated/oneStepPage.ts";
+import { type HomeHelpPage, initial } from "@thenetwork/core/rules/homeHelpPage";
+import { signInStart } from "@thenetwork/core/rules/oneStepPage";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { HomeHelpPageViewProps } from "./HomeHelpPageView.tsx";
 

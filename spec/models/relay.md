@@ -964,7 +964,7 @@ module relay {
         and queue.rows.keys().contains("b2") and not(queue.rows.get("b2").send.number) and safety)
 
   // The reader found a qualified contact request and separately an explicit text relay. The
-  // text's privacy verdict is a model input. scripts/sim/relay.ts checks both reader outcomes.
+  // text's privacy verdict is a model input. packages/sim/blocks/relay.ts checks both reader outcomes.
   run qualifiedRequestAndQuotedTextTest =
     init
       .then(claimPrivateContact("a1", false, true, false)).then(commitNone("a1")).then(answer("a1"))

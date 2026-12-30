@@ -108,10 +108,23 @@ test.each([
   ["We don't need to cancel", false],
   ["I can't make it tonight if the trains stop", false],
   ["Won't be able to make it tonight", false],
+  ["I have to miss tonight", false],
+  ["So sorry, I can’t attend tonight", false],
+  ["I won't be able to come tonight!!", false],
 ] as const)("a booked reply uses its direct cancellation scope (%s)", async (body, cancelled) => {
   const { w, booked } = await bookedPair();
   await w.say("a", body);
   expect(w.net.opps.get(booked.id)?.stage).toBe(cancelled ? "closed" : "scheduled");
+});
+
+test("a dinner refusal asks for the start and keeps the climbing booking", async () => {
+  const { w, booked } = await bookedPair();
+  const marker = w.mark();
+  await w.say("a", "I need to miss the dinner");
+  expect(w.to("a", marker).map(send => send.body).join(" ")).toContain("Which meeting should I cancel?");
+  expect(w.net.opps.get(booked.id)?.stage).toBe("scheduled");
+  expect(w.net.memberList().find(member => member.id === "a")?.awaiting?.kind).toBe("booked");
+  expect(w.to("b", marker).some(send => send.meta.type === "cancellation")).toBe(false);
 });
 
 test("a named attendance refusal preserves the unrelated active booking slot", async () => {

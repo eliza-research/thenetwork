@@ -1,5 +1,5 @@
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ntwrkBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { ntwrkBrand } from "@thenetwork/core/rules/brandIdentity";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { PromptCopyProps } from "./PromptCopy.tsx";
