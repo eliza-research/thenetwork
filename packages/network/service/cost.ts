@@ -337,11 +337,17 @@ export class CostLedger {
     const at = this.o.clock.now();
     const rows: CostRow[] = [];
     const monthly = this.rates.blooioLineMonthlyUsd;
-    if (dailyCostIncludesLine(line, monthly !== undefined, this.rates.blooioLines)) {
+    // Lines and fallbacks are counts: only whole positive counts accrue, so a
+    // fractional or negative count never writes a fractional or negative cost row
+    // (the fixed row id would overwrite the day's real accrual).
+    const wholeCount = (n: number) => Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    const lines = wholeCount(this.rates.blooioLines);
+    if (dailyCostIncludesLine(line, monthly !== undefined, lines)) {
       const unit = monthly! / costAccrualDaysPerMonth;
-      rows.push({ id: `blooio_line:${day}`, app: "shared", day, at, kind: "blooio_line", provider: "blooio", quantity: this.rates.blooioLines, unitCostUsd: unit, costUsd: unit * this.rates.blooioLines, estimated: true, detail: { monthlyUsd: monthly! } });
+      rows.push({ id: `blooio_line:${day}`, app: "shared", day, at, kind: "blooio_line", provider: "blooio", quantity: lines, unitCostUsd: unit, costUsd: unit * lines, estimated: true, detail: { monthlyUsd: monthly! } });
     }
-    for (const [app, n] of Object.entries(smsFallbacks) as [AppId, number][]) {
+    for (const [app, raw] of Object.entries(smsFallbacks) as [AppId, number][]) {
+      const n = wholeCount(raw);
       if (!n) continue;
       rows.push({ id: `sms_fallback:${app}:${day}`, app, day, at, kind: "sms_fallback", provider: "blooio_sms", quantity: n, unitCostUsd: this.rates.smsUsd, costUsd: n * this.rates.smsUsd, estimated: true, detail: {} });
     }
