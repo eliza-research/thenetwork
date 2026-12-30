@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE } from "@thenetwork/core";
+import { ALL_SEED_VENUES, DAY, HOUR, MINUTE } from "@thenetwork/core";
 import { friendshipPack, type plans } from "@thenetwork/engine";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { planCatalogPlace } from "../src/network.ts";
@@ -261,4 +261,53 @@ test("teen table venue swap does not pass a wheelchair red line on catalog place
   expect(w.log("venue_swapped")).toHaveLength(0);
   expect(w.log("venue_pivot_exhausted")).toHaveLength(1);
   expect(opp.venueId).toBe(teenPlace.venue.id);
+});
+
+test("checkBackupPivot pivots a group larger than six to an open-event backup venue", async () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const w = new Mini(ids.map(member), { inlineJudge: holdEveryItem.inline, plans: false });
+  await w.onboard(...ids);
+  const now = w.clock.now();
+  const plan: plans.Plan = {
+    id: "plan_backup_open_event",
+    city: "nyc",
+    activityId: "bouldering",
+    place: { name: "Brooklyn Boulders", area: "Gowanus" },
+    window: { start: now + 6 * DAY, end: now + 6 * DAY + 2 * HOUR },
+    invited: ids,
+    alternates: [],
+    partner: false,
+    size: { min: 3, target: 8, max: 8 },
+    quorum: 3,
+    probeDeadline: now + 4 * DAY,
+    score: 0.7,
+    u: {},
+    familiar: {},
+    createdAt: now,
+    category: "hobby",
+  };
+  const submitted = submit(w, plan, now);
+  await w.net.tick(now);
+  const item = w.net.reviewQueue().find(i => i.oppId === submitted)!;
+  expect(w.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(await w.runUntil(() => ids.every(id => w.probed(id)), 2 * DAY)).toBe(true);
+  for (const id of ids) await w.say(id, "yes");
+  const opp = w.net.opps.get(item.oppId)!;
+  expect(opp.stage).toBe("scheduled");
+  expect(opp.participants.filter(id => opp.status.get(id) === "yes")).toHaveLength(8);
+
+  const seed = ALL_SEED_VENUES.find(v => v.city === "nyc" && v.openEventEligible && v.walkInGroupCapacity >= 8)!;
+  const backup = {
+    ...seed,
+    hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 0, closeMin: 24 * 60 })),
+    safetyScore: 10,
+    transitScore: 5,
+  };
+  opp.backupVenueId = backup.id;
+  w.clock.set(opp.meetingAt! - 10 * MINUTE);
+  const notOpenEvent = { ...backup, openEventEligible: false };
+  expect(w.net.checkBackupPivot(item.oppId, { closed: true }, { venuePool: [notOpenEvent], apply: false }).shouldPivot).toBe(false);
+  const res = w.net.checkBackupPivot(item.oppId, { closed: true }, { venuePool: [backup], apply: true });
+  expect(res.shouldPivot).toBe(true);
+  expect(opp.venueId).toBe(backup.id);
 });
