@@ -94,8 +94,9 @@ export function detectKeyword(text: string): Keyword | undefined {
   const repeated = repeatedOrInsistedStop(k, text);
   if (repeated) return repeated;
   if (STOP_ALL_WORDS.has(k)) return "stop_all";
-  // "STOPP", "STOOOP": a misspelt STOP is still a STOP.
-  if (STOP_WORDS.has(k) || SPANISH_STOP_WORDS.has(k) || /^S+T+O+P+$/.test(k) || optOutPhrase(text)) return "stop";
+  // "STOPP", "STOOOP": a misspelt STOP is still a STOP. "STOOP" is a word of
+  // its own (a porch), not a misspelling, so it does not opt anyone out.
+  if (STOP_WORDS.has(k) || SPANISH_STOP_WORDS.has(k) || (/^S+T+O+P+$/.test(k) && k !== "STOOP") || optOutPhrase(text)) return "stop";
   if (START_WORDS.has(k)) return "start";
   if (HELP_WORDS.has(k)) return "help";
   return undefined;
