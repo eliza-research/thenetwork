@@ -766,7 +766,7 @@ export class MeetupCoordinator {
   }
 
   private validBackupForMeetup(meetup: MeetupCoordRecord, candidate: VenueRecord | undefined, nowMs: number, requireAllAges: boolean): candidate is VenueRecord {
-    if (!candidate || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
+    if (!candidate || candidate.id === meetup.activeVenueId || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
     if (requireAllAges && !isVenueAllAges(candidate)) return false;
     const meetAt = Math.max(nowMs, meetup.startMs);
     if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), meetAt, 60).open) return false;
@@ -898,7 +898,7 @@ export class MeetupCoordinator {
       if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
         this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
       }
-      const backup = this.resolveValidatedBackup(meetup, nowMs, false);
+      const backup = this.resolveValidatedBackup(meetup, nowMs, anyMinorInEvent);
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
@@ -1182,8 +1182,12 @@ export class MeetupCoordinator {
 
       if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs)) {
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
-        const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
-        const backupNote = backup && !isNameOnlyVenueListing(backup) ? ` Backup: ${backup.name}.` : "";
+        // Validate the backup as of the meetup start, not brief time: recipients
+        // rely on it being open when the meetup begins. Pass the meetup's actual
+        // all-ages obligation so the brief is safe by construction, not by the
+        // minor branch above continuing first.
+        const backup = this.resolveValidatedBackup(meetup, meetup.startMs, this.meetupHasMinor(meetup));
+        const backupNote = backup ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
         const held: MemberId[] = [];
         for (const id of this.preBriefRecipients(meetup)) {
