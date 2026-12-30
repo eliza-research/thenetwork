@@ -2001,7 +2001,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     if ((isMinor(age) || c.minorSignal || m.minor) && !wasMinor) {
       this.applyMinorSignal(m, minorSignalOpens(recordKnownMinor, saysYounger), wasMinor);
       if (this.app.minJoinAge > 13) {
-        if (currentDanger) this.safetyReply(m, "", true);
+        if (m.stage === "age") { if (m.awaiting?.kind === "age") m.awaiting = undefined; m.stage = "active"; }
+        const decline = this.underMinAgeDecline(body);
+        if (currentDanger) this.safetyReply(m, decline, true);
+        else if (!this.turnSilentMcp) this.send(m, decline, { type: "info" }, "safety");
         return;
       }
       if (m.stage !== "new" && !currentDanger) {
@@ -3031,6 +3034,15 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private canJoinApp(age: number) { return canJoin(age) && age >= this.app.minJoinAge; }
 
+  private underMinAgeDecline(inboundBody?: string): string {
+    const isSpanish = Boolean(inboundBody && isSpanishText(inboundBody));
+    return isSpanish
+      ? (this.app.brand.underAgeEs ?? underMinAgeDeclineEs(this.app.id === "ntwrk" ? "the Network" : this.app.name, Math.max(13, this.app.minJoinAge)))
+      : (this.app.id === "ntwrk"
+        ? (this.app.minJoinAge >= ADULT_AGE ? UNDER_18_AGE_DECLINE : UNDER_MIN_AGE_DECLINE)
+        : this.app.brand.underAge);
+  }
+
   /** Under the app's join age (13 for ntwrk): decline once, kindly, and keep nothing but the fact that we declined. */
   private declineUnderMinAge(m: MemberState, age?: number, currentDanger = false, inboundBody?: string) {
     // The safety record about the adults this member met is written first and survives the delete
@@ -3040,12 +3052,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/opportunityLifecycle.md, "A new minor signal closes an opportunity involving that person"
     m.minor = true; m.minorSignal = true;
     this.dropMember(m.id, "minors policy");
-    const isSpanish = Boolean(inboundBody && isSpanishText(inboundBody));
-    const decline = isSpanish
-      ? (this.app.brand.underAgeEs ?? underMinAgeDeclineEs(this.app.id === "ntwrk" ? "the Network" : this.app.name, Math.max(13, this.app.minJoinAge)))
-      : (this.app.id === "ntwrk"
-        ? (this.app.minJoinAge >= ADULT_AGE ? UNDER_18_AGE_DECLINE : UNDER_MIN_AGE_DECLINE)
-        : this.app.brand.underAge);
+    const decline = this.underMinAgeDecline(inboundBody);
     if (currentDanger) this.safetyReply(m, decline, true);
     else this.send(m, decline, { type: "info" }, "safety");
     this.counters.joinDeclined++;

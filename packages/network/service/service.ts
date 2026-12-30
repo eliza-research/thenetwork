@@ -155,7 +155,7 @@ import { SVC_MIN_SECRET, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { readCapped, readCappedText } from "@thenetwork/core/body";
 import { ADULT_AGE, canBeMatched, canJoin } from "../../core/src/policy.ts";
 import { CostLedger, costRatesFromEnv, dayOf, PgCostSink } from "./cost.ts";
-import { BlooioAdapter, collectedReplyGuard, originalBookingNoticeStale, type ChannelAdapter, type DirectKind, type Outbound } from "./channel.ts";
+import { BlooioAdapter, collectedReplyGuard, isStaticComplianceCopy, originalBookingNoticeStale, type ChannelAdapter, type DirectKind, type Outbound } from "./channel.ts";
 import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
@@ -6875,6 +6875,10 @@ export class NetworkService implements RuntimeHost {
         // Under the join age: nothing is kept. The one kind decline still goes out, as a policy notice the queue does not hold back.
         rt.unit.forget.add(memberId);
         for (const s of rt.unit.sends) if (s.memberId === memberId) s.kind = "compliance";
+      } else {
+        for (const s of rt.unit.sends) {
+          if (s.memberId === memberId && isStaticComplianceCopy(rt.app, s.body)) s.kind = "compliance";
+        }
       }
       if (rt.unit.memberInvitation) {
         rt.unit.privateInviteTurn = true;
