@@ -11,7 +11,7 @@ import { isMinor, memberQualityBandOf, memberVampireTierOf } from "./filters.ts"
 import { sha256 } from "./hash.ts";
 import { ASK_QUESTIONS as NETWORK_ASK_QUESTIONS } from "./packs/network/copy.ts";
 import { explorationBar, type Scored } from "./scoring.ts";
-import { solveChooSiowIPFP, type MarketEquilibrium, type SparsePairEdge } from "./sinkhorn.ts";
+import { p80ShadowPriceOf, solveChooSiowIPFP, type MarketEquilibrium, type SparsePairEdge } from "./sinkhorn.ts";
 import { directionalStatusMultiplier, explorationPairAllowed, statusFirewalledLane, verticalKernelFor, worldStatusBeliefs } from "./status.ts";
 import type { AskReason, EngineAsk, EngineInput, FairnessMetrics } from "./types.ts";
 import { pairKey, type World } from "./world.ts";
@@ -332,7 +332,7 @@ export function marketContextFor(w: World, scored: readonly Scored[], opts: Sele
         unmatchedMass: mergedUnmatched,
         shadowPrice: mergedShadow,
         potentialA: mergedPotential,
-        p80ShadowPrice: allLambdas[Math.min(nLam - 1, Math.floor(0.8 * nLam))] ?? 0,
+        p80ShadowPrice: p80ShadowPriceOf(allLambdas),
         medianShadowPrice: allLambdas[Math.min(nLam - 1, Math.floor(0.5 * nLam))] ?? 0,
         iterations: maxIters,
         maxRelDiff: maxDiff,
