@@ -30,7 +30,7 @@ const WORK = new RegExp([
   String.raw`\b(?:jobs?|careers?|hire[sd]?|hiring|recruit\w*|employ(?:er|ers|ee|ees|ed|ment)|unemployed|laid off|salar(?:y|ies)|equity|resumes?|résumés?|cv|interviews?|interviewing|freelanc\w*|contract(?:s|or|ors|ing)?|gigs?|clients?|founders?|co-?founders?|investors?|invest(?:ing|ment|ments)?|fundrais\w*|(?:pre-?)?seed round|pitch(?:es|ing)?|mentor\w*|colleagues?|co-?workers?|b2b|saas|portfolio|networking|professional(?:ly)?)\b`,
   String.raw`\bmy (?:own )?(?:boss|manager|company|team|firm|business|agency|work|start-?up|studio)\b`,
   String.raw`\ba (?:[\w-]+ )?start-?up\b`,
-  String.raw`\bwork(?:ing)? (?:at|as|in|on|for(?! (?:me|us)\b))\b`,
+  String.raw`\bwork(?:ing)? (?:at|as|in|on|for(?! (?:me|us)\b)|remotely|from home|full[- ]time|part[- ]time)\b`,
   String.raw`\b(?:looking for|find|finding|need|seeking|new) work\b`,
 ].join("|"));
 
