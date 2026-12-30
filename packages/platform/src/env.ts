@@ -35,13 +35,17 @@ export const MODEL_PROVIDER_UNKNOWN = "JUDGE_PROVIDER/RECOMMENDER_PROVIDER names
 
 export function bootConfigProblems(env: Env = process.env): string[] {
   const sessionSecret = env.PLATFORM_SESSION_SECRET ?? "";
+  // A whitespace-only value is not a secret, a key or a database URL: counting
+  // its length (or its truthiness) let 40 spaces pass as a session secret.
+  const present = (value: string | undefined): boolean => Boolean(value?.trim());
+  const secretLength = (value: string | undefined): number => (present(value) ? value!.length : 0);
   const models = modelProviderFacts(env);
   const devSwitches = Object.keys(env).filter(k => k.startsWith("PLATFORM_DEV_") && env[k]);
   const policy = networkBoot({
     environment: declaredEnvironment(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? ""), production: isProduction(env),
-    turnstile: Boolean(env.TURNSTILE_SECRET_KEY), database: Boolean(env.NETWORK_DATABASE_URL || env.DATABASE_URL),
-    proxyLength: env.PLATFORM_PROXY_SECRET?.length ?? 0, hashLength: env.PLATFORM_HASH_KEY?.length ?? 0,
-    sessionLength: sessionSecret.length, sessionIsHashKey: sessionSecret !== "" && sessionSecret === env.PLATFORM_HASH_KEY,
+    turnstile: present(env.TURNSTILE_SECRET_KEY), database: present(env.NETWORK_DATABASE_URL) || present(env.DATABASE_URL),
+    proxyLength: secretLength(env.PLATFORM_PROXY_SECRET), hashLength: secretLength(env.PLATFORM_HASH_KEY),
+    sessionLength: secretLength(sessionSecret), sessionIsHashKey: present(sessionSecret) && sessionSecret === env.PLATFORM_HASH_KEY,
     modelProvider: models.modelProvider, devSwitch: devSwitches.length > 0,
   });
   const otpProblems = policy.checkDeployed ? otpConfigProblems(env) : [];
@@ -54,7 +58,7 @@ export function bootConfigProblems(env: Env = process.env): string[] {
     PLATFORM_PROXY_SECRET: policy.proxyShort, PLATFORM_HASH_KEY: policy.hashShort, PLATFORM_SESSION_SECRET: policy.sessionShort,
   };
   for (const [key, short] of Object.entries(shortSecrets)) {
-    if (short) out.push(env[key] ? `${key} (at least ${MIN_SECRET_LENGTH} characters)` : key);
+    if (short) out.push(env[key]?.trim() ? `${key} (at least ${MIN_SECRET_LENGTH} characters)` : key);
   }
   if (policy.sessionReused) out.push("a PLATFORM_SESSION_SECRET that differs from PLATFORM_HASH_KEY");
   if (policy.databaseMissing) out.push("NETWORK_DATABASE_URL or DATABASE_URL");
