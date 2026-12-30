@@ -253,6 +253,9 @@ function checkDirectionalHardFilters(
         if (strictLane || s.facet === "language") return "tag_must_have_missing";
         const partnerSameFacet = partnerOwn.some(p => p.facet === s.facet);
         if (partnerSameFacet) return "tag_must_have_missing";
+        const partnerAvoidsRequired = partnerAll.some(p =>
+          p.polarity === "avoids" && p.filterMode === "hard" && tagSubsumes(p.tagId, s.tagId));
+        if (partnerAvoidsRequired) return "tag_must_have_missing";
       }
     }
 
