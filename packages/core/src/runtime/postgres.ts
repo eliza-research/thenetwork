@@ -17,11 +17,38 @@ export interface SQL extends Omit<postgres.Sql, "array" | "begin" | "reserve"> {
   reserve(): Promise<SQL & { release(): void }>;
 }
 
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+function assertValidUrl(url: unknown): string {
+  if (typeof url !== "string" || url.trim().length === 0 || CONTROL_CHAR_RE.test(url)) {
+    throw new TypeError("PostgreSQL connection URL must be a non-empty string without control characters");
+  }
+  return url;
+}
+
+function assertNonNegativeFiniteTimeout(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${name} must be a finite non-negative number`);
+  }
+  return value;
+}
+
+function arrayOid(element: ArrayElement): number {
+  if (element === "int8") return 1016;
+  if (element === "TEXT" || element === "text") return 1009;
+  throw new RangeError(`Unsupported SQL.array element type: ${String(element)}`);
+}
+
 function connection(handle: Driver): SQL {
   return new Proxy(handle, {
     get(target, property, receiver) {
       if (property === "array") {
-        return (values: readonly unknown[], element: ArrayElement) => target.typed(values, element === "int8" ? 1016 : 1009);
+        return (values: readonly unknown[], element: ArrayElement) => {
+          if (!Array.isArray(values)) {
+            throw new TypeError("SQL.array values must be an array");
+          }
+          return target.typed(values, arrayOid(element));
+        };
       }
       if (property === "begin" && "begin" in target) {
         return <T>(action: (transaction: SQL) => T | Promise<T>) => target.begin(tx => action(connection(tx)));
@@ -37,14 +64,23 @@ function connection(handle: Driver): SQL {
 
 /** Open a PostgreSQL pool for the shared tagged-template queries. */
 function open(input: string | ConnectionOptions): SQL {
-  const onnotice = () => {};
-  if (typeof input === "string") return connection(postgres(input, { onnotice }));
-  const { url, idleTimeout, connectionTimeout, ...options } = input;
+  const defaultOnNotice = () => {};
+  if (typeof input === "string") {
+    return connection(postgres(assertValidUrl(input), { onnotice: defaultOnNotice }));
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("PostgreSQL connection input must be a connection URL string or options object");
+  }
+  const { url, idleTimeout, connectionTimeout, onnotice, ...options } = input;
+  if (url !== undefined) assertValidUrl(url);
+  if (onnotice !== undefined && typeof onnotice !== "function") {
+    throw new TypeError("PostgreSQL onnotice option must be a function");
+  }
   const settings = {
-    onnotice,
     ...options,
-    ...(idleTimeout !== undefined ? { idle_timeout: idleTimeout } : {}),
-    ...(connectionTimeout !== undefined ? { connect_timeout: connectionTimeout } : {}),
+    onnotice: onnotice ?? defaultOnNotice,
+    ...(idleTimeout !== undefined ? { idle_timeout: assertNonNegativeFiniteTimeout(idleTimeout, "idleTimeout") } : {}),
+    ...(connectionTimeout !== undefined ? { connect_timeout: assertNonNegativeFiniteTimeout(connectionTimeout, "connectionTimeout") } : {}),
   } as postgres.Options<{}>;
   return connection(url === undefined ? postgres(settings) : postgres(url, settings));
 }
@@ -54,5 +90,8 @@ export const SQL = function SQL(input: string | ConnectionOptions) { return open
 };
 
 export async function lockDatabaseMigrations(tx: SQL): Promise<void> {
+  if (typeof tx !== "function") {
+    throw new TypeError("lockDatabaseMigrations requires a valid SQL transaction handle");
+  }
   await tx`select pg_advisory_xact_lock(hashtext('thenetwork-migrate'))`;
 }
