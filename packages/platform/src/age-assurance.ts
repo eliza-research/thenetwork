@@ -87,6 +87,38 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * True when a string is a bare base64 (or base64url) encoding whose first decoded
+ * bytes match a raster image signature. The zero-retention guard rejects data URIs
+ * and prohibited key spellings, but a bare base64 image under an ordinary key
+ * (`notes`, `blob`, `attachment`) matches neither; content sniffing closes that
+ * class regardless of key name. Pure-hex strings (token digests such as
+ * `signature`/`subjectHash`) and non-image base64 stay allowed: the image magic,
+ * not the base64 shape alone, decides.
+ */
+function isBareBase64Image(value: string): boolean {
+  const compact = value.replace(/\s+/g, "");
+  if (compact.length < 16) return false; // fewer than 12 decoded bytes: no image header
+  if (/^[0-9a-fA-F]+$/.test(compact)) return false; // hex token fields
+  const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+  const body = normalized.replace(/=+$/, "");
+  if (normalized.length - body.length > 2) return false;
+  if (!/^[A-Za-z0-9+/]+$/.test(body)) return false;
+  if (body.length % 4 === 1) return false;
+  const bytes = Buffer.from(body.slice(0, 24), "base64");
+  if (bytes.length < 12) return false;
+  const startsWith = (magic: readonly number[], offset = 0): boolean =>
+    magic.every((byte, index) => bytes[offset + index] === byte);
+  if (startsWith([0xff, 0xd8, 0xff])) return true; // JPEG
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return true; // PNG
+  if (startsWith([0x47, 0x49, 0x46, 0x38])) return true; // GIF
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return true; // WebP
+  if (startsWith([0x42, 0x4d])) return true; // BMP
+  if (startsWith([0x49, 0x49, 0x2a, 0x00]) || startsWith([0x4d, 0x4d, 0x00, 0x2a])) return true; // TIFF
+  if (startsWith([0x66, 0x74, 0x79, 0x70], 4)) return true; // HEIC/AVIF ftyp box
+  return false;
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -98,6 +130,9 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
     const { value, key } = stack.pop()!;
     if (typeof value === "string") {
       if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+      if (isBareBase64Image(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
       continue;
