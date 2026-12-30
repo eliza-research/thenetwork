@@ -299,7 +299,17 @@ function compensationUnit(unit: string | undefined): string {
 const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
 const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
 
+// Full-time assumption: hour/day/week/biweekly rates are normalized to a
+// full-time month (40 h/week, 5 days/week, 52 weeks/year) so every period is
+// comparable as monthly priceCents. Part-time or contract hourly gigs therefore
+// read at their full-time equivalent, which inflates the monthly figure used
+// for ranking/filtering and can push a high hourly rate over
+// MAX_EXTERNAL_GIG_PRICE_CENTS, where callers drop the price (undefined)
+// instead of merely rescaling it. Boundary behaviour is pinned in
+// external-recs.test.ts ($25 hourly, daily range, hourly near the cap).
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
+  if (unit === "hour") return Math.round((dollars * 100 * 40 * 52) / 12);
+  if (unit === "day") return Math.round((dollars * 100 * 5 * 52) / 12);
   if (unit === "week") return Math.round((dollars * 100 * 52) / 12);
   if (unit === "biweekly") return Math.round((dollars * 100 * 26) / 12);
   const isAnnual = unit === "year"
