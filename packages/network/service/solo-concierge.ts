@@ -1,5 +1,5 @@
 import {
-  DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, isVenueAllAges, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
+  ADULT_AGE, DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, isVenueAllAges, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
   type AppId, type CityId, type ExternalRecDomain, type ExternalRecKind, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenuePriceTier, type VenueRankRequest, type VenueRecord,
 } from "@thenetwork/core";
 import {
@@ -167,7 +167,7 @@ function venueMentionedIn(venue: VenueRecord, bodies: readonly string[]): boolea
 
 export async function readSoloConciergePlan(
   tx: SQL,
-  accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge"> & { store?: Pick<Accounts["store"], "minorSignalOpen"> },
   owner: MemberCommandOwner,
   request: SoloRequest,
   now: number,
@@ -177,8 +177,10 @@ export async function readSoloConciergePlan(
 ): Promise<SoloConciergePlan | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
-  const age = await accounts.lowestAge(owner.e164, binding.person);
-  if (!validAge(age)) return;
+  const rawAge = await accounts.lowestAge(owner.e164, binding.person);
+  if (!validAge(rawAge)) return;
+  const minorSignal = accounts.store ? await accounts.store.minorSignalOpen(binding.person.id) : false;
+  const age = minorSignal && rawAge >= ADULT_AGE ? ADULT_AGE - 1 : rawAge;
   const { member } = binding;
   if (request.targetCity) {
     return {
@@ -354,7 +356,7 @@ export function soloVenueFallbacks(city: CityId) {
 
 export async function soloConciergeReply(
   tx: SQL,
-  accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge"> & { store?: Pick<Accounts["store"], "minorSignalOpen"> },
   owner: MemberCommandOwner,
   request: SoloRequest,
   now: number,
