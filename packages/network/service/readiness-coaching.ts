@@ -42,8 +42,15 @@ export function photoReadinessFacet(
   if (!canRatePhotos(subject)) {
     throw new Error("photo readiness diagnostics are for verified adults only");
   }
-  const usable = Math.max(0, Math.floor(diagnostic.usablePhotoCount));
-  const codes = [...new Set(diagnostic.codes)].filter(c => VALID_PHOTO_READINESS_CODES.has(c));
+  if (!Number.isFinite(at)) {
+    throw new RangeError("photo readiness timestamp must be finite");
+  }
+  const usable = Number.isFinite(diagnostic.usablePhotoCount)
+    ? Math.max(0, Math.floor(diagnostic.usablePhotoCount))
+    : 0;
+  const codes = Array.isArray(diagnostic.codes)
+    ? [...new Set(diagnostic.codes)].filter(c => VALID_PHOTO_READINESS_CODES.has(c))
+    : [];
   return {
     id: photoReadinessFacetId(memberId),
     memberId,
@@ -79,8 +86,10 @@ export function parsePhotoReadiness(tags: readonly string[]): PhotoReadinessDiag
       if (val === "1") ready = true;
       else if (val === "0") ready = false;
     } else if (key === "usable") {
-      const n = Number(val);
-      if (Number.isSafeInteger(n) && n >= 0) usablePhotoCount = n;
+      if (/^\d+$/.test(val)) {
+        const n = Number(val);
+        if (Number.isSafeInteger(n) && n >= 0) usablePhotoCount = n;
+      }
     } else if (key === "code" && VALID_PHOTO_READINESS_CODES.has(val as PhotoReadinessCode)) {
       if (!codes.includes(val as PhotoReadinessCode)) codes.push(val as PhotoReadinessCode);
     }
@@ -144,7 +153,7 @@ export function emptyStateCoachingText(
   photoDiag?: PhotoReadinessDiagnostic | null,
 ): string | null {
   if (!remedy) return null;
-  if (remedy.diagnosticCodes.includes("minor_single_player_only")) return null;
+  if (!Array.isArray(remedy.diagnosticCodes) || remedy.diagnosticCodes.includes("minor_single_player_only")) return null;
   if (remedy.stage !== "readiness_coaching" && remedy.remedyKind !== "widen_radius_or_schedule") {
     return null;
   }
@@ -152,6 +161,7 @@ export function emptyStateCoachingText(
   let text: string | null = null;
   switch (remedy.remedyKind) {
     case "photo_readiness_coaching":
+      if (photoDiag?.ready) return null;
       text = photoReadinessCoachingText(photoDiag)
         ?? "Quick tip while I line up intros for you: adding 2 to 4 clear, well-lit solo photos helps matches get a real sense of you. Text ADD PHOTOS anytime for a private upload link.";
       break;
@@ -186,11 +196,12 @@ export function resolveLovePhotoReadiness(input: {
 }): PhotoReadinessDiagnostic | null {
   if (!canBeMatched(input.age) || !input.ageVerified) return null;
   const subject: RatingSubject = { age: input.age!, ageVerified: true };
-  if (input.storedPhotoCount <= 0) {
+  const photoCount = Number.isFinite(input.storedPhotoCount) ? Math.floor(input.storedPhotoCount) : 0;
+  if (photoCount <= 0) {
     return photoReadinessDiagnostic(subject, []);
   }
   if (input.storedDiagnostic) return input.storedDiagnostic;
-  if (input.storedPhotoCount === 1) {
+  if (photoCount === 1) {
     return {
       ready: false,
       usablePhotoCount: 1,
