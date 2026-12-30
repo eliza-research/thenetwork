@@ -359,12 +359,11 @@ function cheapOf(a: LoveProfile, b: LoveProfile, t: string | undefined): LovePac
 const EMPTY_LOVE_IDF: TagIdfTable = { totalProfiles: 0, idfPm: new Map() };
 
 export function slotGradientPermille(a: LoveProfile, b: LoveProfile): number {
-  if (!a.free.length || !b.free.length) return lovePackScale;
+  const aFree = new Set(a.free), bFree = new Set(b.free);
+  if (!aFree.size || !bFree.size) return lovePackScale;
   let shared = 0;
-  for (let i = 0; i < a.free.length; i++) {
-    if (b.free.includes(a.free[i]!)) shared++;
-  }
-  if (shared === 1 && (a.free.length >= 2 || b.free.length >= 2)) return 960;
+  for (const slot of aFree) if (bFree.has(slot)) shared++;
+  if (shared === 1 && (aFree.size >= 2 || bFree.size >= 2)) return 960;
   return lovePackScale;
 }
 
