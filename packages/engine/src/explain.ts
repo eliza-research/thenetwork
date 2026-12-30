@@ -52,9 +52,10 @@ function eventTokensOf(w: World, cache: WorldVocabCache): ReadonlySet<string> {
 }
 
 function memberVocabOf(w: World, cache: WorldVocabCache, id: MemberId): MemberVocabTokens | undefined {
-  const cached = cache.byMember.get(id);
+  const canonicalId = w.canonical(id);
+  const cached = cache.byMember.get(canonicalId);
   if (cached) return cached;
-  const mi = w.get(id);
+  const mi = w.get(canonicalId);
   if (!mi) return undefined;
   const shareable = new Set<string>();
   const own = new Set<string>();
@@ -71,7 +72,7 @@ function memberVocabOf(w: World, cache: WorldVocabCache, id: MemberId): MemberVo
     if (isSensitiveTerm(t) && !own.has(t)) sensitive.add(t);
   }
   const entry: MemberVocabTokens = { shareable, priv, sensitive };
-  cache.byMember.set(id, entry);
+  cache.byMember.set(canonicalId, entry);
   return entry;
 }
 
@@ -99,37 +100,55 @@ function phrase(w: World, name: string, f: Facet): string {
   return p ? `${name} ${p} ${f.value}.` : `${name}: ${f.value}.`;
 }
 
+function ownString(map: Record<string, unknown> | undefined, key: string): string | undefined {
+  if (!map || typeof map !== "object" || !Object.hasOwn(map, key)) return undefined;
+  const val = map[key];
+  return typeof val === "string" && val.length > 0 ? val : undefined;
+}
+
+function ownEvidenceIds(evidence: Record<string, string[]> | undefined, key: string): string[] {
+  if (!evidence || typeof evidence !== "object" || !Object.hasOwn(evidence, key)) return [];
+  const val = evidence[key];
+  return Array.isArray(val) ? val : [];
+}
+
 export function explain(w: World, c: Candidate, verdict?: JudgeVerdict | null, deepWhy?: Record<MemberId, string>): { explanations: Record<MemberId, string>; objective: string } {
-  const vocab = privateVocabulary(w, c.participants);
+  const vocab = privateVocabulary(w, [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])]);
   const objective = leaksMemberFacing(c.objective, vocab) ? `Proposed ${c.kind.replace(/_/g, " ")}` : c.objective;
   const out: Record<MemberId, string> = {};
   const event = c.anchor?.type === "event" ? w.events.find(e => e.id === c.anchor!.id) : undefined;
-  const teenRoster = c.participants.some(id => isMinor(w, id));
+  const teenRoster = c.participants.some(id => isMinor(w, w.canonical(id)));
   for (const me of c.participants) {
-    const others = c.participants.filter(o => o !== me);
+    const meCanonical = w.canonical(me);
+    const meInfo = w.get(meCanonical);
+    const others = c.participants.filter(o => o !== me && w.canonical(o) !== meCanonical);
     const bits: string[] = [];
     const E = w.pack.explain;
     const lead = E.leadBits?.(w, c, me);
     if (lead) {
       bits.push(...lead);
     } else {
-      if (c.anchor?.type === "intent" && w.intentById.get(c.anchor.id)?.memberId === me) bits.push("This connects to something you asked about.");
+      const anchorMember = c.anchor?.type === "intent" ? w.intentById.get(c.anchor.id)?.memberId : undefined;
+      if (anchorMember !== undefined && w.canonical(anchorMember) === meCanonical) bits.push("This connects to something you asked about.");
       // Member- or source-written inserts are leak-gated, not assumed safe (engine-pipeline-21): an
       // event title or a facet value that carries another participant's private word is dropped.
       if (event && !leaksMemberFacing(event.title, vocab)) bits.push(`It is built around ${event.title}.`);
       if (E.kindBits) bits.push(...E.kindBits(w, c, me));
       const cache = vocabCacheOf(w);
       for (const o of others.slice(0, 3)) {
-        const mo = w.get(o)!;
-        const ev = (c.evidence[o] ?? []).map(fid => mo.share.find(f => f.id === fid)).filter((f): f is Facet => !!f);
+        const oCanonical = w.canonical(o);
+        const mo = w.get(oCanonical);
+        if (!mo) continue;
+        const evRaw = ownEvidenceIds(c.evidence, o).length > 0 ? ownEvidenceIds(c.evidence, o) : ownEvidenceIds(c.evidence, oCanonical);
+        const ev = evRaw.map(fid => mo.share.find(f => f.id === fid)).filter((f): f is Facet => !!f);
         let f = ev[0];
-        if (!f) {
-          const q = w.get(me)!.profileEmb;
+        if (!f && meInfo) {
+          const q = meInfo.profileEmb;
           f = mo.share.filter(x => x.kind !== "boundary" && x.kind !== "preference" && x.kind !== "availability_pattern")
             .map(x => ({ f: x, s: cosine(q, mo.facetEmb.get(x.id) ?? []) }))
             .sort((a, b) => (b.s - a.s) || (a.f.id < b.f.id ? -1 : 1))[0]?.f;
         }
-        const ownWords = memberVocabOf(w, cache, o)?.shareable;
+        const ownWords = memberVocabOf(w, cache, oCanonical)?.shareable;
         const filteredVocab = ownWords ? new Set([...vocab].filter(t => !ownWords.has(t))) : vocab;
         const safe = f && !leaksMemberFacing(f.value, filteredVocab);
         bits.push(safe && !teenRoster ? phrase(w, mo.m.name, f) : `${mo.m.name} could be a good fit.`);
@@ -141,12 +160,12 @@ export function explain(w: World, c: Candidate, verdict?: JudgeVerdict | null, d
     // accepted only if it passes the leak checker.
     let text = bits.join(" ");
     // Pass-3 text (already leak-gated) wins over pass-2 text; both are re-checked here.
-    const why = deepWhy?.[me] || verdict?.why?.[me];
+    const why = ownString(deepWhy, me) ?? ownString(deepWhy, meCanonical) ?? ownString(verdict?.why, me) ?? ownString(verdict?.why, meCanonical);
     if (why && !teenRoster && !leaksMemberFacing(why, vocab)) text = `${why} ${bits.filter(b => b.startsWith("Part of the reason")).join(" ")}`.trim();
     if (/canary/i.test(text)) text = E.safeFallback;
     // An exploration pick is always labelled, whatever path built the text (engine-pipeline-21).
     if (c.exploration && !text.includes(EXPLORATION_LABEL)) text = `${text} ${EXPLORATION_LABEL}`.trim();
-    out[me] = text;
+    Object.defineProperty(out, me, { value: text, enumerable: true, writable: true, configurable: true });
   }
   return { explanations: out, objective };
 }
