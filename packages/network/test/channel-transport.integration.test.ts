@@ -146,6 +146,70 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(blocked.ok).toBe(false);
     expect(blocked.suppressedReason).toBe("brand_sender_firewall_violation");
     expect(sms.sent).toHaveLength(0);
+
+    // Same-brand senderPoolOverride that reuses another brand's credentials must also be blocked.
+    const spoofedOverrides = [
+      { ...DEFAULT_BRAND_SENDER_POOLS.career, phoneNumber: DEFAULT_BRAND_SENDER_POOLS.love.phoneNumber },
+      { ...DEFAULT_BRAND_SENDER_POOLS.career, phoneNumber: "+1 (212) 555-0102" },
+      { ...DEFAULT_BRAND_SENDER_POOLS.career, campaignId: ` ${DEFAULT_BRAND_SENDER_POOLS.love.campaignId.toUpperCase()} ` },
+      { ...DEFAULT_BRAND_SENDER_POOLS.career, rcsAgentId: DEFAULT_BRAND_SENDER_POOLS.love.rcsAgentId },
+      { ...DEFAULT_BRAND_SENDER_POOLS.career, whatsappSenderId: DEFAULT_BRAND_SENDER_POOLS.love.whatsappSenderId },
+      { ...DEFAULT_BRAND_SENDER_POOLS.career, emailFrom: ` ${DEFAULT_BRAND_SENDER_POOLS.love.emailFrom.toUpperCase()} ` },
+    ];
+    for (const [idx, override] of spoofedOverrides.entries()) {
+      const res = await router.send({
+        idempotencyKey: `brand-spoof-${idx}`,
+        personId: "p_brand",
+        brand: "career",
+        recipient: "+12125550191",
+        text: "Your work interview intro is confirmed for Thursday.",
+        preferredChannel: "twilio_sms",
+        senderPoolOverride: override,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.suppressedReason).toBe("brand_sender_firewall_violation");
+    }
+    expect(sms.sent).toHaveLength(0);
+
+    // Formatting variants of another brand's phone or campaign ID must also fail at construction.
+    expect(() =>
+      assertBrandSenderFirewall({
+        ...DEFAULT_BRAND_SENDER_POOLS,
+        career: {
+          ...DEFAULT_BRAND_SENDER_POOLS.career,
+          phoneNumber: "+1 (212) 555-0102",
+        },
+      }),
+    ).toThrow(BrandSenderFirewallError);
+    expect(() =>
+      assertBrandSenderFirewall({
+        ...DEFAULT_BRAND_SENDER_POOLS,
+        career: {
+          ...DEFAULT_BRAND_SENDER_POOLS.career,
+          campaignId: ` ${DEFAULT_BRAND_SENDER_POOLS.love.campaignId.toUpperCase()} `,
+        },
+      }),
+    ).toThrow(BrandSenderFirewallError);
+
+    // A genuinely isolated same-brand override is still allowed.
+    const allowedOverride = await router.send({
+      idempotencyKey: "brand-override-valid",
+      personId: "p_brand",
+      brand: "career",
+      recipient: "+12125550191",
+      text: "Your work interview intro is confirmed for Thursday.",
+      preferredChannel: "twilio_sms",
+      senderPoolOverride: {
+        brand: "career",
+        phoneNumber: "+12125550199",
+        campaignId: "cmp_10dlc_career_backup",
+        rcsAgentId: "rcs_agent_career_backup",
+        whatsappSenderId: "wa_sender_career_backup",
+        emailFrom: "backup@peon.biz",
+      },
+    });
+    expect(allowedOverride.ok).toBe(true);
+    expect(sms.sent).toHaveLength(1);
   });
 
   test("BLOOIO_DISABLED=1 fails over deterministically with zero dropped or duplicate messages and records cost_ledger", async () => {
