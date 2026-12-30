@@ -649,6 +649,24 @@ export class PgPeopleStore implements PeopleStore {
     }
   }
 
+  async addGlobalStopIfOwner(e: ConsentEvent, expectedOwnerId: string | null): Promise<boolean> {
+    for (;;) {
+      const written = await this.sql.begin(async tx => {
+        const [before] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164=${e.e164}`;
+        if (!before) await lockPhoneBinding(tx, e.e164);
+        // Locking the expected and current owners keeps a number change (movePhone and deleteAll
+        // take the same person-phone lock) from committing between the re-read and the insert.
+        const owners = [expectedOwnerId ?? undefined, before?.person_id].filter(id => id !== undefined);
+        await lockPersonPhones(tx, owners);
+        const [current] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164=${e.e164}`;
+        if (current?.person_id !== before?.person_id) return;
+        if ((current?.person_id ?? null) !== expectedOwnerId) return false;
+        return this.insertConsent(e, tx);
+      });
+      if (written !== undefined) return written;
+    }
+  }
+
   async addConsent(e: ConsentEvent, personId?: string) {
     if (e.app === null && e.state === "opted_out") return this.addGlobalStop(e, personId);
     if (!personId) return this.insertConsent(e, this.sql);

@@ -183,6 +183,13 @@ export interface PeopleStore {
    * on the person's current number.
    */
   addConsent(e: ConsentEvent, personId?: string): Promise<boolean>;
+  /**
+   * Append a global opt-out only if the number's owner is still `expectedOwnerId` (null: still no
+   * owner) at the write. The owner check and the append are one atomic step, so a number change
+   * committing after an earlier read cannot make the opt-out land on the new owner. False when the
+   * owner changed, or when an event with the same (e164, ref) is already there.
+   */
+  addGlobalStopIfOwner(e: ConsentEvent, expectedOwnerId: string | null): Promise<boolean>;
   recordCarrierStop?(e: ConsentEvent, evidence: CarrierStopEvidence): Promise<boolean>;
   /** Check ownership and append an app opt-out before returning the membership selected for cleanup. */
   beginAppLeave(input: AppLeaveInput): Promise<AppLeaveAdmission>;
@@ -553,6 +560,13 @@ export class MemoryPeopleStore implements PeopleStore {
         }
       }
     }
+    return true;
+  }
+  async addGlobalStopIfOwner(e: ConsentEvent, expectedOwnerId: string | null) {
+    // No await between the owner check and the append: the two are one step.
+    if ((this.phones.get(e.e164)?.personId ?? null) !== expectedOwnerId) return false;
+    if (e.ref && this.consent.some(x => x.e164 === e.e164 && x.ref === e.ref)) return false;
+    this.consent.push({ ...e });
     return true;
   }
   async beginAppLeave(input: AppLeaveInput): Promise<AppLeaveAdmission> {
