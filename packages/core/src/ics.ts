@@ -87,6 +87,10 @@ export function checkMeetupIcsLeaks(input: Pick<MeetupIcsInput, "summary" | "des
   }
   if (fields.length > 1) {
     for (const reason of guard.check(fields.join(" "), checkOptions)) reasons.add(reason);
+    // An internal id split across fields ("mem_ab" ending the summary, "c12345" starting
+    // the location) is read whole in the invite, so the id pattern also runs on the
+    // concatenation, the same way LeakGuard.checkThread checks a split across messages.
+    if (INTERNAL_ID_RE.test(fields.join(""))) reasons.add("internal:id");
   }
   return [...reasons];
 }
