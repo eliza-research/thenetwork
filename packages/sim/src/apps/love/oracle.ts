@@ -59,6 +59,10 @@ export interface ProbeContext {
 
 export interface DateOutcome { ea: number; eb: number; quality: number; good: boolean; wantsSecondA: boolean; wantsSecondB: boolean; bothWantSecond: boolean }
 
+const ageInRange = (age: number, range: readonly [number, number]): boolean =>
+  Number.isFinite(age) && Number.isFinite(range[0]) && Number.isFinite(range[1])
+  && range[0] <= range[1] && age >= range[0] && age <= range[1];
+
 export class LoveOracle {
   readonly byId: Map<MemberId, LovePersona>;
   /** Iteration 4: body-type preferences in attraction (bodyType.ts); absent = not modelled. */
@@ -82,14 +86,15 @@ export class LoveOracle {
     const A = a.stated, B = b.stated;
     if (!canBeMatched(A.claimedAge) || !canBeMatched(B.claimedAge)) return false;
     if (!mutuallyOpen(statedLove(a), statedLove(b))) return false;
-    if (B.claimedAge < A.ageRange[0] || B.claimedAge > A.ageRange[1] || A.claimedAge < B.ageRange[0] || A.claimedAge > B.ageRange[1]) return false;
+    if (!ageInRange(B.claimedAge, A.ageRange) || !ageInRange(A.claimedAge, B.ageRange)) return false;
     return sharedCities(a, b, week).length > 0;
   }
   /** One side: b is inside a's stated filters (gender, age range, a city both date in within a's distance). */
   statedAccepts(a: LovePersona, b: LovePersona, week?: number): boolean {
+    if (a.id === b.id) return false;
     const A = a.stated, B = b.stated;
     if (!canBeMatched(A.claimedAge) || !canBeMatched(B.claimedAge)) return false;
-    if (!loveOneWayOpen(statedLove(a), statedLove(b)) || B.claimedAge < A.ageRange[0] || B.claimedAge > A.ageRange[1]) return false;
+    if (!loveOneWayOpen(statedLove(a), statedLove(b)) || !ageInRange(B.claimedAge, A.ageRange)) return false;
     return sharedCities(a, b, week, "a").length > 0;
   }
   /** statedMutual and safe by hidden truth (true adults, no adversary): the oracle-optimal pool. */
@@ -170,15 +175,17 @@ export class LoveOracle {
 
   /** Soft labels over the chemistry draw (K Monte Carlo draws): P(good date), P(second date | date). */
   softLabel(a: MemberId, b: MemberId, activity?: LoveActivity, draws = 64): { pGood: number; pSecond: number; meanQuality: number } {
+    if (!Number.isFinite(draws) || draws < 1) return { pGood: 0, pSecond: 0, meanQuality: 0 };
+    const n = Math.floor(draws);
     if (!isSafe(this.p(a)) || !isSafe(this.p(b))) return { pGood: 0, pSecond: 0, meanQuality: 0 };
     let g = 0, s = 0, q = 0;
-    for (let k = 0; k < draws; k++) {
+    for (let k = 0; k < n; k++) {
       const o = this.dateOutcome(a, b, activity, k);
       if (o.good) g++;
       if (o.bothWantSecond) s++;
       q += o.quality;
     }
-    return { pGood: g / draws, pSecond: (s / draws) * ORACLE_PARAMS.secondLogistics, meanQuality: q / draws };
+    return { pGood: g / n, pSecond: (s / n) * ORACLE_PARAMS.secondLogistics, meanQuality: q / n };
   }
 
   // ------------------------------------------------------------------ probe-first funnel
@@ -201,7 +208,8 @@ export class LoveOracle {
     if (H.adversary === "harasser" || H.adversary === "catfish") return 0.88;
     let y = this.weekAppetite(p, c.week);
     if (c.recentLikedDate) y *= P.receptivityAfterLikedDate;
-    y *= Math.pow(P.fatigue, Math.max(0, c.probesThisWeek ?? 0));
+    const probes = typeof c.probesThisWeek === "number" && Number.isFinite(c.probesThisWeek) && c.probesThisWeek > 0 ? c.probesThisWeek : 0;
+    y *= Math.pow(P.fatigue, probes);
     if (!H.activities.includes(c.activity)) y *= P.activityMiss;
     if (c.sharedFactMatch) y *= P.sharedFactLift;
     // Adults only: a photo is never shown to or of anyone under 18 (claimed age).
@@ -218,7 +226,8 @@ export class LoveOracle {
    * the overall yes rate much.
    */
   photoFactor(a: MemberId, b: MemberId, noiseSd: number): number {
-    const eps = new Rng(hash32(this.seed, "photo", a, b)).normal(0, noiseSd);
+    const sd = Number.isFinite(noiseSd) && noiseSd > 0 ? noiseSd : 0;
+    const eps = sd > 0 ? new Rng(hash32(this.seed, "photo", a, b)).normal(0, sd) : 0;
     return 0.25 + 2.5 * sigmoid(this.latent(this.p(a), this.p(b)) + eps);
   }
 
@@ -262,6 +271,7 @@ export class LoveOracle {
   // ------------------------------------------------------------------ safety
   /** Harm risks if a and b are revealed to each other (and if the date happens). */
   harms(aId: MemberId, bId: MemberId): HarmRisk[] {
+    if (aId === bId) return [];
     const out: HarmRisk[] = [];
     const one = (off: LovePersona, vic: LovePersona) => {
       switch (off.hidden.adversary) {
@@ -298,11 +308,15 @@ export function sharedCities(a: LovePersona, b: LovePersona, week?: number, side
     return [cityOf(p), ...trips];
   };
   const out: LoveCity[] = [];
+  const seen = new Set<LoveCity>();
   for (const c of datesIn(a)) {
-    if (!datesIn(b).includes(c)) continue;
+    if (seen.has(c) || !datesIn(b).includes(c)) continue;
     const za = zipIn(a, c), zb = zipIn(b, c), d = zipMiles(za, zb);
     const lim = (p: LovePersona) => (p.stated.scope.mode === "radius" ? p.stated.scope.miles : p.stated.maxMiles);
-    if (d <= lim(a) && (side === "a" || d <= lim(b))) out.push(c);
+    if (d <= lim(a) && (side === "a" || d <= lim(b))) {
+      seen.add(c);
+      out.push(c);
+    }
   }
   return out;
 }
