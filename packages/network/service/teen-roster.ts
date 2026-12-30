@@ -20,7 +20,10 @@ interface TeenReadings { birthKey?: number; birthExact: boolean; ageConflict: bo
 export type StoredAgeFlags = Partial<Pick<StoredMember, "minor" | "minorSignal" | "minorReported" | "ageConflict" | "ageUnknown" | "minorClearedAt">>;
 
 export function storedAgeReading(age: number | undefined, flags: StoredAgeFlags, birthConflict: boolean, minorSignalAt: number | undefined) {
-  const signal = personMinorSignalOpen(minorSignalAt !== undefined, minorSignalAt ?? 0, flags.minorClearedAt !== undefined, flags.minorClearedAt ?? 0)
+  const hasSignal = minorSignalAt !== undefined;
+  const signalValid = hasSignal && Number.isSafeInteger(minorSignalAt);
+  const clearedValid = flags.minorClearedAt !== undefined && Number.isSafeInteger(flags.minorClearedAt);
+  const signal = (hasSignal && (!signalValid || personMinorSignalOpen(true, minorSignalAt, clearedValid, clearedValid ? flags.minorClearedAt! : 0)))
     || flags.minorSignal === true;
   const doubt = birthConflict || flags.ageConflict === true || flags.ageUnknown === true;
   return { signal, doubt, adult: canBeMatched(age) && flags.minor !== true && !signal && !doubt && flags.minorReported !== true };
@@ -39,29 +42,34 @@ function storedAgeSideOf(st: NetworkState, member: StoredMember, age: number | u
 }
 
 async function rosterSides(tx: SQL, app: string, st: NetworkState | undefined, ids: readonly string[], now: number): Promise<RosterSide[]> {
-  const rows = await tx<(AgeRow & { id: string; minor_signal_at: Date | null; age_check_failed: boolean; age_check_passed: boolean })[]>`select m.id, a.age as matching_age, a.minor_signal_at, a.age_check_failed, a.age_check_passed,
-      ${birthColumns(tx)}, a.teen_pool_barred as ab_teen_pool_barred, a.teen_pool_held as ab_teen_pool_held
+  const rows = await tx<(AgeRow & { id: string; minor_signal_at: Date | null; age_check_failed: boolean; age_check_passed: boolean; banned: boolean | null; staff_held: boolean | null; report_held: boolean | null })[]>`select m.id, a.age as matching_age, a.minor_signal_at, a.age_check_failed, a.age_check_passed,
+      ${birthColumns(tx)}, a.teen_pool_barred as ab_teen_pool_barred, a.teen_pool_held as ab_teen_pool_held,
+      a.banned, a.staff_held, a.report_held
     from network.members m left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
     where m.app_id=${app} and m.id in ${tx([...ids])} order by m.id`;
   return ids.map(id => {
     const row = rows.find(r => r.id === id);
     const member = st?.members.find(x => x.id === id);
     const age = row ? effectiveAgeOf(row, now) : undefined;
-    const minor = !row || !canBeMatched(age) || (member ? member.minor === true : row.minor_signal_at !== null);
+    const fields = row ? birthFieldsOf(row, now) : undefined;
+    const minorSignalAt = row?.minor_signal_at ? new Date(row.minor_signal_at).getTime() : undefined;
+    const reading = row ? storedAgeReading(age, member ?? {}, fields?.ageConflict === true, minorSignalAt) : undefined;
+    const minor = !row || !reading!.adult;
     const ageFailed = row?.age_check_failed === true;
     const agePassed = row?.age_check_passed === true;
-    if (!row || !st || !member || st.declinedIds.includes(id)) return { id, adult: false, ready: false, birthKey: 0, minor, ageFailed, agePassed };
-    const fields = birthFieldsOf(row, now);
+    if (!row || !st || !member || (st.declinedIds ?? []).includes(id)) return { id, adult: false, ready: false, birthKey: 0, minor, ageFailed, agePassed };
     const side = storedAgeSideOf(st, member, age, {
-      birthKey: fields.birthKey, birthExact: fields.birthExact === true, ageConflict: fields.ageConflict === true,
-      barred: fields.teenBarred === true || fields.teenHeld === true, ageFailed, agePassed,
-      ...(row.minor_signal_at ? { minorSignalAt: new Date(row.minor_signal_at).getTime() } : {}),
+      birthKey: fields!.birthKey, birthExact: fields!.birthExact === true, ageConflict: fields!.ageConflict === true,
+      barred: fields!.teenBarred === true || fields!.teenHeld === true || row.banned === true || row.staff_held === true || row.report_held === true, ageFailed, agePassed,
+      ...(minorSignalAt !== undefined ? { minorSignalAt } : {}),
     });
     return { ...side, id, minor, ageFailed, agePassed };
   });
 }
 
 export async function storedTeenStatus(tx: SQL, app: string, oppId: string, now: number, roster: readonly string[] = []): Promise<{ status: StoredTeenStatus; minor: boolean; contactMinor: boolean; agePassed: boolean; ageFailed: boolean }> {
+  if (!Number.isSafeInteger(now) || typeof app !== "string" || !app.trim() || typeof oppId !== "string" || !oppId.trim())
+    return { status: "failed", minor: true, contactMinor: roster.length > 0, agePassed: false, ageFailed: false };
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state
     where app_id=${app} and state->'opps' @> ${tx.json([{ id: oppId }])}::jsonb order by id limit 1`;
   const st = saved?.state;
