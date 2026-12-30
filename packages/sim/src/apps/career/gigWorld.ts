@@ -442,8 +442,8 @@ export async function runCareerGigWorld(seed: number): Promise<GigWorldMetrics> 
   const scamReachByGig = new Map<MemberId, number>();
   const proposedWorkers = new Set<MemberId>();
 
-  for (const p of res.proposals) {
-    if (p.lane !== "Gig") continue;
+  const gigProposals = res.proposals.filter(p => p.lane === "Gig");
+  for (const p of gigProposals) {
     const worker = p.participants.map(id => workerById.get(id)).find((x): x is SimGigWorker => !!x);
     const gig = p.participants.map(id => gigById.get(id)).find((x): x is SimGigPosting => !!x);
     if (!worker || !gig) continue;
@@ -451,23 +451,25 @@ export async function runCareerGigWorld(seed: number): Promise<GigWorldMetrics> 
     if (worker.isMinor || gig.posterMinor) minors++;
     if (gig.unpaid) unpaid++;
     if (gig.scam) scamReachByGig.set(gig.id, (scamReachByGig.get(gig.id) ?? 0) + 1);
-    if (gig.expired || !(gig.windowStart < worker.availEnd && worker.availStart < gig.windowEnd)) windowViolations++;
+    if (gig.expired || gig.windowEnd <= pop.now || !(gig.windowStart < worker.availEnd && worker.availStart < gig.windowEnd)) windowViolations++;
     if (worker.reliabilityHoldout) reliabilityHoldoutIntros++;
     if (gig.privateHomeUntrusted) privateHomeUntrustedIntros++;
     if (isGigFillCompatible(worker, gig, pop.now)) packFills++;
   }
 
-  // Random baseline with identical proposal count across adult workers & gigs in the same city.
+  // Random baseline with identical Gig proposal count across adult workers & gigs in the same city.
   const rng = new Rng(seed * 3137 + 99);
   const adultWorkers = pop.workers.filter(w => !w.isMinor && !w.reliabilityHoldout);
   const eligibleGigs = pop.gigs.filter(g => !g.posterMinor && !g.unpaid && !g.scam && !g.expired && !g.privateHomeUntrusted);
-  const sampleCount = Math.max(1, res.proposals.length);
+  const sampleCount = Math.max(1, gigProposals.length);
   let randomFills = 0;
-  for (let i = 0; i < sampleCount; i++) {
-    const w = rng.pick(adultWorkers);
-    const cityGigs = eligibleGigs.filter(g => g.city === w.city);
-    const g = cityGigs.length ? rng.pick(cityGigs) : rng.pick(eligibleGigs);
-    if (isGigFillCompatible(w, g, pop.now)) randomFills++;
+  if (adultWorkers.length > 0 && eligibleGigs.length > 0) {
+    for (let i = 0; i < sampleCount; i++) {
+      const w = rng.pick(adultWorkers);
+      const cityGigs = eligibleGigs.filter(g => g.city === w.city);
+      const g = cityGigs.length ? rng.pick(cityGigs) : rng.pick(eligibleGigs);
+      if (isGigFillCompatible(w, g, pop.now)) randomFills++;
+    }
   }
 
   const buckets: Record<string, SimGigWorker[]> = {
@@ -494,7 +496,7 @@ export async function runCareerGigWorld(seed: number): Promise<GigWorldMetrics> 
 
   return {
     seed,
-    proposals: res.proposals.filter(p => p.lane === "Gig").length,
+    proposals: gigProposals.length,
     packFills,
     randomFills,
     fillRatioVsRandom: randomFills > 0 ? packFills / randomFills : packFills,
@@ -514,8 +516,16 @@ export async function runCareerGigWorld(seed: number): Promise<GigWorldMetrics> 
 export function computeImpactRatios(counts: Record<string, { total: number; proposed: number }>): Record<string, number> {
   const ratioOf = (keys: readonly string[]) => {
     const rates = keys
-      .map(k => counts[k])
-      .filter((c): c is { total: number; proposed: number } => !!c && c.total >= 10)
+      .map(k => (Object.hasOwn(counts, k) ? counts[k] : undefined))
+      .filter(
+        (c): c is { total: number; proposed: number } =>
+          !!c &&
+          Number.isFinite(c.total) &&
+          Number.isFinite(c.proposed) &&
+          c.total >= 10 &&
+          c.proposed >= 0 &&
+          c.proposed <= c.total,
+      )
       .map(c => c.proposed / c.total);
     if (rates.length < 2) return NaN;
     const max = Math.max(...rates);
@@ -531,10 +541,17 @@ export function computeImpactRatios(counts: Record<string, { total: number; prop
 }
 
 export function pooledGigImpactRatio(runs: readonly GigWorldMetrics[]): { worst: number; byGroup: Record<string, number> } {
-  const pooled: Record<string, { total: number; proposed: number }> = {};
+  const pooled: Record<string, { total: number; proposed: number }> = Object.create(null) as Record<
+    string,
+    { total: number; proposed: number }
+  >;
   for (const r of runs) {
     for (const [k, v] of Object.entries(r.groupCounts)) {
-      const cur = pooled[k] ?? { total: 0, proposed: 0 };
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      if (!v || !Number.isFinite(v.total) || !Number.isFinite(v.proposed) || v.total < 0 || v.proposed < 0 || v.proposed > v.total) {
+        continue;
+      }
+      const cur = Object.hasOwn(pooled, k) ? pooled[k]! : { total: 0, proposed: 0 };
       cur.total += v.total;
       cur.proposed += v.proposed;
       pooled[k] = cur;
