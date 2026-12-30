@@ -219,8 +219,9 @@ export function extractMemberRedLines(
   const strictSober = (mask & BIT_STRICT_SOBER) !== 0;
   const nonDrinker = strictSober || (mask & BIT_NON_DRINKER) !== 0;
   const alcoholOptional = nonDrinker || (mask & BIT_ALCOHOL_OPTIONAL) !== 0;
-  const vegetarian = (mask & BIT_VEGETARIAN) !== 0;
   const vegan = (mask & BIT_VEGAN) !== 0;
+  // A vegan red line is also vegetarian, like strict-sober implying non-drinker above.
+  const vegetarian = vegan || (mask & BIT_VEGETARIAN) !== 0;
   const halal = (mask & BIT_HALAL) !== 0;
   const kosher = (mask & BIT_KOSHER) !== 0;
   const glutenFree = (mask & BIT_GLUTEN_FREE) !== 0;
