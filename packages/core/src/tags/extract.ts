@@ -218,7 +218,9 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         culturalOptIn,
       );
       if (!allowed) {
-        if (ctx.isMinor) rejectedMinor.add(nodeMeta.id);
+        // Only a tag an adult could carry was rejected *because* the member is a minor;
+        // a lane/protected rejection applies to adults too and is not a minor rejection.
+        if (ctx.isMinor && isTagAllowedInContext(nodeMeta.id, ctx.lane, filterMode, "explicit_user", false, culturalOptIn)) rejectedMinor.add(nodeMeta.id);
         if (isProtectedCulturalFacet(TAG_FACET_TO_SPEC[nodeMeta.facet])) rejectedProtected.add(nodeMeta.id);
         i = best.end;
         continue;
