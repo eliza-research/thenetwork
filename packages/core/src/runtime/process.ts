@@ -38,6 +38,9 @@ export function spawnProcessSync(argv: readonly string[], options: Omit<Options,
   const result = spawnSync(argv[0]!, argv.slice(1), {
     cwd: options.cwd,
     env: options.env,
+    // Node's default maxBuffer (1 MiB per stream) kills a child whose output passes it
+    // (ENOBUFS, status null), truncating the output a caller then parses as complete.
+    maxBuffer: 64 * 1024 * 1024,
     stdio: [options.stdin ?? "ignore", options.stdout ?? "pipe", options.stderr ?? "pipe"],
   });
   return {
