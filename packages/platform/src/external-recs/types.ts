@@ -155,6 +155,10 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
         ? "\uFFFD"
         : String.fromCodePoint(codePoint);
     })
+    // Script/style bodies and comments are not snippet text: dropping only their tags
+    // would leave CSS, JS and comment prose in the cleaned description.
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
