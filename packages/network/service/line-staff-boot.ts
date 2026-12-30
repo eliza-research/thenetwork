@@ -1,3 +1,5 @@
+import { resolveSenderLine } from "../../blooio/src/line.ts";
+import { isDevLoopbackAllowed, isLoopbackHostname } from "../../core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { channelCredentialsMissing, channelSettingInvalid, databaseLogin, minimumSecretLength, sendChannel, workersAiSetupMissing, type LineAndStaffProblems, type SendChannel } from "@thenetwork/core/rules/bootPolicy";
 import { parseTokenGrants } from "@thenetwork/platform/staff";
@@ -13,7 +15,7 @@ export function serviceTokenGrants(value: string | undefined, production: boolea
 
 export function lineAndStaffFacts(e: Env, production: boolean): LineAndStaffFacts {
   const tokens = [...serviceTokenGrants(e.NETWORK_SERVICE_TOKENS, production).keys()];
-  const turnSecret = e.SERVICE_TURN_SECRET ?? "";
+  const turnSecret = (e.SERVICE_TURN_SECRET ?? "").trim();
   return {
     turnSecretLength: turnSecret.length, staffTokenCount: tokens.length,
     shortestStaffTokenLength: Math.min(...tokens.map(t => t.length), 0x7fffffff),
@@ -36,13 +38,34 @@ const CHANNEL_NAMES = {
   DryRunChannel: "dry-run", BlooioChannel: "blooio", ElizaCloudChannel: "eliza_cloud",
 } as const satisfies Record<SendChannel, ChannelName>;
 
+function validCloudOrigin(raw: string, e: Env): boolean {
+  try {
+    const origin = new URL(raw);
+    const protocolOk = isLoopbackHostname(origin.hostname)
+      ? isDevLoopbackAllowed(e) && (origin.protocol === "http:" || origin.protocol === "https:")
+      : origin.protocol === "https:";
+    return protocolOk && !origin.username && !origin.password && !origin.search && !origin.hash && origin.pathname === "/";
+  } catch {
+    return false;
+  }
+}
+
 export function configuredChannel(e: Env, argv: readonly string[]): ChannelName {
   if (channelSettingInvalid(e.NETWORK_CHANNEL ?? "")) throw new Error(`NETWORK_CHANNEL=${e.NETWORK_CHANNEL} is not blooio or eliza_cloud; leave it empty for dry-run sends`);
   const channel = sendChannel(e.NETWORK_CHANNEL ?? "", argv.includes("--dry-run"), networkRoutePolicy(e) !== undefined);
-  if (channelCredentialsMissing(channel, Boolean(e.BLOOIO_API_KEY), Boolean(e.BLOOIO_FROM || e.BLOOIO_FROM_NUMBER),
-    Boolean(e.NETWORK_CLOUD_DELIVERY_ORIGIN), (e.SERVICE_TURN_SECRET ?? "").length)) {
+  const blooioKey = Boolean(e.BLOOIO_API_KEY?.trim());
+  const senderLineSet = Boolean(e.BLOOIO_FROM?.trim() || e.BLOOIO_FROM_NUMBER?.trim());
+  const cloudOrigin = e.NETWORK_CLOUD_DELIVERY_ORIGIN?.trim() ?? "";
+  const turnSecretLength = (e.SERVICE_TURN_SECRET ?? "").trim().length;
+  if (channelCredentialsMissing(channel, blooioKey, senderLineSet, cloudOrigin.length > 0, turnSecretLength)) {
     throw new Error(channel === "BlooioChannel" ? "NETWORK_CHANNEL=blooio needs BLOOIO_API_KEY and BLOOIO_FROM"
       : `NETWORK_CHANNEL=eliza_cloud needs NETWORK_CLOUD_DELIVERY_ORIGIN, BLOOIO_FROM and SERVICE_TURN_SECRET of at least ${minimumSecretLength} characters`);
+  }
+  if (channel !== "DryRunChannel") {
+    resolveSenderLine(e);
+    if (channel === "ElizaCloudChannel" && !validCloudOrigin(cloudOrigin, e)) {
+      throw new Error("NETWORK_CLOUD_DELIVERY_ORIGIN must be an exact HTTPS origin or explicit local development origin");
+    }
   }
   return CHANNEL_NAMES[channel];
 }
