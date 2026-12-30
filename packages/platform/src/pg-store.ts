@@ -837,13 +837,32 @@ export class PgPeopleStore implements PeopleStore {
     return r.length > 0;
   }
 
+  private async livePhonePersonId(tx: SQL, e164: string): Promise<string | undefined> {
+    const [row] = await tx<{ person_id: string }[]>`select pi.person_id
+      from platform.phone_identities pi
+      join platform.people p on p.id = pi.person_id
+      where pi.e164 = ${e164} and pi.hold is null and p.deleted_at is null`;
+    return row?.person_id;
+  }
+
   async putSession(s: Session, db?: SQL) {
     if (db) return this.insertSession(s, db);
-    if (s.personId !== null) return this.insertSession(s, this.sql);
     await this.sql.begin(async tx => {
       await lockPhoneBinding(tx, s.e164);
-      const [phone] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${s.e164}`;
-      await this.insertSession(unboundSessionTakesNewPerson(phone !== undefined, true) && phone ? { ...s, personId: phone.person_id } : s, tx);
+      const livePersonId = await this.livePhonePersonId(tx, s.e164);
+      if (s.personId === null) {
+        const bound = unboundSessionTakesNewPerson(livePersonId !== undefined, true) && livePersonId !== undefined
+          ? { ...s, personId: livePersonId }
+          : s;
+        await this.insertSession(bound, tx);
+        return;
+      }
+      if (livePersonId !== s.personId) {
+        const revokedAt = s.revokedAt === null ? s.createdAt : Math.min(s.revokedAt, s.createdAt);
+        await this.insertSession({ ...s, revokedAt }, tx);
+        return;
+      }
+      await this.insertSession(s, tx);
     });
   }
   private async insertSession(s: Session, db: SQL) {
@@ -863,7 +882,9 @@ export class PgPeopleStore implements PeopleStore {
       if (phone) await lockPersonPhone(tx, phone.person_id);
       await lockPhoneBinding(tx, e164);
       const [r] = await tx`select * from platform.sessions where token_hash = ${tokenHash} and e164 = ${e164} for update`;
-      const next = decide(r ? session(r) : undefined);
+      const current = r ? session(r) : undefined;
+      const bindingOk = !current || current.personId === null || (await this.livePhonePersonId(tx, e164)) === current.personId;
+      const next = decide(current && bindingOk ? current : undefined);
       if (!next) return;
       await tx`update platform.sessions set revoked_at = least(coalesce(revoked_at, ${ts(revokeAt)}), ${ts(revokeAt)}) where token_hash = ${tokenHash}`;
       await this.putSession(next, tx);
