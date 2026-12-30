@@ -855,7 +855,21 @@ export class PgPeopleStore implements PeopleStore {
     return r ? session(r) : undefined;
   }
   async revokeSession(tokenHash: string, at: number) {
-    await this.sql`update platform.sessions set revoked_at = least(coalesce(revoked_at, ${ts(at)}), ${ts(at)}) where token_hash = ${tokenHash}`;
+    // End the whole rotation chain containing this token, not just its row:
+    // a successor minted by rotating it must not outlive a logout that
+    // presented the pre-rotation token (and vice versa for the grace row).
+    // rotateSession updates the old row directly, so rotation is unaffected.
+    await this.sql`
+      with recursive chain(token_hash, rotated_from) as (
+        select token_hash, rotated_from from platform.sessions where token_hash = ${tokenHash}
+        union
+        select s.token_hash, s.rotated_from
+        from platform.sessions s
+        join chain c on s.token_hash = c.rotated_from or s.rotated_from = c.token_hash
+      )
+      update platform.sessions s
+      set revoked_at = least(coalesce(s.revoked_at, ${ts(at)}), ${ts(at)})
+      where s.token_hash in (select token_hash from chain)`;
   }
   async rotateSession(tokenHash: string, e164: string, revokeAt: number, decide: (current: Session | undefined) => Session | undefined) {
     await this.sql.begin(async tx => {
