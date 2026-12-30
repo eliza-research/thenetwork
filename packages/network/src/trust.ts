@@ -87,8 +87,12 @@ export class Trust {
     // Clean time starts again at each new signal (one point per 14 days with no new signal).
     if (points > 0) r.lastDecay = Math.max(r.lastDecay ?? now, now);   // the clean-time clock only moves forward
     else r.lastDecay ??= now;
-    r.score += points;
-    const e: TrustEvent = { at: now, kind, points, by };
+    // The score never goes below zero: a correction larger than the score stops at
+    // zero, and the recorded event carries the points that actually applied, so the
+    // events still add up to the score.
+    const applied = points < 0 ? -Math.min(-points, Math.max(0, r.score)) : points;
+    r.score = Math.max(0, r.score + applied);
+    const e: TrustEvent = { at: now, kind, points: applied, by };
     r.events.push(e);
     this.onEvent?.(id, e);
     this.relevel(id, now, kind);
