@@ -113,9 +113,34 @@ async function join(w: World, people: readonly Person[]) {
   }
 }
 
-/** 09:00-21:00 in New York, whatever the date (EDT or EST). */
-function nyHour(at: number): number {
-  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false }).format(new Date(at)));
+/** 00-23 hour in New York, whatever the date (EDT or EST). */
+export function nyHour(at: number): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(new Date(at)),
+  ) % 24;
+}
+
+export function assertQuietTransactionalDelivery(quiet: { queued: string; after: string; sentAt: string }): void {
+  expect(quiet).toMatchObject({ queued: "deferred_quiet_hours", after: "delivered" });
+  const sentHour = nyHour(new Date(quiet.sentAt).getTime());
+  expect(sentHour).toBeGreaterThanOrEqual(9);
+  expect(sentHour).toBeLessThan(21);
+}
+
+export function assertRestartDeferredDelivery(
+  restart: { before: string; after: string; sentAt: string },
+  calls: readonly { req: { idempotencyKey?: string }; outcome: string }[],
+): void {
+  expect(restart).toMatchObject({ before: "deferred_quiet_hours", after: "delivered" });
+  const key = "tn:love:restart:night";
+  expect(calls.filter(c => c.req.idempotencyKey === key).map(c => c.outcome)).toEqual(["delivered"]);
+  const sentHour = nyHour(new Date(restart.sentAt).getTime());
+  expect(sentHour).toBeGreaterThanOrEqual(9);
+  expect(sentHour).toBeLessThan(21);
 }
 
 async function approve(w: World) {
@@ -502,8 +527,7 @@ async function gates(b: Block, w: World) {
   });
 
   await b.run("pipeline-love: a transactional text queued at 22:00 waits and goes in the morning", () => {
-    expect(plan.quiet).toMatchObject({ queued: "deferred_quiet_hours", after: "delivered" });
-    expect(nyHour(new Date(plan.quiet.sentAt).getTime())).toBeGreaterThanOrEqual(9);
+    assertQuietTransactionalDelivery(plan.quiet);
   });
 
   await b.run("pipeline-love: no member receives more proactive texts than the person cap in any 24 hours", () => {
@@ -555,10 +579,7 @@ async function gates(b: Block, w: World) {
   });
 
   await b.run("pipeline-love: a restart with a row waiting for the morning sends it once after the restart, same key", () => {
-    expect(notes.restart).toMatchObject({ before: "deferred_quiet_hours", after: "delivered" });
-    const key = `tn:love:restart:night`;
-    expect(fake.calls.filter(c => c.req.idempotencyKey === key).map(c => c.outcome)).toEqual(["delivered"]);
-    expect(nyHour(new Date(notes.restart.sentAt).getTime())).toBeGreaterThanOrEqual(9);
+    assertRestartDeferredDelivery(notes.restart, fake.calls);
   });
 
   const banPassed = await b.run("pipeline-love: a ban in the middle of a relay thread: the queued text ends without reaching the banned match", () => {
