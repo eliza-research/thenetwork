@@ -219,6 +219,88 @@ export interface MeetingSpotOptions {
   venues?: readonly VenueRecord[];
 }
 
+// Venue-level preference classification for every curated NYC venue, verified
+// per venue rather than inferred from kind: the two Greenmarkets and the Bronx
+// Museum are free to enter, Chelsea Market and Stone Street are alcohol-centered
+// food/bar rows while the cafe districts are coffee streets, Governors Island
+// needs a paid ferry, and NYC Parks rec centers need a paid membership. Parks,
+// libraries, plazas, waterfronts and public courts are free and not
+// alcohol-centered; the remaining museums charge admission (Queens Museum is
+// suggested-admission). A test asserts this table covers exactly VENUES.
+export const CURATED_VENUE_PREFS: Record<string, { priceTier: VenuePriceTier; alcoholCentered: boolean }> = {
+  "prospect-long-meadow": { priceTier: 0, alcoholCentered: false },
+  "grand-army-greenmarket": { priceTier: 0, alcoholCentered: false },
+  "bpl-central": { priceTier: 0, alcoholCentered: false },
+  "brooklyn-museum": { priceTier: 2, alcoholCentered: false },
+  "mccarren-park": { priceTier: 0, alcoholCentered: false },
+  "domino-park": { priceTier: 0, alcoholCentered: false },
+  "transmitter-park": { priceTier: 0, alcoholCentered: false },
+  "maria-hernandez": { priceTier: 0, alcoholCentered: false },
+  "fort-greene-park": { priceTier: 0, alcoholCentered: false },
+  "bbp-pier-2": { priceTier: 0, alcoholCentered: false },
+  "red-hook-fields": { priceTier: 0, alcoholCentered: false },
+  "sunset-park": { priceTier: 0, alcoholCentered: false },
+  "shore-road": { priceTier: 0, alcoholCentered: false },
+  "central-sheep-meadow": { priceTier: 0, alcoholCentered: false },
+  "central-reservoir": { priceTier: 0, alcoholCentered: false },
+  "riverside-park": { priceTier: 0, alcoholCentered: false },
+  "carl-schurz": { priceTier: 0, alcoholCentered: false },
+  "bryant-park": { priceTier: 0, alcoholCentered: false },
+  "nypl-schwarzman": { priceTier: 0, alcoholCentered: false },
+  "washington-square": { priceTier: 0, alcoholCentered: false },
+  "union-square-greenmarket": { priceTier: 0, alcoholCentered: false },
+  "tompkins-square": { priceTier: 0, alcoholCentered: false },
+  "high-line": { priceTier: 0, alcoholCentered: false },
+  "chelsea-market": { priceTier: 1, alcoholCentered: true },
+  "pier-45": { priceTier: 0, alcoholCentered: false },
+  "seward-park": { priceTier: 0, alcoholCentered: false },
+  "columbus-park": { priceTier: 0, alcoholCentered: false },
+  "battery-park": { priceTier: 0, alcoholCentered: false },
+  "marcus-garvey": { priceTier: 0, alcoholCentered: false },
+  "fort-tryon": { priceTier: 0, alcoholCentered: false },
+  "inwood-hill": { priceTier: 0, alcoholCentered: false },
+  "astoria-park": { priceTier: 0, alcoholCentered: false },
+  "socrates-sculpture": { priceTier: 0, alcoholCentered: false },
+  "gantry-plaza": { priceTier: 0, alcoholCentered: false },
+  "flushing-meadows": { priceTier: 0, alcoholCentered: false },
+  "travers-park": { priceTier: 0, alcoholCentered: false },
+  "van-cortlandt": { priceTier: 0, alcoholCentered: false },
+  "st-marys-park": { priceTier: 0, alcoholCentered: false },
+  "snug-harbor": { priceTier: 0, alcoholCentered: false },
+  "governors-island": { priceTier: 1, alcoholCentered: false },
+  "carroll-park": { priceTier: 0, alcoholCentered: false },
+  "herbert-von-king": { priceTier: 0, alcoholCentered: false },
+  "brower-park": { priceTier: 0, alcoholCentered: false },
+  "cortelyou-road": { priceTier: 1, alcoholCentered: false },
+  "washington-market-park": { priceTier: 0, alcoholCentered: false },
+  "hudson-pier-26": { priceTier: 0, alcoholCentered: false },
+  "stone-street": { priceTier: 1, alcoholCentered: true },
+  "foley-square": { priceTier: 0, alcoholCentered: false },
+  "jefferson-market-library": { priceTier: 0, alcoholCentered: false },
+  "dewitt-clinton-park": { priceTier: 0, alcoholCentered: false },
+  "stuyvesant-square": { priceTier: 0, alcoholCentered: false },
+  "tudor-city-greens": { priceTier: 0, alcoholCentered: false },
+  "thomas-jefferson-park": { priceTier: 0, alcoholCentered: false },
+  "museum-city-ny": { priceTier: 2, alcoholCentered: false },
+  "morningside-park": { priceTier: 0, alcoholCentered: false },
+  "lou-lodati-park": { priceTier: 0, alcoholCentered: false },
+  "grover-cleveland-park": { priceTier: 0, alcoholCentered: false },
+  "queens-museum": { priceTier: 1, alcoholCentered: false },
+  "bronx-museum": { priceTier: 0, alcoholCentered: false },
+  "macombs-dam-park": { priceTier: 0, alcoholCentered: false },
+  "clove-lakes-park": { priceTier: 0, alcoholCentered: false },
+  "st-johns-rec": { priceTier: 1, alcoholCentered: false },
+  "chelsea-rec": { priceTier: 1, alcoholCentered: false },
+  "hansborough-rec": { priceTier: 1, alcoholCentered: false },
+  "al-oerter-rec": { priceTier: 1, alcoholCentered: false },
+  "bpl-williamsburgh": { priceTier: 0, alcoholCentered: false },
+  "nypl-jefferson-market": { priceTier: 0, alcoholCentered: false },
+  "amnh": { priceTier: 2, alcoholCentered: false },
+  "moving-image": { priceTier: 2, alcoholCentered: false },
+  "smith-street-cafes": { priceTier: 1, alcoholCentered: false },
+  "bedford-avenue-cafes": { priceTier: 1, alcoholCentered: false },
+};
+
 export function meetingSpot(
   areasIn: (string | undefined)[],
   category: Category | undefined,
@@ -259,7 +341,9 @@ export function meetingSpot(
   const known = areasIn.map(a => canonicalNeighborhood(a)?.name).filter((a): a is string => !!a);
   const areas = known.length ? known : ["Midtown"];
   const homes = areas.map(neighborhood);
-  const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id));
+  const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id)
+    && (!opts?.nonDrinker || CURATED_VENUE_PREFS[x.id]?.alcoholCentered === false)
+    && (opts?.maxBudgetTier === undefined || (CURATED_VENUE_PREFS[x.id]?.priceTier ?? 2) <= opts.maxBudgetTier));
   if (pool.length === 0) return undefined;
   let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
   for (const v of pool) {
