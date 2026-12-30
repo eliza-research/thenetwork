@@ -574,9 +574,13 @@ export function computeBurtBrokerage(
       out.set(i, 0);
       continue;
     }
+    let maxI = 0;
+    for (const [j, w] of nbrs) {
+      if (j !== i && !minors.has(j) && isPositiveWeight(w) && w > maxI) maxI = w;
+    }
     let totalI = 0;
     for (const [j, w] of nbrs) {
-      if (j !== i && !minors.has(j) && isPositiveWeight(w)) totalI += w;
+      if (j !== i && !minors.has(j) && isPositiveWeight(w)) totalI += w / maxI;
     }
     if (totalI <= 0) {
       out.set(i, 0);
@@ -585,15 +589,19 @@ export function computeBurtBrokerage(
 
     const pFromI = new Map<MemberId, number>();
     for (const [j, w] of nbrs) {
-      if (j !== i && !minors.has(j) && isPositiveWeight(w)) pFromI.set(j, w / totalI);
+      if (j !== i && !minors.has(j) && isPositiveWeight(w)) pFromI.set(j, w / maxI / totalI);
     }
 
     const totalOfQ = new Map<MemberId, number>();
+    const maxOfQ = new Map<MemberId, number>();
     for (const [q] of pFromI) {
       let sq = 0;
+      let maxQ = 0;
       const qNbrs = positive.get(q);
-      if (qNbrs) for (const [k, wk] of qNbrs) if (k !== q && !minors.has(k) && isPositiveWeight(wk)) sq += wk;
+      if (qNbrs) for (const [k, wk] of qNbrs) if (k !== q && !minors.has(k) && isPositiveWeight(wk) && wk > maxQ) maxQ = wk;
+      if (qNbrs && maxQ > 0) for (const [k, wk] of qNbrs) if (k !== q && !minors.has(k) && isPositiveWeight(wk)) sq += wk / maxQ;
       totalOfQ.set(q, sq);
+      maxOfQ.set(q, maxQ);
     }
 
     let constraint = 0;
@@ -604,7 +612,7 @@ export function computeBurtBrokerage(
         const sq = totalOfQ.get(q) ?? 0;
         if (sq <= 0) continue;
         const wqj = positive.get(q)?.get(j) ?? 0;
-        if (isPositiveWeight(wqj)) indirect += piq * (wqj / sq);
+        if (isPositiveWeight(wqj)) indirect += piq * (wqj / (maxOfQ.get(q) ?? 1) / sq);
       }
       const sum = pij + indirect;
       constraint += sum * sum;
