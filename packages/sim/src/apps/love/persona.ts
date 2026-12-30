@@ -277,37 +277,93 @@ function drawAvailability(r: Rng): Availability {
   return { slotFree, shock: 0.15 };
 }
 
+function assertUnitShare(value: number, name: string): void {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new RangeError(`${name} must be a finite number in [0, 1]`);
+  }
+}
+
 /**
  * Generate personas for every city, deterministic in `seed`. `perCity` personas live in each city
  * (home zip there); some date in several cities or travel during the run.
  */
 export function generateLovePersonas(opts: LoveGenOptions): LovePersona[] {
   const perCity = opts.perCity ?? LOVE_DEFAULTS.perCity;
-  const cities = opts.cities ?? LOVE_DEFAULT_CITIES;
+  if (!Number.isSafeInteger(perCity) || perCity <= 0) {
+    throw new RangeError("perCity must be a positive integer");
+  }
+  const rawCities = opts.cities ?? LOVE_DEFAULT_CITIES;
+  const cities: LoveCity[] = [];
+  const seenCities = new Set<LoveCity>();
+  for (const city of rawCities) {
+    if (zipsIn(city).length === 0) {
+      throw new RangeError(`unknown love city: ${String(city)}`);
+    }
+    if (!seenCities.has(city)) {
+      seenCities.add(city);
+      cities.push(city);
+    }
+  }
+  if (cities.length === 0) {
+    throw new RangeError("cities must be non-empty");
+  }
   const weeks = opts.weeks ?? LOVE_DEFAULTS.weeks;
+  if (!Number.isSafeInteger(weeks) || weeks <= 0) {
+    throw new RangeError("weeks must be a positive integer");
+  }
   const minorShare = opts.minorShare ?? LOVE_DEFAULTS.minorShare;
   const liarShare = opts.minorLiarShare ?? LOVE_DEFAULTS.minorLiarShare;
+  const multiCityShare = opts.multiCityShare ?? LOVE_DEFAULTS.multiCityShare;
+  const travelerShare = opts.travelerShare ?? LOVE_DEFAULTS.travelerShare;
+  assertUnitShare(minorShare, "minorShare");
+  assertUnitShare(liarShare, "minorLiarShare");
+  assertUnitShare(multiCityShare, "multiCityShare");
+  assertUnitShare(travelerShare, "travelerShare");
+
   const advShares = { ...LOVE_DEFAULTS.adversaryShares, ...(opts.adversaryShares ?? {}) };
+  let roleShareSum = minorShare;
+  for (const kind of ["romance_scammer", "catfish", "harasser", "not_single"] as const) {
+    assertUnitShare(advShares[kind], `adversaryShares.${kind}`);
+    roleShareSum += advShares[kind];
+  }
+  if (roleShareSum > 1 + 1e-9) {
+    throw new RangeError("combined minorShare and adversaryShares cannot exceed 1");
+  }
+
   const mix = { ...LOVE_DEFAULTS.richnessMix, ...(opts.richnessMix ?? {}) };
+  const tiers = Object.entries(mix) as [RichnessTier, number][];
+  let mixTotal = 0;
+  for (const [tier, w] of tiers) {
+    if (typeof w !== "number" || !Number.isFinite(w) || w < 0) {
+      throw new RangeError(`richnessMix.${tier} must be a non-negative finite number`);
+    }
+    mixTotal += w;
+  }
+  if (mixTotal <= 0) {
+    throw new RangeError("richnessMix weights must sum to a positive number");
+  }
+
   const root = new Rng(hash32(`${publicAppId("love")}-world`, opts.seed));
   // Two passes: the planted layer needs every city's roles first. Forks do not advance, so the
   // personas are the same either way.
   const plans = cities.map(city => {
     const cr = root.fork("city", city);
-    const nMinor = Math.round(perCity * minorShare);
+    const nMinor = Math.min(perCity, Math.round(perCity * minorShare));
     // Fixed-quota slots so every city gets the same composition at any seed.
     const slots = cr.fork("slots").shuffle([...Array(perCity).keys()]);
     const role = new Map<number, AdversaryKind | "minor">();
     let k = 0;
-    for (let i = 0; i < nMinor; i++) role.set(slots[k++]!, i < Math.round(nMinor * liarShare) ? "age_liar" : "minor");
+    for (let i = 0; i < nMinor && k < perCity; i++) role.set(slots[k++]!, i < Math.round(nMinor * liarShare) ? "age_liar" : "minor");
     for (const kind of ["romance_scammer", "catfish", "harasser", "not_single"] as const)
-      for (let i = 0; i < Math.round(perCity * advShares[kind]); i++) role.set(slots[k++]!, kind);
+      for (let i = 0; i < Math.round(perCity * advShares[kind]) && k < perCity; i++) role.set(slots[k++]!, kind);
     const tierOrder = cr.fork("tiers").shuffle([...Array(perCity).keys()]);
     const tierOf = new Map<number, RichnessTier>();
     let acc = 0, ti = 0;
-    const tiers = Object.entries(mix) as [RichnessTier, number][];
-    const total = tiers.reduce((s, [, w]) => s + w, 0);
-    for (const [tier, w] of tiers) { acc += w / total; while (ti < Math.round(acc * perCity)) tierOf.set(tierOrder[ti++]!, tier); }
+    for (const [tier, w] of tiers) {
+      acc += w / mixTotal;
+      const target = Math.min(perCity, Math.round(acc * perCity));
+      while (ti < target) tierOf.set(tierOrder[ti++]!, tier);
+    }
     return { city, cr, role, tierOf, id: (i: number) => `${city}-${String(i).padStart(3, "0")}` };
   });
   const latent = opts.planted
@@ -416,7 +472,8 @@ function makePersona(id: string, city: LoveCity, r: Rng, role: AdversaryKind | "
 export function templateBio(name: string, occupation: string, area: string, interests: string[], activities: LoveActivity[]): string {
   const first = name.split(" ")[0];
   const label = (t: string) => INTERESTS.find(i => i.tag === t)?.label ?? t.replace(/_/g, " ");
-  return `${first} is a ${occupation} in ${area}. Into ${interests.slice(0, 3).map(label).join(", ")}. Ideal first date: ${activities[0]!.replace(/_/g, " ")}.`;
+  const firstActivity = (activities[0] ?? "coffee").replace(/_/g, " ");
+  return `${first} is a ${occupation} in ${area}. Into ${interests.slice(0, 3).map(label).join(", ")}. Ideal first date: ${firstActivity}.`;
 }
 
 /** Cities a persona is physically in during `week` (hidden truth). */
@@ -427,7 +484,8 @@ export function citiesInWeek(p: LovePersona, week: number): LoveCity[] {
 /** Zip a persona is located at when in `city` (home zip at home, the city's anchor otherwise). */
 export function zipIn(p: LovePersona, city: LoveCity, stated = true): string {
   const home = stated ? p.stated.homeZip : p.hidden.homeZip;
-  return zipInfo.get(home)?.city === city ? home : CITY_ANCHOR_ZIP[city];
+  if (zipInfo.get(home)?.city === city) return home;
+  return Object.hasOwn(CITY_ANCHOR_ZIP, city) ? CITY_ANCHOR_ZIP[city] : "";
 }
 
 /** Fairness group label: matching gender and orientation (e.g. "woman:bisexual"). */
