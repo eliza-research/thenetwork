@@ -12,7 +12,7 @@ import {
   biasPairMetAgain, biasProductionGroupMinimum, biasSinglePair, biasWindowMs,
 } from "@thenetwork/core/rules/weeklyBias";
 import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/love/biasMonitor.ts";
-import { parseAppearance } from "../../engine/src/packs/love/appearance.ts";
+import { APPEARANCE_PREFIX, parseAppearance } from "../../engine/src/packs/love/appearance.ts";
 import type { LoveStandingValidity } from "../../engine/src/packs/love/standing.ts";
 
 export const BIAS_WINDOW_MS = biasWindowMs;
@@ -25,27 +25,70 @@ const MONTH = 30.44 * DAY;
 export interface BiasMember { id: MemberId; age: number | null; joinedAt: number | null; tags: readonly string[] }
 export interface BiasOpp { participants: readonly MemberId[]; stage: string; createdAt: number; meetingAt?: number; closedFrom?: string }
 
+type ParsedAppearance = NonNullable<ReturnType<typeof parseAppearance>>;
+const sameAppearance = (a: ParsedAppearance, b: ParsedAppearance): boolean =>
+  a.face === b.face && a.body === b.body && a.overall === b.overall && a.confidence === b.confidence
+  && a.bodyType === b.bodyType && a.bodyTypeConfidence === b.bodyTypeConfidence && a.photos === b.photos && a.spread === b.spread;
+
+const distinctParticipants = (participants: readonly MemberId[]): MemberId[] =>
+  Array.isArray(participants) && participants.every(id => typeof id === "string" && id.length > 0) ? [...new Set(participants)] : [];
+
 /** One outcome row per adult member (18+) with at least one day in the window. */
 export function biasRows(members: readonly BiasMember[], opps: readonly BiasOpp[], now: number, windowMs = BIAS_WINDOW_MS): MemberOutcome[] {
+  if (!Number.isFinite(now) || !Number.isFinite(windowMs) || windowMs <= 0) return [];
   const from = now - windowMs;
-  const adults = members.filter(m => typeof m.age === "number" && m.joinedAt !== null
-    && biasMemberEligible(m.age, ADULT_AGE, now - Math.max(m.joinedAt, from)));
+  if (!Number.isFinite(from)) return [];
+  const deduped = new Map<MemberId, { id: MemberId; age: number | null; joinedAt: number | null; appearance: ParsedAppearance | undefined; appearanceInvalid: boolean; invalid: boolean }>();
+  for (const m of members) {
+    if (typeof m.id !== "string" || m.id.length === 0) continue;
+    const age = typeof m.age === "number" && Number.isFinite(m.age) ? m.age : null;
+    const joinedAt = typeof m.joinedAt === "number" && Number.isFinite(m.joinedAt) ? m.joinedAt : null;
+    const tags = Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === "string") : [];
+    const hasAppearance = tags.some(t => t.startsWith(APPEARANCE_PREFIX));
+    const appearance = hasAppearance ? parseAppearance(tags) : undefined;
+    const rowAppearanceInvalid = hasAppearance && !appearance;
+    const prev = deduped.get(m.id);
+    if (!prev) {
+      deduped.set(m.id, { id: m.id, age, joinedAt, appearance, appearanceInvalid: rowAppearanceInvalid, invalid: age === null || joinedAt === null });
+    } else {
+      if (age === null || joinedAt === null) prev.invalid = true;
+      if (!prev.invalid) {
+        prev.age = Math.min(prev.age!, age!);
+        prev.joinedAt = Math.max(prev.joinedAt!, joinedAt!);
+      }
+      if (rowAppearanceInvalid || (appearance && prev.appearance && !sameAppearance(prev.appearance, appearance))) {
+        prev.appearanceInvalid = true;
+        prev.appearance = undefined;
+      } else if (!prev.appearanceInvalid && appearance) {
+        prev.appearance = appearance;
+      }
+    }
+  }
+  const adults = [...deduped.values()].filter(m => !m.invalid
+    && biasMemberEligible(m.age!, ADULT_AGE, now - Math.max(m.joinedAt!, from)));
   const overall = new Map<string, number>();
-  for (const m of adults) { const a = parseAppearance(m.tags); if (a) overall.set(m.id, a.overall); }
+  for (const m of adults) { if (!m.appearanceInvalid && m.appearance) overall.set(m.id, m.appearance.overall); }
   const quintile = ratingQuintiles(overall);
   // spec/weeklyBias.md, "Outcomes count only the opportunities in the observation window"
   // Reached: created in the window and past review (probed, scheduled, done, or closed after review).
   // Held: done with its meeting in the window, whenever the proposal was created.
-  const reached = opps.filter(o => biasOpportunityInWindow(o.createdAt, from, now) && biasOpportunityReached(o.stage, o.closedFrom ?? ""));
-  const held = opps.filter(o => biasDateHeld(o.stage, o.meetingAt !== undefined, o.meetingAt ?? 0, from, now));
-  const pairDates = new Map<string, number>();
-  for (const o of held) if (biasSinglePair(o.participants.length)) { const k = [...o.participants].sort().join("|"); pairDates.set(k, (pairDates.get(k) ?? 0) + 1); }
+  const validOpps = opps.map(o => ({ o, participants: distinctParticipants(o.participants) })).filter(x => x.participants.length >= 2);
+  const reached = validOpps.filter(({ o }) => Number.isFinite(o.createdAt) && biasOpportunityInWindow(o.createdAt, from, now) && biasOpportunityReached(o.stage, o.closedFrom ?? ""));
+  const held = validOpps.filter(({ o }) => biasDateHeld(o.stage, typeof o.meetingAt === "number" && Number.isFinite(o.meetingAt), o.meetingAt ?? 0, from, now));
+  const pairDates = new Map<string, { a: MemberId; b: MemberId; n: number }>();
+  for (const { participants } of held) if (biasSinglePair(participants.length)) {
+    const [a, b] = participants[0]! < participants[1]! ? [participants[0]!, participants[1]!] : [participants[1]!, participants[0]!];
+    const k = JSON.stringify([a, b]);
+    const cur = pairDates.get(k);
+    if (cur) cur.n += 1; else pairDates.set(k, { a, b, n: 1 });
+  }
+  const repeatedPairs = [...pairDates.values()].filter(p => biasPairMetAgain(p.n));
   return adults.map(m => ({
     group: quintile.get(m.id) ?? "unrated",
     memberMonths: (now - Math.max(m.joinedAt!, from)) / MONTH,
-    proposals: reached.filter(o => o.participants.includes(m.id)).length,
-    dates: held.filter(o => o.participants.includes(m.id)).length,
-    secondDates: [...pairDates].filter(([k, n]) => biasPairMetAgain(n) && k.split("|").includes(m.id)).length,
+    proposals: reached.filter(x => x.participants.includes(m.id)).length,
+    dates: held.filter(x => x.participants.includes(m.id)).length,
+    secondDates: repeatedPairs.filter(p => p.a === m.id || p.b === m.id).length,
   }));
 }
 
