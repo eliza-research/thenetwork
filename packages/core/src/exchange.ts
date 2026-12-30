@@ -151,12 +151,12 @@ export function exchangeHousingPricePlausible(item: {
   readonly priceCents: number | null;
 }): boolean {
   if (item.category !== "housing") return true;
-  if (item.mode !== "paid_in_person") return true;
+  if (item.mode !== "paid_in_person" && item.mode !== "split_cost") return true;
   if (!HOUSING_MONTHLY_SUBCATEGORIES.has(item.subCategory)) return true;
-  if (item.subCategory === "housing_roommate_search" && item.side === "seeking") return true;
+  if (item.side === "seeking" && (item.subCategory === "housing_roommate_search" || item.mode === "split_cost")) return true;
   if (item.priceCents === null || item.priceCents <= 0) return false;
   const minMonthly = EXCHANGE_HOUSING_MIN_MONTHLY_CENTS[item.city] ?? 45_000;
-  return item.priceCents >= minMonthly;
+  return item.priceCents >= (item.mode === "split_cost" ? minMonthly / 2 : minMonthly);
 }
 
 const CATEGORY_TO_SPEC: Readonly<Record<ExchangeCategorySlug, SpecExchangeCategory>> = {
