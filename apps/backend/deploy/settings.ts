@@ -49,7 +49,21 @@ export function backendSettings(env: BackendDeployEnv): Record<string, string> {
     } catch {
       throw new Error(`Backend ${name} must be a PostgreSQL connection URL`);
     }
-    if (!["postgres:", "postgresql:"].includes(database.protocol) || database.hostname.endsWith(".railway.internal")) {
+    const host = database.hostname.toLowerCase().replace(/\.+$/, "");
+    const nonExternalHost =
+      !host
+      || host === "localhost"
+      || host.endsWith(".localhost")
+      || host === "0.0.0.0"
+      || host === "127.0.0.1"
+      || host.startsWith("127.")
+      || host === "[::1]"
+      || host === "[::]"
+      || host === "railway.internal"
+      || host.endsWith(".railway.internal")
+      || host.endsWith(".internal")
+      || host.endsWith(".local");
+    if (!["postgres:", "postgresql:"].includes(database.protocol) || nonExternalHost) {
       throw new Error(`Backend ${name} must be externally reachable PostgreSQL`);
     }
   }

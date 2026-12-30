@@ -51,6 +51,27 @@ describe("apps/backend/deploy/settings", () => {
     ).toThrow(/externally reachable PostgreSQL/);
   });
 
+  it("rejects trailing-dot internal, loopback, wildcard, and hostless PostgreSQL URLs", () => {
+    for (const badUrl of [
+      "postgresql://u:p@postgres.railway.internal.:5432/network_staging",
+      "postgresql://u:p@localhost:5432/network_staging",
+      "postgresql://u:p@db.localhost:5432/network_staging",
+      "postgresql://u:p@127.0.0.1:5432/network_staging",
+      "postgresql://u:p@0.0.0.0:5432/network_staging",
+      "postgresql://u:p@[::1]:5432/network_staging",
+      "postgresql://u:p@db.local:5432/network_staging",
+      "postgresql:///network_staging",
+    ]) {
+      expect(() =>
+        backendSettings({
+          BACKEND_RUNTIME_CONFIG: validRuntimeConfig({ NETWORK_DATABASE_URL: badUrl }),
+          PLATFORM_ENV: "staging",
+          BUILD_ID: SHA,
+        }),
+      ).toThrow(/externally reachable PostgreSQL/);
+    }
+  });
+
   it("rejects mismatched PLATFORM_ENV or invalid BUILD_ID", () => {
     expect(() =>
       backendSettings({
