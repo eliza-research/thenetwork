@@ -388,6 +388,7 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         open: true,
         phoneVerified: true,
         scamCue: false,
+        fakeCue: false,
         privateHome: false,
         establishedTrust: true,
         shareFacetIds: [],

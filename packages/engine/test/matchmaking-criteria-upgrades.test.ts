@@ -270,7 +270,7 @@ describe("business pack upgrades (career)", () => {
       kind: "gig", id: "g1", title: "Design sprint", ownerId: "p1", category: "dev_design", skills: ["figma"],
       rateUnit: "GigDaily", rateMinCents: 40000, rateMaxCents: 48000, mode: "remote", market: "nyc",
       slots: 1, privateHome: false, establishedTrust: false, phoneVerified: true, complexityStanding: 50,
-      open: true, scamCue: false, shareFacetIds: [],
+      open: true, scamCue: false, fakeCue: false, shareFacetIds: [],
     };
     const dailyLow: GigProfile = { ...dailyOk, rateMinCents: 20000, rateMaxCents: 24000 };
     expect(gigRateOk(worker, dailyOk)).toBe(true);
