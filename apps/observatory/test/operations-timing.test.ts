@@ -79,7 +79,7 @@ describe("operations timing: reviews, safety queues, and matcher heartbeat", () 
       enjoyment: {},
       createdAt: queuedAt,
       updatedAt: queuedAt,
-      review: { queuedAt, deadline: queuedAt + 12 * HOUR },
+      review: { queuedAt, deadline: queuedAt + 12 * HOUR, exceptionReason: "other_concern" },
     });
     const state: ObsState = {
       version: 1,
@@ -104,6 +104,39 @@ describe("operations timing: reviews, safety queues, and matcher heartbeat", () 
       },
     };
     expect(appHealth("love", state, 4)).toMatchObject({ reviewBacklog: 2, slaMisses: 3, slaHours: 4, worst: "bad" });
+  });
+
+  test("the all-apps line counts the same held review items as the app's Overview", () => {
+    // spec/models/review_desk.md: the review queue shows only items the judge held for staff.
+    // An item that still waits for the judge has no exception reason and is not staff work.
+    const reviewOpp = (id: string, queuedAt: number, held: boolean): ObsOpportunity => ({
+      id, kind: "intro", source: "network", generator: "match", city: "nyc", objective: "Meet for coffee", score: 0.8,
+      explanations: {}, exploration: false, participants: ["m1", "m2"], alternates: [], state: "IN_REVIEW", status: {}, enjoyment: {},
+      createdAt: queuedAt, updatedAt: queuedAt,
+      review: { queuedAt, deadline: queuedAt + 12 * HOUR, ...(held ? { exceptionReason: "other_concern" } : {}) },
+    });
+    const opportunities = [
+      reviewOpp("held-late", NOW - 5 * HOUR, true),
+      reviewOpp("held-fresh", NOW - HOUR, true),
+      reviewOpp("judge-late", NOW - 5 * HOUR, false),
+      reviewOpp("judge-fresh", NOW - HOUR, false),
+    ];
+    // The Overview alerts get only the held items (sources/real.ts; Network.reviewQueue in game mode).
+    const alerts = healthAlerts(baseAlertInput({
+      sla: { app: "love", hours: 4 },
+      reviewOpen: opportunities.filter(o => o.review?.exceptionReason).map(o => ({ deadline: o.review!.deadline, queuedAt: o.review!.queuedAt })),
+    }));
+    const byKey = new Map(alerts.map(a => [a.key, a]));
+    expect(byKey.get("review_queue")).toMatchObject({ count: 2 });
+    expect(byKey.get("review_app_sla")).toMatchObject({ count: 1 });
+    const state = {
+      version: 1,
+      env: { mode: "real", app: "love", label: "REAL", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true } },
+      clock: { now: NOW, start: NOW - DAY, day: 1, playing: false, speed: 0, waitingForPlayer: false },
+      members: [], edges: [], opportunities, feed: [], engineRuns: [],
+      stats: { alerts },
+    } as unknown as ObsState;
+    expect(appHealth("love", state, 4)).toMatchObject({ reviewBacklog: 2, slaMisses: 1 });
   });
 
   test("urgent safety reports and cases are due in 1 hour, others in 24 hours, and only outstanding items become overdue", () => {
