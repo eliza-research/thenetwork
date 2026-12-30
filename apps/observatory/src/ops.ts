@@ -36,6 +36,49 @@ export interface CostSummary {
 }
 
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+const finiteOrZero = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+const finiteOrNull = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
+
+function addOwnNumber(target: Record<string, number>, key: string, delta: number): void {
+  const prev = Object.hasOwn(target, key) ? target[key]! : 0;
+  Object.defineProperty(target, key, {
+    value: prev + delta,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function setOwnNumber(target: Record<string, number>, key: string, value: number): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+export interface RawCostRow { day: string; app_id: string; kind: string; usd: number; qty: number; est: number }
+
+export function aggregateCostRows(rows: readonly RawCostRow[], today: string) {
+  const byDay = new Map<string, CostDay>();
+  const quantities: Record<string, number> = {};
+  let total = 0, est = 0;
+  const todayUse = { day: today, app: 0, shared: 0 };
+  for (const r of rows) {
+    const usd = finiteOrZero(r.usd);
+    const qty = finiteOrZero(r.qty);
+    const estUsd = finiteOrZero(r.est);
+    const d = byDay.get(r.day) ?? { day: r.day, total: 0, byKind: {} };
+    d.total += usd;
+    addOwnNumber(d.byKind, r.kind, usd);
+    byDay.set(r.day, d);
+    addOwnNumber(quantities, r.kind, qty);
+    total += usd; est += estUsd;
+    if (r.day === today) { if (r.app_id === "shared") todayUse.shared += usd; else todayUse.app += usd; }
+  }
+  return { byDay, quantities, total, est, todayUse };
+}
 
 export class CostView {
   private pools = new Map<string, SQL>();
@@ -62,26 +105,16 @@ export class CostView {
     const from = dayOf(now - (days - 1) * 86_400_000), today = dayOf(now);
     const rows = await sql`select day::text as day, app_id, kind, sum(cost_usd)::float8 as usd, sum(quantity)::float8 as qty, sum(case when estimated then cost_usd else 0 end)::float8 as est
       from network.cost_ledger where day between ${from}::date and ${today}::date and app_id in (${app}, 'shared') group by 1, 2, 3 order by 1 desc, 2, 3` as { day: string; app_id: string; kind: string; usd: number; qty: number; est: number }[];
-    const byDay = new Map<string, CostDay>();
-    const quantities: Record<string, number> = {};
-    let total = 0, est = 0;
-    const todayUse = { day: today, app: 0, shared: 0 };
-    for (const r of rows) {
-      const d = byDay.get(r.day) ?? { day: r.day, total: 0, byKind: {} };
-      d.total += r.usd;
-      d.byKind[r.kind] = (d.byKind[r.kind] ?? 0) + r.usd;
-      byDay.set(r.day, d);
-      quantities[r.kind] = (quantities[r.kind] ?? 0) + r.qty;
-      total += r.usd; est += r.est;
-      if (r.day === today) { if (r.app_id === "shared") todayUse.shared += r.usd; else todayUse.app += r.usd; }
-    }
+    const { byDay, quantities, total, est, todayUse } = aggregateCostRows(rows, today);
     // Today's totals for the budget lines: this app (and the shared line) only; the total budget needs every app's rows.
     const b = costBudgetsFromEnv(o.env ?? process.env);
     let totals: Partial<Record<CostApp, number>> = { [app]: todayUse.app, shared: todayUse.shared };
     const every = o.everyApp && b.daily !== undefined ? this.sql(this.everyAppUrl()) : undefined;
     if (every) {
       const all = await every`select app_id, sum(cost_usd)::float8 as usd from network.cost_ledger where day = ${today}::date group by 1` as { app_id: CostApp; usd: number }[];
-      totals = Object.fromEntries(all.map(r => [r.app_id, r.usd]));
+      const nextTotals: Partial<Record<CostApp, number>> = {};
+      for (const r of all) setOwnNumber(nextTotals as Record<string, number>, r.app_id, finiteOrZero(r.usd));
+      totals = nextTotals;
     }
     const visibleBudgets: Partial<Record<CostApp, number>> = {};
     for (const scope of [app, "shared"] as const) {
@@ -110,30 +143,33 @@ export class CostView {
         avg_latency_ms: number | null; p50_latency_ms: number | null; p95_latency_ms: number | null; max_latency_ms: number | null;
       }[];
     const lm = llmRows[0];
-    const promptTokens = Number(lm?.prompt_tokens ?? 0);
-    const cachedPromptTokens = Number(lm?.cached_prompt_tokens ?? 0);
-    const avgLatency = lm?.avg_latency_ms ?? null;
+    const promptTokens = finiteOrZero(Number(lm?.prompt_tokens ?? 0));
+    const cachedPromptTokens = finiteOrZero(Number(lm?.cached_prompt_tokens ?? 0));
+    const avgLatency = finiteOrNull(lm?.avg_latency_ms);
+    const p50Latency = finiteOrNull(lm?.p50_latency_ms);
+    const p95Latency = finiteOrNull(lm?.p95_latency_ms);
+    const maxLatency = finiteOrNull(lm?.max_latency_ms);
     const llm: LlmTelemetrySummary = {
-      calls: Number(lm?.calls ?? 0),
+      calls: finiteOrZero(Number(lm?.calls ?? 0)),
       promptTokens,
       cachedPromptTokens,
-      cacheWriteTokens: Number(lm?.cache_write_tokens ?? 0),
-      completionTokens: Number(lm?.completion_tokens ?? 0),
-      reasoningTokens: Number(lm?.reasoning_tokens ?? 0),
-      cacheHitRate: promptTokens > 0 ? r4(cachedPromptTokens / promptTokens) : 0,
-      fallbacks: Number(lm?.fallbacks ?? 0),
-      regrows: Number(lm?.regrows ?? 0),
+      cacheWriteTokens: finiteOrZero(Number(lm?.cache_write_tokens ?? 0)),
+      completionTokens: finiteOrZero(Number(lm?.completion_tokens ?? 0)),
+      reasoningTokens: finiteOrZero(Number(lm?.reasoning_tokens ?? 0)),
+      cacheHitRate: promptTokens > 0 ? r4(Math.min(1, Math.max(0, cachedPromptTokens / promptTokens))) : 0,
+      fallbacks: finiteOrZero(Number(lm?.fallbacks ?? 0)),
+      regrows: finiteOrZero(Number(lm?.regrows ?? 0)),
       latencyMs: avgLatency !== null ? {
         avg: Math.round(avgLatency),
-        p50: Math.round(lm?.p50_latency_ms ?? avgLatency),
-        p95: Math.round(lm?.p95_latency_ms ?? avgLatency),
-        max: Math.round(lm?.max_latency_ms ?? avgLatency),
+        p50: Math.round(p50Latency ?? avgLatency),
+        p95: Math.round(p95Latency ?? avgLatency),
+        max: Math.round(maxLatency ?? avgLatency),
       } : null,
     };
     // Round for display only after aggregation and budget shares use the unrounded totals.
     for (const d of byDay.values()) {
       d.total = r4(d.total);
-      for (const kind of Object.keys(d.byKind)) d.byKind[kind] = r4(d.byKind[kind]!);
+      for (const kind of Object.keys(d.byKind)) setOwnNumber(d.byKind, kind, r4(d.byKind[kind]!));
     }
     todayUse.app = r4(todayUse.app); todayUse.shared = r4(todayUse.shared);
     return { app, days: [...byDay.values()], today: todayUse, budgets, estimatedShare: total > 0 ? r4(est / total) : 0, quantities, llm };
