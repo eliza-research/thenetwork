@@ -99,6 +99,65 @@ function parseSlotTokenMask(raw: string): number {
   return mask;
 }
 
+const SLOT_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:problem|worries|issues?)\b)|can(?:not|'t|’t)|don(?:'t|’t)|doesn(?:'t|’t)|isn(?:'t|’t)|aren(?:'t|’t))\b/i;
+const SLOT_EXCEPTION = /\b(?:except|other than|apart from|instead of)\b/i;
+
+function parseAvailabilityValueMask(raw: string): { stated: number; refused: number } {
+  const text = raw
+    .replace(/\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\.(?=[\s\-–—,;]|$)/gi, "$1")
+    .replace(/\b(?:do|does|would)(?:n't|n’t| not)\s+mind\b/gi, "free");
+  if (!SLOT_NEGATION.test(text) && !SLOT_EXCEPTION.test(text)) return { stated: parseSlotTokenMask(text), refused: 0 };
+  let stated = 0;
+  let refused = 0;
+  let inheritedDays: readonly number[] = [];
+  let nextRefused = false;
+  const addClause = (text: string, refusedClause: boolean): void => {
+    let mask = parseSlotTokenMask(text);
+    const words = text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    const days = [...new Set(words.flatMap(w => SLOT_DAYS[w] ?? []))];
+    if (mask === 0 && inheritedDays.length) {
+      const parts = [...new Set(words.flatMap(w => SLOT_PARTS[w] ?? []))];
+      for (const d of inheritedDays) for (const p of parts) mask |= 1 << (d * 3 + p);
+    }
+    if (days.length) inheritedDays = days;
+    if (refusedClause) refused |= mask;
+    else stated |= mask;
+  };
+  for (const part of text.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
+    if (/^(?:except|other than|apart from|instead of)$/i.test(part.trim())) {
+      nextRefused = true;
+      continue;
+    }
+    if (!part.trim() || part === ",") continue;
+    if (/^[;.]$/.test(part) || /^but$/i.test(part.trim())) {
+      nextRefused = false;
+      continue;
+    }
+    const clause = part.replace(/\b(?:not|never)\s+(?:busy|unavailable)\b/gi, "free");
+    const cue = SLOT_NEGATION.exec(clause);
+    if (!cue) {
+      if (/\b(?:free|available|open|works?|can\s+do)\b/i.test(clause)) nextRefused = false;
+      addClause(clause, nextRefused);
+      continue;
+    }
+    nextRefused = true;
+    const before = clause.slice(0, cue.index);
+    const after = clause.slice(cue.index + cue[0].length);
+    const beforeHas = parseSlotTokenMask(before) !== 0;
+    const afterHas = parseSlotTokenMask(after) !== 0
+      || after.toLowerCase().split(/[^a-z]+/).some(w => SLOT_PARTS[w] !== undefined);
+    if (beforeHas && afterHas) {
+      addClause(before, false);
+      addClause(after, true);
+    } else if (afterHas) {
+      addClause(clause, true);
+    } else if (beforeHas) {
+      addClause(before, true);
+    }
+  }
+  return { stated, refused };
+}
+
 function popcount21(x: number): number {
   let v = x & 0x1fffff;
   let c = 0;
@@ -115,6 +174,8 @@ function memberSlotMask(w: World, id: MemberId): number {
   let cache = slotMaskCache.get(w);
   if (!cache) {
     cache = new Map();
+    const statedBy = new Map<MemberId, number>();
+    const refusedBy = new Map<MemberId, number>();
     for (const f of w.input.facets) {
       if (f.validTo !== undefined && f.validTo < w.now) continue;
       if (f.validFrom !== undefined && f.validFrom > w.now) continue;
@@ -128,10 +189,18 @@ function memberSlotMask(w: World, id: MemberId): number {
       });
       if (!isAvail && !hasSlotTag) continue;
       const cid = w.canonical(f.memberId);
-      let m = cache.get(cid) ?? 0;
+      let m = statedBy.get(cid) ?? 0;
       for (const t of f.tags) m |= parseSlotTokenMask(t);
-      if (isAvail && f.value) m |= parseSlotTokenMask(f.value);
-      if (m !== 0) cache.set(cid, m);
+      if (isAvail && f.value) {
+        const parsed = parseAvailabilityValueMask(f.value);
+        m |= parsed.stated;
+        refusedBy.set(cid, (refusedBy.get(cid) ?? 0) | parsed.refused);
+      }
+      statedBy.set(cid, m);
+    }
+    for (const [cid, m] of statedBy) {
+      const net = m & ~(refusedBy.get(cid) ?? 0);
+      if (net !== 0) cache.set(cid, net);
     }
     slotMaskCache.set(w, cache);
   }

@@ -52,6 +52,47 @@ describe("availability slot mask", () => {
     expect(overlap([], "tue. evenings", [], "wed evening")).toBe(0);
   });
 
+  test("a refused slot does not score as free", () => {
+    expect(overlap([], "free weekends, not Sunday", [], "sun morning")).toBe(0);
+    expect(overlap([], "free weekends, not Sunday", [], "sat morning")).toBeGreaterThan(0);
+    expect(overlap([], "free weekday evenings, not Friday", [], "fri evening")).toBe(0);
+    expect(overlap([], "free weekday evenings, not Friday", [], "thu evening")).toBeGreaterThan(0);
+    expect(overlap([], "busy Monday, free Thursday evening", [], "mon morning")).toBe(0);
+    expect(overlap([], "busy Monday, free Thursday evening", [], "thu evening")).toBeGreaterThan(0);
+    expect(overlap([], "free weekends, not evenings", [], "sat evening")).toBe(0);
+    expect(overlap([], "free weekends, not mornings", [], "sat morning")).toBe(0);
+    expect(overlap([], "free weekends, not mornings", [], "sun morning")).toBe(0);
+    expect(overlap([], "free weekends, not mornings", [], "sat evening")).toBeGreaterThan(0);
+    expect(overlap([], "free weekends not mornings", [], "sat morning")).toBe(0);
+    expect(overlap([], "free weekends not mornings", [], "sat evening")).toBeGreaterThan(0);
+    expect(overlap([], "free weekends except sun morning", [], "sun morning")).toBe(0);
+    expect(overlap([], "free weekends except sun morning", [], "sat morning")).toBeGreaterThan(0);
+    expect(overlap([], "not weekends", [], "sat morning")).toBeUndefined();
+    expect(overlap([], "unavailable weekday evenings", [], "tue evening")).toBeUndefined();
+    expect(overlap([], "not busy Monday", [], "mon morning")).toBeGreaterThan(0);
+    expect(overlap([], "Mon.-Fri. evenings except Friday", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "Mon.-Fri. evenings except Friday", [], "fri evening")).toBe(0);
+    expect(overlap([], "I don't mind Saturday mornings", [], "sat morning")).toBe(1);
+    expect(overlap([], "I do not mind Saturday mornings", [], "sat morning")).toBe(1);
+  });
+
+  test("a refusal carries across clauses until a positive cue", () => {
+    expect(overlap([], "not Monday, free Tuesday", [], "tue morning")).toBeGreaterThan(0);
+    expect(overlap([], "not Monday, free Tuesday", [], "mon morning")).toBe(0);
+    expect(overlap([], "not Monday, Tuesday evening", [], "tue evening")).toBeUndefined();
+    expect(overlap([], "free Wednesday, not Monday, Tuesday evening", [], "tue evening")).toBe(0);
+    expect(overlap([], "free Wednesday, not Monday, Tuesday evening", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "free Wednesday, not Monday, free Tuesday evening", [], "tue evening")).toBeGreaterThan(0);
+  });
+
+  test("a refused value subtracts a tag-stated slot", () => {
+    expect(overlap(["free:tue_eve"], "not Tuesday evening", [], "tue evening")).toBeUndefined();
+    expect(overlap(["free:tue_eve"], "not Tuesday evening, free Wednesday evening", [], "tue evening")).toBe(0);
+    expect(overlap(["free:tue_eve"], "not Tuesday evening, free Wednesday evening", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap(["free:tue"], "not Tuesday evening, free Wednesday evening", [], "tue morning")).toBeGreaterThan(0);
+    expect(overlap(["free:tue"], "not Tuesday evening, free Wednesday evening", [], "tue evening")).toBe(0);
+  });
+
   test("the existing free:mon_eve form still parses", () => {
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:mon_eve"], "mon_eve")).toBe(1);
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:thu_eve"], "thu_eve")).toBe(0);
