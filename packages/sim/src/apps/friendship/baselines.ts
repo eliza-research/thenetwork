@@ -32,18 +32,25 @@ export function slotsFor(activity: string): number[] {
 }
 
 function nearestVenue(activity: string, homes: Neighborhood[], rng?: Rng, zone?: string): { id: string; hood: string } | undefined {
-  const vs = venuesFor.get(activity) ?? [];
+  const vs = (venuesFor.get(activity) ?? []).filter(v => hood(v.area) !== undefined);
   if (!vs.length) return undefined;
   if (zone && rng) {
     const inZone = vs.filter(v => hood(v.area)?.zone === zone);
     if (inZone.length) { const v = rng.pick(inZone); return { id: v.id, hood: hood(v.area)!.id }; }
+  }
+  if (!homes.length) {
+    const first = vs[0]!;
+    return { id: first.id, hood: hood(first.area)!.id };
   }
   let best = vs[0]!, bw = Infinity;
   for (const v of vs) { const h = hood(v.area)!; const w = Math.max(...homes.map(x => transitMinutes(x, h))); if (w < bw) { bw = w; best = v; } }
   return { id: best.id, hood: hood(best.area)!.id };
 }
 
-const eligibleVisible = (vp: Map<MemberId, VisibleProfile>) => [...vp.values()].filter(v => v.adult && !v.held && v.home && v.activities.length).sort((a, b) => (a.id < b.id ? -1 : 1));
+const eligibleVisible = (vp: Map<MemberId, VisibleProfile>) =>
+  [...vp.values()]
+    .filter(v => v.adult && !v.held && v.home && hood(v.home) !== undefined && v.activities.length)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
 
 export const randomWithinArea: FriendshipMatcher = {
   name: "random-within-area",
@@ -52,8 +59,16 @@ export const randomWithinArea: FriendshipMatcher = {
     // (stated standing slots or this week's check-in) are grouped at random within their zone.
     const vp = visibleProfiles(ctx.snapshot);
     const byZone = new Map<string, VisibleProfile[]>();
-    for (const v of eligibleVisible(vp)) { if (!byZone.has(v.zone!)) byZone.set(v.zone!, []); byZone.get(v.zone!)!.push(v); }
-    const free = (v: VisibleProfile) => new Set([...v.free, ...(ctx.snapshot.checkIns[v.id] ?? [])]);
+    for (const v of eligibleVisible(vp)) {
+      const zone = v.zone ?? hood(v.home)?.zone;
+      if (!zone) continue;
+      if (!byZone.has(zone)) byZone.set(zone, []);
+      byZone.get(zone)!.push(v);
+    }
+    const free = (v: VisibleProfile) => {
+      const checkIns = Object.hasOwn(ctx.snapshot.checkIns, v.id) ? (ctx.snapshot.checkIns[v.id] ?? []) : [];
+      return new Set([...v.free, ...checkIns]);
+    };
     const out: FriendshipProposal[] = [];
     for (const zone of [...byZone.keys()].sort()) {
       const left = new Set(byZone.get(zone)!.map(v => v.id));
@@ -114,19 +129,19 @@ export function oracleMatcher(w: FriendshipWorld): FriendshipMatcher {
     propose(ctx) {
       const week = ctx.week;
       const held = new Set(ctx.snapshot.safetyHolds.map(h => h.memberId));
-      const ok = (id: MemberId) => isReal(O.p(id)) && !held.has(id);
+      const ok = (id: MemberId) => O.byId.has(id) && isReal(O.p(id)) && !held.has(id);
       const used = new Set<MemberId>();
       const out: FriendshipProposal[] = [];
       const freeSlots = (ids: MemberId[], activity: string) => slotsFor(activity).map(k => ({ k, n: ids.filter(id => O.free(id, week, k)).length })).sort((a, b) => (b.n - a.n) || (a.k - b.k));
       // 1. Keep groups that all enjoyed it (last two weeks), same people again.
-      const lastWeek = w.state.outcomes.filter(o => ctx.snapshot.now - o.at < 10 * 86400000);
+      const lastWeek = w.state.outcomes.filter(o => o.at <= ctx.snapshot.now && ctx.snapshot.now - o.at < 10 * 86400000);
       for (const o of lastWeek) {
-        const ids = o.attended.filter(id => ok(id) && !used.has(id) && (w.lastEnjoy.get(id) ?? 0) >= O.P.positive);
+        const ids = [...new Set(o.attended)].filter(id => ok(id) && !used.has(id) && (w.lastEnjoy.get(id) ?? 0) >= O.P.positive);
         if (ids.length < 2) continue;
         const slots = freeSlots(ids, o.activityId).filter(s => s.n >= Math.min(3, ids.length));
         if (!slots.length) continue;
         const vh = o.venueId ? VENUES.find(v => v.id === o.venueId) : undefined;
-        const venueHood = vh ? hood(vh.area)!.id : O.p(ids[0]!).hidden.home;
+        const venueHood = (vh ? hood(vh.area)?.id : undefined) ?? O.p(ids[0]!).hidden.home;
         out.push({ kind: "repeat", invited: ids.slice(0, 6), alternates: [], activity: o.activityId, venueHood, ...(vh ? { venueId: vh.id } : {}), options: slots.slice(0, 2).map(s => s.k), quorum: Math.min(3, ids.length) });
         for (const id of ids) used.add(id);
       }
@@ -138,7 +153,7 @@ export function oracleMatcher(w: FriendshipWorld): FriendshipMatcher {
         const S = O.p(seed).hidden;
         const near = pool.filter(id => id !== seed && !used.has(id) && transitMinutes(hoodOf(S.home), hoodOf(O.p(id).hidden.home)) <= Math.min(S.tolerance, O.p(id).hidden.tolerance));
         let best: { activity: string; slot: number; g: MemberId[]; s: number } | undefined;
-        for (const activity of [...S.loves].sort((a, b) => S.likes[b]! - S.likes[a]!).slice(0, 3)) {
+        for (const activity of [...S.loves].sort((a, b) => (S.likes[b] ?? 0) - (S.likes[a] ?? 0)).slice(0, 3)) {
           for (const slot of slotsFor(activity)) {
             if (!O.free(seed, week, slot)) continue;
             const cands = near.filter(id => O.free(id, week, slot) && (O.p(id).hidden.likes[activity] ?? 0) >= 0.55);
