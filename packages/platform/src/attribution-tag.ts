@@ -4,11 +4,11 @@ export const ATTRIBUTION_COOKIE_NAME = "tn_attr";
 
 const SAFE_TOKEN_RE = /^[A-Za-z0-9._:/-]{1,64}$/;
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
-const PHONE_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const PHONE_DIGIT_RUN_RE = /\+?\d[\d\s()._:/-]{7,}\d/g;
 const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
 
-function isSafeTagToken(value: string | undefined): value is string {
-  if (!value) return false;
+function isSafeTagToken(value: unknown): value is string {
+  if (typeof value !== "string" || !value) return false;
   const trimmed = value.trim();
   if (!SAFE_TOKEN_RE.test(trimmed)) return false;
   if (EMAIL_RE.test(trimmed)) return false;
@@ -23,7 +23,11 @@ function isSafeTagToken(value: string | undefined): value is string {
  */
 export function encodeCompactRefTag(attr: SignupAttribution | undefined): string | undefined {
   if (!attr) return undefined;
-  const qr = isSafeTagToken(attr.qrCode ?? attr.qrBatch) ? (attr.qrCode ?? attr.qrBatch)!.trim() : undefined;
+  const qr = isSafeTagToken(attr.qrCode)
+    ? attr.qrCode.trim()
+    : isSafeTagToken(attr.qrBatch)
+      ? attr.qrBatch.trim()
+      : undefined;
   const ref = isSafeTagToken(attr.ref) ? attr.ref.trim() : undefined;
   const camp = isSafeTagToken(attr.utmCampaign) ? attr.utmCampaign.trim() : undefined;
   const src = isSafeTagToken(attr.utmSource) ? attr.utmSource.trim() : undefined;
@@ -59,6 +63,7 @@ export function encodeCompactRefTag(attr: SignupAttribution | undefined): string
  * Decodes a compact referral/campaign tag back into structured zero-PII SignupAttribution.
  */
 export function decodeCompactRefTag(raw: string): SignupAttribution | undefined {
+  if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 120) return undefined;
 
@@ -124,20 +129,20 @@ export function encodeAttributionCookieValue(attr: SignupAttribution): string | 
  * Reads and validates the `tn_attr` first-party cookie from a raw HTTP Cookie header.
  */
 export function parseAttributionCookieHeader(cookieHeader: string | null | undefined): SignupAttribution | undefined {
-  if (!cookieHeader) return undefined;
+  if (typeof cookieHeader !== "string" || !cookieHeader) return undefined;
   for (const part of cookieHeader.split(";")) {
     const idx = part.indexOf("=");
     if (idx < 0) continue;
     const name = part.slice(0, idx).trim();
     if (name !== ATTRIBUTION_COOKIE_NAME) continue;
     const rawVal = part.slice(idx + 1).trim();
-    if (!rawVal || rawVal.length > 1536) return undefined;
+    if (!rawVal || rawVal.length > 1536) continue;
     try {
       const decoded = decodeURIComponent(rawVal);
       const parsed = parseAttribution(JSON.parse(decoded));
-      return parsed === "invalid" ? undefined : parsed;
+      if (parsed && parsed !== "invalid") return parsed;
     } catch {
-      return undefined;
+      continue;
     }
   }
   return undefined;
