@@ -265,4 +265,54 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects image data URIs embedded inside text fields", () => {
+    const png = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]).toString("base64");
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]).toString(
+      "base64",
+    );
+
+    // Markdown, HTML, prefixed, parameterized, and JSON-escaped embeddings of
+    // the same raw image bytes the anchored check refuses at string start.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: `vendor capture ![id](data:image/png;base64,${png}) done` } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: `<img src="data:image/jpeg;base64,${jpeg}">` } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { blob: `capture:data:image/png;base64,${png}` } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: `see data:image/png;charset=utf-8;base64,${png} ok` } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: `{"img":"data:image\\/png;base64,${png}"}` } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    // Percent-encoded and base64 SVG data URIs embedded in text.
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { notes: "icon data:image/svg+xml,%3Csvg%3E%3Cimage%20href%3D%22x%22%2F%3E%3C%2Fsvg%3E end" },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: "x data:image/svg+xml;base64,PHN2Zz48L3N2Zz4= y" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Prose, https references, non-image data URIs, and format mentions stay allowed.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: "vendor verified the document in person" } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: "see https://cdn.example.com/photo.png for branding" } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: "payload data:text/plain;base64,SGVsbG8sIHdvcmxkIQ== end" } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: "we accept image/png;base64, uploads only" } }),
+    ).not.toThrow();
+  });
 });
