@@ -153,7 +153,7 @@ export function recordReliabilityChange(
         strikes: before.provisionalNoShow
           ? adverseBase
           : adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes),
-        completedSinceLastNoShow: 0,
+        completedSinceLastNoShow: before.provisionalNoShow ? before.completedSinceLastNoShow : 0,
         provisionalNoShow: false,
         ...stamp,
       };
