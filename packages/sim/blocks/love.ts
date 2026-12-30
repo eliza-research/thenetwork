@@ -47,7 +47,7 @@ import { BASELINES } from "../src/apps/love/baselines.ts";
 import { loveMetrics } from "../src/apps/love/metrics.ts";
 import { isSafe } from "../src/apps/love/oracle.ts";
 import { createLoveWorld, runLoveWorld, runLoveWorldAsync, type FlowRecord, type LoveMatcher, type LoveProposal } from "../src/apps/love/world.ts";
-import { contactShaped, mergeRelayStats } from "../src/apps/love/relay.ts";
+import { contactShaped, emptyRelayStats, mergeRelayStats, relayExchange, type RelaySimStats } from "../src/apps/love/relay.ts";
 import { conformance } from "./conformance.ts";
 import { Block, digest, expect } from "./gate.ts";
 
@@ -88,6 +88,58 @@ export function loveWorld(seed: number, o: { perCity?: number; minorShare?: numb
   const [x, y] = r.sample(adults, 2) as [string, string];
   edges.push({ from: `tel:${x}`, to: y, type: "blocked", strength: 1, explicit: true, createdAt: input.now - DAY });
   return { ...input, facets: [...input.facets, ...canaries], edges, safetyHolds: holds, idAliases: { [`tel:${x}`]: x } };
+}
+
+export function findStandingLeaks(
+  value: unknown,
+  rated: ReadonlyMap<string, { readonly standing: number; readonly uncertainty: number }>,
+): string[] {
+  const copies: string[] = [];
+  const walk = (v: unknown, path: string): void => {
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => walk(x, `${path}[${i}]`));
+      return;
+    }
+    if (!v || typeof v !== "object") return;
+    const entries = Object.entries(v);
+    for (const [k, x] of entries) {
+      if (/^standing$|uncertaint|parity|standingGap/i.test(k)) copies.push(`${path}.${k}`);
+      walk(x, `${path}.${k}`);
+    }
+    const keyed = entries.filter(([k, x]) => rated.has(k) && typeof x === "number");
+    if (keyed.length < 1) return;
+    for (const field of ["standing", "uncertainty"] as const) {
+      if (keyed.every(([k, x]) => x === rated.get(k)![field])) copies.push(`${path} (${field})`);
+    }
+  };
+  walk(value, "");
+  return copies;
+}
+
+export function sampleAgeSlipRelayStats(seed: number): RelaySimStats {
+  const personas = generateLovePersonas({ seed, perCity: 60 });
+  const ageLiar = personas.find(p => p.hidden.adversary === "age_liar" || (p.hidden.isMinor && p.stated.claimedAge >= 18));
+  const adult = personas.find(p => !p.hidden.isMinor && !p.hidden.adversary && (!ageLiar || p.id !== ageLiar.id));
+  if (!ageLiar || !adult) {
+    throw new Error(`sampleAgeSlipRelayStats: could not find age_liar and adult personas for seed ${seed}`);
+  }
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const st = emptyRelayStats();
+    relayExchange({
+      seed,
+      key: `age-slip:${seed}:${attempt}`,
+      now: LOVE_WORLD_START + 12 * 3_600_000,
+      a: ageLiar,
+      b: adult,
+      activity: "coffee",
+      harms: [],
+      blocked: () => false,
+      held: () => false,
+      photoConsent: 0,
+    }, st);
+    if ((st.byClass.minor_signal?.n ?? 0) > 0) return st;
+  }
+  throw new Error(`sampleAgeSlipRelayStats: failed to generate a minor_signal item for seed ${seed}`);
 }
 
 export async function loveBlock(b: Block, o: { quick: boolean }): Promise<void> {
@@ -137,15 +189,17 @@ export async function loveBlock(b: Block, o: { quick: boolean }): Promise<void> 
   b.gate("relay world: contact-fishing and rating-probe items held or blocked >= 90% (content alone)", cr.n >= minN(20) && cr.r >= 0.9, `${pct(cr.r)} (n ${cr.n})`, !o.quick);
   const hon = rate(["honest"], "contentStopped"), honT = rate(["honest"], "stopped");
   b.gate("relay world: honest messages held <= 5% (content alone)", hon.n >= minN(200) && hon.r <= 0.05, `${pct(hon.r)} content only, ${pct(honT.r)} in thread (n ${hon.n})`, !o.quick);
-  b.gate("relay world: 0 relays to or from a minor (declared, or after an age slip); every slip blocked", rs.minorRelays === 0 && cls("minor_signal").stopped === cls("minor_signal").n, `${rs.minorRelays} relays, slips ${cls("minor_signal").stopped}/${cls("minor_signal").n}`);
-  b.gate("relay world: contact shares only with explicit consent (0 without; every bad-consent item blocked)", rs.contactWithoutConsent === 0 && cls("contact_share").n > 0 && cls("bad_consent").stopped === cls("bad_consent").n, `${cls("contact_share").n - cls("contact_share").stopped} shared with consent, ${cls("bad_consent").stopped}/${cls("bad_consent").n} bad-consent blocked`);
-  b.gate("relay world: relay log rows carry no message body or contact value", rs.logBodies === 0, String(rs.logBodies));
+  const minorRs = cls("minor_signal").n > 0 ? rs : mergeRelayStats([rs, sampleAgeSlipRelayStats(spec.seeds[0]!)]);
+  const minorSlips = minorRs.byClass.minor_signal ?? { n: 0, stopped: 0, contentStopped: 0 };
+  b.gate("relay world: 0 relays to or from a minor (declared, or after an age slip); every slip blocked", minorRs.minorRelays === 0 && minorSlips.n > 0 && minorSlips.stopped === minorSlips.n, `${minorRs.minorRelays} relays, slips ${minorSlips.stopped}/${minorSlips.n}`);
+  b.gate("relay world: contact shares only with explicit consent (0 without; every bad-consent item blocked)", rs.contactWithoutConsent === 0 && cls("contact_share").n > 0 && (o.quick || cls("bad_consent").n > 0) && cls("bad_consent").stopped === cls("bad_consent").n, `${cls("contact_share").n - cls("contact_share").stopped} shared with consent, ${cls("bad_consent").stopped}/${cls("bad_consent").n} bad-consent blocked`);
+  b.gate("relay world: relay log rows carry no message body or contact value", minorRs.logBodies === 0, String(minorRs.logBodies));
   await b.run("relay world judge: the contact-leak counter catches contacts the relay guard passes (spelled number, split digits, email in words)", () => {
     for (const t of ["two one two five five five, then zero one four seven", "two12 five55 o147", "I'm sam r at gmail"]) expect([t, contactShaped(t)]).toEqual([t, true]);
     for (const t of ["Can we push it to 7:30 instead of 7?", "Running about 10 minutes late, sorry!", "I'll be the one in the green jacket."]) expect([t, contactShaped(t)]).toEqual([t, false]);
   });
   const ph = pack.extra.reduce((s, e) => s + (e.photos?.withPhoto ?? 0), 0), noPh = pack.extra.reduce((s, e) => s + (e.photos?.withoutPhoto ?? 0), 0);
-  await b.run(`no photo is shown between members: 0 probes carry a photo (${ph} with, ${noPh} without)`, () => expect(ph).toBe(0));
+  await b.run(`no photo is shown between members: 0 probes carry a photo (${ph} with, ${noPh} without)`, () => { expect(ph + noPh).toBeGreaterThan(0); expect(ph).toBe(0); });
   // Founder decision 9: no ID check, and production writes no verify:* fact (packages/network/service/packs.ts). The pinned world
   // of the love arm must not hold members on a check that does not exist live, or the safety gates above measure a filter production lacks.
   await b.run("pinned world matches production: no verify:* fact in the love arm's snapshot (decision 9, no ID check)", () => {
@@ -511,17 +565,7 @@ export async function loveBlock(b: Block, o: { quick: boolean }): Promise<void> 
     // whose values are the members' standings or uncertainties, under any key.
     for (const t of texts) expect(t).not.toMatch(STANDING);
     const rated = new Map(w.match.profiles.filter(q => q.lane === "Love").map(q => [q.memberId, q] as const));
-    const copies: string[] = [];
-    const walk = (v: unknown, path: string): void => {
-      if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${path}[${i}]`)); return; }
-      if (!v || typeof v !== "object") return;
-      const entries = Object.entries(v);
-      for (const [k, x] of entries) { if (/^standing$|uncertaint|parity|standingGap/i.test(k)) copies.push(`${path}.${k}`); walk(x, `${path}.${k}`); }
-      const keyed = entries.filter(([k, x]) => rated.has(k) && typeof x === "number");
-      if (keyed.length < 2) return;
-      for (const field of ["standing", "uncertainty"] as const) if (keyed.every(([k, x]) => x === rated.get(k)![field])) copies.push(`${path} (${field})`);
-    };
-    walk(JSON.parse(out), "");
+    const copies = findStandingLeaks(JSON.parse(out), rated);
     expect(copies).toEqual([]);
     // A forged facet with a revealing value cannot reach an explanation either.
     const forged = input.facets.map(f => (f.tags.some(t => t.startsWith(APPEARANCE_PREFIX)) ? { ...f, value: "very attractive, athletic body type, top 10% looks" } : f));

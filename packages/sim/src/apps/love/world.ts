@@ -162,7 +162,7 @@ export function runLoveWorld(o: LoveRunOptions): LoveRunResult {
     if (out instanceof Promise) throw new Error(`matcher ${matcher.name} is async: use runLoveWorldAsync`);
     resolveWeek(rc, ctx, out, askedNow);
   }
-  return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), ...(world.state.platform?.photos ? { photos: rc.photoCount } : {}) };
+  return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), photos: rc.photoCount };
 }
 
 /** Same as runLoveWorld for matchers whose propose is async (the engine-backed love pack). */
@@ -174,7 +174,7 @@ export async function runLoveWorldAsync(o: LoveRunOptions): Promise<LoveRunResul
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
     resolveWeek(rc, ctx, await matcher.propose(ctx), askedNow);
   }
-  return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), ...(world.state.platform?.photos ? { photos: rc.photoCount } : {}) };
+  return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), photos: rc.photoCount };
 }
 
 /** The week's asks (answered or not) and the probe-first flows for the week's proposals. */
@@ -244,7 +244,7 @@ function resolveWeek(rc: RunCtx, { week, profiles }: MatcherContext, out: Matche
     };
     const probeCtx = (id: MemberId) => {
       const c = ctx(id, invites.get(id) ?? 0);
-      if (photos) { if (c.photo) rc.photoCount.withPhoto++; else rc.photoCount.withoutPhoto++; }
+      if (c.photo) rc.photoCount.withPhoto++; else rc.photoCount.withoutPhoto++;
       return c;
     };
     // 1. first probe
