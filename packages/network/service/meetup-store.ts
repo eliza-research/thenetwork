@@ -1391,6 +1391,9 @@ export async function recordExternalEventRsvp(
     !isMinor(statedAge) &&
     statedAge <= 120 &&
     (rsvp.confirmedAdult18Plus ?? parseAdult18PlusAnswer(statedAge));
+  if (!rsvp.guestExternalId.trim()) {
+    return { ok: false, approved: false, status: "declined", reason: "guest_id_missing" };
+  }
   const refused = rsvp.providerStatus === "declined";
   const lumaDecline = rsvp.platform === "luma" && refused;
   const refusedReason = injection ? "prompt_injection" : "underage_or_unverified";

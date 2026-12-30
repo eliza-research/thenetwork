@@ -531,6 +531,25 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(await verifyLumaWebhookSignature("whsec_test", raw, sigHex, { timestampHeader: Math.floor((nowMs - 10 * 60_000) / 1000), nowMs })).toBe(false);
   });
 
+  test("normalizeMeetupRsvpPoll skips guests with no usable provider id instead of collapsing them into one blank-id RSVP", () => {
+    const poll = normalizeMeetupRsvpPoll({
+      data: {
+        event: {
+          id: "m-blank-guest",
+          status: "ACTIVE",
+          rsvps: {
+            edges: [
+              { node: { status: "WAITLIST", member: null, answer: { text: "18+ love hiking" } } },
+              { node: { status: "WAITLIST", member: { id: "  ", name: "Bo" }, answer: { text: "18+ love cooking" } } },
+              { node: { status: "YES", member: { id: "u3", name: "Cy" }, answer: { text: "18+ love chess" } } },
+            ],
+          },
+        },
+      },
+    });
+    expect(poll.rsvps.map(rsvp => [rsvp.guestExternalId, rsvp.status])).toEqual([["u3", "approved"]]);
+  });
+
   test("externalMatchmaker.ts catches obfuscated spam, fixes ExternalProspectCache & degraded cap, and produces clean scripts", async () => {
     for (const spam of ["love[.]date", "love dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle", "see my bio for details", "see our link below"]) {
       expect(containsUrlOrBrandSpam(spam), `must flag spam: ${spam}`).toBe(true);
