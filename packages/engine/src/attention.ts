@@ -591,7 +591,8 @@ export function quantile(xs: number[], q: number): number {
   if (!s.length || !Number.isFinite(q)) return NaN;
   const clamped = Math.max(0, Math.min(1, q));
   const i = (s.length - 1) * clamped, lo = Math.floor(i), hi = Math.ceil(i);
-  return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
+  const frac = i - lo;
+  return s[lo]! * (1 - frac) + s[hi]! * frac;
 }
 
 export const REENGAGE_SUFFIX = "Want me to keep sending these?";
