@@ -37,6 +37,9 @@ const SLOT_PARTS: Readonly<Record<string, readonly number[]>> = {
   any: [0, 1, 2], all: [0, 1, 2],
 };
 
+const slotDays = (word: string) => (Object.hasOwn(SLOT_DAYS, word) ? SLOT_DAYS[word] : undefined);
+const slotParts = (word: string) => (Object.hasOwn(SLOT_PARTS, word) ? SLOT_PARTS[word] : undefined);
+
 const SLOT_LEADING_PARTS = new Set(["am", "morning", "mornings", "pm", "afternoon", "afternoons", "eve", "evening", "evenings", "night", "nights"]);
 
 function parseSlotTokenMask(raw: string): number {
@@ -59,11 +62,11 @@ function parseSlotTokenMask(raw: string): number {
   let leading: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
     const word = parts[i]!;
-    if (SLOT_LEADING_PARTS.has(word) && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
-      leading = SLOT_PARTS[word];
+    if (SLOT_LEADING_PARTS.has(word) && parts[i + 1] && slotDays(parts[i + 1]!)) {
+      leading = slotParts(word);
       continue;
     }
-    if (!SLOT_DAYS[word]) continue;
+    if (!slotDays(word)) continue;
     const run: number[] = [];
     let lastDay: number | undefined;
     let rangeOpen = false;
@@ -72,8 +75,8 @@ function parseSlotTokenMask(raw: string): number {
       for (let d = (lastDay + 1) % 7; ; d = (d + 1) % 7) { run.push(d); if (d === to) break; }
     };
     while (i < parts.length) {
-      const days = SLOT_DAYS[parts[i]!];
-      const rangeWord = parts[i] === "to" || parts[i] === "through" || parts[i] === "thru" ? SLOT_DAYS[parts[i + 1] ?? ""] : undefined;
+      const days = slotDays(parts[i]!);
+      const rangeWord = parts[i] === "to" || parts[i] === "through" || parts[i] === "thru" ? slotDays(parts[i + 1] ?? "") : undefined;
       if (days) {
         if (lastDay !== undefined && days.length === 1 && /[-–—]/.test(seps[i] ?? "")) {
           if (rangeOpen) { run.push(days[0]!); rangeOpen = false; }
@@ -86,11 +89,11 @@ function parseSlotTokenMask(raw: string): number {
         else { expandTo(rangeWord[0]!); rangeOpen = true; }
         lastDay = rangeWord[0];
         i += 2;
-      } else if (parts[i] === "and" && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
+      } else if (parts[i] === "and" && parts[i + 1] && slotDays(parts[i + 1]!)) {
         i++;
       } else break;
     }
-    const trailing = parts[i] ? SLOT_PARTS[parts[i]!] : undefined;
+    const trailing = parts[i] ? slotParts(parts[i]!) : undefined;
     const dayParts = trailing ?? leading ?? [0, 1, 2];
     for (const d of run) for (const p of dayParts) mask |= 1 << (d * 3 + p);
     leading = undefined;
