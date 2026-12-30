@@ -83,43 +83,66 @@ export class ProjectedLoveAssignmentRun {
   }
 }
 
+function ownFinite(record: Readonly<Record<string, number>> | undefined, key: string): number | undefined {
+  if (!record || typeof record !== "object" || !Object.hasOwn(record, key)) return undefined;
+  const v = record[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
 export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored[], ctx: AssignContext): SelectionResult {
   const C = o.congestion;
+  const minValue = Number.isFinite(o.minValue) ? o.minValue : 0;
+  const debtCap = Number.isFinite(C.debtCap) ? Math.max(0, C.debtCap) : 0;
+  const debtWeight = Number.isFinite(C.debtWeight) ? C.debtWeight : 0;
   const pairs = scored.filter(x => x.eligible && x.c.participants.length === 2 && !x.c.exploration);
   const degree = new Map<MemberId, number>();
   const counted = new Set<string>();
-  const capacity = (id: MemberId) => w.match.profileIn(id, LOVE_MATCH_LANE)?.capacity ?? 0;
+  const capacity = (id: MemberId) => {
+    const cap = w.match.profileIn(id, LOVE_MATCH_LANE)?.capacity;
+    return typeof cap === "number" && Number.isFinite(cap) ? Math.max(0, cap) : 0;
+  };
   const budgetLeft = (id: MemberId) => {
-    const mi = w.get(id)!;
-    return w.cfg.budgets[mi.m.state].limit - mi.recentProactive - (ctx.extraProactive?.get(id) ?? 0);
+    const mi = w.get(id);
+    if (!mi) return 0;
+    const budget = w.cfg.budgets[mi.m.state];
+    if (!budget || !Number.isFinite(budget.limit)) return 0;
+    const recent = Number.isFinite(mi.recentProactive) ? mi.recentProactive : 0;
+    const rawExtra = ctx.extraProactive?.get(id);
+    const extra = typeof rawExtra === "number" && Number.isFinite(rawExtra) ? rawExtra : 0;
+    return budget.limit - recent - extra;
   };
   const capLimit = new Map<MemberId, number>();
   const roomLimit = (id: MemberId) => {
     let lim = capLimit.get(id);
     if (lim === undefined) {
-      const mi = w.get(id)!;
-      const open = !ctx.exclude?.has(id) && !mi.inOpenOpportunity;
+      const mi = w.get(id);
+      const open = !!mi && !ctx.exclude?.has(id) && !mi.inOpenOpportunity;
       lim = open ? Math.max(0, Math.min(capacity(id), budgetLeft(id))) : 0;
       capLimit.set(id, lim);
     }
     return lim;
   };
-  const debt = (id: MemberId) => Math.min(C.debtCap, Math.max(0, ctx.debt[id] ?? 0));
+  const debt = (id: MemberId) => Math.min(debtCap, Math.max(0, ownFinite(ctx.debt, id) ?? 0));
 
   const rawPairs: { s: Scored; a: MemberId; b: MemberId; key: string; city: string }[] = [];
   const edgesByCity = new Map<string, SparsePairEdge[]>();
   const budgetsByCity = new Map<string, Map<MemberId, number>>();
   for (const x of pairs) {
-    const [a, b] = x.c.participants as [MemberId, MemberId];
+    if (!Number.isFinite(x.score) || x.score < minValue) continue;
+    const [rawA, rawB] = x.c.participants as [MemberId, MemberId];
+    const a = w.canonical(rawA);
+    const b = w.canonical(rawB);
+    if (a === b) continue;
     const limA = roomLimit(a), limB = roomLimit(b);
-    if (limA <= 0 || limB <= 0 || x.score < o.minValue) continue;
+    if (limA <= 0 || limB <= 0) continue;
+    const city = x.c.city ?? w.get(a)?.m.homeCity;
+    if (!city) continue;
     const key = pairKey(a, b);
     if (!counted.has(key)) {
       counted.add(key);
       degree.set(a, (degree.get(a) ?? 0) + 1);
       degree.set(b, (degree.get(b) ?? 0) + 1);
     }
-    const city = x.c.city ?? w.get(a)!.m.homeCity;
     rawPairs.push({ s: x, a, b, key, city });
     if (!w.minors.has(a) && !w.minors.has(b)) {
       let cBud = budgetsByCity.get(city);
@@ -128,7 +151,9 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
       cBud.set(b, limB);
       let cEdges = edgesByCity.get(city);
       if (!cEdges) { cEdges = []; edgesByCity.set(city, cEdges); }
-      cEdges.push({ a, b, surplus: x.score, uA: x.c.benefit[a] ?? x.score, uB: x.c.benefit[b] ?? x.score });
+      const uA = ownFinite(x.c.benefit, a) ?? ownFinite(x.c.benefit, rawA) ?? x.score;
+      const uB = ownFinite(x.c.benefit, b) ?? ownFinite(x.c.benefit, rawB) ?? x.score;
+      cEdges.push({ a, b, surplus: x.score, uA, uB });
     }
   }
 
@@ -144,10 +169,10 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
   const edges: Edge[] = rawPairs.map(({ s, a, b, key, city }) => {
     let lift = 0;
     const eq = eqByCity.get(city);
-    if (eq) {
+    if (eq && Number.isFinite(eq.medianShadowPrice)) {
       const lamA = eq.shadowPrice.get(a);
       const lamB = eq.shadowPrice.get(b);
-      if (lamA !== undefined && lamB !== undefined) {
+      if (lamA !== undefined && lamB !== undefined && Number.isFinite(lamA) && Number.isFinite(lamB)) {
         const adj = -((lamA - eq.medianShadowPrice) + (lamB - eq.medianShadowPrice));
         lift = Math.max(-0.06, Math.min(0.06, 0.06 * adj));
       }
@@ -162,12 +187,12 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
       }
       if (declined.size >= 2) value /= 1 + declined.size;
     }
-    const debtLift = (C.debtWeight * (debt(a) + debt(b))) / 2;
+    const debtLift = (debtWeight * (debt(a) + debt(b))) / 2;
     return { s, a, b, key, v: value + debtLift + lift };
   });
 
   const tier = (e: Edge) => (C.scarceDegree > 0 && Math.min(degree.get(e.a) ?? 0, degree.get(e.b) ?? 0) <= C.scarceDegree ? 0 : 1);
-  edges.sort((p, q) => (tier(p) - tier(q)) || (q.v - p.v) || (p.s.c.key < q.s.c.key ? -1 : 1));
+  edges.sort((p, q) => (tier(p) - tier(q)) || (q.v - p.v) || (p.s.c.key < q.s.c.key ? -1 : p.s.c.key > q.s.c.key ? 1 : 0));
   const byMember = new Map<MemberId, Edge[]>();
   for (const e of edges) for (const id of [e.a, e.b]) { const own = byMember.get(id); if (own) own.push(e); else byMember.set(id, [e]); }
 
