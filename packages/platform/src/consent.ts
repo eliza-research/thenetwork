@@ -75,14 +75,55 @@ const STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopPolite]);
 const START_WORDS = new Set<string>(KEYWORDS.start);
 const HELP_WORDS = new Set<string>(KEYWORDS.help);
 const SPANISH_STOP_WORDS = new Set<string>(KEYWORDS.stopEs);
-const STOP_TAIL = `(?:${KEYWORDS.stopTail.join("|")})`;
-const STOP_ALL_TAIL_RX = new RegExp(`^(?:${STOP_TAIL} )*STOP ?ALL(?:(?: ${STOP_TAIL})* STOP ?ALL)*(?: ${STOP_TAIL})*$`);
+const STOP_TAIL_EN = new Set<string>(KEYWORDS.stopTail);
+const STOP_TAIL_ES = new Set<string>(KEYWORDS.stopTailEs);
 const REPEATED_SPANISH_STOP = new RegExp(`^(${KEYWORDS.stopEs.join("|")})(?: \\1)+$`);
+
+function scanRepeatedStop(stop: string): { reading?: "stop" | "stop_all"; consumed: number; next?: string } {
+  const tokens = stop.split(" ");
+  const unitLanguages = new Set<string>();
+  const tailLanguages = new Set<string>();
+  let units = 0;
+  let stopAll = false;
+  let i = 0;
+  while (i < tokens.length) {
+    const pair = tokens.slice(i, i + 2).join(" ");
+    if (pair === "STOP ALL") {
+      units++;
+      stopAll = true;
+      unitLanguages.add("en");
+      i += 2;
+    } else if (tokens[i] === "STOP" || tokens[i] === "STOPALL") {
+      units++;
+      stopAll ||= tokens[i] === "STOPALL";
+      unitLanguages.add("en");
+      i++;
+    } else if (tokens[i] === "ALTO") {
+      units++;
+      unitLanguages.add("es");
+      i++;
+    } else if (STOP_TAIL_EN.has(pair) || STOP_TAIL_ES.has(pair)) {
+      if (STOP_TAIL_EN.has(pair) && !STOP_TAIL_ES.has(pair)) tailLanguages.add("en");
+      if (STOP_TAIL_ES.has(pair) && !STOP_TAIL_EN.has(pair)) tailLanguages.add("es");
+      i += 2;
+    } else if (STOP_TAIL_EN.has(tokens[i]!) || STOP_TAIL_ES.has(tokens[i]!)) {
+      if (STOP_TAIL_EN.has(tokens[i]!) && !STOP_TAIL_ES.has(tokens[i]!)) tailLanguages.add("en");
+      if (STOP_TAIL_ES.has(tokens[i]!) && !STOP_TAIL_EN.has(tokens[i]!)) tailLanguages.add("es");
+      i++;
+    } else {
+      return { consumed: i, next: tokens[i] };
+    }
+  }
+  if (!units || [...tailLanguages].some(language => !unitLanguages.has(language))) return { consumed: i };
+  return { reading: stopAll ? "stop_all" : "stop", consumed: i };
+}
 
 function repeatedOrInsistedStop(key: string, text: string): "stop" | "stop_all" | undefined {
   const stop = key.replace(/^I (?:(?:ALREADY|JUST) )?SAID | I SAID$/g, "");
   if (stop !== key && !stopStatementIsDirect(text)) return undefined;
-  if (STOP_ALL_TAIL_RX.test(stop)) return "stop_all";
+  const scanned = scanRepeatedStop(stop);
+  if (scanned.reading) return scanned.reading;
+  if (scanned.consumed && stop.length > 256 && !["QUIT", "END", "PARA", "PARAR", "BASTA", "DETENER", "NO"].includes(scanned.next ?? "")) return undefined;
   if (stopCourtesyLanguage(stop) || REPEATED_SPANISH_STOP.test(stop)) return "stop";
   return undefined;
 }
