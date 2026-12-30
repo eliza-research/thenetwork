@@ -101,11 +101,23 @@ export class VisionLlmAppearanceRater implements AppearanceRater {
       { role: "system", content: VISION_RATER_SYSTEM },
       { role: "user", content: [{ type: "text", text: "Rate these photos." }, ...urls.map(url => ({ type: "image_url" as const, url }))] },
     ], { json: true, maxTokens: 200 });
-    let j: Record<string, unknown>;
+    let j: unknown;
     try { j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); } catch { return null; }
-    const c = clamp01(Number(j.confidence));
+    if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+    const rec = j as Record<string, unknown>;
+    const readScore = (k: string): number | null => {
+      if (!Object.hasOwn(rec, k)) return null;
+      const v = rec[k];
+      return typeof v === "number" && Number.isFinite(v) ? v : null;
+    };
+    const rawConf = readScore("confidence");
+    const rawFace = readScore("face");
+    const rawBody = readScore("body");
+    const rawOverall = readScore("overall");
+    if (rawConf === null || rawFace === null || rawBody === null || rawOverall === null) return null;
+    const c = clamp01(rawConf);
     if (!c) return null;
-    return { face: clampZ(Number(j.face)), body: clampZ(Number(j.body)), overall: clampZ(Number(j.overall)), confidence: c, photos: urls.length, model: this.id };
+    return { face: clampZ(rawFace), body: clampZ(rawBody), overall: clampZ(rawOverall), confidence: c, photos: urls.length, model: this.id };
   }
 }
 
