@@ -42,7 +42,7 @@ import { ianaUtcOffsetHours } from "./rules.ts";
 import { isCareerFirewallBlockedTag } from "./schema.ts";
 import { isAnyCareerSeatId } from "./seats.ts";
 
-const ROLE: Readonly<Record<string, CofounderRole>> = {
+const ROLE: Readonly<Record<string, CofounderRole>> = Object.freeze({
   technical: "TechnicalCofounder",
   business: "CareerCofounder",
   product_design: "ProductDesignCofounder",
@@ -53,9 +53,9 @@ const ROLE: Readonly<Record<string, CofounderRole>> = {
   ops: "GtmOpsCofounder",
   generalist: "CareerCofounder",
   both: "BothRoles",
-};
+});
 
-const COMMITMENT: Readonly<Record<string, CofounderCommitment>> = {
+const COMMITMENT: Readonly<Record<string, CofounderCommitment>> = Object.freeze({
   full_time_now: "FullTimeNow",
   full_time: "FullTimeNow",
   part_time: "PartTimeNow",
@@ -63,24 +63,24 @@ const COMMITMENT: Readonly<Record<string, CofounderCommitment>> = {
   nights_weekends: "NightsAndWeekends",
   full_time_later: "FullTimeLater",
   exploring: "Exploring",
-};
+});
 
-const COMMITMENT_TAG: Readonly<Record<CofounderCommitment, string>> = {
+const COMMITMENT_TAG: Readonly<Record<CofounderCommitment, string>> = Object.freeze({
   FullTimeNow: "full_time_now",
   PartTimeNow: "part_time",
   NightsAndWeekends: "nights_and_weekends",
   FullTimeLater: "full_time_later",
   Exploring: "exploring",
   CommitmentUnstated: "",
-};
+});
 
-const IDEA: Readonly<Record<string, CofounderIdea>> = {
+const IDEA: Readonly<Record<string, CofounderIdea>> = Object.freeze({
   has_idea: "HasIdea",
   open: "OpenToIdea",
   either: "IdeaEither",
-};
+});
 
-const STAGE: Readonly<Record<string, CofounderStage>> = {
+const STAGE: Readonly<Record<string, CofounderStage>> = Object.freeze({
   idea: "IdeaStage",
   prototype: "PrototypeStage",
   pre_seed: "PrototypeStage",
@@ -88,38 +88,40 @@ const STAGE: Readonly<Record<string, CofounderStage>> = {
   seed: "LaunchedStage",
   revenue: "RevenueStage",
   post_seed: "RevenueStage",
-};
+});
 
-const STAGE_INDEX: Readonly<Record<CofounderStage, number>> = {
+const STAGE_INDEX: Readonly<Record<CofounderStage, number>> = Object.freeze({
   IdeaStage: 0,
   PrototypeStage: 1,
   LaunchedStage: 2,
   RevenueStage: 3,
   StageUnstated: -1,
-};
+});
 
-const STAGE_TAG: Readonly<Record<CofounderStage, string>> = {
+const STAGE_TAG: Readonly<Record<CofounderStage, string>> = Object.freeze({
   IdeaStage: "idea",
   PrototypeStage: "prototype",
   LaunchedStage: "launched",
   RevenueStage: "revenue",
   StageUnstated: "",
-};
+});
 
-const RISK: Readonly<Record<string, CofounderRisk>> = {
+const RISK: Readonly<Record<string, CofounderRisk>> = Object.freeze({
   bootstrapped: "BootstrappedRisk",
   venture_scale: "VentureScaleRisk",
   either: "EitherRisk",
-};
+});
 
-const RISK_TAG: Readonly<Record<CofounderRisk, string>> = {
+const RISK_TAG: Readonly<Record<CofounderRisk, string>> = Object.freeze({
   BootstrappedRisk: "bootstrapped",
   VentureScaleRisk: "venture_scale",
   EitherRisk: "either",
   RiskUnstated: "",
-};
+});
 
-const EMPTY_STRUCTURED_TAGS: readonly StructuredTagRecord[] = [];
+const EMPTY_STRUCTURED_TAGS: readonly StructuredTagRecord[] = Object.freeze([]);
+const ownGet = <T>(table: Readonly<Record<string, T>>, key: string): T | undefined =>
+  Object.hasOwn(table, key) ? table[key] : undefined;
 
 type CofounderEquityModel = "equal" | "majority_lead" | "minority_joiner" | "dynamic" | "advisory";
 
@@ -164,10 +166,11 @@ const EQUITY_MODEL: Readonly<Record<string, CofounderEquityModel>> = {
 };
 
 function cofounderExtrasOf(w: World, id: MemberId): CofounderExtraSignals {
+  const canon = w.canonical(id);
   const cache = cofounderCacheOf(w);
-  const existing = cache.extras.get(id);
+  const existing = cache.extras.get(canon);
   if (existing) return existing;
-  const tags = (w.get(id)?.match ?? [])
+  const tags = (w.get(canon)?.match ?? [])
     .filter(f => isCareerDomain(f.app ?? "career")
       && standingFacetReadable(f.scope, f.provenance, f.confirmedByMember === true, f.sensitive !== undefined, f.inferred === true))
     .flatMap(f => f.tags)
@@ -198,12 +201,12 @@ function cofounderExtrasOf(w: World, id: MemberId): CofounderExtraSignals {
       skillBuckets.add("gtm_business");
     }
   }
-  const facts = careerCofounderFactsOf(w, id);
+  const facts = careerCofounderFactsOf(w, canon);
   if (facts.role === "TechnicalCofounder" || facts.role === "BothRoles") skillBuckets.add("technical");
   if (facts.role === "ProductDesignCofounder") skillBuckets.add("product_design");
   if (facts.role === "CareerCofounder" || facts.role === "GtmOpsCofounder" || facts.role === "BothRoles") skillBuckets.add("gtm_business");
   const result: CofounderExtraSignals = { domains, domainAgnostic, equity, skillBuckets };
-  cache.extras.set(id, result);
+  cache.extras.set(canon, result);
   return result;
 }
 
@@ -242,10 +245,11 @@ function cofounderSkillComplementarityBonus(ea: CofounderExtraSignals, eb: Cofou
 }
 
 export function careerCofounderFactsOf(w: World, id: MemberId): CofounderFacts {
+  const canon = w.canonical(id);
   const cache = cofounderCacheOf(w);
-  const existing = cache.facts.get(id);
+  const existing = cache.facts.get(canon);
   if (existing !== undefined) return existing;
-  const tags = (w.get(id)?.match ?? [])
+  const tags = (w.get(canon)?.match ?? [])
     .filter(f => isCareerDomain(f.app ?? "career")
       && standingFacetReadable(f.scope, f.provenance, f.confirmedByMember === true, f.sensitive !== undefined, f.inferred === true))
     .flatMap(f => f.tags)
@@ -254,21 +258,21 @@ export function careerCofounderFactsOf(w: World, id: MemberId): CofounderFacts {
   const importance = (field: string): CofounderImportance =>
     tags.includes(`cofounder:must:${field}`) ? "MustHave" : tags.includes(`cofounder:prefer:${field}`) ? "Preference" : "DoNotMind";
   const remoteVal = value("cofounder:remote:");
-  const facts: CofounderFacts = {
+  const facts: CofounderFacts = Object.freeze({
     ...unstatedCofounderFacts,
-    role: ROLE[value("cofounder:role:")] ?? "RoleUnstated",
+    role: ownGet(ROLE, value("cofounder:role:")) ?? "RoleUnstated",
     roleImportance: importance("role"),
-    commitment: COMMITMENT[value("cofounder:commitment:")] ?? "CommitmentUnstated",
+    commitment: ownGet(COMMITMENT, value("cofounder:commitment:")) ?? "CommitmentUnstated",
     commitmentImportance: importance("commitment"),
-    idea: IDEA[value("cofounder:idea:")] ?? "IdeaUnstated",
+    idea: ownGet(IDEA, value("cofounder:idea:")) ?? "IdeaUnstated",
     ideaImportance: importance("idea"),
-    stage: STAGE[value("cofounder:stage:")] ?? "StageUnstated",
+    stage: ownGet(STAGE, value("cofounder:stage:")) ?? "StageUnstated",
     stageImportance: importance("stage"),
-    risk: RISK[value("cofounder:risk:")] ?? "RiskUnstated",
+    risk: ownGet(RISK, value("cofounder:risk:")) ?? "RiskUnstated",
     riskImportance: importance("risk"),
     remoteOk: remoteVal === "ok" || remoteVal === "yes" || tags.includes("cofounder:remote_ok"),
-  };
-  cache.facts.set(id, facts);
+  });
+  cache.facts.set(canon, facts);
   return facts;
 }
 
@@ -303,73 +307,84 @@ function careerCofounderFactTags(f: CofounderFacts): Pick<EntityTags, "offers" |
 }
 
 export function careerCofounderIntentOf(w: World, id: MemberId): Intent | undefined {
+  const canon = w.canonical(id);
   const cache = cofounderCacheOf(w);
-  const existing = cache.intents.get(id);
+  const existing = cache.intents.get(canon);
   if (existing !== undefined) return existing ?? undefined;
-  const member = w.get(id);
-  if (!member) { cache.intents.set(id, null); return undefined; }
-  if (!workModeAllows(w, id, "cofounderOpen")) { cache.intents.set(id, null); return undefined; }
+  const member = w.get(canon);
+  if (!member) { cache.intents.set(canon, null); return undefined; }
+  if (!workModeAllows(w, canon, "cofounderOpen")) { cache.intents.set(canon, null); return undefined; }
   const { m } = member;
   const intent = member.intents.find(i => i.objective === cofounderIntentObjective
     && cofounderIntentEligible(isCareerDomain(i.app ?? "") ? "career" : (i.app ?? ""), "career", i.category, i.details ?? "", standingIntentLive(i, w.now)));
-  if (!intent) { cache.intents.set(id, null); return undefined; }
+  if (!intent) { cache.intents.set(canon, null); return undefined; }
   const contactOpen = !m.prefs.onlyWhenAsked && m.unansweredProactive < 2;
-  const eligible = careerCofounderMayProfile(m.apps?.some(isCareerDomain) === true, isAnyCareerSeatId(id) || !!jobOf(w, id), true,
+  const eligible = careerCofounderMayProfile(m.apps?.some(isCareerDomain) === true, isAnyCareerSeatId(canon) || !!jobOf(w, canon), true,
     m.prefs.categoriesOptIn.includes("professional"), m.prefs.formats.includes("one_to_one"), contactOpen, !member.inOpenOpportunity) ? intent : null;
-  cache.intents.set(id, eligible);
+  cache.intents.set(canon, eligible);
   return eligible ?? undefined;
 }
 
 export function careerCofounderMarkets(w: World, id: MemberId): City[] {
-  const member = w.get(id);
+  const canon = w.canonical(id);
+  const member = w.get(canon);
   if (!member) return [];
-  const facts = careerCofounderFactsOf(w, id);
+  const facts = careerCofounderFactsOf(w, canon);
   if (facts.remoteOk) return [...w.cfg.cities];
   return w.cfg.cities.includes(member.m.homeCity) ? [member.m.homeCity] : [];
 }
 
 export function careerCofounderMembership(w: World, id: MemberId): Membership | undefined {
-  const member = w.get(id);
-  if (!member || !w.cfg.cities.includes(member.m.homeCity) || memberReason(w, id, {
+  const canon = w.canonical(id);
+  const member = w.get(canon);
+  if (!member || !w.cfg.cities.includes(member.m.homeCity) || memberReason(w, canon, {
     lane: "Cofounder", category: "professional", role: "peer", format: "one_to_one", timeSensitive: false,
   }) !== null) return undefined;
-  const capacity = laneLimits("Cofounder").weeklyCapacity - member.recentProactive;
-  return { id: `${id}/Cofounder/Peer`, lane: "Cofounder", side: "Peer", market: member.m.homeCity, capacity };
+  const recent = Number.isFinite(member.recentProactive) ? Math.max(0, member.recentProactive) : 0;
+  const capacity = Math.max(0, laneLimits("Cofounder").weeklyCapacity - recent);
+  return { id: `${canon}/Cofounder/Peer`, lane: "Cofounder", side: "Peer", market: member.m.homeCity, capacity };
 }
 
 export function careerCofounderMemberships(w: World, id: MemberId): Membership[] {
-  const home = careerCofounderMembership(w, id);
+  const canon = w.canonical(id);
+  const home = careerCofounderMembership(w, canon);
   if (!home) return [];
-  const facts = careerCofounderFactsOf(w, id);
+  const facts = careerCofounderFactsOf(w, canon);
   if (!facts.remoteOk) return [home];
   const out: Membership[] = [home];
   for (const market of w.cfg.cities) {
     if (market === home.market) continue;
-    out.push({ id: `${id}/Cofounder/Peer@${market}`, lane: "Cofounder", side: "Peer", market, capacity: home.capacity });
+    out.push({ id: `${canon}/Cofounder/Peer@${market}`, lane: "Cofounder", side: "Peer", market, capacity: home.capacity });
   }
   return out;
 }
 
 export function careerCofounderPair(w: World, a: MemberId, b: MemberId): boolean {
-  const fa = careerCofounderFactsOf(w, a);
-  const fb = careerCofounderFactsOf(w, b);
-  const ea = cofounderExtrasOf(w, a);
-  const eb = cofounderExtrasOf(w, b);
+  const ca = w.canonical(a);
+  const cb = w.canonical(b);
+  if (ca === cb) return false;
+  const fa = careerCofounderFactsOf(w, ca);
+  const fb = careerCofounderFactsOf(w, cb);
+  const ea = cofounderExtrasOf(w, ca);
+  const eb = cofounderExtrasOf(w, cb);
   return careerCofounderMayPair(
-    !!careerCofounderIntentOf(w, a),
-    !!careerCofounderIntentOf(w, b),
-    w.get(a)?.m.homeCity === w.get(b)?.m.homeCity,
+    !!careerCofounderIntentOf(w, ca),
+    !!careerCofounderIntentOf(w, cb),
+    w.get(ca)?.m.homeCity === w.get(cb)?.m.homeCity,
     fa.remoteOk,
     fb.remoteOk,
   ) && cofounderFactsFit(fa, fb) && cofounderDomainsCompatible(ea, eb) && cofounderEquityCompatible(ea, eb);
 }
 
 export function careerCofounderTags(w: World, id: MemberId): EntityTags {
-  const intent = careerCofounderIntentOf(w, id)!;
+  const canon = w.canonical(id);
+  const intent = careerCofounderIntentOf(w, canon);
+  const member = w.get(canon);
+  if (!intent || !member) return { offers: [], seeks: [], interests: [] };
   const want = intentWant(w, intent);
-  const extras = cofounderExtrasOf(w, id);
+  const extras = cofounderExtrasOf(w, canon);
   const hasExplicitDomains = extras.domains.size > 0;
-  const facts = careerCofounderFactTags(careerCofounderFactsOf(w, id));
+  const facts = careerCofounderFactTags(careerCofounderFactsOf(w, canon));
   const isMetaFactTag = (t: string) =>
     t.startsWith("cofounder_commitment:") || t.startsWith("cofounder_stage:") || t.startsWith("cofounder_risk:");
   const offers: string[] = hasExplicitDomains ? facts.offers.filter(t => !isMetaFactTag(t)) : [...facts.offers];
@@ -379,7 +394,7 @@ export function careerCofounderTags(w: World, id: MemberId): EntityTags {
   ];
   const interests = [...want.interests];
   for (const dom of extras.domains) interests.push(`cofounder_domain:${dom}`);
-  for (const f of w.get(id)!.match) {
+  for (const f of member.match) {
     if (!isCareerDomain(f.app ?? "") || f.tags.some(t => {
       const low = t.toLowerCase();
       return low.startsWith("career:") || isCareerFirewallBlockedTag(low);
@@ -395,16 +410,17 @@ export function careerCofounderTags(w: World, id: MemberId): EntityTags {
 
 export function cofounderStructuredTagsFor(w: World, id: MemberId): readonly StructuredTagRecord[] {
   const map = w.input.entityTags;
-  if (!map) return EMPTY_STRUCTURED_TAGS;
+  if (!map || typeof map !== "object") return EMPTY_STRUCTURED_TAGS;
+  const canon = w.canonical(id);
   const cache = cofounderCacheOf(w);
-  const existing = cache.structuredTags.get(id);
+  const existing = cache.structuredTags.get(canon);
   if (existing !== undefined) return existing;
-  const raw = map[id];
-  if (!raw || raw.length === 0) { cache.structuredTags.set(id, EMPTY_STRUCTURED_TAGS); return EMPTY_STRUCTURED_TAGS; }
-  const member = w.get(id)?.m;
+  const raw = Object.hasOwn(map, canon) ? map[canon] : undefined;
+  if (!Array.isArray(raw) || raw.length === 0) { cache.structuredTags.set(canon, EMPTY_STRUCTURED_TAGS); return EMPTY_STRUCTURED_TAGS; }
+  const member = w.get(canon)?.m;
   const minor = !member || !canBeMatched(member.age);
   const projected = projectTagsForLane(raw, "Cofounder", minor, false);
-  cache.structuredTags.set(id, projected);
+  cache.structuredTags.set(canon, projected);
   return projected;
 }
 
@@ -412,8 +428,10 @@ function cofounderIdfOf(w: World): TagIdfTable | undefined {
   const cache = cofounderCacheOf(w);
   if (cache.idf !== undefined) return cache.idf ?? undefined;
   const map = w.input.entityTags;
-  if (!map) { cache.idf = null; return undefined; }
-  const lists = w.ids.map(id => map[id]).filter((xs): xs is readonly StructuredTagRecord[] => !!xs && xs.length > 0);
+  if (!map || typeof map !== "object") { cache.idf = null; return undefined; }
+  const lists = w.ids
+    .map(id => (Object.hasOwn(map, id) ? map[id] : undefined))
+    .filter((xs): xs is readonly StructuredTagRecord[] => Array.isArray(xs) && xs.length > 0);
   if (!lists.length) { cache.idf = null; return undefined; }
   const table = buildTagIdfTable(lists, "Cofounder");
   cache.idf = table;
@@ -433,6 +451,7 @@ function complementaryCofounderSkillsOrRoles(fa: CofounderFacts, fb: CofounderFa
 }
 
 export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfile): number {
+  if (w.canonical(a.memberId) === w.canonical(b.memberId)) return 0;
   const fa = careerCofounderFactsOf(w, a.memberId);
   const fb = careerCofounderFactsOf(w, b.memberId);
   const ea = cofounderExtrasOf(w, a.memberId);
@@ -502,36 +521,39 @@ export function cofounderMaxBasePackCap(w: World, a: MatchProfile, partnerRemote
 }
 
 export function cofounderPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
+  if (w.canonical(a.memberId) === w.canonical(b.memberId)) return 0;
   const base = cofounderBasePackValue(w, a, b);
   if (!w.input.entityTags) return Math.min(pairValueScale, base);
   const tagsA = cofounderStructuredTagsFor(w, a.memberId);
   const tagsB = cofounderStructuredTagsFor(w, b.memberId);
   if (tagsA.length === 0 || tagsB.length === 0) return Math.min(pairValueScale, base);
   const aff = directedTagAffinityPm(tagsA, tagsB, cofounderIdfOf(w), "Cofounder");
-  return Math.min(pairValueScale, base + boundedTagDeltaPm(aff, "Cofounder"));
+  return Math.max(0, Math.min(pairValueScale, base + boundedTagDeltaPm(aff, "Cofounder")));
 }
 
 export function cofounderPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
+  if (w.canonical(a.memberId) === w.canonical(b.memberId)) return 0;
   const base = cofounderBasePackValue(w, a, b);
   const bothStructured = (a.packClass !== undefined && b.packClass !== undefined)
     ? ((a.packClass & 1) !== 0 && (b.packClass & 1) !== 0)
     : (cofounderStructuredTagsFor(w, a.memberId).length > 0 && cofounderStructuredTagsFor(w, b.memberId).length > 0);
-  return Math.min(pairValueScale, base + (bothStructured ? 80 : 0));
+  return Math.max(0, Math.min(pairValueScale, base + (bothStructured ? 80 : 0)));
 }
 
 
 
 
 
-export const careerCofounderGenerator: GeneratorSpec = {
+const rawCareerCofounderGenerator: GeneratorSpec = {
   name: "career_cofounder",
   run({ w }) {
     const bestByPair = new Map<string, { a: MatchProfile; b: MatchProfile; value: number; sameHome: boolean }>();
     for (const edge of w.match.edges("Cofounder")) {
+      if (!Number.isFinite(edge.value)) continue;
       const a = w.match.profile(edge.a), b = w.match.profile(edge.b);
-      if (!a || !b || a.memberId === b.memberId) continue;
-      const key = pairKey(a.memberId, b.memberId);
-      const sameHome = w.get(a.memberId)?.m.homeCity === w.get(b.memberId)?.m.homeCity;
+      if (!a || !b || w.canonical(a.memberId) === w.canonical(b.memberId)) continue;
+      const key = pairKey(w.canonical(a.memberId), w.canonical(b.memberId));
+      const sameHome = w.get(w.canonical(a.memberId))?.m.homeCity === w.get(w.canonical(b.memberId))?.m.homeCity;
       const cur = bestByPair.get(key);
       if (!cur || edge.value > cur.value || (edge.value === cur.value && sameHome && !cur.sameHome)) {
         bestByPair.set(key, { a, b, value: edge.value, sameHome });
@@ -551,3 +573,4 @@ export const careerCofounderGenerator: GeneratorSpec = {
     return out;
   },
 };
+export const careerCofounderGenerator: GeneratorSpec = Object.freeze(rawCareerCofounderGenerator);
