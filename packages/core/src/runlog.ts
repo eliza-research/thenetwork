@@ -69,8 +69,24 @@ export type RunRecordType = RunRecord["type"];
 /** A record before the logger stamps the sim time `t`. */
 export type RunRecordInput = RunRecord extends infer R ? R extends RunRecord ? Omit<R, "t"> & { t?: number } : never : never;
 
-/** Parse a JSONL run log. */
+/** Parse a JSONL run log. A malformed line throws with its 1-based line number. */
 export function parseRunLog(text: string): RunRecord[] {
-  return text.replace(/^\uFEFF/, "").split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as RunRecord);
+  const records: RunRecord[] = [];
+  const lines = text.replace(/^\uFEFF/, "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch (e) {
+      throw new Error(`run log line ${i + 1}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof (parsed as { type?: unknown }).type !== "string") {
+      throw new Error(`run log line ${i + 1}: not a run record`);
+    }
+    records.push(parsed as RunRecord);
+  }
+  return records;
 }
 
