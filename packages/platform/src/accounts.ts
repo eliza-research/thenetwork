@@ -545,7 +545,9 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
       if (!row.enabled || !availableDomains.includes(row.domain) || enableList.includes(row.domain)) continue;
       const backingApp = DOMAIN_TO_APP[row.domain];
       const current = await store.getMembership(personId, backingApp);
-      if (!current || current.state === "removed" || current.state === "invited") {
+      // Backfill only a missing or invited backing membership. A removed membership was
+      // forgotten on purpose; only an explicit enable of that domain rejoins it.
+      if (!current || current.state === "invited") {
         const provisioned: Membership = {
           app: backingApp,
           personId,

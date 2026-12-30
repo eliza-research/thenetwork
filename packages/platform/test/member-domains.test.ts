@@ -717,6 +717,44 @@ for (const s of stores) {
       const postExchange = await callApi(c, "friendship", "POST", "/api/me/domains", { exchangeEnabled: true }, cookie);
       expect(postExchange.status).toBe(403);
     });
+    test("a domain update does not resurrect a forgotten membership", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "love", phone);
+      expect((await callApi(c, "love", "POST", "/api/join", {
+        firstName: "Robin", age: 29, consent: consentOf("love"),
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      const joined = (await store.getMembership(person.id, "love"))!;
+      expect(joined.state).toBe("active");
+
+      // The forget path used when a repair join fails (undoFailedJoin): the membership is
+      // removed and an opt-out is recorded, while the stored love domain row stays enabled.
+      await store.forgetMembership(person.id, "love", c.clock.t, joined.memberId);
+      expect((await store.getMembership(person.id, "love"))!.state).toBe("removed");
+
+      // An unrelated domain update (career work modes) must not re-provision love.
+      const res = await updateMemberDomains({
+        store,
+        personId: person.id,
+        workModes: { jobsSeeking: true },
+        now: c.clock.t,
+      });
+      const after = (await store.getMembership(person.id, "love"))!;
+      expect(after.state).toBe("removed");
+      expect(after.memberId).toBe(joined.memberId);
+      expect(res.applied.enabled).toEqual([]);
+
+      // An explicit enable of love is the rejoin path and still provisions a membership.
+      const rejoined = await updateMemberDomains({
+        store,
+        personId: person.id,
+        enable: ["love"],
+        now: c.clock.t,
+      });
+      expect(rejoined.applied.enabled).toEqual(["love"]);
+      expect((await store.getMembership(person.id, "love"))!.state).toBe("active");
+    });
   });
 }
 
