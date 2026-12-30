@@ -325,9 +325,9 @@ export function summarizeConnectedSources(x: unknown, now: number): unknown {
   if (typeof x === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(x as Record<string, unknown>).slice(0, 12)) {
-      if (!/^[a-z_ -]{2,30}$/i.test(k)) continue;
+      if (!/^[a-z_ -]{2,30}$/i.test(k) || k === "__proto__" || k === "constructor" || k === "prototype") continue;
       if (v && typeof v === "object" && !Array.isArray(v)) out[k] = obj(v as Record<string, unknown>);
-      else { const c = clean(v, k); if (c !== undefined) out[k] = c; }
+      else if (SAFE.has(k)) { const c = clean(v, k); if (c !== undefined) out[k] = c; }
     }
     return out;
   }
