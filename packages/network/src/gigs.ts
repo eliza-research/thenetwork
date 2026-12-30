@@ -99,7 +99,7 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 const GIG_ROLE_HINTS: readonly [GigCategory, RegExp, RegExp?][] = [
   ["photography", /photographers?/, /photo(?:graphy|shoot)?|headshots?|portraits?/],
   ["audio_video", /videographers?|djs?|camera(?:man|men|woman|women)/, /video(?:graphy)?|filming|sound\s+tech|audio|podcast|livestream|av\s+tech/],
-  ["dev_design", /developers?|designers?|programmers?|coders?|software\s+engineers?/, /react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|freelance\s+dev/],
+  ["dev_design", /developers?|designers?|programmers?|coders?|software\s+engineers?/, /react|typescript|javascript|python|shopify|wordpress|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|freelance\s+dev/],
   ["labor_moving", /movers?|handym(?:an|en)|carpenters?|electricians?|plumbers?|cleaners?|janitors?|housekeepers?|maids?|gardeners?|landscapers?|groundskeepers?|locksmiths?|arborists?|roofers?|welders?|mechanics?|masons?(?!\s+jars?\b)|bricklayers?|tilers?|glaziers?|exterminators?/, /moving|furniture|haul(?:ing)?|assembly|ikea|painting|heavy\s+lifting|labor|cleaning|drywall|pest\s+control|hvac|landscaping|snow\s+removal/],
   ["event_staff", /bartenders?|event\s+staff|servers?|waitstaff|waiters?|waitress(?:es)?|hostess(?:es)?|sommeliers?|valets?|barbacks?|bouncers?|door(?:man|men|woman|women)|security\s+guards?|chauffeurs?|ushers?/, /bartend(?:ing)?|cater(?:er|ing)?|coat\s+check|brand\s+ambassador|check[- ]in\s+staff/],
   ["tutoring", /tutors?|instructors?|trainers?/, /tutoring|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?/],
@@ -117,6 +117,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bpython\b/i, "python"],
   [/\bfigma\b/i, "figma"],
   [/\bshopify\b/i, "shopify"],
+  [/\bwordpress\b/i, "wordpress"],
   [/\bphoto(?:graph(?:er|y))?\b/i, "photography"],
   [/\bvideo(?:graph(?:er|y))?\b/i, "videography"],
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
@@ -411,10 +412,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
     for (const hit of roleText.matchAll(new RegExp(rx.source, "gi"))) {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      if (/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))? $/i.test(before)) continue;
-      if (/^ (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b/i.test(after)) continue;
-      skills.push(sk);
-      break;
+      if (/\b(?:no need for|neither|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))? (?:(?:react|typescript|python|figma|shopify|wordpress|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)?|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?) (?:or|nor) )*$/i.test(before)) { const at = skills.indexOf(sk); if (at >= 0) skills.splice(at, 1); continue; }
+      if (/^ (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b/i.test(after)) { const at = skills.indexOf(sk); if (at >= 0) skills.splice(at, 1); continue; }
+      if (!skills.includes(sk)) skills.push(sk);
     }
   }
   if (skills.length) d.skills = skills;
