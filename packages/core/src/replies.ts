@@ -298,7 +298,15 @@ const RULES: Rule[] = [
   // Weak yes words count only at the start of a sentence or comma part, after at most two filler
   // words ("Great!", "oh perfect", "but friday works"), not inside a statement ("it was nice",
   // "honestly this is great timing").
-  r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:not|never|i'm|im|but|and|so|oh|ah|ok|okay|yeah|yes|that|that's|thats|sounds|very|really|super|totally|then|also|pero|y|muy|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday|tonight|today|tomorrow|lunes|martes|miercoles|jueves|viernes|sabado|domingo) ){0,2})(?:works|perfect|great|awesome|cool|deal|bet|nice|fine|down|interested|va|perfecto|genial|bueno|listo)\\b"),
+  r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:not|never|i'm|im|but|and|so|oh|ah|ok|okay|yeah|yes|that|that's|thats|sounds|very|really|super|totally|then|also|pero|y|muy|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday|tonight|today|tomorrow|lunes|martes|miercoles|jueves|viernes|sabado|domingo) ){0,2})(?:works|perfect|great|awesome|cool|deal|bet|nice|fine|down|interested|perfecto|genial|bueno|listo)\\b"),
+  // Spanish agreement words read clause-scoped on both readers. "Va" ("okay") left the weak-yes
+  // list above: bare "va" is also the verb ("el va", "va a ver"), so it now needs a clause start
+  // and an answer-shaped tail, like "si". "Hecho" ("deal", already in REPLY_LEXICON.spanishPositive
+  // and in the network reader) and "trato" agree only as answers, not as participles or nouns
+  // ("lo he hecho", "esta hecho", "bien hecho", "trato de ir", "buen trato" stay unsure).
+  r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:pero|y|muy|ok|okay|si|gracias) ){0,2})va(?= *(?:$|[.,!;]|gracias|porfa|por favor|pues|perfecto|dale))"),
+  r("yes", "(?<=^|[\\s,.!])(?<!no )(?<!nunca )(?<!jamas )(?<!tampoco )(?<!no trato )(?<!nunca trato )(?<!jamas trato )(?<!tampoco trato )(?<!he )(?<!ha )(?<!esta )(?<!fue )(?<!bien )(?<!mal )(?<!recien )(?:trato )?hecho(?= *(?:$|[.,!;]|gracias|porfa|por favor))"),
+  r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:pero|y|muy|ok|okay|si|gracias) ){0,2})trato(?= *(?:$|[.,!;]|gracias|porfa|por favor|hecho))"),
   r("yes", "^in[!. ]*$"),
   r("no", "^pass[!. ]*$", true),
   // "si" is "yes" when it stands alone; "si + verb" is "if".
