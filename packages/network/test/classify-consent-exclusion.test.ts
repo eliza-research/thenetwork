@@ -72,3 +72,41 @@ describe("consent exclusion conditions", () => {
     expect(venue).toEqual({ answer: "unclear", keys: [], why: "conditional" });
   });
 });
+
+describe("a hedge or a refused time is not a yes", () => {
+  const options = [
+    { key: "a", label: "Thursday 7pm", start: 1, end: 2 },
+    { key: "b", label: "Saturday 11am", start: 3, end: 4 },
+    { key: "c", label: "Sunday 2pm", start: 5, end: 6 },
+  ];
+  const read = (text: string) => {
+    const r = parseProbeReply(text, options);
+    return [r.answer, r.keys];
+  };
+
+  test("doubt hedges instead of affirming", () => {
+    for (const sample of ["I doubt I can make it", "I doubt that works for me", "I doubt I can make Saturday", "I'm doubtful that works", "doubt it"])
+      expect(read(sample), sample).toEqual(["unclear", []]);
+    expect(read("No doubt Thursday works")).toEqual(["yes", ["a"]]);
+    expect(read("without a doubt Thursday works")).toEqual(["yes", ["a"]]);
+  });
+
+  test("'no longer works' refuses", () => {
+    expect(read("that no longer works")).toEqual(["no", []]);
+    expect(read("Thursday no longer works, Saturday does")).toEqual(["yes", ["b"]]);
+  });
+
+  test("'for me' after a refused time does not pick it", () => {
+    for (const sample of [
+      "Thursday is a bad day for me", "Thursday is too late for me", "Saturday is hard for me",
+      "Thursday is terrible for me", "Thursday is a nightmare for me", "Thursday is the worst for me",
+      "Thursday is too much for me", "Thursday sucks for me", "Thursday is a problem for me",
+      "Thursday conflicts for me",
+    ]) expect(read(sample), sample).toEqual(["unclear", []]);
+    expect(read("Saturday is hard for me, Sunday works")).toEqual(["yes", ["c"]]);
+    expect(read("Thursday for me")).toEqual(["yes", ["a"]]);
+    expect(read("Thursday for me please")).toEqual(["yes", ["a"]]);
+    expect(read("Saturday and Sunday for me")).toEqual(["yes", ["b", "c"]]);
+    expect(read("Thursday works for me")).toEqual(["yes", ["a"]]);
+  });
+});

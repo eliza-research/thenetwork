@@ -464,3 +464,8 @@
 {"text": "No, I'd rather not go to a bar", "label": "no"}
 {"text": "I will have to pass", "label": "no"}
 {"text": "I have to pass", "label": "no"}
+{"text":"I doubt I can make it","label":"unclear"}
+{"text":"I doubt that works for me","label":"unclear"}
+{"text":"I'm doubtful that works","label":"unclear"}
+{"text":"No doubt, Thursday works","label":"yes","keys":["a"]}
+{"text":"that no longer works","label":"no"}
