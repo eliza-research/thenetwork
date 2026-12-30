@@ -48,14 +48,19 @@ function companyBudget(w: World, job: JobProfile) {
     }
     return result;
   });
-  return budgets.get(probationGroupOf(w, job))!;
+  return budgets.get(probationGroupOf(w, job)) ?? { openSeats: job.open ? [job.id] : [], sent: w.get(job.id)?.recentProactive ?? 0 };
 }
 
 /** How close a role is to its stated fill-by date (0 = far or no date, 1 = at the date). */
 function closeness(w: World, j: JobProfile): number {
-  if (j.fillBy === undefined) return 0;
+  if (j.fillBy === undefined || !Number.isFinite(j.fillBy) || !Number.isFinite(w.now)) return 0;
   const weeksLeft = (j.fillBy - w.now) / (7 * DAY);
   return Math.max(0, Math.min(1, 1 - weeksLeft / SLATE.pacingWeeks));
+}
+
+function safeReserved(reservedFor: ((id: MemberId) => number) | undefined, id: MemberId): number {
+  const n = reservedFor?.(id) ?? 0;
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
 }
 
 export function slateCap(w: World, j: JobProfile, reservedFor?: (id: MemberId) => number): number {
@@ -65,15 +70,15 @@ export function slateCap(w: World, j: JobProfile, reservedFor?: (id: MemberId) =
   const room = Math.max(0, target - historyOf(w, j.id).pendingReview);
   const planned = Math.ceil(room * 100 / SLATE.expectedYesPercent);
   // spec/careerCapacity.md, "The next slate stays within remaining openings"
-  const fullCap = j.seatCap === undefined ? planned : capSlate(planned, j.seatCap);
-  const seatReserved = reservedFor?.(j.id) ?? 0;
+  const fullCap = j.seatCap === undefined || !Number.isFinite(j.seatCap) ? planned : capSlate(planned, Math.trunc(j.seatCap));
+  const seatReserved = safeReserved(reservedFor, j.id);
   const cap = Math.max(0, fullCap - seatReserved);
   if (companyTrusted(w, j)) return cap;
   const probation = j.verified && j.urgency >= SLATE.urgentMinUrgency ? SLATE.probationUrgentProbes : SLATE.probationProbes;
   const { openSeats, sent } = companyBudget(w, j);
   const share = Math.ceil(probation / Math.max(1, openSeats.length));
   const seatRemaining = careerProbationRemaining(share, w.get(j.id)?.recentProactive ?? 0, seatReserved);
-  const reserved = reservedFor ? openSeats.reduce((count, id) => count + reservedFor(id), 0) : 0;
+  const reserved = reservedFor ? openSeats.reduce((count, id) => count + safeReserved(reservedFor, id), 0) : 0;
   return Math.min(cap, seatRemaining, careerProbationRemaining(probation, sent, reserved));
 }
 
@@ -94,18 +99,20 @@ export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: P
   type Edge = { job: JobProfile; candidate: MemberId; row: Scored; value: number };
   const bySeat = new Map<MemberId, Edge[]>();
   const room = (id: MemberId) => {
-    const mi = w.get(id)!;
-    if (mi.inOpenOpportunity || ctx.exclude?.has(id)) return 0;
+    const mi = w.get(id);
+    if (!mi || mi.inOpenOpportunity || ctx.exclude?.has(id)) return 0;
     return w.cfg.budgets[mi.m.state].limit - mi.recentProactive - (ctx.extraProactive?.get(id) ?? 0);
   };
   const capacity = new Map<MemberId, number>();
   for (const [row, value] of values) {
-    if (row.c.lane !== "Hire") continue;
+    if (row.c.lane !== "Hire" || !Number.isFinite(value)) continue;
     const pair = sides(w, row.c.participants);
     if (!pair) continue;
     const { job, cand } = pair;
     if (room(job.id) <= 0 || !slateCap(w, job)) continue;
-    const limit = Math.min(room(cand.id), laneLimits("Hire").weeklyCapacity - w.get(cand.id)!.recentProactive);
+    const candInfo = w.get(cand.id);
+    if (!candInfo) continue;
+    const limit = Math.min(room(cand.id), laneLimits("Hire").weeklyCapacity - candInfo.recentProactive - (ctx.extraProactive?.get(cand.id) ?? 0));
     if (limit <= 0) continue;
     capacity.set(cand.id, limit);
     const edges = bySeat.get(job.id) ?? [];
@@ -154,7 +161,7 @@ export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: P
     const cap = slateCap(w, edges[0]!.job);
     const weeklyExposure = (w.get(edges[0]!.job.id)?.recentExposure30 ?? 0) * 7 / 30;
     const pressure = Math.max(0, 1 - cap / (edges.length + weeklyExposure));
-    if (pressure > 0) for (const { row, value } of edges) bonuses.set(row, -Math.round(value * pressure));
+    if (pressure > 0) for (const { row, value } of edges) if (value > 0) bonuses.set(row, -Math.round(value * pressure));
   }
   const firstChoice = 2000;
   for (const list of chosen.values()) for (const { row, job } of list) {
