@@ -35,7 +35,7 @@ function normalizeLookingForBase(text: string): string {
  * re-affirmed with "just"/"only").
  */
 export function enrollmentReading(text: string): LookingForReading {
-  if (!text || text.length > 180) return emptyReading();
+  if (typeof text !== "string" || !text || text.length > 180) return emptyReading();
   let input = normalizeLookingForBase(text);
   input = input.replace(
     /^(friends|friendship|dating|love|work|career)\?\s*no[.,]\s*(friends|friendship|dating|love|work|career) yes[.!]*$/,
@@ -43,7 +43,7 @@ export function enrollmentReading(text: string): LookingForReading {
   );
   if (!input || /[?？"“”\x60]/u.test(input)) return emptyReading();
   input = input
-    .replace(/(?:,? (?:please|thanks|thank you|that's all|only))?[.!]*$/u, "")
+    .replace(/(?:,? (?:please|thanks|thank you|that's all))?[.!]*$/u, "")
     .replace(/^(?:i work at [a-z]+(?: [a-z]+)?|i'm dating someone), (?:so )?(?=just |looking for )/, "")
     .replace(/^(?:yes,? |yeah,? |sure,? |please )?(?:i (?:want|choose|only want)|i'd (?:like|love) to|i'd like|sign me up for|give me|looking (?:for|to)|(?:i'm|i am|im) (?:looking (?:for|to)|open to|down for|interested in|into)|open to|down for|interested in|into|both) /, "")
     .replace(/^(?:yes,? |yeah,? |sure,? |please )/, "")
@@ -61,8 +61,9 @@ export function enrollmentReading(text: string): LookingForReading {
   for (const [index, raw] of parts.entries()) {
     const part = raw.replace(/[.;]$/, "");
     if (index && /[.;]$/.test(parts[index - 1]!) && !part.startsWith("or ")) previousNegative = false;
-    const explicitChoice = /^(?:so )?(?:only|just) (?!no |not |never )/.test(part) || / would be great$/.test(part);
-    let clause = part.replace(/^(?:so )?(?:only|just|mostly|mainly) /, "").replace(/ (?:would be great|too|for now)$/, "");
+    const explicitChoice = /^(?:so )?(?:only|just) (?!no |not |never )/.test(part)
+      || (/(?: would be great| only)$/.test(part) && !REFUSAL_PREFIX_RE.test(part));
+    let clause = part.replace(/^(?:so )?(?:only|just|mostly|mainly) /, "").replace(/ (?:would be great|too|for now|only)$/, "");
     if (/^(?:all (?:three|3)|all (?:of (?:them|these|it|the apps|the above)|apps)|(?:a )?mix|a (?:little )?bit of everything|everything(?: else)?)$/.test(clause)) {
       if (previousNegative && clause !== "everything else") return emptyReading();
       result.everything = true;
@@ -105,6 +106,7 @@ export function enrollmentApps(text: string): AppId[] {
  * its unambiguous reading takes precedence so the two parsers never contradict each other.
  */
 export function lookingForReading(text: string): LookingForReading {
+  if (typeof text !== "string") return emptyReading();
   const strict = enrollmentReading(text);
   const strictParsed = strict.everything
     || strict.friendship !== "MentionAbsent"
@@ -143,10 +145,11 @@ export function lookingForReading(text: string): LookingForReading {
     return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
   };
   const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
+  const afterEnd = `(?:,|${contrast}|however|$)`;
   const mention = (words: string): LookingForMention =>
     refused(words)
-      || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
-      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
+      || new RegExp(` (?:${words}) (?:, )?(?:${after}) ${afterEnd}`).test(t)
+      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) ${afterEnd}(?!.* (?:${words}) )`).test(t)
       ? "MentionRefused"
       : new RegExp(` (?:${words}) `).test(t)
         ? "MentionWanted"
