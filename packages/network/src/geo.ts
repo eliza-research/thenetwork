@@ -181,20 +181,21 @@ const TAG_HINTS: Record<string, string[]> = {
 };
 
 /**
- * Door-to-door minutes, roughly: walking under 1.2 km; otherwise subway-ish (8 min overhead plus
- * 3.2 min/km), plus 12 minutes for a borough change that isn't Manhattan<->Brooklyn/Queens, and
- * the Staten Island ferry penalty. Good enough to rank; never shown as a promise.
+ * Door-to-door minutes, roughly: the faster of walking (12 min/km) and subway-ish (8 min overhead
+ * plus 3.2 min/km), plus 12 minutes for a borough change that isn't Manhattan<->Brooklyn/Queens,
+ * and the Staten Island ferry penalty. Taking the faster mode keeps the estimate from dropping as
+ * distance grows past the point where the two formulas cross (~0.91 km). Good enough to rank;
+ * never shown as a promise.
  */
 export function travelMinutes(a: Neighborhood | Venue, b: Neighborhood | Venue): number {
   const d = km(a, b);
-  if (d < 1.2) return Math.round(d * 12);
   let m = 8 + 3.2 * d;
   if (a.borough !== b.borough) {
     const pair = [a.borough, b.borough].sort().join("|");
     if (!["Brooklyn|Manhattan", "Manhattan|Queens"].includes(pair)) m += 12;
     if (a.borough === "Staten Island" || b.borough === "Staten Island") m += 20;
   }
-  return Math.round(m);
+  return Math.min(Math.round(d * 12), Math.round(m));
 }
 
 const foldArea = (name: string) => name.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ").toLowerCase();
