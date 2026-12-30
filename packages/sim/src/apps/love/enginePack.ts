@@ -43,10 +43,19 @@ const REASON: Record<LoveAskField, string> = { orientation: "love_orientation", 
 
 /** The engine input for a love snapshot (what the platform builds from Postgres for love:<market>). */
 export function loveEngineInput(s: LoveSnapshot, exposureDebt: Record<MemberId, number> = {}): EngineInput {
-  const recentAsks: AskRecord[] = s.asks.map(a => ({ memberId: a.memberId, at: a.at, reason: REASON[a.field], ...(a.answeredAt !== undefined ? { answeredAt: a.answeredAt } : {}) }));
+  const recentAsks: AskRecord[] = [];
+  for (const a of s.asks) {
+    if (!Object.hasOwn(REASON, a.field)) continue;
+    recentAsks.push({
+      memberId: a.memberId,
+      at: a.at,
+      reason: REASON[a.field],
+      ...(a.answeredAt !== undefined ? { answeredAt: a.answeredAt } : {}),
+    });
+  }
   return {
     now: s.now, members: s.members, facets: s.facets, intents: s.intents, presence: s.presence, edges: s.edges, recentProposals: s.recentProposals,
-    interactions: s.interactions, feedback: s.feedback, safetyHolds: s.safetyHolds, recentAsks, exposureDebt,
+    interactions: s.interactions, feedback: s.feedback, safetyHolds: s.safetyHolds, recentAsks, exposureDebt: { ...exposureDebt },
   };
 }
 
@@ -74,20 +83,27 @@ export function loveEngineMatcher(o: LoveEngineMatcherOptions = {}): LoveMatcher
         }
         o.onStanding(ctx.week, { validity: standings.validity, placed, narrowed });
       }
-      debt = r.runLog.exposureDebt;
+      debt = { ...r.runLog.exposureDebt };
       const markets = (cfg.cities ?? LOVE_CITIES) as LoveCity[];
       const P = loveProfiles(input);
       const proposals: LoveProposal[] = [];
       for (const p of r.proposals) {
+        if (!p || !Array.isArray(p.participants) || p.participants.length < 2) continue;
         const [first, partner] = p.participants as [MemberId, MemberId];
+        if (!first || !partner || first === partner) continue;
+        const firstProfile = P.get(first);
+        const partnerProfile = P.get(partner);
+        if (!firstProfile || !partnerProfile) continue;
         const plan = planFromInput(input, first, partner, markets, pack.options);
         if (!plan) continue;
         proposals.push({
           first, partner, city: plan.market as LoveCity, activity: plan.activity as LoveActivity, options: plan.options,
-          ...probeFacts(P.get(first)!, P.get(partner)!), source: p,
+          ...probeFacts(firstProfile, partnerProfile), source: p,
         });
       }
-      const asks: LoveAsk[] = r.asks.filter(a => FIELD[a.reason]).map(a => ({ memberId: a.memberId, field: FIELD[a.reason]! }));
+      const asks: LoveAsk[] = r.asks
+        .filter(a => Object.hasOwn(FIELD, a.reason))
+        .map(a => ({ memberId: a.memberId, field: FIELD[a.reason]! }));
       return { proposals, asks };
     },
   };
