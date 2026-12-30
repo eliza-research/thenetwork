@@ -21,7 +21,7 @@ interface VenueBooking {
 export const venueBookingNoticePrefix = "venue-booking:";
 const cofounderRevealPrefix = `${cofounderDeliveryIdPrefix}reveal:`;
 
-const wholeCount = (value: number): number => Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+const wholeCount = (value: number): number => Number.isFinite(value) && value > 0 ? Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER) : 0;
 
 export function venueBookingNoticeKey(opportunity: string, member: string, venue: string, revision = 0): string {
   const rev = wholeCount(revision);
