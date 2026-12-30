@@ -63,7 +63,11 @@ const UPDATE_CHANNEL = {
 
 /** True when a local loopback/CLI/IDE agent (Codex CLI, Claude Code, Cursor, OpenClaw) has an active, usable grant. */
 export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: number, recentWindowMs = RECENT_MS): boolean {
-  const sig = signals.find(s => isLocalAgentSurface(s.surface));
+  // One signal per surface, and a later row is the one that counts (as in
+  // resolveDelivery's bySurface map): a stale or revoked later row must not be
+  // hidden by an earlier recent one, nor a fresh row by an earlier stale one.
+  let sig: SurfaceSignal | undefined;
+  for (const s of signals) if (isLocalAgentSurface(s.surface)) sig = s;
   if (!sig || !usable(sig)) return false;
   return usedRecently(sig.lastUsedAt, now, recentWindowMs);
 }
