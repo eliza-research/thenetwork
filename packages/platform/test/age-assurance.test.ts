@@ -265,4 +265,76 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects PDF and ZIP document payloads under stem-free keys", () => {
+    // Government ID scans are ordinarily PDFs or ZIP archives wrapping scans,
+    // not raster images, so document signatures must be refused in every
+    // bare encoding, not only behind a data: prefix.
+    const pdfBytes = Buffer.concat([
+      Buffer.from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"),
+      Buffer.alloc(900, 0x20),
+      Buffer.from("\n%%EOF"),
+    ]);
+    const zipBytes = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00]),
+      Buffer.alloc(600, 0x41),
+      Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+    ]);
+    const mimeWrap = (s: string) => s.replace(/(.{76})/g, "$1\n");
+
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { attachment: pdfBytes.toString("base64") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { vendorPayload: { x: pdfBytes.toString("base64url") } },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { blob: mimeWrap(zipBytes.toString("base64")) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: pdfBytes.toString("hex") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { data: [...pdfBytes] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { payload: [[...zipBytes]] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { notes: `[scan](data:application/pdf;base64,${pdfBytes.toString("base64")})` },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { extra: pdfBytes.toString("latin1") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { attachment: Buffer.concat([Buffer.from("vendor-export\n"), pdfBytes]).toString("base64") },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Legitimate metadata stays allowed: base64 text and JSON attestations,
+    // digests, prose mentioning a format, text and histogram byte arrays,
+    // float score arrays, and non-document data URIs.
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          notes: Buffer.from("vendor attestation: subject verified adult, no document attached").toString("base64"),
+          blob: Buffer.from(
+            JSON.stringify({ band: "adult_18_plus", assurance: "high", checks: ["carrier", "school"] }),
+          ).toString("base64"),
+          signature: "a1b2c3d4e5f6".repeat(5) + "abcd",
+          remark: "vendor confirms a PDF attestation was reviewed offline, nothing attached",
+          data: [...Buffer.from("vendor attestation: subject verified adult, checks passed")],
+          histogram: Array.from({ length: 128 }, (_, i) => (i * 37) % 50),
+          scores: Array.from({ length: 40 }, (_, i) => 0.5 + (i % 7) / 20),
+          memo: `data:text/plain;base64,${Buffer.from("verified adult, no attachment").toString("base64")}`,
+          selfieVerified: true,
+        },
+      }),
+    ).not.toThrow();
+  });
 });
