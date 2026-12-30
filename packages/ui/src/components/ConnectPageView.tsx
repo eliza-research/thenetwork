@@ -16,8 +16,6 @@ export type ConnectPageViewProps = Omit<ComponentProps<"div">, "children"> & Con
   skillUrl?: string;
 };
 
-const DEFAULT_MESSAGES_HREF = "sms:+18087881821";
-
 const help: ReactNode = (
   <>
     Need help? Email <Link href={`mailto:${supportEmail}`}>{supportEmail}</Link>.
@@ -55,7 +53,7 @@ export function ConnectPageView({
   onStartIdentityCheck,
   onConnectGoogle,
   onDisconnect,
-  messagesHref = DEFAULT_MESSAGES_HREF,
+  messagesHref = "",
   agentPrompt = "",
   skillUrl,
   className,
@@ -65,6 +63,7 @@ export function ConnectPageView({
   const google = sources.find((s) => s.provider === "google");
   const isConnected = google?.status === "connected";
   const promptText = agentPrompt.trim();
+  const safeMessagesHref = messagesHref.trim();
 
   const copyAgentPrompt = async () => {
     if (!promptText) return;
@@ -206,9 +205,11 @@ export function ConnectPageView({
               <div className="flex flex-wrap items-center gap-3">
                 {isConnected ? (
                   <>
-                    <Button asChild>
-                      <a href={messagesHref}>Open Messages</a>
-                    </Button>
+                    {safeMessagesHref ? (
+                      <Button asChild>
+                        <a href={safeMessagesHref}>Open Messages</a>
+                      </Button>
+                    ) : null}
                     {google ? (
                       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onDisconnect(google.id)}>
                         Disconnect
