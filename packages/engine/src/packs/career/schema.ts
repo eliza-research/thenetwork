@@ -124,7 +124,9 @@ export const isCareerGigDetails = (details = "") => details.startsWith(GIG_INTEN
 export const isCareerGigSearchDetails = (details = "") => details.startsWith(GIG_SEARCH_INTENT);
 
 /** Employers and candidate exclusions use the same key, including existing verified employer rows. */
-export const careerCompanyKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+export const careerCompanyKey = (name: string) =>
+  Array.from(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, ""))
+    .slice(0, 60).join("").replace(/_+$/, "");
 
 export type CareerMode = "onsite" | "hybrid" | "remote";
 
