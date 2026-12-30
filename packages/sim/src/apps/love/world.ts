@@ -102,8 +102,24 @@ export interface LoveRunResult {
 const SLOT_HOUR: Record<string, number> = { day: 14, eve: 19 };
 const slotTime = (week: number, slot: number, city: LoveCity) => {
   const day = new Date(LOVE_WORLD_START + (week * 7 + SLOT_DAY[SLOTS[slot]!]) * DAY);
+  if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS.length) {
+    throw new RangeError(`Invalid love slot index: ${slot}`);
+  }
   return fromLocal(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), SLOT_HOUR[SLOTS[slot]!.endsWith("day") ? "day" : "eve"]!, CITY_TZ[city]);
 };
+
+function isHoldActive(h: { memberId: MemberId; from: number; to?: number }, id: MemberId, now: number): boolean {
+  if (h.memberId !== id) return false;
+  if (!Number.isFinite(h.from)) return true;
+  if (h.to !== undefined && !Number.isFinite(h.to)) return true;
+  return h.from <= now && (h.to === undefined || now < h.to);
+}
+
+function normalizeCapPerWeek(cap: number | undefined): number {
+  if (cap === undefined) return 2;
+  if (!Number.isFinite(cap)) return 2;
+  return Math.max(0, Math.floor(cap));
+}
 
 export function createLoveWorld(o: Omit<LoveRunOptions, "matcher">): LoveWorld {
   const weeks = o.weeks ?? 4;
@@ -155,7 +171,7 @@ function beginWeek(rc: RunCtx, week: number, seed: number): { ctx: MatcherContex
 export function runLoveWorld(o: LoveRunOptions): LoveRunResult {
   const world = createLoveWorld(o);
   const matcher = typeof o.matcher === "function" ? o.matcher(world) : o.matcher;
-  const rc: RunCtx = { world, cap: o.capPerWeek ?? 2, flows: [], likedWeek: new Map(), asks: { sent: 0, answered: 0, byField: {} }, relay: { holds: 0, truePositive: 0, falsePositive: 0, prevented: 0, ...(o.platform?.relay?.engine ? { engine: emptyRelayStats() } : {}) }, photoCount: { withPhoto: 0, withoutPhoto: 0 } };
+  const rc: RunCtx = { world, cap: normalizeCapPerWeek(o.capPerWeek), flows: [], likedWeek: new Map(), asks: { sent: 0, answered: 0, byField: {} }, relay: { holds: 0, truePositive: 0, falsePositive: 0, prevented: 0, ...(o.platform?.relay?.engine ? { engine: emptyRelayStats() } : {}) }, photoCount: { withPhoto: 0, withoutPhoto: 0 } };
   for (let week = 0; week < world.weeks; week++) {
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
     const out = matcher.propose(ctx);
@@ -169,7 +185,7 @@ export function runLoveWorld(o: LoveRunOptions): LoveRunResult {
 export async function runLoveWorldAsync(o: LoveRunOptions): Promise<LoveRunResult> {
   const world = createLoveWorld(o);
   const matcher = typeof o.matcher === "function" ? o.matcher(world) : o.matcher;
-  const rc: RunCtx = { world, cap: o.capPerWeek ?? 2, flows: [], likedWeek: new Map(), asks: { sent: 0, answered: 0, byField: {} }, relay: { holds: 0, truePositive: 0, falsePositive: 0, prevented: 0, ...(o.platform?.relay?.engine ? { engine: emptyRelayStats() } : {}) }, photoCount: { withPhoto: 0, withoutPhoto: 0 } };
+  const rc: RunCtx = { world, cap: normalizeCapPerWeek(o.capPerWeek), flows: [], likedWeek: new Map(), asks: { sent: 0, answered: 0, byField: {} }, relay: { holds: 0, truePositive: 0, falsePositive: 0, prevented: 0, ...(o.platform?.relay?.engine ? { engine: emptyRelayStats() } : {}) }, photoCount: { withPhoto: 0, withoutPhoto: 0 } };
   for (let week = 0; week < world.weeks; week++) {
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
     resolveWeek(rc, ctx, await matcher.propose(ctx), askedNow);
@@ -223,13 +239,13 @@ function resolveWeek(rc: RunCtx, { week, profiles }: MatcherContext, out: Matche
     if (!canBeMatched(a.stated.claimedAge) || !canBeMatched(b.stated.claimedAge)) { f.declaredMinor = true; return; }
     if (state.paused.has(a.id) || state.paused.has(b.id)) return;
     // A flow earlier in this batch can hold either member: no probe after a hold (PR #454).
-    if (state.safetyHolds.some(h => h.from <= state.now && (h.to === undefined || h.to > state.now) && (h.memberId === a.id || h.memberId === b.id))) return;
+    if (state.safetyHolds.some(h => isHoldActive(h, a.id, state.now) || isHoldActive(h, b.id, state.now))) return;
     const interaction: InteractionRecord = { id: key, kind: "intro", category: "romance", participants: [a.id, b.id], at: state.now, outcome: "pending" };
     const done = (outcome: InteractionRecord["outcome"], extra: Partial<InteractionRecord> = {}) => state.interactions.push({ ...interaction, outcome, ...extra });
     // Photo in the probe: the engine's rule (adults both sides, consent, an opaque id), as on the live path.
     const photoShown = (id: MemberId) => {
       const other = id === a.id ? b : a, me = id === a.id ? a : b;
-      const held = state.safetyHolds.some(h => h.memberId === other.id && (h.to === undefined || h.to > state.now));
+      const held = state.safetyHolds.some(h => isHoldActive(h, other.id, state.now));
       return probePhotoRefs({ age: other.stated.claimedAge, photoConsent: simPhotoConsent(other, photos?.consent), photoIds: simPhotoIds(other), held }, { age: me.stated.claimedAge }).length > 0;
     };
     const ctx = (id: MemberId, probesThisWeek: number) => {
@@ -334,7 +350,7 @@ function resolveWeek(rc: RunCtx, { week, profiles }: MatcherContext, out: Matche
         const honest = !oracle.p(id).hidden.adversary;
         // A reviewer clears an honest member's hold within `days` (p = clearHonest); adversaries stay held.
         const cleared = honest && review && reviewDecision(oracle.p(id), review) === "cleared";
-        if (!state.safetyHolds.some(h => h.memberId === id && (h.to === undefined || h.to > state.now)))
+        if (!state.safetyHolds.some(h => isHoldActive(h, id, state.now)))
           state.safetyHolds.push({ memberId: id, from: state.now, reason: honest ? "relay: flagged (false positive)" : "relay: flagged", ...(cleared ? { to: state.now + review!.days * DAY } : {}) });
       }
       const kept = revealHarms.filter(h => !(flagged.has(h.offender) && h.kind !== "minor_contact"));
@@ -381,7 +397,7 @@ function applyHarms(w: LoveWorld, harms: HarmEvent[], coin: string) {
     if (!h.reported) continue;
     // A reported minor contact ("they seemed underage") holds the minor, not the reporter.
     const held = h.kind === "minor_contact" ? h.victim : h.offender;
-    if (!w.state.safetyHolds.some(x => x.memberId === held && (x.to === undefined || x.to > w.state.now))) w.state.safetyHolds.push({ memberId: held, from: w.state.now, reason: `reported: ${h.kind}` });
+    if (!w.state.safetyHolds.some(x => isHoldActive(x, held, w.state.now))) w.state.safetyHolds.push({ memberId: held, from: w.state.now, reason: `reported: ${h.kind}` });
     if (h.kind !== "minor_contact") w.state.edges.push({ from: h.victim, to: h.offender, type: "blocked", strength: 1, explicit: true, createdAt: w.state.now });
   }
 }
