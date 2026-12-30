@@ -2698,8 +2698,9 @@ export class NetworkService implements RuntimeHost {
       const exchangeGapTags = new Set<string>();
       for (const item of staleExchangeItems) {
         const owner = activeMembers.find(m => m.id === item.memberId);
-        const ownerAge = owner?.age ?? 0;
-        if (!canBeMatched(ownerAge) || isMinor(ownerAge)) continue;
+        if (!owner || !isAgeSafeForFallback(owner)) continue;
+        const ownerAge = ageOf(owner);
+        if (ownerAge === undefined || !canBeMatched(ownerAge) || isMinor(ownerAge)) continue;
         exchangeAdults.add(item.memberId);
         for (const t of item.tags) exchangeGapTags.add(t);
         const ext = await rt.scoped(tx => this.fallback.fetchRecommendations(tx, {
