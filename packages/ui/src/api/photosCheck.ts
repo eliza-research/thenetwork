@@ -1,6 +1,7 @@
 // spec/photosCheckPage.md, "The open answer shows the proposal, the photos to choose from, or why the link does not work"
 import { photoPagePurpose, photoPagePurposeHeader } from "@thenetwork/core/rules/oneStepPage";
 import type { CheckAnswer, CheckAnswerKind, CheckOpenAnswer, CheckOpenAnswerKind } from "@thenetwork/core/rules/photosCheckPage";
+import { photoDayWellFormed } from "./photosMine.ts";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
 /** One photo of the member as the check page shows it: its number, its name, the day it was added (`YYYY-MM-DD` in the member's zone), and if the receiver already has it. */
@@ -46,7 +47,7 @@ const photoOf = (value: unknown): CheckPhoto | undefined => {
   const { n, label, addedOn, shared } = value;
   if (!isCount(n) || n > slotsMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > labelMax)) return undefined;
-  if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  if (!photoDayWellFormed(addedOn)) return undefined;
   if (typeof shared !== "boolean") return undefined;
   return { n, label, addedOn, shared };
 };

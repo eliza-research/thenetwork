@@ -50,6 +50,17 @@ export function holdingsTokenWellFormed(token: string): boolean {
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** True only for a `YYYY-MM-DD` day that exists: `2026-02-30` is a wrong shape, not 2 March. */
+export function photoDayWellFormed(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 const shareOf = (value: unknown): HoldingShare | undefined => {
   if (!isRecord(value) || typeof value.firstName !== "string" || typeof value.shareRef !== "string" || !photoTokenWellFormed(value.shareRef)) return undefined;
   const firstName = value.firstName.trim();
@@ -63,7 +74,7 @@ const photoOf = (value: unknown): HoldingPhoto | undefined => {
   const { n, label, addedOn, access } = value;
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > photoMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > 24)) return undefined;
-  if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  if (!photoDayWellFormed(addedOn)) return undefined;
   if (!Array.isArray(access)) return undefined;
   const shares = access.map(shareOf);
   if (shares.some((share) => share === undefined)) return undefined;
@@ -171,9 +182,10 @@ export async function takeBackShare(token: string, shareRef: string): Promise<Ta
  * @model spec/photosMinePage.md
  */
 export function holdingDayShown(addedOn: string): string {
+  if (!photoDayWellFormed(addedOn)) return addedOn;
   const [year, month, day] = addedOn.split("-").map(Number);
-  if (!year || !month || !day) return addedOn;
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(date);
   const rest = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
   return `${weekday} ${rest}`;

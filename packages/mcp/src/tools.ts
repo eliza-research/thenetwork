@@ -1,3 +1,4 @@
+import { birthKeyOfParts } from "../../core/src/birth-date.ts";
 import { toAppId } from "../../core/src/types.ts";
 // The tools. app_info and start_signup need no sign-in and return public facts only.
 // check_status and get_updates need membership:read and return only the signed-in person's own state
@@ -974,7 +975,12 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 const PHOTO_WORDS_MAX = 300;
-const ADDED_ON = /^\d{4}-\d{2}-\d{2}$/;
+const ADDED_ON = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** A photo day that exists: `2026-02-30` is not a day the agent may name. */
+const addedOnWellFormed = (value: string): boolean => {
+  const match = ADDED_ON.exec(value);
+  return match !== null && birthKeyOfParts(Number(match[1]), Number(match[2]), Number(match[3])) !== undefined;
+};
 const PHOTO_SHARE_STATES = new Set(["asked", "checking", "ready", "taken_back"] as const);
 const PHOTO_PRIVATE = [/https?:\/\//i, /\bwww\./i, /\bp(?:h|ri|of|dr)_[a-z0-9]+/i, /\b[0-9a-f]{16,}\b/i, /\/photos\//i];
 
@@ -995,7 +1001,7 @@ function shownPhotos(view: PhotoHoldingsView, forbidden: string[]) {
   return {
     text: photoTextClean(view.text, forbidden) ? view.text : PHOTO_LIST_TEXT,
     photos: view.photos
-      .filter(p => Number.isInteger(p.number) && p.number >= 1 && p.number <= photoSlotsMax && ADDED_ON.test(p.addedOn))
+      .filter(p => Number.isInteger(p.number) && p.number >= 1 && p.number <= photoSlotsMax && addedOnWellFormed(p.addedOn))
       .map(p => ({
         number: p.number,
         name: p.name !== null && photoTextClean(p.name, forbidden) ? p.name : null,
