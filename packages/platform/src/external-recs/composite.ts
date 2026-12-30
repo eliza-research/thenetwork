@@ -525,15 +525,20 @@ export class CompositeExternalRecProvider {
 
       if (!result.ok) {
         const status = result.status || 503;
-        breaker.recordDelivery({ ok: false, status, probeGrant });
+        // GraphQL providers report failures as HTTP 200 with an errors
+        // array (e.g. meetup_graphql_error). Keep the wire status on the
+        // result, but pace it as a server error: without this, a 200 with
+        // no Retry-After sets no AIMD delay and never trips the breaker.
+        const pacingStatus = status < 400 && result.errorReason?.endsWith("_graphql_error") ? 503 : status;
+        breaker.recordDelivery({ ok: false, status: pacingStatus, probeGrant });
         aimd.record({
           ok: false,
-          status,
+          status: pacingStatus,
           latencyMs,
           retryAfterHeader: result.retryAfterHeader,
           rateLimitRemaining: result.rateLimitRemaining,
           rateLimitLimit: result.rateLimitLimit,
-          retryAfterMs: status === 429 || status >= 500
+          retryAfterMs: pacingStatus === 429 || pacingStatus >= 500
             ? fullJitterDelayMs(`${provider.id}:${query.city}`, 1, 1_500, 60_000)
             : undefined,
         });
