@@ -3,7 +3,7 @@ import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { photoPageLinkTtlMs, photoPagePurposeHeader, photoPagePurposeMatches, photoPageReportConfirmed, photoPickFor } from "@thenetwork/core/rules/photoRelayItem";
 import type { AppId } from "./apps.ts";
 import { readCapped } from "@thenetwork/core/body";
-import { maskOf, numbersOf, PHOTO_RELAY_TIME_ZONE, PHOTO_SEND_NOTICE, photoDay, type PhotoPageLink, type PhotoRelayService } from "./photo-relay.ts";
+import { maskOf, numbersOf, PHOTO_RELAY_TIME_ZONE, PHOTO_SEND_NOTICE, photoDay, type PhotoHolding, type PhotoPageLink, type PhotoRelayService } from "./photo-relay.ts";
 import type { PhotoService } from "./photos.ts";
 
 export const PHOTO_PAGE_API = "/api/photos/page/";
@@ -101,7 +101,9 @@ export class PhotoPages {
     const keep = link.purpose === "view" ? fresh ?? cookie : fresh !== cookie ? fresh : null;
     const lifetime = link.purpose === "view" ? `; Max-Age=${PHOTO_VIEW_COOKIE_MAX_AGE_S}` : "";
     const extra: Record<string, string> = keep ? { "set-cookie": `${PHOTO_PAGE_COOKIE}=${keep}; Path=/; Secure; HttpOnly; SameSite=Strict${lifetime}` } : {};
+    const zone = link.purpose === "view" ? PHOTO_RELAY_TIME_ZONE : await this.timeZone(link);
     let viewOpen: { count: number; senderMemberId: string } | undefined;
+    let mineOpen: PhotoHolding[] | undefined;
     const bound = await this.o.sql.begin(async (tx: SQL): Promise<"bound" | "other_device" | "expired"> => {
       const locked = await this.o.relay.lockLink(tx, link.id);
       if (!locked || (fresh ? locked.deviceHash !== null : locked.deviceHash !== deviceHash)) return "other_device";
@@ -113,6 +115,10 @@ export class PhotoPages {
         if (!offer || !items.length) return "expired";
         await this.o.relay.snapshotView(tx, link.id, items.map(i => i.id));
         viewOpen = { count: items.length, senderMemberId: offer.senderMemberId };
+      } else if (locked.purpose === "mine") {
+        const snapshot = await this.o.relay.mineHoldings(locked.personId, locked.app, zone, tx);
+        await this.o.relay.snapshotMine(tx, link.id, snapshot.photoIds);
+        mineOpen = snapshot.photos;
       }
       return "bound";
     });
@@ -124,7 +130,6 @@ export class PhotoPages {
       if (!draft) return fail(410, "link_expired");
       const slots = await this.o.relay.slots(link.personId, link.app);
       const toFirstName = await this.o.relay.firstName(link.app, draft.recipientMemberId!);
-      const zone = await this.timeZone(link);
       return privateJson(200, {
         ok: true, purpose: "check", toFirstName, notice: PHOTO_SEND_NOTICE.text.replaceAll("{{recipient}}", toFirstName), revision: draft.revision,
         photos: slots.map(s => ({ n: s.n, label: s.label, addedOn: photoDay(s.addedAt, zone), shared: s.heldBy.includes(draft.recipientMemberId!) })),
@@ -132,7 +137,7 @@ export class PhotoPages {
       }, extra);
     }
     if (link.purpose === "mine") {
-      const photos = await this.o.relay.holdings(link.personId, link.app, await this.timeZone(link));
+      const photos = mineOpen ?? [];
       return privateJson(200, { ok: true, purpose: "mine", photos: photos.map(p => ({ n: p.n, label: p.label, addedOn: p.addedOn, access: p.access })), until }, extra);
     }
     if (!viewOpen) return fail(410, "link_expired");
@@ -151,6 +156,8 @@ export class PhotoPages {
       const offer = await this.o.relay.offer(link.offerId!);
       value = offer && offer.phase === "ready" ? await this.o.relay.viewBytes(offer, n, link.viewItemIds) : undefined;
       if (await this.live(link, deviceHash) !== "live") return fail(410, "link_expired");
+    } else if (link.purpose === "mine") {
+      value = await this.o.relay.ownBytes(link.personId, link.app, n, undefined, link.minePhotoIds);
     } else value = await this.o.relay.ownBytes(link.personId, link.app, n, draft?.photoSetSha);
     if (!value) return fail(404, "not_found");
     if (check && !(await this.draftRevisionLive(link)).same) return fail(410, "link_expired");

@@ -197,11 +197,13 @@ const draftRow = (r: Record<string, any>): PhotoDraft => ({
 export interface PhotoPageLink {
   id: string; personId: string; app: AppId; purpose: PhotoPagePurpose; draftId: string | null; draftRevision: number | null;
   offerId: string | null; issuedAt: number; expiresAt: number | null; deviceHash: string | null; viewItemIds: string[] | null;
+  minePhotoIds: string[] | null;
 }
 const linkRow = (r: Record<string, any>): PhotoPageLink => ({
   id: r.id, personId: r.person_id, app: r.app_id, purpose: r.purpose, draftId: r.draft_id ?? null, draftRevision: r.draft_revision ?? null,
   offerId: r.offer_id ?? null, issuedAt: ms(r.issued_at)!, expiresAt: ms(r.expires_at), deviceHash: r.device_hash ?? null,
   viewItemIds: r.view_item_ids ? [...r.view_item_ids] : null,
+  minePhotoIds: r.mine_photo_ids ? [...r.mine_photo_ids] : null,
 });
 export interface PreparedOffer {
   admission: OfferAdmission; recipientMemberId: string; recipientPersonId: string; firstName: string; firstAsk: boolean; count: number; threadId: string;
@@ -262,6 +264,9 @@ export class PhotoRelayService {
   }
   async snapshotView(tx: SQL, linkId: string, itemIds: readonly string[]): Promise<void> {
     await tx`update platform.photo_page_links set view_item_ids = ${[...new Set(itemIds)]}::text[] where id = ${linkId} and purpose = 'view'`;
+  }
+  async snapshotMine(tx: SQL, linkId: string, photoIds: readonly string[]): Promise<void> {
+    await tx`update platform.photo_page_links set mine_photo_ids = ${[...new Set(photoIds)]}::text[] where id = ${linkId} and purpose = 'mine'`;
   }
   linkLive(link: PhotoPageLink, deviceHash: string | null, sameRevision: boolean): boolean {
     return photoPageLinkLive(link.issuedAt, this.now(), link.deviceHash !== null, link.deviceHash !== null && link.deviceHash === deviceHash, sameRevision);
@@ -387,16 +392,23 @@ export class PhotoRelayService {
       .digest("base64url");
   }
 
-  async holdings(personId: string, app: AppId, timeZone: string = PHOTO_RELAY_TIME_ZONE): Promise<PhotoHolding[]> {
-    const rows = await this.o.photos.rows(personId, app);
-    const shared = await this.sharedPhotos(await this.senderOffers(personId, app));
-    const names = await this.names(app, shared.map(s => s.offer.recipientMemberId));
-    return rows.map((r, i) => ({
-      n: i + 1, label: r.label, addedAt: r.createdAt, addedOn: photoDay(r.createdAt, timeZone),
-      access: shared.filter(s => s.photoId === r.id).map(s => ({
-        firstName: names.get(s.offer.recipientMemberId)!, state: s.state, shareRef: this.shareRef(s.offer, s.photoId),
+  async mineHoldings(personId: string, app: AppId, timeZone: string = PHOTO_RELAY_TIME_ZONE, tx?: SQL): Promise<{ photos: PhotoHolding[]; photoIds: string[] }> {
+    const rows = await this.o.photos.rows(personId, app, tx);
+    const shared = await this.sharedPhotos(await this.senderOffers(personId, app, tx), tx);
+    const names = await this.names(app, shared.map(s => s.offer.recipientMemberId), tx);
+    return {
+      photoIds: rows.map(r => r.id),
+      photos: rows.map((r, i) => ({
+        n: i + 1, label: r.label, addedAt: r.createdAt, addedOn: photoDay(r.createdAt, timeZone),
+        access: shared.filter(s => s.photoId === r.id).map(s => ({
+          firstName: names.get(s.offer.recipientMemberId)!, state: s.state, shareRef: this.shareRef(s.offer, s.photoId),
+        })),
       })),
-    }));
+    };
+  }
+
+  async holdings(personId: string, app: AppId, timeZone: string = PHOTO_RELAY_TIME_ZONE): Promise<PhotoHolding[]> {
+    return (await this.mineHoldings(personId, app, timeZone)).photos;
   }
 
   async draftOf(personId: string, app: AppId, tx?: SQL): Promise<PhotoDraft | undefined> {
@@ -836,10 +848,17 @@ export class PhotoRelayService {
     return (snapshotItemIds ? current.some(i => i.id === item.id) : current[n - 1]?.id === item.id) ? image : undefined;
   }
 
-  async ownBytes(personId: string, app: AppId, n: number, expectedSetSha?: string) {
+  async ownBytes(personId: string, app: AppId, n: number, expectedSetSha?: string, snapshotPhotoIds?: readonly string[] | null) {
     const rows = await this.o.photos.rows(personId, app);
     if (expectedSetSha !== undefined && !photoCheckSetMatches(expectedSetSha, photoSetSha(rows))) return;
-    const row = rows[n - 1];
+    let row: PhotoRow | undefined;
+    if (snapshotPhotoIds !== undefined && snapshotPhotoIds !== null) {
+      const photoId = snapshotPhotoIds[n - 1];
+      if (!photoId) return;
+      row = rows.find(r => r.id === photoId);
+    } else {
+      row = rows[n - 1];
+    }
     if (!row) return;
     return this.o.photos.relayBytes(personId, app, row.id, row);
   }
