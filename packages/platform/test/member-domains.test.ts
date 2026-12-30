@@ -129,6 +129,11 @@ describe("domain brand defaults, age rules, and natural command parsing", () => 
     expect(parseDomainCommand("stop love")).toEqual({ action: "disable", domains: ["love"] });
     expect(parseDomainCommand("my domains")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("what domains am i in?")).toEqual({ action: "list", domains: [] });
+    // Mixed enable+disable cannot be a single action; the agent handles it.
+    expect(parseDomainCommand("enable dating and disable business")).toBeNull();
+    expect(parseDomainCommand("disable dating and enable business")).toBeNull();
+    expect(parseDomainCommand("enable everything, disable dating")).toBeNull();
+    expect(parseDomainCommand("stop dating, start business")).toBeNull();
     expect(parseDomainCommand("I work at a bank")).toBeNull();
     expect(parseDomainCommand("hello there")).toBeNull();
   });
