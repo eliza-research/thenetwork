@@ -46,9 +46,9 @@
 //   journeys  stratified 28-persona 4-channel suite + broad-spectrum 14-style / 6-age-bracket / 4-surface /
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writePath } from "../core/src/runtime/files.ts";
 import { simBlockHash } from "./block-hash.ts";
@@ -113,8 +113,103 @@ const BLOCK_ALIASES: Readonly<Record<string, string>> = {
   career: "career",
   friendship: "friendship",
 };
-const resolveBlockName = (name: string): string => BLOCK_ALIASES[name] ?? name;
-const argv = process.argv.slice(2);
+const PG_BLOCKS = new Set(["pipeline", "pipeline-love", "safety", "ops", "audit", "full-app"]);
+const WALL_CLOCK_BLOCKS = new Set(["full-app", "journeys"]);
+
+export interface WorkerTask {
+  readonly id: string;
+  readonly block: string;
+  readonly pack?: string;
+}
+
+export function resolveBlockName(name: string): string {
+  return Object.hasOwn(BLOCK_ALIASES, name) ? BLOCK_ALIASES[name]! : name;
+}
+
+export function parsePositiveNumberFlag(
+  args: readonly string[],
+  flag: string,
+): { ok: true; value: number | undefined } | { ok: false; error: string } {
+  const raws: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === `--${flag}`) {
+      const next = args[i + 1];
+      raws.push(next !== undefined && !next.startsWith("--") ? next : "");
+    } else if (arg.startsWith(`--${flag}=`)) {
+      raws.push(arg.slice(flag.length + 3));
+    }
+  }
+  if (raws.length === 0) return { ok: true, value: undefined };
+  if (raws.length !== 1) return { ok: false, error: `--${flag} may only be specified once.` };
+  const raw = raws[0]!.trim();
+  const n = Number(raw);
+  if (!raw || !Number.isFinite(n) || n <= 0) {
+    return { ok: false, error: `--${flag} must be a positive number.` };
+  }
+  return { ok: true, value: n };
+}
+
+export function hasSkippedPgGate(block: string, gates: readonly Gate[]): boolean {
+  if (!PG_BLOCKS.has(block)) return false;
+  return gates.some(g => !g.blocking && /skipped/i.test(`${g.name} ${g.detail ?? ""}`));
+}
+
+export function canCacheBlockRun(block: string, gates: readonly Gate[]): boolean {
+  if (gates.length === 0) return false;
+  if (gates.some(g => g.blocking && !g.pass)) return false;
+  if (hasSkippedPgGate(block, gates)) return false;
+  return true;
+}
+
+export function validateCachedGates(block: string, expectedHash: string, raw: unknown): Gate[] | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const parsed = raw as { ok?: unknown; hash?: unknown; block?: unknown; gates?: unknown };
+  if (parsed.ok !== true || parsed.hash !== expectedHash || parsed.block !== block || !Array.isArray(parsed.gates)) {
+    return undefined;
+  }
+  const gates = parsed.gates as Gate[];
+  if (!canCacheBlockRun(block, gates)) return undefined;
+  return gates;
+}
+
+export function finalizeWorkerOutcome(
+  task: WorkerTask,
+  outFile: string,
+  exit: { code: number | null; signal: NodeJS.Signals | null; spawnErr?: Error },
+): { gates: Gate[]; cacheable: boolean } {
+  const { code, signal, spawnErr } = exit;
+  let gates: Gate[] = [];
+  let parseError: string | undefined;
+  if (existsSync(outFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(outFile, "utf8")) as { gates?: unknown };
+      if (Array.isArray(parsed.gates) && parsed.gates.length > 0) {
+        gates = parsed.gates as Gate[];
+      } else {
+        parseError = Array.isArray(parsed.gates) ? "worker reported zero gates" : "worker output missing gates array";
+      }
+    } catch (e) {
+      parseError = (e as Error)?.message ?? String(e);
+    }
+  } else {
+    parseError = spawnErr ? spawnErr.message : signal ? `killed by ${signal}` : `exited with code ${code}`;
+  }
+  if (parseError) {
+    gates = [{ block: task.block, name: `${task.id} block ran to completion`, pass: false, blocking: true, detail: parseError }];
+    return { gates, cacheable: false };
+  }
+  if (spawnErr || signal !== null || code !== 0) {
+    if (!gates.some(g => g.blocking && !g.pass)) {
+      const why = spawnErr ? spawnErr.message : signal ? `killed by ${signal}` : `exited with code ${code}`;
+      gates = [...gates, { block: task.block, name: `${task.id} worker exited cleanly`, pass: false, blocking: true, detail: why }];
+    }
+    return { gates, cacheable: false };
+  }
+  return { gates, cacheable: canCacheBlockRun(task.block, gates) };
+}
+
+async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
 const values = (k: string) => argv.flatMap((x, i) => (x === `--${k}` ? (argv[i + 1] ?? "").split(",") : x.startsWith(`--${k}=`) ? x.slice(k.length + 3).split(",") : []));
 const only = [...new Set(values("only").map(name => resolveBlockName(name.trim())))];
 const skip = [...new Set(values("skip").map(name => resolveBlockName(name.trim())))];
@@ -140,11 +235,9 @@ if (argv.some(arg => arg === "--matching-phase" || arg.startsWith("--matching-ph
 const envInnerJobs = Number(process.env.SIM_INNER_JOBS ?? "1");
 const innerJobs = Number.isInteger(envInnerJobs) && envInnerJobs > 1 ? envInnerJobs : 1;
 const parsePosNum = (flag: string): number | undefined => {
-  const raw = values(flag).find(Boolean);
-  if (raw === undefined) return undefined;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) { console.error(`--${flag} must be a positive number.`); process.exit(2); }
-  return n;
+  const parsed = parsePositiveNumberFlag(argv, flag);
+  if (!parsed.ok) { console.error(parsed.error); process.exit(2); }
+  return parsed.value;
 };
 const maxCostUsd = parsePosNum("max-cost-usd");
 const maxRequests = parsePosNum("max-requests");
@@ -152,8 +245,6 @@ const workerOut = values("sim-worker").find(Boolean);
 const cacheWriteOnly = argv.includes("--cache-write-only");
 const useCache = argv.includes("--cache") || cacheWriteOnly || Boolean(process.env.SIM_CACHE_DIR);
 const cacheDir = values("cache-dir").find(Boolean) ?? (useCache ? (process.env.SIM_CACHE_DIR || join(process.cwd(), ".cache/sim-blocks")) : undefined);
-const PG_BLOCKS = new Set(["pipeline", "pipeline-love", "safety", "ops", "audit", "full-app"]);
-const WALL_CLOCK_BLOCKS = new Set(["full-app", "journeys"]);
 const hasJobsFlag = argv.some(arg => arg === "--jobs" || arg.startsWith("--jobs="));
 let jobs = 1;
 if (hasJobsFlag) {
@@ -192,12 +283,6 @@ if (workerOut) {
   process.exit(b.gates.some(g => g.blocking && !g.pass) ? 1 : 0);
 }
 
-interface WorkerTask {
-  readonly id: string;
-  readonly block: string;
-  readonly pack?: string;
-}
-
 interface WorkerResult {
   readonly task: WorkerTask;
   readonly gates: Gate[];
@@ -205,11 +290,6 @@ interface WorkerResult {
   readonly stderr: string;
   readonly startMs: number;
   readonly endMs: number;
-}
-
-function hasSkippedPgGate(block: string, gates: readonly Gate[]): boolean {
-  if (!PG_BLOCKS.has(block)) return false;
-  return gates.some(g => !g.blocking && /skipped/i.test(`${g.name} ${g.detail ?? ""}`));
 }
 
 function blockCacheFile(task: WorkerTask): { hash: string; file: string } | undefined {
@@ -226,11 +306,9 @@ function readBlockCache(task: WorkerTask): { hash: string; gates: Gate[] } | und
   const entry = blockCacheFile(task);
   if (!entry || !existsSync(entry.file)) return undefined;
   try {
-    const parsed = JSON.parse(readFileSync(entry.file, "utf8")) as { ok?: boolean; hash?: string; gates?: Gate[] };
-    if (parsed.ok !== true || parsed.hash !== entry.hash || !Array.isArray(parsed.gates)) return undefined;
-    if (parsed.gates.some(g => g.blocking && !g.pass)) return undefined;
-    if (process.env.REQUIRE_PG === "1" && hasSkippedPgGate(task.block, parsed.gates)) return undefined;
-    return { hash: entry.hash, gates: parsed.gates };
+    const gates = validateCachedGates(task.block, entry.hash, JSON.parse(readFileSync(entry.file, "utf8")));
+    if (!gates) return undefined;
+    return { hash: entry.hash, gates };
   } catch {
     return undefined;
   }
@@ -239,8 +317,7 @@ function readBlockCache(task: WorkerTask): { hash: string; gates: Gate[] } | und
 function writeBlockCache(task: WorkerTask, gates: readonly Gate[]): void {
   const entry = blockCacheFile(task);
   if (!entry) return;
-  if (gates.some(g => g.blocking && !g.pass)) return;
-  if (process.env.REQUIRE_PG === "1" && hasSkippedPgGate(task.block, gates)) return;
+  if (!canCacheBlockRun(task.block, gates)) return;
   mkdirSync(cacheDir!, { recursive: true });
   const tmp = `${entry.file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ ok: true, hash: entry.hash, block: task.block, gates }) + "\n");
@@ -280,23 +357,15 @@ function runWorkerTask(scriptPath: string, task: WorkerTask, outFile: string, wo
     child.stdout.on("data", (chunk: Buffer) => outChunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
 
+    let settled = false;
     const finish = (code: number | null, signal: NodeJS.Signals | null, spawnErr?: Error) => {
+      if (settled) return;
+      settled = true;
       const endMs = performance.now();
       const stdout = Buffer.concat(outChunks).toString("utf8");
       const stderr = Buffer.concat(errChunks).toString("utf8");
-      let gates: Gate[] = [];
-      if (existsSync(outFile)) {
-        try {
-          const parsed = JSON.parse(readFileSync(outFile, "utf8")) as { gates?: Gate[] };
-          if (Array.isArray(parsed.gates)) gates = parsed.gates;
-        } catch (e) {
-          gates = [{ block: task.block, name: `${task.id} worker produced valid output`, pass: false, blocking: true, detail: (e as Error)?.message ?? String(e) }];
-        }
-      } else {
-        const why = spawnErr ? spawnErr.message : signal ? `killed by ${signal}` : `exited with code ${code}`;
-        gates = [{ block: task.block, name: `${task.id} block ran to completion`, pass: false, blocking: true, detail: why }];
-      }
-      if (code === 0) writeBlockCache(task, gates);
+      const { gates, cacheable } = finalizeWorkerOutcome(task, outFile, { code, signal, spawnErr });
+      if (cacheable) writeBlockCache(task, gates);
       resolve({ task, gates, stdout, stderr, startMs, endMs });
     };
 
@@ -419,3 +488,12 @@ await new Promise<void>(resolve => {
   });
 });
 process.exit(failed.length ? 1 : 0);
+}
+
+function safeRealpath(path: string): string {
+  try { return realpathSync(path); } catch { return resolve(path); }
+}
+
+if (process.argv[1] && safeRealpath(process.argv[1]) === safeRealpath(fileURLToPath(import.meta.url))) {
+  await main();
+}
