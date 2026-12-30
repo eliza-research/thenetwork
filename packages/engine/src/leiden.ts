@@ -47,7 +47,7 @@ export function buildAdultCsrGraph(
 
   const adj: Map<number, number>[] = Array.from({ length: V }, () => new Map<number, number>());
   const addUndirected = (u: number, v: number, w: number) => {
-    if (u === v || w <= 0) return;
+    if (u === v || !(w > 0)) return;
     const iu = ids[u]!, iv = ids[v]!;
     if (blocked.has(canonicalPairKey(iu, iv))) return;
     const next = (adj[u]!.get(v) ?? 0) + w;
