@@ -13,9 +13,11 @@ const worldWith = (minOverlapHours: number) => ({
 }) as never;
 
 describe("geo overlap minimum hours", () => {
-  it("a NaN or negative minimum has no overlap instead of waiving the requirement", () => {
+  it("a NaN, negative, or infinite minimum has no overlap instead of waiving/clamping the requirement", () => {
     expect(overlapInMarkets(worldWith(Number.NaN), [a, b], 0, 4 * HOUR, ["nyc"])).toBeNull();
     expect(overlapInMarkets(worldWith(-1), [a, b], 0, 4 * HOUR, ["nyc"])).toBeNull();
+    expect(overlapInMarkets(worldWith(Number.POSITIVE_INFINITY), [a, b], 0, 4 * HOUR, ["nyc"])).toBeNull();
+    expect(overlapInMarkets(worldWith(Number.NEGATIVE_INFINITY), [a, b], 0, 4 * HOUR, ["nyc"])).toBeNull();
   });
 
   it("a finite minimum still overlaps", () => {
