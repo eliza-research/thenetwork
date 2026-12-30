@@ -120,7 +120,9 @@ export async function call(method: "GET" | "POST" | "DELETE", path: string, body
   if (response.status === 429) return { ok: false, error: "rate_limited", status: 429 };
   const named = object && typeof object.error === "string" ? platformErrors[object.error] : undefined;
   if (named) return { ok: false, error: named, status: response.status };
-  if (!object) return { ok: false, error: "api_unreachable", status: response.status };
+  if (!object || response.status === 502 || response.status === 503 || response.status === 504) {
+    return { ok: false, error: "api_unreachable", status: response.status };
+  }
   return { ok: false, error: response.status >= 500 ? "server" : "unknown", status: response.status };
 }
 
