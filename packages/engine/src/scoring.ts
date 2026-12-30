@@ -51,17 +51,33 @@ function parseSlotTokenMask(raw: string): number {
   const parts: string[] = [];
   const seps: string[] = [];
   let sep = "";
-  for (const m of token.matchAll(/[\s_:,.\/–—-]+|[^\s_:,.\/–—-]+/g)) {
-    if (/^[\s_:,.\/–—-]+$/.test(m[0])) sep = m[0];
+  for (const m of token.matchAll(/[\s_:,.\/&+–—-]+|[^\s_:,.\/&+–—-]+/g)) {
+    if (/^[\s_:,.\/&+–—-]+$/.test(m[0])) sep = m[0];
     else { parts.push(m[0]); seps.push(sep); sep = ""; }
   }
+  // Dayparts stated together ("morning and evening", "mornings & evenings") all apply to the
+  // day run they sit next to; gather them as one list instead of keeping only the first.
+  const gatherParts = (start: number): { dayParts: number[]; next: number } => {
+    const dayParts: number[] = [];
+    let j = start;
+    while (parts[j] && SLOT_PARTS[parts[j]!]) {
+      dayParts.push(...SLOT_PARTS[parts[j]!]!);
+      j++;
+      if (parts[j] === "and" && parts[j + 1] && SLOT_PARTS[parts[j + 1]!]) j++;
+    }
+    return { dayParts, next: j };
+  };
   let mask = 0;
   let leading: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
     const word = parts[i]!;
-    if (SLOT_LEADING_PARTS.has(word) && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
-      leading = SLOT_PARTS[word];
-      continue;
+    if (SLOT_LEADING_PARTS.has(word)) {
+      const gathered = gatherParts(i);
+      if (parts[gathered.next] && SLOT_DAYS[parts[gathered.next]!]) {
+        leading = gathered.dayParts;
+        i = gathered.next - 1;
+        continue;
+      }
     }
     if (!SLOT_DAYS[word]) continue;
     const run: number[] = [];
@@ -90,11 +106,12 @@ function parseSlotTokenMask(raw: string): number {
         i++;
       } else break;
     }
-    const trailing = parts[i] ? SLOT_PARTS[parts[i]!] : undefined;
+    const gathered = gatherParts(i);
+    const trailing = gathered.dayParts.length ? gathered.dayParts : undefined;
     const dayParts = trailing ?? leading ?? [0, 1, 2];
     for (const d of run) for (const p of dayParts) mask |= 1 << (d * 3 + p);
     leading = undefined;
-    if (!trailing) i--;
+    i = trailing ? gathered.next - 1 : i - 1;
   }
   return mask;
 }
