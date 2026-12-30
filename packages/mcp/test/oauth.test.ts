@@ -794,6 +794,30 @@ describe("Client ID Metadata Documents", () => {
     expect((await browserFlow(off, CAREER, CID, PHONE_A)).location).toBeNull();
   });
 
+  test("a document that does not declare the authorization_code grant and code response is refused", async () => {
+    // The authorize/token paths only ever run authorization_code + code (plus
+    // refresh), so a metadata document declaring other grants/responses --
+    // or an empty/null declaration -- must not be widened into that client.
+    for (const extra of [
+      { grant_types: ["client_credentials"] },
+      { grant_types: ["refresh_token"] },
+      { grant_types: [] },
+      { grant_types: null },
+      { grant_types: "authorization_code" },
+      { response_types: ["token"] },
+      { response_types: [] },
+      { response_types: null },
+    ]) {
+      const env = setup({ cimdFetch: fakeFetch({ ...doc, ...extra }) });
+      const flow = await browserFlow(env, PEON, CID, PHONE_A);
+      expect(flow.location).toBeNull();
+      expect(flow.html).toContain("not registered on this site");
+      expect(await env.store.getClient(CID)).toBeUndefined();
+    }
+    const ok = setup({ cimdFetch: fakeFetch({ ...doc, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) });
+    expect((await browserFlow(ok, PEON, CID, PHONE_A)).status).toBe(303);
+  });
+
   test("rejects password-only userinfo before fetch and caps streamed CIMD response bodies", async () => {
     const seen: string[] = [];
     const envPw = setup({ cimdFetch: fakeFetch(doc, seen) });
