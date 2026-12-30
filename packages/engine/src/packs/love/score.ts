@@ -159,8 +159,12 @@ export function loveTransitFrictionMultiplier(w: World, a: MemberId, b: MemberId
   const ma = w.get(a);
   const mb = w.get(b);
   if (!ma || !mb || ma.m.homeCity !== mb.m.homeCity) return 1;
-  const areaA = ma.presence.find(p => p.city === ma.m.homeCity && p.areas?.length)?.areas?.[0];
-  const areaB = mb.presence.find(p => p.city === mb.m.homeCity && p.areas?.length)?.areas?.[0];
+  const homeAreaOf = (m: typeof ma) => {
+    const rows = m.presence.filter(p => p.city === m.m.homeCity && p.areas?.length);
+    return (rows.find(p => p.type === "home") ?? rows[0])?.areas?.[0];
+  };
+  const areaA = homeAreaOf(ma);
+  const areaB = homeAreaOf(mb);
   if (!areaA || !areaB || areaA === areaB) return 1;
   const mins = estimateTravelMinutes(ma.m.homeCity, areaA, areaB);
   if (mins <= 45) return 1;
