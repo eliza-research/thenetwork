@@ -14,14 +14,30 @@ export interface Check { name: string; ok: boolean; detail: string }
 
 export async function smoke(base: string, appId: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
-  const origin = base.replace(/\/+$/, "");
   const app = toAppId(appId);
   if (!app) throw new Error(`unknown app ${appId}`);
-  if (opts.cloudAuth && origin !== NETWORK_FRESH_PERSON_SITES[app]) {
+  let parsedBase: URL;
+  try {
+    parsedBase = new URL(base.trim());
+  } catch {
+    throw new Error(`invalid base URL: ${base}`);
+  }
+  const cleanOrigin =
+    (parsedBase.protocol === "https:" || parsedBase.protocol === "http:")
+    && !parsedBase.username
+    && !parsedBase.password
+    && (parsedBase.pathname === "/" || parsedBase.pathname === "")
+    && !parsedBase.search
+    && !parsedBase.hash;
+  const origin = parsedBase.origin;
+  if (opts.cloudAuth && (!cleanOrigin || origin !== NETWORK_FRESH_PERSON_SITES[app])) {
     return [{ name: "Cloud auth smoke uses this app's fresh-person Pages origin", ok: false, detail: `expected ${NETWORK_FRESH_PERSON_SITES[app]}` }];
   }
+  if (!cleanOrigin) {
+    throw new Error(`base URL must be an http(s) origin without path, query, hash, or credentials: ${base}`);
+  }
   const skill = brandFor(SITE_KEYS[app]).skillName;
-  const production = DEFAULT_HOST_MAP[new URL(origin).hostname] === app;
+  const production = Object.hasOwn(DEFAULT_HOST_MAP, parsedBase.hostname) && DEFAULT_HOST_MAP[parsedBase.hostname] === app;
   const checks: Check[] = [];
   const add = (name: string, ok: boolean, detail = "") => checks.push({ name, ok, detail });
   const get = async (path: string) => {
@@ -55,9 +71,9 @@ export async function smoke(base: string, appId: string, opts: { api?: boolean; 
   let listing: { name: string; digest?: unknown } | undefined;
   try {
     const index: unknown = JSON.parse(idx.body);
-    if (index && typeof index === "object" && "skills" in index && Array.isArray(index.skills)) {
-      listing = index.skills.find((entry: unknown): entry is { name: string; digest?: unknown } =>
-        !!entry && typeof entry === "object" && "name" in entry && entry.name === skill);
+    if (index && typeof index === "object" && !Array.isArray(index) && Object.hasOwn(index, "skills") && Array.isArray((index as { skills?: unknown }).skills)) {
+      listing = (index as { skills: unknown[] }).skills.find((entry: unknown): entry is { name: string; digest?: unknown } =>
+        !!entry && typeof entry === "object" && !Array.isArray(entry) && Object.hasOwn(entry, "name") && (entry as { name?: unknown }).name === skill);
     }
   } catch {
     listing = undefined;
@@ -100,9 +116,10 @@ export async function smoke(base: string, appId: string, opts: { api?: boolean; 
     } catch {
       identity = undefined;
     }
-    const expectedDomain = opts.cloudAuth ? new URL(origin).host : opts.expectedAppDomain;
-    const matches = !!identity && typeof identity === "object" && "id" in identity && toAppId(identity.id) === app &&
-      (expectedDomain === undefined || ("domain" in identity && identity.domain === expectedDomain));
+    const expectedDomain = opts.cloudAuth ? parsedBase.host : opts.expectedAppDomain;
+    const identityObj = identity && typeof identity === "object" && !Array.isArray(identity) ? identity as Record<string, unknown> : undefined;
+    const matches = !!identityObj && Object.hasOwn(identityObj, "id") && toAppId(identityObj.id) === app &&
+      (expectedDomain === undefined || (Object.hasOwn(identityObj, "domain") && identityObj.domain === expectedDomain));
     add("GET /api/app answers JSON for this app", a.res?.status === 200 && matches, `${a.res?.status} ${a.body.slice(0, 120)}`);
     if (opts.cloudAuth) {
       const auth = await get("/api/auth/mode");
@@ -112,7 +129,9 @@ export async function smoke(base: string, appId: string, opts: { api?: boolean; 
       } catch {
         response = undefined;
       }
-      const mode = response && typeof response === "object" && "mode" in response && response.mode;
+      const mode = response && typeof response === "object" && !Array.isArray(response) && Object.hasOwn(response, "mode")
+        ? (response as { mode?: unknown }).mode
+        : undefined;
       const label = mode === "cloud" || mode === "otp" ? mode : "unknown";
       const jsonType = auth.res?.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "application/json";
       add("GET /api/auth/mode answers Cloud", auth.res?.status === 200 && jsonType && mode === "cloud", `${auth.res?.status ?? "no response"}, mode=${label}`);
