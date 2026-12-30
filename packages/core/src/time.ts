@@ -147,6 +147,12 @@ export function fromLocal(y: number, mo: number, d: number, h: number, tz: strin
   // gap (02:30 -> 03:00), not an hour early (engine-attention-plans-17).
   const local = (t: number) => { const p = localParts(t, tz); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute); };
   for (let i = 0; i < 12 && local(ts) < guess; i++) ts = Math.floor(ts / (15 * MINUTE)) * 15 * MINUTE + 15 * MINUTE;
+  // The second offset probe can also land past the gap when the clock shift is
+  // not a whole hour (Lord Howe shifts 30 minutes, Chatham's offset is :45):
+  // 02:15 in Lord Howe's 02:00-02:30 gap resolved to 02:45, not 02:30. Walk
+  // back while the earlier instant is still at or after the requested wall
+  // time, so the result is the first instant after the gap either way.
+  for (let i = 0; i < 128 && local(ts) > guess && local(ts - 15 * MINUTE) >= guess; i++) ts -= 15 * MINUTE;
   return ts;
 }
 
