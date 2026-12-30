@@ -166,10 +166,13 @@ const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
  */
 const areaId = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
-function cityOfArea(site: string) {
+function cityOfArea(site: string, previousCity?: string) {
   const id = areaId(site);
   const owners = listCities().filter(c => c.neighborhoods.some(n => areaId(n.name) === id || (n.aliases ?? []).some(a => areaId(a) === id)));
   if (owners.length === 1) return owners[0]!.id;
+  // An area name shared by several cities (e.g. Chinatown in LA and NYC) keeps the
+  // stored city when that city's catalog contains it, instead of the default market.
+  if (owners.length > 1 && previousCity && owners.some(c => c.id === previousCity)) return previousCity;
   return resolveCity(site) ?? resolveCity(site.replace(/[_-]+/g, " "));
 }
 
@@ -231,6 +234,11 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         if (prev && prev.ownerId !== ownerId) return json({ ok: false, reason: "not_owner" }, 409);
         if (prev && prev.status === "closed") return json({ ok: false, reason: "gig_closed" }, 409);
         const cityStr = str(b.city, 20)?.toLowerCase();
+        const gigSite = str(b.area, 40), gigAreaCity = gigSite ? cityOfArea(gigSite, prev?.city) : undefined;
+        const gigCity = cityStr && isCity(cityStr) ? cityStr
+          : !gigSite ? prev?.city
+          : gigAreaCity && isCity(gigAreaCity) ? gigAreaCity
+          : areaId(gigSite) === prev?.area ? prev?.city : undefined;
         gig = {
           id,
           ownerId,
@@ -241,7 +249,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
           rateMaxCents: b.rateMaxCents ?? prev?.rateMaxCents ?? b.rateMinCents ?? 0,
           mode: b.mode ?? prev?.mode ?? "onsite",
           ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
-          ...(cityStr && isCity(cityStr) ? { city: cityStr } : prev?.city ? { city: prev.city } : {}),
+          ...(gigCity ? { city: gigCity } : {}),
           skills: b.skills === undefined && prev ? prev.skills : rawSkills.map(s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_")),
           slots: b.slots ?? prev?.slots ?? 1,
           ...(Number.isSafeInteger(b.windowStart) ? { windowStart: b.windowStart } : prev?.windowStart !== undefined ? { windowStart: prev.windowStart } : {}),
@@ -323,7 +331,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       if (!managerId || !ID.test(managerId) || !id || !must || !nice) return json({ ok: false, error: "invalid_posting" }, 400);
       const prev = await stored(id);
       if (prev && prev.managerId !== managerId) return json({ ok: false, reason: "not_owner" }, 409);
-      const site = str(b.area, 40), siteId = site ? areaId(site) : undefined, areaCity = site ? cityOfArea(site) : undefined;
+      const site = str(b.area, 40), siteId = site ? areaId(site) : undefined, areaCity = site ? cityOfArea(site, prev?.city) : undefined;
       const city = !site ? prev?.city : areaCity && isCity(areaCity) ? areaCity : siteId === prev?.area ? prev?.city : undefined;
       const jobType = str(b.jobType, 32) ?? prev?.jobType;
       const timezone = str(b.timezone, 40) ?? prev?.timezone;
