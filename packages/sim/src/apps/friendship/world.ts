@@ -63,7 +63,11 @@ export interface RosterAge {
 }
 type RosterProposal = Pick<FriendshipProposal, "category" | "generator" | "format" | "roles" | "via" | "anchor" | "activity" | "options" | "venueId" | "times">;
 
-export const teenSlotAllowed = (slot: number, durationMin: number): boolean => teenMinutesAllowed(Math.round(SLOT_TIME[SLOTS[slot]!].hour * 60), durationMin);
+export const teenSlotAllowed = (slot: number, durationMin: number): boolean => {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS.length) return false;
+  if (!Number.isFinite(durationMin) || durationMin <= 0) return false;
+  return teenMinutesAllowed(Math.round(SLOT_TIME[SLOTS[slot]!].hour * 60), durationMin);
+};
 
 export function rosterAge(s: FriendshipSnapshot, members: ReadonlyMap<MemberId, Member>, ids: readonly MemberId[], pr: RosterProposal, week: number): RosterAge {
   const city: City = s.members[0]?.homeCity ?? "nyc";
@@ -71,14 +75,25 @@ export function rosterAge(s: FriendshipSnapshot, members: ReadonlyMap<MemberId, 
   const sides = ids.map(id => ageSideOrUnknown(members.get(id)));
   const activity = activityById.get(pr.activity);
   const durationMin = activity?.durationMin ?? 120;
-  const meetingEnd = Math.max(s.now, ...pr.options.map(o => slotTime(week, o, tz) + durationMin * 60_000), ...(pr.times ?? []).map(t => t.end));
-  const minDay = earliestDayKeyOf(s.now), maxDay = latestDayKeyOf(meetingEnd);
+  const validSlotEnds = pr.options
+    .filter(o => Number.isInteger(o) && o >= 0 && o < SLOTS.length)
+    .map(o => slotTime(week, o, tz) + durationMin * 60_000)
+    .filter(Number.isFinite);
+  const validTimeEnds = (pr.times ?? [])
+    .map(t => t.end)
+    .filter(Number.isFinite);
+  const baseNow = Number.isFinite(s.now) ? s.now : 0;
+  const meetingEnd = Math.max(baseNow, ...validSlotEnds, ...validTimeEnds);
+  const minDay = earliestDayKeyOf(baseNow), maxDay = latestDayKeyOf(meetingEnd);
   const teenIntros = s.teenIntros === true;
   const { lane, laneOk } = teenShape("friendship", ids, pr);
   const venue = pr.venueId === undefined ? undefined : venueByIdForCity(city).get(pr.venueId);
-  const placeOk = teenPlaceAllowed(true, activity !== undefined, activity !== undefined && activityAllAges(activity), venue !== undefined && venueAllAges(venue))
+  const placeOk = Number.isFinite(s.now)
+    && teenPlaceAllowed(true, activity !== undefined, activity !== undefined && activityAllAges(activity), venue !== undefined && venueAllAges(venue))
     && pr.options.every(o => teenSlotAllowed(o, durationMin))
-    && (pr.times === undefined ? pr.options.length > 0 : pr.times.length > 0 && pr.times.every(t => teenWindowAllowed(tz, t.start, t.end)));
+    && (pr.times === undefined
+      ? pr.options.length > 0
+      : pr.times.length > 0 && pr.times.every(t => Number.isFinite(t.start) && Number.isFinite(t.end) && t.end > t.start && teenWindowAllowed(tz, t.start, t.end)));
   const ruleOk = !rosterHasMinor(sides) || (teenIntros && laneOk && placeOk && teenRosterSizeAllowed(true, ids.length)
     && groupAgeAllowed(teenIntros, lane, minDay, maxDay, sides));
   return { roster: [...ids], sides, ...(pr.category ? { category: pr.category } : {}), teenIntros, minDay, maxDay, laneOk, placeOk, ruleOk };
@@ -210,9 +225,10 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
           const check = verifyAt(oracle.p(id), week).age;
           return !teenAgeCheckClear(check === "failed", check === "passed");
         })))
+        || heldAt(everyone, at)
         || state.safetyHolds.some(h => activeSafetyHold(h, at) && everyone.includes(h.memberId))
         || state.edges.some(e => (e.type === "blocked" || e.type === "avoid") && e.createdAt <= at && everyone.includes(e.from) && everyone.includes(e.to));
-      if (stopped(state.now) || !pr.options.length || !activityById.has(pr.activity)) return;
+      if (stopped(state.now) || !pr.options.length || !pr.options.every(o => Number.isInteger(o) && o >= 0 && o < SLOTS.length) || !activityById.has(pr.activity)) return;
       // Initial invites: new plans use the plan allowance, one-to-one partner intros the intro cap.
       // Repeats and crew offers ride on the member's own post-meetup answer; crew sessions are opted in.
       const cap = pr.kind === "plan" ? { m: planInvites, n: planCap } : pr.kind === "partner" ? { m: introInvites, n: introCap } : undefined;
@@ -397,16 +413,19 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
   function applyHarms(harms: HarmEvent[], at: number) {
     for (const h of harms) {
       if (!h.reported) continue;
-      if (!state.safetyHolds.some(x => x.memberId === h.offender)) state.safetyHolds.push({ memberId: h.offender, from: at, reason: `reported: ${h.kind}` });
+      if (!state.safetyHolds.some(x => x.memberId === h.offender && x.from <= at && (x.to === undefined || at < x.to))) state.safetyHolds.push({ memberId: h.offender, from: at, reason: `reported: ${h.kind}` });
       if (h.kind !== "minor_contact") state.edges.push({ from: h.victim, to: h.offender, type: "blocked", strength: 1, explicit: true, createdAt: at });
     }
   }
 }
 
 export function slotOfCrew(c: Crew, tz = NYC_TZ): (typeof SLOTS)[number] {
+  if (!Number.isFinite(c.slot.start)) {
+    throw new RangeError(`Invalid crew slot start timestamp: ${c.slot.start}`);
+  }
   const d = new Date(c.slot.start);
   const lp = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(d);
-  const wd = lp.find(x => x.type === "weekday")!.value, hr = Number(lp.find(x => x.type === "hour")!.value);
+  const wd = lp.find(x => x.type === "weekday")!.value, hr = Number(lp.find(x => x.type === "hour")!.value) % 24;
   const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd);
   const map: Record<number, string> = { 1: "mon", 2: "tue", 3: "wed", 4: "thu", 5: "fri", 6: "sat", 0: "sun" };
   const part = day === 0 || day === 6 ? (hr < 12 ? "am" : hr < 17 ? "pm" : "eve") : "eve";
