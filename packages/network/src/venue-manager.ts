@@ -66,6 +66,7 @@ function cloneVenue(v: VenueRecord): VenueRecord {
     hours: v.hours.map(h => ({ ...h })),
     ...(v.hobbies !== undefined ? { hobbies: [...v.hobbies] } : {}),
     ...(v.cuisineTags !== undefined ? { cuisineTags: [...v.cuisineTags] } : {}),
+    ...(v.closureReporters !== undefined ? { closureReporters: [...v.closureReporters] } : {}),
     personaPriors,
   };
 }
@@ -142,6 +143,7 @@ function venuesEqual(a: VenueRecord, b: VenueRecord): boolean {
     a.lastVerifiedAt === b.lastVerifiedAt &&
     a.geoExpiresAt === b.geoExpiresAt &&
     a.closureReports === b.closureReports &&
+    stringArraysEqual(a.closureReporters, b.closureReporters) &&
     a.quarantinedUntil === b.quarantinedUntil &&
     a.safetyScore === b.safetyScore &&
     a.transitScore === b.transitScore &&

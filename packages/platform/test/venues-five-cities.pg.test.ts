@@ -859,13 +859,29 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
     await meetupStore.updateVenueStatus(sql, targetId, "closed_permanent", "gone for good");
     await seedCity(sql, "chicago");
-    expect(await getVenue(sql, targetId)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
+    expect(await getVenue(sql, targetId)).toMatchObject({ status: "closed_permanent", closureReports: 1, closureReporters: ["m1"] });
     expect((await meetupStore.listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(false);
 
     const restored = await meetupStore.updateVenueStatus(sql, targetId, "active", "re-verified open");
-    expect(restored?.venue).toMatchObject({ status: "active", closureReports: 2 });
+    expect(restored?.venue).toMatchObject({ status: "active", closureReports: 1, closureReporters: ["m1"] });
     expect(restored?.venue.quarantinedUntil).toBeUndefined();
     expect((await meetupStore.listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(true);
+  }, T);
+
+  test("status updates resync the closure count to known reporters and visit reports count each member once", async () => {
+    await seedCuratedVenues(sql);
+    const targetId = "chi-wormhole-coffee";
+    await sql`update platform.venues set status = 'suspect_closed', closure_reports = 3, closure_reporters = '[]'::jsonb where id = ${targetId}`;
+    const reopened = await meetupStore.updateVenueStatus(sql, targetId, "active", "re-verified open");
+    expect(reopened?.venue).toMatchObject({ status: "active", closureReports: 0, closureReporters: [] });
+
+    await meetupStore.recordVenueVisit(sql, "friendship", targetId, "m1", null, WED_14_CHI, { closedReport: true });
+    await meetupStore.recordVenueVisit(sql, "friendship", targetId, "m1", null, WED_14_CHI + MINUTE, { closedReport: true });
+    expect(await getVenue(sql, targetId)).toMatchObject({ closureReports: 1, closureReporters: ["m1"] });
+    await meetupStore.recordVenueVisit(sql, "friendship", targetId, "m2", null, WED_14_CHI + 2 * MINUTE, { closedReport: true });
+    const afterSecond = await getVenue(sql, targetId);
+    expect(afterSecond?.closureReports).toBe(2);
+    expect([...(afterSecond?.closureReporters ?? [])].sort()).toEqual(["m1", "m2"]);
   }, T);
 
   test("a venue check stores no provider payload and respects current venue status, slot, and expiry", async () => {
@@ -972,7 +988,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     await seedCuratedVenues(sql);
     const nowMs = WED_14_CHI;
     const targetId = "chi-timeout-market";
-    await sql`update platform.venues set status = 'active', closure_reports = 0, verified_open_at = ${new Date(nowMs)} where id = ${targetId}`;
+    await sql`update platform.venues set status = 'active', closure_reports = 0, closure_reporters = '[]'::jsonb, verified_open_at = ${new Date(nowMs)} where id = ${targetId}`;
 
     const after1 = await applyVenueFeedbackPg(
       sql,
@@ -995,6 +1011,17 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       mode: "love",
     }, nowMs);
     expect(rankedAfter1.some(c => c.venue.id === targetId)).toBe(false);
+
+    const afterRepeat = await applyVenueFeedbackPg(
+      sql,
+      "friendship",
+      targetId,
+      ["foodie"],
+      { venueId: targetId, memberId: "m1", at: nowMs + HOUR / 2, outcome: "closed", reportedClosed: true },
+      nowMs + HOUR / 2,
+    );
+    expect(afterRepeat?.status).toBe("suspect_closed");
+    expect(afterRepeat?.closureReports).toBe(1);
 
     const after2 = await applyVenueFeedbackPg(
       sql,

@@ -373,6 +373,7 @@ export interface VenueRecord {
   lastVerifiedAt: number;
   geoExpiresAt?: number;
   closureReports: number;
+  closureReporters?: string[];
   quarantinedUntil?: number;
   safetyScore?: number;
   transitScore?: number;

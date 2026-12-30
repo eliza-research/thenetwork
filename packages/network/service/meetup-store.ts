@@ -498,6 +498,7 @@ function mapVenueRow(row: Record<string, any>): VenueRecord {
     ...(row.geo_expires_at ? { geoExpiresAt: toMs(row.geo_expires_at) } : {}),
     ...(row.recheck_after ? { quarantinedUntil: toMs(row.recheck_after) } : {}),
     closureReports: Number(row.closure_reports ?? 0),
+    closureReporters: parseJson<string[]>(row.closure_reporters, []),
     personaPriors: parseJson<Record<string, VenuePersonaPrior>>(row.persona_priors, {}),
   };
 }
@@ -611,7 +612,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       live_music_at_night, indoor, outdoor, weather_sensitive,
       safety_score, transit_score, arrival_landmark,
       hours, hobbies, cuisine_tags, source, yelp_rating, google_place_id, yelp_id,
-      status, closure_reports, verified_open_at, geo_expires_at, recheck_after,
+      status, closure_reports, closure_reporters, verified_open_at, geo_expires_at, recheck_after,
       persona_priors, updated_at
     ) values (
       ${venue.id}, ${venue.city.trim().toLowerCase()}, ${venue.neighborhood}, ${venue.name}, ${venue.address},
@@ -628,7 +629,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       ${JSON.stringify(venue.hobbies ?? [])}::jsonb,
       ${JSON.stringify(venue.cuisineTags ?? [])}::jsonb,
       ${venue.source}, ${venue.yelpRating ?? null}, ${googlePlaceId ?? null}, ${yelpId ?? null},
-      ${venue.status}, ${venue.closureReports ?? 0}, ${verifiedAt}, ${geoExpiresAt}, ${recheckAfter},
+      ${venue.status}, ${venue.closureReports ?? 0}, ${sql.json(venue.closureReporters ?? [])}, ${verifiedAt}, ${geoExpiresAt}, ${recheckAfter},
       ${JSON.stringify(venue.personaPriors ?? {})}::jsonb, now()
     )
     on conflict (id) do update set
@@ -675,7 +676,8 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       status = case
         when platform.venues.status = 'active' or excluded.status = 'closed_permanent' then excluded.status
         else platform.venues.status end,
-      closure_reports = greatest(platform.venues.closure_reports, excluded.closure_reports),
+      closure_reporters = (select coalesce(jsonb_agg(distinct reporter), '[]'::jsonb) from jsonb_array_elements(platform.venues.closure_reporters || excluded.closure_reporters) as reporter),
+      closure_reports = jsonb_array_length((select coalesce(jsonb_agg(distinct reporter), '[]'::jsonb) from jsonb_array_elements(platform.venues.closure_reporters || excluded.closure_reporters) as reporter)),
       verified_open_at = case
         when platform.venues.status = 'active' then coalesce(excluded.verified_open_at, platform.venues.verified_open_at)
         else platform.venues.verified_open_at end,
@@ -697,11 +699,10 @@ export async function updateVenueStatus(
   if (!VALID_VENUE_STATUSES.has(status)) {
     throw new Error(`Invalid venue status: ${status}`);
   }
-  const bumpClosure = status === "suspect_closed" || status === "closed_temporary" || status === "closed_permanent";
   const [row] = await sql`
     update platform.venues
     set status = ${status},
-        closure_reports = case when ${bumpClosure} then closure_reports + 1 else closure_reports end,
+        closure_reports = jsonb_array_length(closure_reporters),
         recheck_after = case when ${status === "active"} then null else recheck_after end,
         updated_at = now()
     where id = ${venueId}
@@ -735,7 +736,14 @@ export async function recordVenueVisit(
     await tx`
       update platform.venues
       set visit_count = visit_count + 1,
-          closure_reports = case when ${opts?.closedReport === true} then closure_reports + 1 else closure_reports end,
+          closure_reports = case
+            when ${opts?.closedReport === true} and not (closure_reporters @> jsonb_build_array(${memberId}::text))
+            then jsonb_array_length(closure_reporters) + 1
+            when ${opts?.closedReport === true} then jsonb_array_length(closure_reporters)
+            else closure_reports end,
+          closure_reporters = case
+            when ${opts?.closedReport === true} and not (closure_reporters @> jsonb_build_array(${memberId}::text))
+            then closure_reporters || jsonb_build_array(${memberId}::text) else closure_reporters end,
           updated_at = now()
       where id = ${venueId}
     `;
