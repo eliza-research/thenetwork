@@ -591,10 +591,17 @@ const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
 const WORK_MINOR_RE =
   /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
+const workEmailUnquotedLines = (text: string) =>
+  text.split(/\r?\n/).filter(line => !/^\s*>/.test(line));
+const workEmailUnquotedText = (text: string) =>
+  workEmailUnquotedLines(text).join("\n").trim();
 const workEmailSentences = (text: string) =>
-  text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
-const workEmailOptsOut = (text: string) =>
-  parseOptOut(text).match !== "none" || workEmailSentences(text).some(sentence => optOutPhrase(sentence));
+  workEmailUnquotedLines(text).flatMap(line => line.split(/(?<=[.!?])\s+/));
+const workEmailOptsOut = (text: string) => {
+  const unquoted = workEmailUnquotedText(text);
+  if (!unquoted) return false;
+  return parseOptOut(unquoted).match !== "none" || workEmailSentences(unquoted).some(sentence => optOutPhrase(sentence));
+};
 const WORK_SOFT_BOUNCE_RE =
   /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
 
@@ -644,6 +651,8 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
       ? data.dsnCode.trim()
       : "";
   const combined = `${subject}\n${text ?? ""}`.trim();
+  const unquotedText = text !== undefined ? workEmailUnquotedText(text) : "";
+  const unquotedCombined = `${subject}\n${unquotedText}`.trim();
 
   const rawTags = data.tags;
   const tagsObj = rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)
@@ -746,20 +755,20 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     return { kind: "hard_bounce", ...meta };
   }
   if (
-    rawType === "email.ooo" ||
-    rawType === "ooo" ||
-    (autoSubmitted && autoSubmitted !== "no") ||
-    WORK_OOO_RE.test(combined)
-  ) {
-    return { kind: "ooo", ...meta };
-  }
-  if (
     rawType === "email.complained" ||
     rawType === "email.unsubscribed" ||
     rawType === "stop" ||
-    (text !== undefined && workEmailOptsOut(text))
+    (unquotedText.length > 0 && workEmailOptsOut(unquotedText))
   ) {
     return { kind: "stop", ...meta };
+  }
+  if (
+    rawType === "email.ooo" ||
+    rawType === "ooo" ||
+    (autoSubmitted && autoSubmitted !== "no") ||
+    WORK_OOO_RE.test(unquotedCombined)
+  ) {
+    return { kind: "ooo", ...meta };
   }
   if (rawType === "email.replied" || rawType === "reply" || Boolean(text)) {
     return { kind: "reply", ...meta };
