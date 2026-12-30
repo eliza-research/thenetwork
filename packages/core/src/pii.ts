@@ -34,11 +34,20 @@ function maskGroupedDigits(match: string): string {
 }
 
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
+// A phone dictated digit by digit with commas or semicolons ("2, 1, 2, ...") reads as the
+// space-separated number, so the phone mask below takes it whole. Short digit lists
+// ("3, 2, 1") and thousands separators ("1,000,000") keep their commas.
+function commaDigits(text: string): string {
+  return text.replace(/\b\d(?:[ \t]*[,;][ \t]*\d){2,}\b/g, run =>
+    run.replace(/\D/g, "").length >= 7 ? run.replace(/[,;]/g, " ") : run);
+}
+
 function maskContactPatterns(text: string): string {
   let t = text
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
+  t = commaDigits(t);
   for (const m of MASKS) t = t.replace(m.re, x => (/^[\s(]/.test(x) ? x[0] + m.label : m.label));
   return t.replace(LONG_DIGITS, "[number]");
 }

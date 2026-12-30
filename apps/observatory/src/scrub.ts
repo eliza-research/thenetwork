@@ -11,7 +11,7 @@ const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_addr
 const NUM_WORD = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|\\d{1,4})";
 /** A run of number words and digit groups is a phone when it holds 7 or more digits and at least one word. */
 const spelledPhone = (run: string) => {
-  const parts = run.split(/[\s,.\-]+/).filter(Boolean);
+  const parts = run.split(/[\s,.;\-]+/).filter(Boolean);
   const digits = parts.reduce((n, p) => n + (/^\d+$/.test(p) ? p.length : 1), 0);
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
@@ -27,7 +27,10 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
-  { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
+  { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.;\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
+  // A phone dictated digit by digit with commas or semicolons: "2, 1, 2, 5, 5, 5, 0, 1, 0, 2".
+  // Single digits only, so thousands separators ("1,000,000") stay whole.
+  { re: /\b\d(?:[ \t]*[,;][ \t]*\d){6,}\b/g, label: "[phone]" },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
   { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
   // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose".

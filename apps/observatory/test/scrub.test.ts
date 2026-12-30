@@ -42,3 +42,19 @@ describe("scrubText defanged contact details", () => {
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
 });
+
+describe("scrubText comma- and semicolon-separated digitwise phones", () => {
+  test("masks a phone dictated digit by digit with commas or semicolons", () => {
+    expect(scrubText("call 2, 1, 2, 5, 5, 5, 0, 1, 0, 2 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call two; one; two; five; five; five; zero; one; zero; two tonight", false))
+      .toBe("call [phone] tonight");
+    expect(scrubText("call 5, 5, 5, 0, 1, 0, 2 tonight", false)).toBe("call [phone] tonight");
+  });
+
+  test("leaves thousands separators and short digit lists alone", () => {
+    expect(scrubText("we raised 1,000,000 dollars last year", false))
+      .toBe("we raised 1,000,000 dollars last year");
+    expect(scrubText("the score was 3, 2, 1 in the final rounds", false))
+      .toBe("the score was 3, 2, 1 in the final rounds");
+  });
+});

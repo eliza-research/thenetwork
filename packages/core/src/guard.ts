@@ -258,8 +258,12 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     // "sam[@]gmail" and "sam(@)outlook". A bare "(@)" in prose is left as it is.
     v = v.replace(BRACKET_AT, "@");
     v = v.replace(/\b[a-z]+\b/g, w => NUMBER_WORDS[w] ?? w);
-    v = v.replace(/\boh\b(?=[\s.\-]*\d)|(?<=\d[\s.\-]*)\boh\b/g, "0");
-    v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
+    v = v.replace(/\boh\b(?=[\s.\-,;]*\d)|(?<=\d[\s.\-,;]*)\boh\b/g, "0");
+    v = v.replace(/(?<=\d[\s.\-,;]{0,3})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-,;]{0,3}\d)/g, "0").replace(/(?<=\d[\s.\-,;]{0,3})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-,;]{0,3}\d)/g, "1");
+    // A comma or semicolon between single digits is dictation punctuation ("two, one, two, ...",
+    // "2; 1; 2; ..."), so the number reads like the space-separated one. Thousands separators
+    // ("1,000,000") keep their commas: their digits are not single.
+    v = v.replace(/(?<=\b\d)\s*[,;]\s*(?=\d\b)/g, " ");
     if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
     out.add(v);
     // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
