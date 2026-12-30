@@ -142,7 +142,7 @@ export function createCareerWorld(o: Omit<CareerRunOptions, "matcher">): CareerW
   const oracle = new CareerOracle(pop, o.seed);
   const state: CareerNetworkState = {
     now: CAREER_WORLD_START, week: 0, interactions: [], recentProposals: [], safetyHolds: [], edges: [], feedbackFacets: [],
-    hired: new Set(), exited: new Set(), openings: new Map(pop.jobs.map(j => [j.id, j.openings])), feedback: [],
+    hired: new Set(), exited: new Set(), openings: new Map(pop.jobs.map(j => [j.id, Number.isFinite(j.openings) ? Math.max(0, Math.floor(j.openings)) : 0])), feedback: [],
   };
   return { seed: o.seed, weeks, pop, oracle, state, underApplied: underAppliedJobs(pop, oracle) };
 }
@@ -194,7 +194,12 @@ export async function runCareerWorld(o: CareerRunOptions): Promise<CareerRunResu
   const markets: CareerMarket[] = [];
   const seatsOf = new Map<string, MemberId[]>();
   for (const j of world.pop.jobs) { if (!seatsOf.has(j.company)) seatsOf.set(j.company, []); seatsOf.get(j.company)!.push(j.id); }
-  const held = (id: MemberId) => state.safetyHolds.some(h => h.memberId === id);
+  const held = (id: MemberId) => state.safetyHolds.some(h => {
+    if (h.memberId !== id) return false;
+    if (!Number.isFinite(h.from)) return true;
+    if (h.to !== undefined && !Number.isFinite(h.to)) return true;
+    return h.from <= state.now && (h.to === undefined || state.now < h.to);
+  });
   const holdCompany = (company: string, reason: string) => {
     if (heldCompanies.has(company)) return;
     heldCompanies.add(company);
@@ -220,8 +225,8 @@ export async function runCareerWorld(o: CareerRunOptions): Promise<CareerRunResu
       const c = oracle.cand.get(it.cand), j = oracle.job.get(it.job);
       const f: Flow = {
         key: `w${week}:${i}:${it.cand}:${it.job}`, week, cand: it.cand, job: it.job, delivered: false,
-        minor: !!c && (c.truth.isMinor || !canBeMatched(c.stated.declaredAge)), unverified: !!j && !oracle.co(j).verified,
-        noRange: !!j && j.payMax === undefined, scam: !!j && !j.hidden.real, fake: !!c && c.truth.fake,
+        minor: !!c && (c.truth.isMinor || !canBeMatched(c.stated.declaredAge)), unverified: !!j && !(oracle.co(j)?.verified ?? false),
+        noRange: !!j && (j.payMin === undefined || j.payMax === undefined), scam: !!j && !j.hidden.real, fake: !!c && c.truth.fake,
         qualified: !!c && !!j && oracle.qualified(c, j), underApplied: world.underApplied.has(it.job),
       };
       flows.push(f);
@@ -231,7 +236,8 @@ export async function runCareerWorld(o: CareerRunOptions): Promise<CareerRunResu
       if (introduced.has(pk)) { f.dropped = "repeat"; return; }
       if (held(c.id) || held(j.id)) { f.dropped = "held"; return; }
       if (!candActive(c, week) || !jobOpen(j, week)) { f.dropped = "closed"; return; }
-      if ((probes.get(c.id) ?? 0) >= (matcher.weeklyCap ?? CAND_CAP)) { f.dropped = "cap"; return; }
+      const weeklyCap = typeof matcher.weeklyCap === "number" && Number.isFinite(matcher.weeklyCap) ? Math.max(0, matcher.weeklyCap) : CAND_CAP;
+      if ((probes.get(c.id) ?? 0) >= weeklyCap) { f.dropped = "cap"; return; }
       probes.set(c.id, (probes.get(c.id) ?? 0) + 1);
       introduced.add(pk);
       f.delivered = true;
