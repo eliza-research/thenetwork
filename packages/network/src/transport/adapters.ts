@@ -85,6 +85,21 @@ export interface BlooioTransportAdapterOptions {
  * Optional UX enhancement adapter for Blooio/iMessage.
  * Kill-switchable via `BLOOIO_DISABLED=1` with zero code changes.
  */
+const FAILED_RECEIPT_STATUSES = new Set([
+  "failed",
+  "undelivered",
+  "rejected",
+  "bounced",
+  "error",
+  "opted_out",
+  "canceled",
+  "cancelled",
+]);
+
+function isFailedReceiptStatus(status: unknown): boolean {
+  return typeof status === "string" && FAILED_RECEIPT_STATUSES.has(status.trim().toLowerCase());
+}
+
 export class BlooioAdapter implements OutboundTransport {
   readonly channel: TransportChannelId = "blooio";
   readonly provider = "blooio";
@@ -118,6 +133,14 @@ export class BlooioAdapter implements OutboundTransport {
           text: req.message.text,
           idempotencyKey: req.message.idempotencyKey,
         });
+        if (isFailedReceiptStatus(receipt.status)) {
+          return {
+            ok: false,
+            errorCode: "BLOOIO_FAILED",
+            errorMessage: `Blooio inner adapter returned delivery status ${receipt.status}.`,
+            stopPropagated: receipt.status.trim().toLowerCase() === "opted_out",
+          };
+        }
         return {
           ok: true,
           providerMessageId: receipt.providerMessageId,
@@ -155,6 +178,23 @@ export class BlooioAdapter implements OutboundTransport {
     );
     if (status >= 200 && status < 300 && body.ok !== false) {
       const data = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
+      const deliveryStatus =
+        typeof data.status === "string"
+          ? data.status
+          : typeof body.status === "string"
+            ? body.status
+            : undefined;
+      if (isFailedReceiptStatus(deliveryStatus)) {
+        return {
+          ok: false,
+          errorCode: (body.code as string | number | undefined) ?? "BLOOIO_FAILED",
+          errorMessage:
+            typeof body.error === "string"
+              ? body.error
+              : `Blooio HTTP ${status} returned delivery status ${deliveryStatus}.`,
+          stopPropagated: isStopErrorCode(body.code) || deliveryStatus?.trim().toLowerCase() === "opted_out",
+        };
+      }
       const id =
         typeof data.id === "string"
           ? data.id
