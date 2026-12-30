@@ -44,8 +44,18 @@ export interface ClefWeights {
   provenance?: ClefProvenance;
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    Object.freeze(value);
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
 // 7 levels scaled to 0..1: "typical" = 0.5; one level = 1/6, so SD 1.2 levels = 0.2.
-export const DEFAULT_CLEF_WEIGHTS: ClefWeights = {
+export const DEFAULT_CLEF_WEIGHTS: ClefWeights = deepFreeze({
   version: "placeholder-0",
   placeholder: true,
   notes: "Placeholder: Clef's zero-shot rating per dimension, calibrated by assumption (mean 0.5, sd 0.2). Not fitted on any labels. Fit with `pnpm run clef fit` and recalibrate on the member population before relying on it.",
@@ -58,16 +68,64 @@ export const DEFAULT_CLEF_WEIGHTS: ClefWeights = {
   gate: { oneAdult: 0.5 },
   bodyType: { minProb: 0.45 },
   confidence: { scale: 1, singlePhotoSpread: 0.6 },
-};
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isUnitProbability(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
 
 export function validateClefWeights(w: ClefWeights): ClefWeights {
+  if (!isRecord(w)) throw new Error("clef weights: expected an object");
+  if (!isRecord(w.heads) || !isRecord(w.calibration)) throw new Error("clef weights: heads and calibration objects required");
   for (const d of ["face", "body", "overall"] as const) {
-    const h = w.heads?.[d], c = w.calibration?.[d];
-    if (!h || typeof h.b !== "number" || !h.w || Object.values(h.w).some(x => !Number.isFinite(x))) throw new Error(`clef weights: bad head ${d}`);
-    if (!c || !Number.isFinite(c.mean) || !(c.sd > 0)) throw new Error(`clef weights: bad calibration ${d}`);
+    const h = w.heads[d], c = w.calibration[d];
+    if (
+      !isRecord(h)
+      || typeof h.b !== "number"
+      || !Number.isFinite(h.b)
+      || !isRecord(h.w)
+      || Object.keys(h.w).length === 0
+      || Object.values(h.w).some(x => typeof x !== "number" || !Number.isFinite(x))
+    ) throw new Error(`clef weights: bad head ${d}`);
+    if (
+      !isRecord(c)
+      || typeof c.mean !== "number"
+      || !Number.isFinite(c.mean)
+      || typeof c.sd !== "number"
+      || !Number.isFinite(c.sd)
+      || !(c.sd > 0)
+    ) throw new Error(`clef weights: bad calibration ${d}`);
   }
-  if (!w.version) throw new Error("clef weights: version required");
-  if (w.placeholder === false && !w.provenance) throw new Error("clef weights: a fitted file (placeholder false) needs provenance");
+  if (typeof w.version !== "string" || w.version.trim().length === 0) {
+    throw new Error("clef weights: version required");
+  }
+  if (typeof w.placeholder !== "boolean") {
+    throw new Error("clef weights: placeholder must be a boolean");
+  }
+  if (!isRecord(w.gate) || !isUnitProbability(w.gate.oneAdult)) {
+    throw new Error("clef weights: gate.oneAdult must be a finite probability in [0, 1]");
+  }
+  if (!isRecord(w.bodyType) || !isUnitProbability(w.bodyType.minProb)) {
+    throw new Error("clef weights: bodyType.minProb must be a finite probability in [0, 1]");
+  }
+  if (
+    !isRecord(w.confidence)
+    || typeof w.confidence.scale !== "number"
+    || !Number.isFinite(w.confidence.scale)
+    || !(w.confidence.scale > 0)
+    || typeof w.confidence.singlePhotoSpread !== "number"
+    || !Number.isFinite(w.confidence.singlePhotoSpread)
+    || !(w.confidence.singlePhotoSpread > 0)
+  ) {
+    throw new Error("clef weights: confidence.scale and singlePhotoSpread must be finite positive numbers");
+  }
+  if (w.placeholder === false && !isRecord(w.provenance)) {
+    throw new Error("clef weights: a fitted file (placeholder false) needs provenance");
+  }
   return w;
 }
 
