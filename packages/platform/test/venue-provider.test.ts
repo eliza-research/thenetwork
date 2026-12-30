@@ -554,6 +554,43 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
   });
 });
 
+describe("Google search hours are the regular week, not the holiday week", () => {
+  test("searchVenues stores regularOpeningHours when currentOpeningHours carries special hours", async () => {
+    // Google: currentOpeningHours is the next 7 days including special
+    // (holiday) hours; regularOpeningHours is the normal week. The stored
+    // VenueRecord.hours are read as a recurring weekly schedule, so a
+    // Thanksgiving-shortened Thursday must not become every Thursday.
+    const nowMs = fromLocal(2026, 11, 25, 14, "America/New_York");
+    const place = {
+      id: "ChIJ-regular-hours",
+      displayName: { text: "Regular Hours Cafe" },
+      formattedAddress: "10 Main St, New York, NY",
+      location: { latitude: 40.72, longitude: -73.99 },
+      businessStatus: "OPERATIONAL",
+      types: ["cafe"],
+      rating: 4.5,
+      currentOpeningHours: { periods: [{ open: { day: 4, hour: 8, minute: 0 }, close: { day: 4, hour: 12, minute: 0 } }] },
+      regularOpeningHours: { periods: [{ open: { day: 4, hour: 8, minute: 0 }, close: { day: 4, hour: 20, minute: 0 } }] },
+    };
+    let mask = "";
+    const fetchImpl = (async (_input: unknown, init?: RequestInit) => {
+      mask = new Headers(init?.headers).get("x-goog-fieldmask") ?? "";
+      return Response.json({ places: [place] });
+    }) as unknown as typeof fetch;
+    const thursday = { weekday: 3, openMin: 8 * 60, closeMin: 20 * 60 };
+
+    const fresh = new GooglePlacesNewVenueProvider({ apiKey: "test-key", fetchImpl });
+    const found = await fresh.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(mask).toContain("places.regularOpeningHours");
+    expect(found[0]!.hours).toEqual([thursday]);
+
+    const legacy = new GooglePlacesProvider({ apiKey: "test-key", fetchImpl });
+    const foundLegacy = await legacy.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(mask).toContain("places.regularOpeningHours");
+    expect(foundLegacy[0]!.hours).toEqual([thursday]);
+  });
+});
+
 describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero scraping)", () => {
   test("builds validated Resy and OpenTable deep-links from venue metadata and explicit slugs", () => {
     const nycStart = fromLocal(2026, 11, 20, 19, "America/New_York");
