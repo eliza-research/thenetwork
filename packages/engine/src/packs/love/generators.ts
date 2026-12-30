@@ -23,10 +23,15 @@ const LOVE: MemberCheck = { category: LOVE_LANE, role: "peer", format: "one_to_o
 const profilesOf = (w: World) => loveProfiles(w.input);
 
 export function firstOf(a: LoveProfile, b: LoveProfile, now: number): [LoveProfile, LoveProfile] {
-  const fresh = (p: LoveProfile) => (p.history.lastAskAt !== undefined && now - p.history.lastAskAt < 7 * DAY ? p.history.lastAskAt : -Infinity);
+  const fresh = (p: LoveProfile) => {
+    const t = p.history.lastAskAt;
+    return t !== undefined && Number.isFinite(t) && Number.isFinite(now) && t <= now && now - t < 7 * DAY ? t : -Infinity;
+  };
   const fa = fresh(a), fb = fresh(b);
   if (fa !== fb) return fa > fb ? [a, b] : [b, a];
-  const ra = responsiveness(a), rb = responsiveness(b);
+  const raRaw = responsiveness(a), rbRaw = responsiveness(b);
+  const ra = Number.isFinite(raRaw) ? raRaw : -Infinity;
+  const rb = Number.isFinite(rbRaw) ? rbRaw : -Infinity;
   if (ra !== rb) return ra > rb ? [a, b] : [b, a];
   if (a.free.length && b.free.length && a.free.length !== b.free.length) {
     return a.free.length < b.free.length ? [a, b] : [b, a];
@@ -35,7 +40,7 @@ export function firstOf(a: LoveProfile, b: LoveProfile, now: number): [LoveProfi
 }
 
 function loveMemberships(memberId: MemberId, p: LoveProfile, markets: readonly City[]): { id: string; market: City }[] {
-  const open = loveMarkets(p).filter(m => markets.includes(m));
+  const open = [...new Set(loveMarkets(p).filter(m => markets.includes(m)))];
   const ordered = open.includes(p.homeMarket) ? [p.homeMarket, ...open.filter(m => m !== p.homeMarket)] : open;
   return ordered.map((market, i) => ({ id: i === 0 ? memberId : `${memberId}@${market}`, market }));
 }
@@ -63,18 +68,23 @@ export function loveTags(p: LoveProfile): EntityTags {
   };
 }
 
-const ZIP_CELLS: readonly Cell[] = [...new Map(ZIPS.flatMap(z => { const c = cellOfZip(z.zip); return c ? [[c.id, c] as const] : []; })).values()];
+const ZIP_CELLS: readonly Cell[] = Object.freeze([...new Map(ZIPS.flatMap(z => { const c = cellOfZip(z.zip); return c ? [[c.id, c] as const] : []; })).values()]);
 interface SegmentMemo { readonly cells: Map<string, readonly string[]>; readonly partners: Map<string, readonly string[]> }
-const SHARED_SEGMENT_MEMO: SegmentMemo = { cells: new Map(), partners: new Map() };
-function segmentMemoOf(_w: World): SegmentMemo {
-  return SHARED_SEGMENT_MEMO;
+const WORLD_SEGMENT_MEMOS = new WeakMap<World, SegmentMemo>();
+function segmentMemoOf(w: World): SegmentMemo {
+  let memo = WORLD_SEGMENT_MEMOS.get(w);
+  if (!memo) {
+    memo = { cells: new Map(), partners: new Map() };
+    WORLD_SEGMENT_MEMOS.set(w, memo);
+  }
+  return memo;
 }
 
 function reachableCells(memo: SegmentMemo, cell: Cell, limit: number, margin: number): readonly string[] {
   const key = `${cell.id}|${limit}|${margin}`;
   let cells = memo.cells.get(key);
   if (!cells) {
-    cells = ZIP_CELLS.filter(c => withinMutualRadius(cellMiles(cell, c), margin, limit, limit)).map(c => c.id);
+    cells = Object.freeze(ZIP_CELLS.filter(c => withinMutualRadius(cellMiles(cell, c), margin, limit, limit)).map(c => c.id));
     memo.cells.set(key, cells);
   }
   return cells;
@@ -82,25 +92,26 @@ function reachableCells(memo: SegmentMemo, cell: Cell, limit: number, margin: nu
 const loveSegment = (pool: string, cell: string): string => `${pool}|${cell}`;
 const classKey = (c: LoveSegmentClass): string =>
   `${c.reachesWomenSeekers ? "w" : "-"}${c.reachesMenSeekers ? "m" : "-"}${c.reachesNonbinarySeekers ? "n" : "-"}${c.transStated ? "t" : "-"}`;
-const SEGMENT_CLASSES: readonly LoveSegmentClass[] = Array.from({ length: 16 }, (_, k) => ({
+const SEGMENT_CLASSES: readonly LoveSegmentClass[] = Object.freeze(Array.from({ length: 16 }, (_, k) => ({
   reachesWomenSeekers: (k & 1) !== 0, reachesMenSeekers: (k & 2) !== 0, reachesNonbinarySeekers: (k & 4) !== 0, transStated: (k & 8) !== 0,
-}));
+})));
 const admittedClasses = (m: LoveStatement): string[] => SEGMENT_CLASSES.filter(c => loveClassAdmits(m, c)).map(classKey);
+const EMPTY_PARTNERS: readonly string[] = Object.freeze([]);
 
 function loveSegmentOf(w: World, p: LoveProfile, market: City, o: LovePackOptions): EntitySegment | undefined {
   const markets = w.pack.geo.markets(w.cfg);
-  if (loveMarkets(p).filter(m => markets.includes(m)).length > 1) return undefined;
+  if ([...new Set(loveMarkets(p).filter(m => markets.includes(m)))].length > 1) return undefined;
   const cell = cellIn(p, market), limit = limitMiles(p, o);
   const statement = loveStatementOf(p);
   const own = loveSegment(classKey(loveSegmentClassOf(statement)), cell?.id ?? "unplaced");
-  if (!cell || limit === undefined) return { own, partners: [] };
+  if (!cell || limit === undefined || !Number.isFinite(limit) || limit < 0 || !Number.isFinite(o.radiusMargin)) return { own, partners: EMPTY_PARTNERS };
   const memo = segmentMemoOf(w);
   const classes = admittedClasses(statement);
   const key = `${classes.join(",")}|${cell.id}|${limit}|${o.radiusMargin}`;
   let partners = memo.partners.get(key);
   if (!partners) {
     const cells = reachableCells(memo, cell, limit, o.radiusMargin);
-    partners = classes.flatMap(pool => cells.map(c => loveSegment(pool, c)));
+    partners = Object.freeze(classes.flatMap(pool => cells.map(c => loveSegment(pool, c))));
     memo.partners.set(key, partners);
   }
   return { own, partners };
@@ -118,7 +129,8 @@ export function loveVectors(o: LovePackOptions): PackVectors {
       if (memberReason(w, memberId, LOVE) !== null) return [];
       const p = profilesOf(w).get(memberId), mi = w.get(memberId);
       if (!p || !mi) return [];
-      const capacity = laneLimits(LOVE_MATCH_LANE).weeklyCapacity - mi.recentProactive;
+      const used = Number.isFinite(mi.recentProactive) ? Math.max(0, mi.recentProactive) : 0;
+      const capacity = Math.max(0, Math.floor(laneLimits(LOVE_MATCH_LANE).weeklyCapacity - used));
       return loveMemberships(memberId, p, w.pack.geo.markets(w.cfg))
         .map(({ id, market }): Membership => ({ id, lane: LOVE_MATCH_LANE, side: "Peer", market, capacity }));
     },
@@ -165,12 +177,13 @@ export function loveVectors(o: LovePackOptions): PackVectors {
 }
 
 export function loveCandidateCount(w: World, id: MemberId): number {
-  const profiles = w.match.profilesOf(id).filter(p => p.lane === LOVE_MATCH_LANE);
+  const canonicalId = w.canonical(id);
+  const profiles = w.match.profilesOf(canonicalId).filter(p => p.lane === LOVE_MATCH_LANE);
   return profiles.length ? profiles.reduce((n, p) => n + w.match.candidates(p).kept.length, 0) : Infinity;
 }
 
 const sharedEvidence = (p: LoveProfile, other: LoveProfile): string[] =>
-  p.interests.filter(t => other.interests.includes(t)).flatMap(t => { const f = p.interestFacet.get(t); return f ? [f] : []; });
+  [...new Set(p.interests.filter(t => other.interests.includes(t)).flatMap(t => { const f = p.interestFacet.get(t); return f ? [f] : []; }))];
 
 export function loveGenerators(o: LovePackOptions): GeneratorSpec[] {
   return [{
@@ -187,9 +200,10 @@ export function loveGenerators(o: LovePackOptions): GeneratorSpec[] {
       const homes = (x: MatchProfile, y: MatchProfile) => Number(x.id === x.memberId) + Number(y.id === y.memberId);
       const best = new Map<string, { x: MatchProfile; y: MatchProfile; px: LoveProfile; py: LoveProfile; value: number }>();
       for (const edge of w.match.edges(LOVE_MATCH_LANE)) {
+        if (!Number.isFinite(edge.value)) continue;
         const x = w.match.profile(edge.a), y = w.match.profile(edge.b);
         const px = x && P.get(x.memberId), py = y && P.get(y.memberId);
-        if (!x || !y || !px || !py) continue;
+        if (!x || !y || !px || !py || x.memberId === y.memberId) continue;
         if (!mutualMarkets(px, py, o, markets).some(m => m.market === x.market)) continue;
         const key = pairKey(x.memberId, y.memberId), cur = best.get(key);
         if (cur && ((cur.value - edge.value) || (homes(cur.x, cur.y) - homes(x, y)) || (cur.x.market <= x.market ? 1 : -1)) > 0) continue;
