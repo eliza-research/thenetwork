@@ -256,6 +256,12 @@ function checkDirectionalHardFilters(
       }
     }
 
+    if (s.tagId === "pet:pet_allergy" && (s.polarity === "has" || s.polarity === "avoids")) {
+      for (const p of partnerOwn) {
+        if (p.tagId === "pet:has_other_pets") return "tag_hard_conflict";
+      }
+    }
+
     // 3. Hard conflict edges (including ancestor closure)
     const sIds = [s.tagId, ...ancestorsOf(s.tagId).map(a => a.tagId)];
     for (const sid of sIds) {
