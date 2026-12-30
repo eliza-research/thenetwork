@@ -436,6 +436,95 @@ describe("VenueManager intelligence", () => {
     expect(discoverCalls).toBe(1);
     expect(scarce.primary).toBeDefined();
   });
+
+  test("preserves quarantine across stale open checks and external discovery (spec/venueSelection.md)", async () => {
+    const daytimeMs = Date.UTC(2026, 9, 8, 19, 0);
+    const checkNow = START + 10 * DAY;
+    let resolveGate!: (value: "operational") => void;
+    const gate = new Promise<"operational">(resolve => { resolveGate = resolve; });
+    let resolveStarted!: (value: string) => void;
+    const started = new Promise<string>(resolve => { resolveStarted = resolve; });
+    let checkedOnce = false;
+
+    const provider: ExternalVenueProvider = {
+      async search(city) {
+        const seed = ALL_SEED_VENUES.find(v => v.city === city && v.public === true)!;
+        return [{ ...seed, status: "active", closureReports: 0, quarantinedUntil: undefined }];
+      },
+      async checkOpen(venue) {
+        if (!checkedOnce) {
+          checkedOnce = true;
+          resolveStarted(venue.id);
+          return gate;
+        }
+        return "operational";
+      },
+    };
+
+    const vm = new VenueManager({ provider });
+    const req = {
+      city: "nyc" as const,
+      mode: "love" as const,
+      startMs: daytimeMs,
+      memberAreas: ["East Village", "SoHo"],
+      members: [mPrefs("u1"), mPrefs("u2")],
+    };
+
+    const pendingPick = vm.pickForMatchAsync(req, checkNow);
+    const quarantinedId = await started;
+    const quarantined = vm.quarantineVenue(quarantinedId, "u1", checkNow + 1_000, "closed_permanent");
+    expect(quarantined?.status).toBe("closed_permanent");
+    expect(quarantined?.closureReports).toBeGreaterThan(0);
+
+    resolveGate("operational");
+    const pick = await pendingPick;
+    const afterCheck = vm.getVenue(quarantinedId);
+    expect(afterCheck?.status).toBe("closed_permanent");
+    expect(afterCheck?.closureReports).toBe(quarantined?.closureReports);
+    expect(pick.primary?.venue.id).not.toBe(quarantinedId);
+    expect(pick.backup?.venue.id).not.toBe(quarantinedId);
+    expect(pick.candidates.some(c => c.venue.id === quarantinedId)).toBe(false);
+
+    // Upserting an older active copy (e.g. from external discovery) must also preserve quarantine.
+    const staleActiveCopy: VenueRecord = {
+      ...afterCheck!,
+      status: "active",
+      closureReports: 0,
+      quarantinedUntil: undefined,
+    };
+    vm.upsertVenue(staleActiveCopy);
+    const afterDiscovery = vm.getVenue(quarantinedId);
+    expect(afterDiscovery?.status).toBe("closed_permanent");
+    expect(afterDiscovery?.closureReports).toBe(quarantined?.closureReports);
+  });
+
+  test("external discovery does not resurrect a quarantined venue during pickForMatchAsync", async () => {
+    const daytimeMs = Date.UTC(2026, 9, 8, 19, 0);
+    const checkNow = START + 10 * DAY;
+    const seed = ALL_SEED_VENUES.find(v => v.city === "nyc" && !v.isBarOnly)!;
+    const vm = new VenueManager({
+      seedVenues: [seed],
+      provider: {
+        async search() {
+          return [{ ...seed, status: "active", closureReports: 0, quarantinedUntil: undefined }];
+        },
+        async checkOpen() {
+          return "operational";
+        },
+      },
+    });
+    const q = vm.quarantineVenue(seed.id, "u1", checkNow, "closed_permanent");
+    expect(q?.status).toBe("closed_permanent");
+    const pick = await vm.pickForMatchAsync({
+      city: "nyc",
+      mode: "love",
+      startMs: daytimeMs,
+      memberAreas: [seed.neighborhood],
+      members: [mPrefs("u1"), mPrefs("u2")],
+    }, checkNow);
+    expect(vm.getVenue(seed.id)?.status).toBe("closed_permanent");
+    expect(pick.primary).toBeUndefined();
+  });
 });
 
 describe("feedback extraction and follow-up scheduling", () => {
