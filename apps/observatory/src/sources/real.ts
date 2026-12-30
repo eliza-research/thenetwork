@@ -10,7 +10,7 @@ import {
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
-import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, trajectoryBlobStoreFromEnv } from "@thenetwork/core/trajectory";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, queryTrajectoryManifestTraces, trajectoryBlobStoreFromEnv } from "@thenetwork/core/trajectory";
 import {
   buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
@@ -1646,7 +1646,7 @@ export class RealSource implements DataSource {
   async trajectories(query: TrajectoryQuery, opts: { allowPayload?: boolean } = {}): Promise<ObservatoryTrajectoriesResponse> {
     const scoped: TrajectoryQuery = { ...query, appId: this.app, limit: Math.min(200, Math.max(1, query.limit ?? 50)) };
     const traces = this.trajectoryManifest
-      ? await this.trajectoryManifest.query(scoped).catch(() => [])
+      ? await queryTrajectoryManifestTraces(this.trajectoryManifest, scoped).catch(() => [])
       : [];
     const hotTail = this.trajectoryWriter
       ? redactHotTailForRole(
