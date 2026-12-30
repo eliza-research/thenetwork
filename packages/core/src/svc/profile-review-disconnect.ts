@@ -14,42 +14,128 @@ export interface ProfileReviewDisconnectProof extends ProfileReviewDisconnectReq
   connectionState: "revoked"; revokedAt: number; issuedAt: number; expiresAt: number;
 }
 export interface ProfileReviewDisconnectProofRequest { request: ProfileReviewDisconnectRequest; requestSha256: string }
-const keys = ["version", "operation", "app", "personId", "memberId", "connectionId", "revokedEventId", "requestNonce"];
+const keys = ["version", "operation", "app", "personId", "memberId", "connectionId", "revokedEventId", "requestNonce"] as const;
+const OPERATIONS = new Set<ProfileReviewDisconnectRequest["operation"]>(["disconnect", "delete", "readback"]);
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
 const bounded = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_:.-]{1,128}$/u.test(v);
+const digest = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v);
+
 export function parseProfileReviewDisconnectRequest(value: unknown): ProfileReviewDisconnectRequest | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).length !== keys.length || Object.keys(v).some(k => !keys.includes(k))
-    || v.version !== 1 || !["disconnect", "delete", "readback"].includes(String(v.operation))
-    || !isAppId(v.app)
-    || !uuid(v.personId) || !bounded(v.memberId) || !uuid(v.connectionId)
-    || !bounded(v.revokedEventId) || !uuid(v.requestNonce)) return;
-  return value as ProfileReviewDisconnectRequest;
+  const ownKeys = Object.keys(v);
+  if (ownKeys.length !== keys.length || ownKeys.some(k => !(keys as readonly string[]).includes(k))) return;
+  const version = v.version;
+  const operation = v.operation;
+  const app = v.app;
+  const personId = v.personId;
+  const memberId = v.memberId;
+  const connectionId = v.connectionId;
+  const revokedEventId = v.revokedEventId;
+  const requestNonce = v.requestNonce;
+  if (
+    version !== 1
+    || typeof operation !== "string"
+    || !OPERATIONS.has(operation as ProfileReviewDisconnectRequest["operation"])
+    || !isAppId(app)
+    || !uuid(personId)
+    || !bounded(memberId)
+    || !uuid(connectionId)
+    || !bounded(revokedEventId)
+    || !uuid(requestNonce)
+  ) return;
+  return {
+    version: 1,
+    operation: operation as ProfileReviewDisconnectRequest["operation"],
+    app,
+    personId,
+    memberId,
+    connectionId,
+    revokedEventId,
+    requestNonce,
+  };
 }
 /** Exact Cloud callback payload; digest is of ORIGINAL signed cleanup raw body, not this wrapper. */
 export function parseProfileReviewDisconnectProofRequest(value: unknown): ProfileReviewDisconnectProofRequest | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).length !== 2 || !Object.hasOwn(v, "request") || !Object.hasOwn(v, "requestSha256")
-    || !parseProfileReviewDisconnectRequest(v.request) || typeof v.requestSha256 !== "string"
-    || !/^[a-f0-9]{64}$/u.test(v.requestSha256)) return;
-  return value as ProfileReviewDisconnectProofRequest;
+  if (Object.keys(v).length !== 2 || !Object.hasOwn(v, "request") || !Object.hasOwn(v, "requestSha256")) return;
+  const request = parseProfileReviewDisconnectRequest(v.request);
+  const requestSha256 = v.requestSha256;
+  if (!request || !digest(requestSha256)) return;
+  return { request, requestSha256 };
 }
 /** Invoke only after trusted Cloud service-response signature verification over exact response bytes. */
 export function parseProfileReviewDisconnectProof(value: unknown, request: ProfileReviewDisconnectRequest,
   requestSha256: string, now: number): ProfileReviewDisconnectProof | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const validRequest = parseProfileReviewDisconnectRequest(request);
+  if (!validRequest || !digest(requestSha256) || !Number.isSafeInteger(now)) return;
   const v = value as Record<string, unknown>;
   const all = [...keys, "purpose", "requestSha256", "userId", "organizationId", "chatId", "connectionState", "revokedAt", "issuedAt", "expiresAt"];
-  if (Object.keys(v).length !== all.length || Object.keys(v).some(k => !all.includes(k))
-    || keys.some(k => v[k] !== request[k as keyof ProfileReviewDisconnectRequest])
-    || v.purpose !== "network-profile-review-revoked-owner-v1" || v.connectionState !== "revoked"
-    || !/^[a-f0-9]{64}$/u.test(requestSha256) || v.requestSha256 !== requestSha256
-    || !uuid(v.userId) || !uuid(v.organizationId) || typeof v.chatId !== "string" || !v.chatId.startsWith("personal:") || !uuid(v.chatId.slice(9))
-    || !Number.isSafeInteger(now) || !Number.isSafeInteger(v.issuedAt) || !Number.isSafeInteger(v.expiresAt)
-    || !Number.isSafeInteger(v.revokedAt) || (v.revokedAt as number) < 0 || (v.revokedAt as number) > (v.issuedAt as number)
-    || (v.issuedAt as number) > now || (v.expiresAt as number) <= now
-    || (v.expiresAt as number) <= (v.issuedAt as number) || (v.expiresAt as number) - (v.issuedAt as number) > 30_000) return;
-  return value as ProfileReviewDisconnectProof;
+  const ownKeys = Object.keys(v);
+  if (ownKeys.length !== all.length || ownKeys.some(k => !all.includes(k))) return;
+  const version = v.version;
+  const operation = v.operation;
+  const app = v.app;
+  const personId = v.personId;
+  const memberId = v.memberId;
+  const connectionId = v.connectionId;
+  const revokedEventId = v.revokedEventId;
+  const requestNonce = v.requestNonce;
+  const purpose = v.purpose;
+  const proofSha256 = v.requestSha256;
+  const userId = v.userId;
+  const organizationId = v.organizationId;
+  const chatId = v.chatId;
+  const connectionState = v.connectionState;
+  const revokedAt = v.revokedAt;
+  const issuedAt = v.issuedAt;
+  const expiresAt = v.expiresAt;
+  if (
+    version !== validRequest.version
+    || operation !== validRequest.operation
+    || app !== validRequest.app
+    || personId !== validRequest.personId
+    || memberId !== validRequest.memberId
+    || connectionId !== validRequest.connectionId
+    || revokedEventId !== validRequest.revokedEventId
+    || requestNonce !== validRequest.requestNonce
+    || purpose !== "network-profile-review-revoked-owner-v1"
+    || connectionState !== "revoked"
+    || proofSha256 !== requestSha256
+    || !uuid(userId)
+    || !uuid(organizationId)
+    || typeof chatId !== "string"
+    || !chatId.startsWith("personal:")
+    || !uuid(chatId.slice(9))
+    || !Number.isSafeInteger(issuedAt)
+    || !Number.isSafeInteger(expiresAt)
+    || !Number.isSafeInteger(revokedAt)
+    || (revokedAt as number) < 0
+    || (revokedAt as number) > (issuedAt as number)
+    || (issuedAt as number) > now
+    || (expiresAt as number) <= now
+    || (expiresAt as number) <= (issuedAt as number)
+    || (expiresAt as number) - (issuedAt as number) > 30_000
+  ) return;
+  return {
+    version: validRequest.version,
+    operation: validRequest.operation,
+    app: validRequest.app,
+    personId: validRequest.personId,
+    memberId: validRequest.memberId,
+    connectionId: validRequest.connectionId,
+    revokedEventId: validRequest.revokedEventId,
+    requestNonce: validRequest.requestNonce,
+    purpose: "network-profile-review-revoked-owner-v1",
+    requestSha256,
+    userId,
+    organizationId,
+    chatId,
+    connectionState: "revoked",
+    revokedAt: revokedAt as number,
+    issuedAt: issuedAt as number,
+    expiresAt: expiresAt as number,
+  };
 }
