@@ -419,7 +419,7 @@ function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | n
     }
     try {
       const targetUrl = new URL(mapped);
-      if (targetUrl.protocol === "https:" && targetUrl.hostname === env.SITE_HOST) {
+      if (targetUrl.protocol === "https:" && targetUrl.hostname === env.SITE_HOST && !targetUrl.username && !targetUrl.password) {
         return targetUrl.toString();
       }
     } catch {
