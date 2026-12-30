@@ -8,7 +8,7 @@ export interface NetworkRoutePolicy {
 
 export function networkRoutePolicy(env: Record<string, string | undefined>): NetworkRoutePolicy | undefined {
   const raw = env.NETWORK_ROUTE_AUTHORITY_POLICY;
-  if (raw === undefined) return undefined;
+  if (raw === undefined || raw.trim() === "") return undefined;
   if (env.PLATFORM_ENV !== "staging") throw new Error("Network route authority requires staging");
   let p: Record<string, unknown>;
   try { p = JSON.parse(raw); } catch { throw new Error("Invalid network route authority policy"); }
