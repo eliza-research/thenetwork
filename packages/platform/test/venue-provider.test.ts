@@ -578,6 +578,16 @@ describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero 
       provider: "resy",
       url: "https://resy.com/cities/mia/mandolin-aegean-bistro?seats=12",
     });
+
+    // Mixed-case city keys agree on the explicit-city and slug-prefix branches
+    expect(buildVenueReservationDeepLink({ provider: "resy", city: "NYC", slug: "lilia" })).toEqual({
+      provider: "resy",
+      url: "https://resy.com/cities/ny/lilia",
+    });
+    expect(buildVenueReservationDeepLink({ provider: "resy", slug: "NYC/lilia" })).toEqual({
+      provider: "resy",
+      url: "https://resy.com/cities/ny/lilia",
+    });
   });
 
   test("rejects traversal, smuggling, invalid hosts, and malformed slugs", () => {
@@ -588,6 +598,10 @@ describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero 
       { provider: "resy" as const, city: "nyc", slug: "https://evil.com/lilia" },
       { provider: "resy" as const, city: "nyc", slug: "evil@resy.com/lilia" },
       { provider: "resy" as const, city: "unknown", slug: "lilia" },
+      { provider: "resy" as const, slug: "constructor/lilia" },
+      { provider: "resy" as const, slug: "toString/lilia" },
+      { provider: "resy" as const, slug: "__proto__/lilia" },
+      { provider: "resy" as const, city: "constructor" as never, slug: "lilia" },
       { provider: "opentable" as const, slug: "foo/bar" },
       { provider: "opentable" as const, slug: "bad slug with spaces" },
       { provider: "opentable" as const, slug: "" },
