@@ -249,6 +249,18 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(detectFccRevocation("take me off this list").revoked).toBe(true);
     expect(detectFccRevocation("I revoke my messaging consent").revoked).toBe(true);
     expect(detectFccRevocation("don't text me after 10 pm").revoked).toBe(false);
+    expect(detectFccRevocation("Please don't reach out to me after 10pm.").revoked).toBe(false);
+    expect(detectFccRevocation("After 10pm, please don't reach out to me.").revoked).toBe(false);
+
+    // Unconditional revocations or separate-clause complaints mentioning a time window must still revoke.
+    expect(detectFccRevocation("You messaged me during business hours, please revoke my consent.").revoked).toBe(true);
+    expect(detectFccRevocation("I got a text after 10pm, I withdraw my sms consent.").revoked).toBe(true);
+    expect(detectFccRevocation("Texting me after 10pm? Pull me off your alerts.").revoked).toBe(true);
+    expect(detectFccRevocation("I got a message past midnight, please take me off this system.").revoked).toBe(true);
+    expect(detectFccRevocation("You texted me after 10pm. Please do not reach out to me.").revoked).toBe(true);
+    expect(detectFccRevocation("You messaged me during work hours, never reach out to me again.").revoked).toBe(true);
+    expect(detectFccRevocation("Please don't text me after 10pm, I revoke my consent.").revoked).toBe(true);
+    expect(detectFccRevocation("Please don't reach out to me because you texted me after 10pm.").revoked).toBe(true);
 
     const clock = new SimClock(START_MS);
     const consent = new MemoryTcpaConsentStore(clock);
