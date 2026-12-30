@@ -1373,17 +1373,74 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (!person) return json(403, { ok: false, error: "not_member" });
         if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
         const membership = await o.store.getMembership(person.id, appId);
+        if (!membership || membership.state === "removed" || membership.state === "invited") {
+          return json(403, { ok: false, error: "not_member" });
+        }
+        if (membership.review !== null) {
+          return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        }
+        if (resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out") {
+          return json(403, { ok: false, error: "stopped" });
+        }
+        let normalizedReturnUrl: string | undefined;
+        if (Object.hasOwn(b, "returnUrl") && b.returnUrl !== undefined) {
+          if (typeof b.returnUrl !== "string") {
+            return json(400, { ok: false, error: "invalid_return_url" });
+          }
+          const rawReturn = b.returnUrl.trim();
+          let hasControl = false;
+          for (let i = 0; i < rawReturn.length; i += 1) {
+            const code = rawReturn.charCodeAt(i);
+            if (code <= 0x1f || code === 0x7f) {
+              hasControl = true;
+              break;
+            }
+          }
+          if (!rawReturn || hasControl) {
+            return json(400, { ok: false, error: "invalid_return_url" });
+          }
+          const siteOrigin = siteOriginOf();
+          const allowedOrigins = new Set<string>([
+            siteOrigin,
+            `https://${app.domain}`,
+            `https://www.${app.domain}`,
+          ]);
+          let parsedReturn: URL;
+          try {
+            if (rawReturn.startsWith("/")) {
+              if (rawReturn.startsWith("//") || rawReturn.includes("\\")) {
+                return json(400, { ok: false, error: "invalid_return_url" });
+              }
+              parsedReturn = new URL(rawReturn, siteOrigin);
+            } else {
+              parsedReturn = new URL(rawReturn);
+            }
+          } catch {
+            return json(400, { ok: false, error: "invalid_return_url" });
+          }
+          if (
+            !allowedOrigins.has(parsedReturn.origin)
+            || parsedReturn.username !== ""
+            || parsedReturn.password !== ""
+          ) {
+            return json(400, { ok: false, error: "invalid_return_url" });
+          }
+          normalizedReturnUrl = parsedReturn.toString();
+        }
+        const forwardBody = normalizedReturnUrl !== undefined
+          ? { ...b, returnUrl: normalizedReturnUrl }
+          : b;
         const forwardHeaders = new Headers(req.headers);
         forwardHeaders.delete("content-length");
         const forwardReq = new Request(req.url, {
           method: "POST",
           headers: forwardHeaders,
-          body: JSON.stringify(b),
+          body: JSON.stringify(forwardBody),
         });
         return o.onStartIdentityVerification!(forwardReq, {
           personId: person.id,
           appId,
-          ...(membership?.memberId ? { memberId: membership.memberId } : {}),
+          ...(membership.memberId ? { memberId: membership.memberId } : {}),
         });
       });
     }
