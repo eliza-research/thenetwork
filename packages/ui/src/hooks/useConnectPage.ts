@@ -8,6 +8,7 @@ import {
   GOOGLE_DEFAULT_SYNC_MODE,
   readConnectedSources,
   startGoogleSourceConnect,
+  startIdentityCheck,
 } from "../api/connect.ts";
 import { createSignIn, emptySignInFields, type SignInFields, type SignInHandlers } from "./stepSignIn.ts";
 
@@ -17,6 +18,9 @@ export interface ConnectOptions {
 
 export type ConnectScreen = "Opening" | "SignIn" | "NotMember" | "Held" | "UnderAge" | "Ready" | "Unreachable";
 
+/** `?check=id`: the link in the conversation asks for the ID check. `?check=done`: the check sent the member back. */
+export type IdentityCheckStep = "NotAsked" | "Asked" | "Returned";
+
 export interface ConnectController extends SignInFields, Omit<SignInHandlers, "readMode"> {
   screen: ConnectScreen;
   signIn: StepSignIn;
@@ -25,6 +29,8 @@ export interface ConnectController extends SignInFields, Omit<SignInHandlers, "r
   error?: string;
   notice?: string;
   sources: ConnectedSourceSummary[];
+  identityCheck: IdentityCheckStep;
+  onStartIdentityCheck: () => void;
   onConnectGoogle: () => void;
   onDisconnect: (sourceId: string) => void;
 }
@@ -51,6 +57,12 @@ function readGoogleCallbackFromUrl(): PendingGoogleCallback | null {
   return rawConnId ? { connectionId: rawConnId } : {};
 }
 
+function readIdentityCheckFromUrl(): IdentityCheckStep {
+  if (typeof window === "undefined") return "NotAsked";
+  const check = new URLSearchParams(window.location.search).get("check");
+  return check === "id" ? "Asked" : check === "done" ? "Returned" : "NotAsked";
+}
+
 function browserTimeZone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
@@ -69,6 +81,7 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
   };
   const [data, setData] = useState(start);
   const current = useRef(start);
+  const [identityCheck] = useState(readIdentityCheckFromUrl);
   const pendingCallback = useRef<PendingGoogleCallback | null>(readGoogleCallbackFromUrl());
 
   const [actions] = useState(() => {
@@ -155,6 +168,12 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
         }
         window.location.assign(res.url);
       },
+      onStartIdentityCheck: async () => {
+        patch({ busy: true, error: undefined });
+        const res = await startIdentityCheck(`${window.location.origin}/connect?check=done`);
+        if (!res.ok) return patch({ busy: false, error: "Could not start the ID check. Please try again later." });
+        window.location.assign(res.url);
+      },
       onDisconnect: async (sourceId: string) => {
         patch({ busy: true, error: undefined, notice: undefined });
         const ok = await disconnectConnectedSource(sourceId);
@@ -180,12 +199,14 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
     error: data.error,
     notice: data.notice,
     sources: data.sources,
+    identityCheck,
     phone: data.phone,
     code: data.code,
     phoneShown: data.phoneShown,
     retryMinutes: data.retryMinutes,
     checkRound: data.checkRound,
     ...actions.signIn,
+    onStartIdentityCheck: () => void actions.onStartIdentityCheck(),
     onConnectGoogle: () => void actions.onConnectGoogle(),
     onDisconnect: (id: string) => void actions.onDisconnect(id),
   };

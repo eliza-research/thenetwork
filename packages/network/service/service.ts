@@ -17,7 +17,7 @@ import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
 import { isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
-import { isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
+import { ALLOWED_CATEGORIES, isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
 import { brandOf, copy as ntwrkCopy, copyFor, ELIZA_NOTICE, type Copy } from "../src/copy.ts";
 import { personDailyCap } from "@thenetwork/core/rules/outreachPolicy";
 import { personMinorSignalEndsEverywhere, sharedReportRoute } from "@thenetwork/core/rules/safetyCase";
@@ -116,7 +116,7 @@ import {
   answersServiceOffer, namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
   sendAgeDecline, shouldReadPendingAnswer, step as stepTextJoin, textJoinKeepsMemberId, birthdayRecorded, joinBirthDateKept, joinTypedAgeKept, type JoinMembership, type MinorNotice,
 } from "@thenetwork/core/rules/textEnrollment";
-import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, readLineCommand, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "@thenetwork/core/rules/lineRouting";
+import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, conversationReturnsToNetwork, readLineCommand, requestGoesToGroup, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "@thenetwork/core/rules/lineRouting";
 import { inboundReleasesHeldTexts } from "@thenetwork/core/rules/outboundAdmission";
 import { Inbox, type CollectedReply, type AtomicReplyReason } from "./inbox.ts";
 import { staffDecideInvitationReview, staffInvitationReviewQueue } from "./invitation-review.ts";
@@ -155,7 +155,7 @@ import { SVC_MIN_SECRET, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { readCapped, readCappedText } from "@thenetwork/core/body";
 import { ADULT_AGE, canBeMatched, canJoin } from "../../core/src/policy.ts";
 import { CostLedger, costRatesFromEnv, dayOf, PgCostSink } from "./cost.ts";
-import { BlooioAdapter, collectedReplyGuard, originalBookingNoticeStale, type ChannelAdapter, type DirectKind, type Outbound } from "./channel.ts";
+import { BlooioAdapter, collectedReplyGuard, isStaticComplianceCopy, originalBookingNoticeStale, type ChannelAdapter, type DirectKind, type Outbound } from "./channel.ts";
 import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
@@ -209,6 +209,8 @@ import { biasAlerts, biasReport, type BiasMember, type StoredBiasReport } from "
 import { weeklyBiasDue } from "@thenetwork/core/rules/weeklyBias";
 import { waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
 import { applyBaseProfileGrants } from "./base-profile-share.ts";
+import { sharedSentences } from "../src/shared-words.ts";
+import { dropSharedTags, GROUP_APPS, homeWords, joinedGroup, sharedFactTags, shareWordsWithGroups, type SharedGroupDeps } from "./shared-groups.ts";
 import { collectSharedBaseProfile, propagateSharedUpdateToEnabledLanes, syncSharedProfileToTarget, type UnifiedProfileDeps } from "./unified-profile.ts";
 import { ConnectedSourcesService, isValidGoogleCapability, isValidSyncMode, type GoogleConnectCapability } from "./connected-sources.ts";
 import { unshareRevokesGrant } from "@thenetwork/core/rules/baseProfileShare";
@@ -621,7 +623,7 @@ interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: Memb
 type SharedReportReply = SharedReportChoiceOwner | "ambiguous";
 /** An offer to turn on one more app for a member. */
 interface LaneOffer { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }
-interface Route { app: AppId; shared: boolean; reportReply?: SharedReportReply }
+interface Route { app: AppId; shared: boolean; requested?: true; reportReply?: SharedReportReply }
 
 const lower = (s: string) => s.normalize("NFKC").toLowerCase();
 const LINE_COMMAND: Record<Keyword | "none", LineCommand> = { none: "LineNoCommand", stop: "LineStop", stop_all: "LineStop", help: "LineHelp", start: "LineStart" };
@@ -1087,6 +1089,8 @@ export class NetworkService implements RuntimeHost {
   readonly vouching: VouchingStore;
   private readonly stripeIdentityFetch?: typeof fetch;
   private readonly stripeIdentityStore: StripeIdentityStore;
+  /** Messages that the Network itself read, not only a command of the service. */
+  private readonly networkRead = new WeakSet<object>();
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
   readonly externalMatchmaker: ExternalMatchmakerRunner;
@@ -1249,6 +1253,22 @@ export class NetworkService implements RuntimeHost {
       now: () => this.clock.now(),
       log: this.log,
     };
+  }
+
+  private sharedGroupDeps(): SharedGroupDeps {
+    return {
+      accounts: this.accounts,
+      people: this.people,
+      apps: this.apps,
+      runtimeOfMember: (app, memberId) => this.runtimeOfMember(app, memberId),
+      now: () => this.clock.now(),
+      log: this.log,
+    };
+  }
+
+  private async shareWords(app: AppId, e164: string, text: string): Promise<void> {
+    await shareWordsWithGroups(this.sharedGroupDeps(), e164, sharedSentences(text, homeWords(app)))
+      .catch(e => this.log(`[groups] words not shared: ${(e as Error).message}`));
   }
 
   constructor(o: ServiceOptions) {
@@ -4681,7 +4701,7 @@ export class NetworkService implements RuntimeHost {
     }
     if (fallback.phase === "RecentAppRoute") {
       const last = [...mine].sort((a, b) => (b.lastOut ?? 0) - (a.lastOut ?? 0))[0]!;
-      return shared(last.app);
+      return e164 && mine.some(x => x.app === "ntwrk") ? this.networkMemberRoute(e164, ev, last, shared) : shared(last.app);
     }
     if (mine.length === 0 && e164 && !pending) {
       const enableCmd = smsDomainCommand(ev.text);
@@ -4693,6 +4713,26 @@ export class NetworkService implements RuntimeHost {
       }
     }
     return shared("ntwrk");
+  }
+
+  // spec/lineRouting.md, "A request goes to the joined group that offers it"
+  private async networkMemberRoute(e164: string, ev: Extract<ChannelEvent, { kind: "message" }>, last: { app: AppId; memberId: MemberId }, shared: (app: AppId) => Route): Promise<Route> {
+    const requested = ev.mediaUrls?.length ? undefined : await this.requestedGroup(e164, ev.text, last);
+    if (requested) return { ...shared(requested), requested: true };
+    const group = last.app === "ntwrk" ? undefined : await this.runtimeOfMember(last.app, last.memberId);
+    const handedOver = await group?.readState(n => n.handedOver(last.memberId));
+    if (conversationReturnsToNetwork(true, !!handedOver, !!handedOver?.questionOpen)) return shared("ntwrk");
+    return handedOver ? { ...shared(last.app), requested: true } : shared(last.app);
+  }
+
+  private async requestedGroup(e164: string, text: string, current: { app: AppId; memberId: MemberId }): Promise<AppId | undefined> {
+    const asked = classify(text.trim());
+    if (asked.kind !== "people_request" || asked.abuse.length) return undefined;
+    const app = GROUP_APPS.find(id => ALLOWED_CATEGORIES[id]?.includes(asked.category ?? "social"));
+    if (!app || app === current.app || !this.runtimeFor(app)) return undefined;
+    const rt = await this.runtimeOfMember(current.app, current.memberId);
+    const answers = !!rt && !await rt.readState(n => n.takesRequest(current.memberId, asked.directPeopleAsk === true));
+    return requestGoesToGroup(true, !!await joinedGroup(this.sharedGroupDeps(), e164, app), true, answers) ? app : undefined;
   }
 
   private async sharedReportReply(e164: string, ev: Extract<ChannelEvent, { kind: "message" }>,
@@ -5143,8 +5183,11 @@ export class NetworkService implements RuntimeHost {
       // After STOP the member's texts still reach the Network (a report is never dropped), but its replies are
       // refused: the person gets one hint instead (founder decision 2026-10-11, #22).
       if (!kw && e164 && !controls && !calendar && !surveyAnswer) await this.stopHint(rt, app, e164, ev, rowId);
+      if (route.requested) await rt.unitOfWork(n => { n.markOnboarded(memberId); });
       const out = await this.memberMessage(rt, memberId, ev, rowId, kw, reply, true, route.reportReply);
       if (e164) await rt.projectRecordedAges(memberId);
+      if (route.requested) await rt.unitOfWork(n => { n.markHandedOver(memberId); });
+      if (e164 && route.shared && this.networkRead.has(ev) && (out === "open" || (out === "handled" && app.id === "ntwrk"))) await this.shareWords(app.id, e164, ev.text);
       return out;
     }
 
@@ -5341,6 +5384,7 @@ export class NetworkService implements RuntimeHost {
       ...(addedTagIds.length ? { addTags: addedTagIds } : {}),
       ...(removedTagIds.length ? { removeTags: removedTagIds } : {}),
     });
+    if (appId === "ntwrk") await this.shareWords(appId, e164, text);
     return "accepted";
   }
 
@@ -5797,6 +5841,7 @@ export class NetworkService implements RuntimeHost {
   private async memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
     const keyword = kw === "stop" || kw === "stop_all" ? "STOP" : kw === "start" ? "START" : kw === "help" ? "HELP" : undefined;
     let tagSyncJob: { personId: string; addedTagIds: string[]; removedTagIds: string[]; age?: number } | undefined;
+    let droppedFacts: { personId: string; tags: string[] } | undefined;
     const outcome = await rt.unitOfWork(async n => {
       if ((await rt.scoped(tx => tx`select 1 from network.messages where app_id = ${rt.app.id} and id = ${rowId}`)).length) return "duplicate" as const;
       if (n.isDeclined(memberId)) return "handled" as const;
@@ -6236,6 +6281,7 @@ export class NetworkService implements RuntimeHost {
           const binding = await memberCommandOwner(tx, this.accountsFor(tx), owner);
           if (!profileFactEditMayRead(true, !!binding?.member, signedDirect.app === rt.app.id) || !binding?.member) return;
           const reply = await this.replyToProfileFactEdit(tx, rt, memberId, rowId, factCommand);
+          if (reply.droppedTags?.length) droppedFacts = { personId: binding.person.id, tags: reply.droppedTags };
           rt.unit.inbound = inbound;
           rt.unit.atomicReply = "profile_fact_edit";
           rt.collectedMemberReply(memberId, reply.id, reply.body, "profile_fact_edit");
@@ -6805,11 +6851,13 @@ export class NetworkService implements RuntimeHost {
           && n.member(memberId).awaiting?.kind === "probe" ? await this.resolveThreadParent(rt, memberId, ev) : undefined;
         const textSignup = !!signedDirect && !!stageIntent && !keyword && rt.app.id === "ntwrk" && n.member(memberId).awaiting?.kind === "interview"
           && (await this.people.lastConsent(signedDirect.from, rt.app.id)).app?.source === "inbound_message";
+        if (!keyword && !fromAssistant) this.networkRead.add(ev);
+        rt.identityCheckLink = await this.identityCheckLink(rt.app, ev.from);
         disposition = await n.onInbound({ id: rowId, memberId, body: ev.text, ts: signedDirect ? Math.min(t, ev.receivedAt) : t, channel,
           ...(signedDirect ? { signedReceivedAt: ev.receivedAt, textSignup } : {}),
           ...(replyToDeliveryId === undefined ? {} : { replyToDeliveryId }),
           ...(keyword ? { keyword } : {}), ...(fromAssistant ? { source: "mcp" as const, ...(allowOnboardingReply ? { allowOnboardingReply: true } : {}) } : {}) }, stageIntent, reportReply?.choice);
-      } finally { rt.replyingTo = undefined; }
+      } finally { rt.replyingTo = undefined; rt.identityCheckLink = undefined; }
       if (rt.unit.memberCommand) return "cofounder_intent" as const;
       // Carrier keywords: the app's own confirmation (packages/platform apps.ts). START gets the Network's own welcome back.
       if (systemReply) rt.system(memberId, `sys:${rowId}`, systemReply);
@@ -6827,6 +6875,10 @@ export class NetworkService implements RuntimeHost {
         // Under the join age: nothing is kept. The one kind decline still goes out, as a policy notice the queue does not hold back.
         rt.unit.forget.add(memberId);
         for (const s of rt.unit.sends) if (s.memberId === memberId) s.kind = "compliance";
+      } else {
+        for (const s of rt.unit.sends) {
+          if (s.memberId === memberId && isStaticComplianceCopy(rt.app, s.body)) s.kind = "compliance";
+        }
       }
       if (rt.unit.memberInvitation) {
         rt.unit.privateInviteTurn = true;
@@ -6844,8 +6896,18 @@ export class NetworkService implements RuntimeHost {
         tagSyncJob.age ?? ADULT_AGE,
         { addTags: tagSyncJob.addedTagIds, removeTags: tagSyncJob.removedTagIds },
       ).catch(() => {});
+      await dropSharedTags(this.sharedGroupDeps(), tagSyncJob.personId, tagSyncJob.removedTagIds);
     }
+    if (droppedFacts) await dropSharedTags(this.sharedGroupDeps(), droppedFacts.personId, droppedFacts.tags, rt.app.id);
     return outcome;
+  }
+
+  // spec/memberRequest.md, "A member who lacks their own identity check hears about it once"
+  private async identityCheckLink(app: AppInfo, from: string): Promise<string | undefined> {
+    if (!isFriendshipDomain(app.id) || !this.env.STRIPE_SECRET_KEY?.trim() || !this.env.STRIPE_IDENTITY_WEBHOOK_SECRET?.trim()) return undefined;
+    const e164 = normalizePhone(from);
+    const network = e164 && await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
+    return `${this.siteOrigin(network ? this.apps.ntwrk : app)}/connect?check=id`;
   }
 
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {
@@ -6881,7 +6943,7 @@ export class NetworkService implements RuntimeHost {
     return memberFactListText({ page, ...result });
   }
 
-  private async replyToProfileFactEdit(tx: SQL, rt: NetworkRuntime, memberId: MemberId, rowId: string, command: MemberFactCommand) {
+  private async replyToProfileFactEdit(tx: SQL, rt: NetworkRuntime, memberId: MemberId, rowId: string, command: MemberFactCommand): Promise<{ id: string; body: string; droppedTags?: string[] }> {
     const owner = { app: rt.app.id, memberId };
     const unavailable = memberFactReply("unavailable");
     if (command.kind === "list") return { id: `fact-list:${rowId}`, body: await this.profileFactPage(tx, owner, command.page) };
@@ -6902,7 +6964,9 @@ export class NetworkService implements RuntimeHost {
       await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
         where app_id=${owner.app} and member_id=${memberId} and status='done' and response->>'reason'='profile_fact_edit'
           and (replies->0->>'id' like 'fact-list:%' or replies->0->>'id' like 'fact-draft:%')`;
-      return { id, body: memberFactReply("saved") };
+      const { change, previousTags } = result;
+      const kept = change.kind === "correct" ? sharedFactTags(change.value) : change.kind === "scope" && change.scope !== "agent_private" ? previousTags : [];
+      return { id, body: memberFactReply("saved"), droppedTags: previousTags.filter(tag => !kept.includes(tag)) };
     }
     if (command.kind === "invalid") return { id: `fact-edit:${rowId}`, body: memberFactReply("invalid") };
     const { ref, ...change } = command;
@@ -7844,8 +7908,9 @@ export class NetworkService implements RuntimeHost {
           }).catch(() => {});
           await this.convertExternalOnJoin(art, e164, m.memberId as MemberId, lowest);
         }
-        if (m.state === "active" && !turn) {
-          await art.unitOfWork(n => { n.registerJoined(m.memberId as MemberId); }).catch(e => this.log(`[enroll] child welcome deferred (${art.id}): ${(e as Error).message}`));
+        if (m.state === "active") {
+          await art.unitOfWork(n => { if (n.registerJoined(m.memberId as MemberId)) n.markOnboarded(m.memberId as MemberId); })
+            .catch(e => this.log(`[enroll] child welcome deferred (${art.id}): ${(e as Error).message}`));
         }
         joined.push(app);
       }
@@ -7935,7 +8000,7 @@ export class NetworkService implements RuntimeHost {
       runtime: targetRt,
       age,
     });
-    await targetRt.unitOfWork(n => { n.registerJoined(membership.memberId as MemberId); });
+    await targetRt.unitOfWork(n => { if (n.registerJoined(membership.memberId as MemberId)) n.markOnboarded(membership.memberId as MemberId); });
   }
 
   private async pauseBackingMembership(membership: Membership, at: number): Promise<void> {

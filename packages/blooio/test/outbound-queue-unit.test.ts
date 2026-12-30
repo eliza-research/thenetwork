@@ -213,6 +213,7 @@ function makeMockSql(state: MockState): SQL {
         if (!r) return [];
         r.status = status;
         r.provider_message_id = providerId;
+        r.transport = (vals[5] as string | null) ?? null;
         r.sent_at = status === "failed" ? r.sent_at : (r.sent_at ?? at);
         r.lease_owner = null;
         r.lease_until = null;
@@ -526,5 +527,36 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(logs[0]).toContain("tn:dry-pii-1");
     expect(logs[0]).not.toContain("+12125558912");
     expect(logs[0]).not.toContain("Secret dinner code");
+  });
+
+  test("accepts Blooio v4 pending send receipt and new v4 transport cleanly", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "blooio",
+      async send(req) {
+        return {
+          providerMessageId: `msg:${req.idempotencyKey}`,
+          chatId: "chat_v4_1",
+          status: "pending",
+          transport: "whatsapp_business",
+        };
+      },
+    };
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friendship",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: { live: () => true },
+    });
+    await q.enqueue(sql, [
+      { id: "pending-v4-1", to: "+12125550131", kind: "transactional", text: "Hello from v4.", timeZone: NY },
+    ]);
+
+    const changes = await q.drain();
+    expect(changes).toEqual([{ id: "pending-v4-1", app: "friendship", memberId: undefined, status: "accepted" }]);
+    expect(state.rows.get("pending-v4-1")?.status).toBe("accepted");
+    expect(state.rows.get("pending-v4-1")?.transport).toBe("whatsapp_business");
   });
 });

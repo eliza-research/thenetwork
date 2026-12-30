@@ -6,7 +6,7 @@ export type { Clock } from "../../core/src/clock.ts";
 
 export type ChannelKind = "blooio" | "sim" | "twilio" | "rcs" | "whatsapp" | "telegram" | "mcp";
 export type DeliveryChannel = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp";
-export type Transport = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "pending" | "unknown" | "sim";
+export type Transport = "imessage" | "sms" | "rcs" | "amb" | "whatsapp" | "whatsapp_business" | "rcs_business" | "telegram" | "mcp" | "pending" | "unknown" | "sim";
 
 /** A normalized inbound message from any channel. */
 export interface InboundMessage {
@@ -30,7 +30,7 @@ export interface InboundMessage {
   receivedAt: number;
 }
 
-export type DeliveryStatus = "queued" | "sent" | "delivered" | "read" | "failed";
+export type DeliveryStatus = "queued" | "pending" | "sent" | "delivered" | "read" | "failed" | "superseded";
 
 /** A normalized lifecycle update for something we sent. */
 export interface StatusUpdate {

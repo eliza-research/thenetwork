@@ -49,7 +49,7 @@ import { mayClearMaturedSignupMinor } from "@thenetwork/core/rules/memberAge";
 import { canRecordCrewAnswer, crewHandoffDue, crewMemberWindowAvailable, crewOfferReplyCurrent, crewOfferWindowMs, crewSessionVenueAllowed, initial as initialCrewOffer, step as stepCrewOffer, type CrewOfferState } from "@thenetwork/core/rules/crewOffer";
 import { friendshipRepeatAttendanceAllowed, friendshipRepeatBookingProofCurrent, friendshipRepeatHostIndex, friendshipRepeatRosterCurrent, friendshipRepeatSourceAllowed } from "@thenetwork/core/rules/friendshipWeek";
 import {
-  immediateRequestSearchAllowed, initial as initialMemberRequest, learnDuringRequestIntake, memberRequestWithdrawable,
+  identityCheckTold, immediateRequestSearchAllowed, initial as initialMemberRequest, learnDuringRequestIntake, memberRequestWithdrawable,
   primeMemberRequest, requestDesireWithdrawn, requesterHearsOpportunityClose, requestInReuseWindow, sameStandingRequest, scheduledRequestRetryReady,
   step as stepMemberRequest, waitingMemberRequest, withdrawnRequestKeepsOpportunity, type MemberRequestFlow,
 } from "@thenetwork/core/rules/memberRequest";
@@ -529,6 +529,8 @@ export interface NetworkOptions {
   allowMinors?: boolean;
   /** For the ntwrk hub shell: reports whether any mounted lane runtime (friendship/love/career) has matching live. */
   hubMatchingLive?: () => boolean;
+  /** The page that starts this member's own identity check. Only while the service handles their message and can start one. */
+  identityCheckLink?: (memberId: MemberId) => string | undefined;
   /** Mark the input for private invitation retention in the current service transaction. */
   onPrivateInviteTurn?: (memberId: MemberId, messageId: string) => void;
   /** Private intake instructions for a current signed home-entry request. */
@@ -713,6 +715,9 @@ interface MemberState {
   olderReported?: true;
   statedAgeDay?: number;
   minorScopeToldAt?: number;
+  identityCheckToldAt?: number;
+  /** The time of this group's reply to a request that The Network handed over. */
+  handedOverAt?: number;
   state: string;
   /** Age from the member record (attested at join) and the youngest age they stated in a message. */
   age?: number; statedAge?: number;
@@ -1579,8 +1584,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive" | "identityCheckLink">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive" | "identityCheckLink">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1599,7 +1604,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       city: resolvedCity, seed: opts.seed ?? 1, probes: opts.probes ?? true, selective: opts.selective ?? true, maxNewPerDay: opts.maxNewPerDay ?? 20,
       minScore: opts.minScore ?? 0, minKnowledge: opts.minKnowledge ?? 2, minWantMet: opts.minWantMet ?? 0.8, minResponsiveness: opts.minResponsiveness ?? 0.6, runHour: opts.runHour ?? 9, growth: opts.growth ?? true, quietProactive: opts.quietProactive ?? false,
       invitesPerMonth: opts.invitesPerMonth ?? defaultMemberInviteCapacity, maxGrowthAsksPerDay: opts.maxGrowthAsksPerDay ?? 8, onboardingRequests: opts.onboardingRequests ?? false,
-      reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true, hubMatchingLive: opts.hubMatchingLive,
+      reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true, hubMatchingLive: opts.hubMatchingLive, identityCheckLink: opts.identityCheckLink,
       engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onReliabilityChange: opts.onReliabilityChange, plans: opts.plans ?? true,
       understand: opts.understand, workIntroEmailOf: opts.workIntroEmailOf,
       stageWorkEmail: opts.stageWorkEmail, stageVideoMeeting: opts.stageVideoMeeting, stageVideoMeetingUpdate: opts.stageVideoMeetingUpdate,
@@ -1996,7 +2001,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     if ((isMinor(age) || c.minorSignal || m.minor) && !wasMinor) {
       this.applyMinorSignal(m, minorSignalOpens(recordKnownMinor, saysYounger), wasMinor);
       if (this.app.minJoinAge > 13) {
-        if (currentDanger) this.safetyReply(m, "", true);
+        if (m.stage === "age") { if (m.awaiting?.kind === "age") m.awaiting = undefined; m.stage = "active"; }
+        const decline = this.underMinAgeDecline(body);
+        if (currentDanger) this.safetyReply(m, decline, true);
+        else if (!this.turnSilentMcp) this.send(m, decline, { type: "info" }, "safety");
         return;
       }
       if (m.stage !== "new" && !currentDanger) {
@@ -2013,24 +2021,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (booking) this.relayPanicExit(m.id, booking.opp.id);
       return response;
     }
-    if (m.stage === "new") {
-      if (body.trim() && !msg.keyword) this.learnFrom(m, body);
-      if (this.turnSilentMcp) return;
-      return this.welcome(m);
-    }
-    if (m.stage === "age" && this.afterAgeQuestion(m, known !== undefined)) return;
-
     // Blocks and reports first: their words describe someone else, so they are never scored as the
-    // sender's abuse, and a member on hold can still block (network-consent-4).
+    // sender's abuse, a member on hold can still block (network-consent-4), and a newly-turned-on app
+    // (`stage === "new"`) must never swallow a member's safety report/block or follow-up behind a welcome.
     // spec/postingPolicy.md, "Only the member's own text in the thread issues a command"
     const command = inboundMayCommand(msg.source ?? "thread");
-    if (this.memberReply && !msg.reaction && this.calendarOptIn(m, body, msg.ts)) return;
     const checkInQuestion = m.pendingSafety?.verb === "check_in" ? m.pendingSafety : undefined;
     if (checkInQuestion && command && !msg.reaction && this.answerCheckInSafety(m, checkInQuestion, c, body, msg.signedReceivedAt ?? msg.ts)) return;
     if ((c.kind === "block" || c.kind === "report") && command) return this.handleBlock(m, c);
-    // Nor is the assistant's block or report scored as the member's abuse: its words describe someone
-    // else (network-consent-4), and a watch would drop the member and cancel a booked date. Learned only.
-    if (c.kind === "block" || c.kind === "report") return this.learnFrom(m, body);
     if (reportChoice) {
       const names = pendingReportReplyNames(body);
       const matches = this.memberReply && command && !msg.reaction && names.length && msg.signedReceivedAt !== undefined
@@ -2054,6 +2052,17 @@ export class ConsentNetwork implements NetworkUnderTest {
         c = classify(body);
       }
     }
+    if (m.stage === "new") {
+      if (body.trim() && !msg.keyword) this.learnFrom(m, body);
+      if (this.turnSilentMcp) return;
+      return this.welcome(m);
+    }
+    if (m.stage === "age" && this.afterAgeQuestion(m, known !== undefined)) return;
+
+    if (this.memberReply && !msg.reaction && this.calendarOptIn(m, body, msg.ts)) return;
+    // Nor is the assistant's block or report scored as the member's abuse: its words describe someone
+    // else (network-consent-4), and a watch would drop the member and cancel a booked date. Learned only.
+    if (c.kind === "block" || c.kind === "report") return this.learnFrom(m, body);
     if (this.trust.level(m.id) === "hold") { if (c.abuse.length) this.trust.add(m.id, now, c.abuse[0]!, 0); return; }
     // "He asked me to venmo him $50": what someone else did, never the sender's abuse (ids and kinds only).
     if (c.disclosure?.length) this.ctx.log("abuse_disclosed", { memberId: m.id, kinds: c.disclosure });
@@ -3026,6 +3035,15 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private canJoinApp(age: number) { return canJoin(age) && age >= this.app.minJoinAge; }
 
+  private underMinAgeDecline(inboundBody?: string): string {
+    const isSpanish = Boolean(inboundBody && isSpanishText(inboundBody));
+    return isSpanish
+      ? (this.app.brand.underAgeEs ?? underMinAgeDeclineEs(this.app.id === "ntwrk" ? "the Network" : this.app.name, Math.max(13, this.app.minJoinAge)))
+      : (this.app.id === "ntwrk"
+        ? (this.app.minJoinAge >= ADULT_AGE ? UNDER_18_AGE_DECLINE : UNDER_MIN_AGE_DECLINE)
+        : this.app.brand.underAge);
+  }
+
   /** Under the app's join age (13 for ntwrk): decline once, kindly, and keep nothing but the fact that we declined. */
   private declineUnderMinAge(m: MemberState, age?: number, currentDanger = false, inboundBody?: string) {
     // The safety record about the adults this member met is written first and survives the delete
@@ -3035,12 +3053,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/opportunityLifecycle.md, "A new minor signal closes an opportunity involving that person"
     m.minor = true; m.minorSignal = true;
     this.dropMember(m.id, "minors policy");
-    const isSpanish = Boolean(inboundBody && isSpanishText(inboundBody));
-    const decline = isSpanish
-      ? (this.app.brand.underAgeEs ?? underMinAgeDeclineEs(this.app.id === "ntwrk" ? "the Network" : this.app.name, Math.max(13, this.app.minJoinAge)))
-      : (this.app.id === "ntwrk"
-        ? (this.app.minJoinAge >= ADULT_AGE ? UNDER_18_AGE_DECLINE : UNDER_MIN_AGE_DECLINE)
-        : this.app.brand.underAge);
+    const decline = this.underMinAgeDecline(inboundBody);
     if (currentDanger) this.safetyReply(m, decline, true);
     else this.send(m, decline, { type: "info" }, "safety");
     this.counters.joinDeclined++;
@@ -4816,7 +4829,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           !!prior.lastTry, now - (prior.lastTry ?? now), prior.lastConfirmAt !== undefined, now - (prior.lastConfirmAt ?? now)),
       });
       const opp = this.tryRequest(m, prior, search);
-      if (opp) { this.send(m, copy.requestAck, { type: "info" }, "reply"); this.submit(opp); return; }
+      if (opp) return this.startRequest(m, prior, opp, false);
       // The member asked again: they get the answer again, never silence (SD-266).
       if (!prior.closed) this.tellNoneYet(m, prior, true);
       return;
@@ -4851,12 +4864,32 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!opp) {
       if (req.closed) return;
       this.ctx.log("request_result", { requestId: req.id, memberId: m.id, outcome: "waiting", reason: "density_gap" });
-      if (o.quiet) req.outcome = "none"; else this.tellNoneYet(m, req);
+      if (o.quiet || this.asksFirstQuestion(m)) req.outcome = "none"; else this.tellNoneYet(m, req);
       return;
     }
+    this.startRequest(m, req, opp, !!o.quiet);
+  }
+
+  /** A member who joined this group from The Network never got its first question: a request with no match yet asks it. */
+  private asksFirstQuestion(m: MemberState): boolean {
+    return !this.asks.some(ask => ask.memberId === m.id) && this.onboardNext(m, []);
+  }
+
+  private startRequest(m: MemberState, req: Request, opp: Opp, quiet: boolean) {
+    // spec/memberRequest.md, "A member who lacks their own identity check hears about it once"
+    if (!quiet && this.tellIdentityCheck(m, req, opp)) { req.outcome = "none"; req.toldRetryNone = true; }
     // The requester hears "On it" at once; the opportunity itself waits for review (PRD 32.8).
-    if (!o.quiet) this.send(m, copy.requestAck, { type: "info" }, "reply");
+    else if (!quiet) this.send(m, copy.requestAck, { type: "info" }, "reply");
     this.submit(opp);
+  }
+
+  private tellIdentityCheck(m: MemberState, req: Request, opp: Opp): boolean {
+    const link = this.opts.identityCheckLink?.(m.id);
+    const ownMessage = this.memberReply && this.replyTo === m.id;
+    if (!link || !identityCheckTold(!this.friendshipRosterVerificationCurrent(this.oppRoster(opp)), this.identityCheckMissing(m.id), ownMessage, true, m.identityCheckToldAt !== undefined)) return false;
+    if (this.send(m, copy.identityCheck(this.requestWords(req), link), { type: "info" }, "reply") !== "sent") return false;
+    m.identityCheckToldAt = this.now();
+    return true;
   }
 
   /** Matching is off: the request is acknowledged and waits as a standing request (retried when matching is back on). */
@@ -4875,7 +4908,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (req.toldNone && !again) return;
     req.toldNone = true;
     const def = req.desireId ? allDesireById.get(req.desireId) : undefined;
-    const what = def ? def.text.replace(/^(find|meet|get|be part of|try|start|make|play|join|go on) /, "").replace(/^learn to /, "learning to ") : "that";
+    const what = this.requestWords(req);
     const now = this.now();
     const city = this.networkCity();
     const topic = (def?.text ?? (req.tags.length ? req.tags.slice(0, 4).join(", ") : "unspecified")).slice(0, 120);
@@ -4892,6 +4925,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     const offerInvite = this.invitesWork && !this.opts.quietProactive;
     this.send(m, `${copy.requestNoneYet(what, offerInvite)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info",
       { hook: { t: "none_yet", requestId: req.id, ...(offerInvite ? { growth: true } : {}) } });
+  }
+
+  private requestWords(req: Request): string {
+    const def = req.desireId ? allDesireById.get(req.desireId) : undefined;
+    return def ? def.text.replace(/^(find|meet|get|be part of|try|start|make|play|join|go on) /, "").replace(/^learn to /, "learning to ") : "that";
   }
 
   /**
@@ -4973,10 +5011,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const o of this.opps.values()) if (o.origin === "request" && now - o.createdAt < 7 * DAY) for (const p of o.participants) if (p !== o.requester) load.set(p, (load.get(p) ?? 0) + 1);
     const out: { id: MemberId; score: number; fit: number; why: string; whyBack: string; tie: number }[] = [];
     const opps = this.oppsByMember(), met = this.metRecently(m.id);
+    const checked = this.friendshipRosterVerificationCurrent([m.id]);
     for (const x of this.members.values()) {
       if (x.id === m.id || !this.eligible(x.id, undefined, false, opps.get(x.id) ?? []) || !this.allowsMatchCategory(x.id, req.category)
         || !this.pairAllowed(m.id, x.id) || !this.requestAgeFits(m.id, x.id, req.category)) continue;
       if (req.category === "romance" && this.romanceGate([m.id, x.id])) continue;
+      if (checked && !this.friendshipRosterVerificationCurrent([m.id, x.id])) continue;
       // Never two people with one first name in a request: the reveal "meet Bilal B." must be unambiguous.
       if (x.first.toLowerCase() === m.first.toLowerCase()) continue;
       if (x.state === "receiving") continue; // Receiving members are never asked to help others (support-only)
@@ -8275,15 +8315,25 @@ export class ConsentNetwork implements NetworkUnderTest {
     return rosterHasMinor(this.oppRoster(o).map(id => this.rosterSideOf(id)));
   }
 
+  private currentFacetTags(id: MemberId): string[] {
+    const now = this.now();
+    return (this.snapshotRows().facets.get(id) ?? []).filter(facet => (facet.validFrom ?? -Infinity) <= now && now <= (facet.validTo ?? Infinity))
+      .flatMap(facet => facet.tags);
+  }
+
+  private identityCheckMissing(id: MemberId): boolean {
+    if (!isFriendshipDomain(this.app.id) || !this.rosterSideOf(id).adult) return false;
+    const tags = this.currentFacetTags(id);
+    const failed = this.record(id)?.ageCheckFailed === true || tags.includes("verify:age:fail") || tags.includes("verify:liveness:fail");
+    return !failed && !friendshipKit.friendshipStaffVerified(tags);
+  }
+
   private friendshipRosterVerificationCurrent(roster: readonly MemberId[]): boolean {
     if (!isFriendshipDomain(this.app.id)) return true;
     const seats = roster.map(id => ({ id, side: this.rosterSideOf(id) }));
     const withMinor = this.teenIntrosEnabled() && rosterHasMinor(seats.map(seat => seat.side));
-    const now = this.now();
-    const facets = this.snapshotRows().facets;
     return seats.every(({ id, side }) => {
-      const tags = (facets.get(id) ?? []).filter(facet => (facet.validFrom ?? -Infinity) <= now && now <= (facet.validTo ?? Infinity))
-        .flatMap(facet => facet.tags);
+      const tags = this.currentFacetTags(id);
       const ageFailed = this.record(id)?.ageCheckFailed === true || tags.includes("verify:age:fail");
       return friendshipVerifyPasses(withMinor, side.ready, friendshipKit.friendshipStaffVerified(tags), ageFailed, this.record(id)?.ageCheckPassed === true);
     });
@@ -10232,7 +10282,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.opts.matchingEnabled && member.stage === "active" && !prefs?.onlyWhenAsked && this.eligible(member.id)
         && !this.openOpps().some(o => activeOpportunityParticipant(o, member.id)),
       !!intent && this.allowedCategories.has(intent.category) && !!prefs?.categoriesOptIn?.includes(intent.category),
-      !member.awaiting && !this.askOpen(member, now) && this.classifyOutreach(member, { type: "info" }, now) === "unsolicited",
+      !member.awaiting && !this.askOpen(member, now) && (member.unsolStreak ?? 0) === 0
+        && this.classifyOutreach(member, { type: "info" }, now) === "unsolicited",
       localDateParts(now, this.cityTz()).day === hook.searchDay, member.emptyIntentNotices?.[hook.intentId] === hook.statedAt);
   }
 
@@ -11561,7 +11612,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/interruptionFeedback.md, "Sample a confirmed invitation after its own answer"
     if (outreach === "followup" || interruptionFeedbackUsesFollowupSlot(survey, byTiming === "followup")) m.askUsed = (m.askUsed ?? 0) + 1;
     m.lastOutUnsol = unsol;
-    m.outbound = (m.outbound ?? 0) + 1;
+    // An empty-intent status note ("nobody yet") still counts on the unsolicited state budget and
+    // `unsolStreak`, but must not eat the 1-unanswered-text `outbound` streak slot or it trips
+    // `participant_unavailable` / `conversation_streak` and stalls subsequent real match/interview offers.
+    const countsTowardOutbound = o.hook?.t !== "empty_intent";
+    if (countsTowardOutbound) m.outbound = (m.outbound ?? 0) + 1;
     if (o.memberInviteLink && approvedLink(text) === o.memberInviteLink) meta = { ...meta, approvedInviteLink: o.memberInviteLink };
     const invitationJoins = sentStandaloneNotice ? [sentStandaloneNotice.inviteeId] : deliveredInviteJoins.map(notice => notice.inviteeId);
     if (invitationJoins.length) meta = { ...meta, invitationJoins };
@@ -11578,7 +11633,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     if (meta.type === "question" && m.awaiting?.kind === "probe" && m.awaiting.clarified && meta.proposalId === m.awaiting.oppId)
       m.awaiting.probeClarificationId = delivery.id;
-    m.outboundIds = [...(m.outboundIds ?? []), delivery.id].slice(-20);
+    if (countsTowardOutbound) m.outboundIds = [...(m.outboundIds ?? []), delivery.id].slice(-20);
     if (unsol) m.unsolIds = [...(m.unsolIds ?? []), delivery.id].slice(-20);
     const hook = o.hook;
     if (hook?.t === "feedback" && !this.ctx.initialInviteReceipt && delivery.status === "delivered") {
@@ -14550,6 +14605,42 @@ export class ConsentNetwork implements NetworkUnderTest {
     m.stage = "active";
     m.awaiting = undefined;
     this.dirty = true;
+  }
+
+  /** What the member said on the shared line, for a group they joined there: learned, with no reply and no answer (spec/lineRouting.md). */
+  learnShared(id: MemberId, text: string): void {
+    this.markOnboarded(id);
+    const m = this.members.get(id);
+    if (!m || this.declinedIds.has(id) || m.stage === "new" || m.minor || m.minorSignal || m.ageUnknown || m.ageConflict || m.optedOut || m.account
+      || !this.trust.ok(id) || this.reportHeld(id)) return;
+    this.learnFrom(m, text);
+  }
+
+  /** The member removed these interests or skills, or made them private. */
+  unlearn(id: MemberId, tags: readonly string[]): void {
+    const m = this.members.get(id);
+    if (!m) return;
+    for (const tag of tags) for (const learned of [m.learned.interests, m.learned.skills]) if (learned.delete(tag)) this.dirty = true;
+  }
+
+  /** This turn was a request from The Network: when the group's reply asks nothing, the conversation goes back there. */
+  markHandedOver(id: MemberId): void {
+    const m = this.members.get(id);
+    if (!m || m.lastSent === undefined || m.handedOverAt === m.lastSent.at) return;
+    m.handedOverAt = m.lastSent.at;
+    this.dirty = true;
+  }
+
+  /** Set while the newest text of this group is its reply to a request that The Network handed over. */
+  handedOver(id: MemberId): { questionOpen: boolean } | undefined {
+    const m = this.members.get(id);
+    return m?.handedOverAt !== undefined && m.handedOverAt === m.lastSent?.at ? { questionOpen: m.awaiting !== undefined } : undefined;
+  }
+
+  /** Can this request start here, or do the words answer the first interview? */
+  takesRequest(id: MemberId, direct: boolean): boolean {
+    const m = this.members.get(id);
+    return !!m && !learnDuringRequestIntake(m.awaiting?.kind === "interview", m.stage !== "active", direct) && (!m.awaiting || m.awaiting.kind === "interview");
   }
 
   /**

@@ -60,6 +60,17 @@ export function defaultLanesForApp(app: AppKey, availableLanes?: readonly Domain
   return orderedLanesForApp(app, availableLanes).filter((domain) => defaults.has(domain) && (!allowed || allowed.has(domain)));
 }
 
+/**
+ * Default selected lanes on browser signup forms (`/join` and OAuth signup).
+ * Single-lane doors pre-select only their own lane (`slop.date` -> Dating, `friends.help` -> Friends,
+ * `peon.biz` -> Work). The Network hub (`ntwrk.party`) starts unchecked so users opt into lanes
+ * (especially Dating) explicitly, matching `AuthSignupView` and `spec/memberDomains.md`.
+ */
+export function signupDefaultLanesForApp(app: AppKey, availableLanes?: readonly DomainId[]): DomainId[] {
+  if (app === "Ntwrk") return [];
+  return defaultLanesForApp(app, availableLanes);
+}
+
 /** Filters a lane selection by age eligibility using the generated `domainAllowedForAge` rule. */
 export function filterLanesForAge(lanes: readonly DomainId[], age: number): DomainId[] {
   return lanes.filter((domain) => domainAllowedForAge(ID_TO_MEMBER_DOMAIN[domain], age));

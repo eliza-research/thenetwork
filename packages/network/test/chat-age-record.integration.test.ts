@@ -1,27 +1,50 @@
 // spec/memberAge.md, "Commit a stated age before projecting it across apps"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { MINUTE, SimClock, UNDER_18_AGE_DECLINE } from "@thenetwork/core";
+import { TURN_PATH } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
-import { DryRunAdapter } from "../service/channel.ts";
+import { DryRunAdapter, type DirectKind, type Outbound } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { START } from "./mini.ts";
 
 const SECRET = "whsec_chat_age";
+const TURN_SECRET = "chat-age-turn-secret-chat-age-turn-secret";
 const APP_LIST = ["ntwrk", "love", "friendship", "career"] as const;
 
 describe.skipIf(!pgAvailable)("an age a member states in the chat (Postgres)", () => {
   const clock = new SimClock(START);
   let url: string, sql: SQL, service: NetworkService, seq = 0, members = 0;
+  const repliesByPhone = new Map<string, string[]>();
+
+  function recordReply(to: string | undefined, body: string) {
+    if (!to) return;
+    repliesByPhone.set(to, [...(repliesByPhone.get(to) ?? []), body]);
+  }
 
   beforeAll(async () => {
     url = await migratedDb("chat_age_record");
     sql = new SQL({ url, max: 2 });
     service = new NetworkService({
-      url, clock, instance: "chat-age", log: () => {}, env: { PLATFORM_ENV: "dev" },
+      url, clock, instance: "chat-age", log: () => {}, env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: TURN_SECRET },
       networks: APP_LIST.map(app => ({ id: `${app}:nyc`, matchingEnabled: false })),
-      tokens: "admin:adm-tok", webhookSecret: SECRET, network: { seed: 1 }, adapter: () => new DryRunAdapter(() => {}),
+      tokens: "admin:adm-tok", webhookSecret: SECRET, network: { seed: 1 },
+      adapter: () => {
+        const adapter = new DryRunAdapter(() => {});
+        const deliver = adapter.deliver.bind(adapter);
+        adapter.deliver = async (msgs: Outbound[]) => {
+          for (const m of msgs) recordReply(m.to, m.body);
+          return deliver(msgs);
+        };
+        const direct = adapter.direct.bind(adapter);
+        adapter.direct = async (to: string, body: string, id: string, kind: DirectKind) => {
+          recordReply(to, body);
+          return direct(to, body, id, kind);
+        };
+        return adapter;
+      },
     });
     await service.start();
   });
@@ -30,6 +53,23 @@ describe.skipIf(!pgAvailable)("an age a member states in the chat (Postgres)", (
     await sql?.close();
     if (url) await dropDb(url);
   });
+
+  function takeReplies(phone: string): string[] {
+    const out = repliesByPhone.get(phone) ?? [];
+    repliesByPhone.delete(phone);
+    return out;
+  }
+
+  async function signedTurn(from: string, body: string): Promise<{ outcome: string; replies: string[] }> {
+    const id = `turn_${++seq}`;
+    const payload = JSON.stringify({ channel: "blooio", transport: "imessage", from, to: null, receivedAt: clock.now(), messageId: id, text: body });
+    const headers = { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id, body: payload, nowS: Math.floor(clock.now() / 1000) }) };
+    const response = await service.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers, body: payload }));
+    expect(response.status).toBe(200);
+    clock.advance(MINUTE);
+    const data = await response.json() as { outcome: string; replies?: string[] };
+    return { outcome: data.outcome, replies: data.replies ?? [] };
+  }
 
   async function text(from: string, body: string): Promise<string> {
     const id = ++seq;
@@ -61,16 +101,61 @@ describe.skipIf(!pgAvailable)("an age a member states in the chat (Postgres)", (
     where p.e164 = ${phone} and m.state = 'active' order by m.app_id`).map(row => row.app);
 
   test.each([["I'm 15", 15], ["im 16 btw", 16], ["I'm in 9th grade", 14], ["i was born in 2011", 14], ["I was actually born May 2010", 15],
-    ["born 2009", 16], ["my birth year is 2013", 13], ["cuz I was born in 2011", 14], ["yo nací en 2011", 14]])("%s from a member who joined at 29 is stored, ends dating and refuses every other app", async (line, age) => {
+    ["born 2009", 16], ["my birth year is 2013", 13], ["cuz I was born in 2011", 14], ["yo nací en 2011", 14]])("%s from a member who joined at 29 immediately replies with the 18+ refusal, stores the age, ends dating and refuses every other app", async (line, age) => {
     const phone = await datingMember(++members);
+    takeReplies(phone);
     expect(await stored(phone)).toEqual({ age: 29, phoneAge: 29, domains: ["love"] });
     expect(await text(phone, line)).toBe("handled");
+    const firstReplies = takeReplies(phone);
+    expect(firstReplies).toEqual(["Thanks for your interest in slop.date. You need to be at least 18 to join, so we can't sign you up."]);
     expect(await stored(phone)).toEqual({ age, phoneAge: age, domains: [] });
     expect(await text(phone, "friends.help")).toBe("under_age");
     await text(phone, "Ana, 29");
     expect(await text(phone, "friends.help")).toBe("under_age");
     expect(await text(phone, "Ana, 29")).toBe("under_age");
     expect(await stored(phone)).toEqual({ age, phoneAge: age, domains: [] });
+  });
+
+  test("signed turn: 'I'm 15' immediately returns the polite 18+ refusal on that first text on both slop.date and The Network, while 'I'm 15 minutes away' and 'my son is 15' do not", async () => {
+    // 1. slop.date member says "I'm 15"
+    const lovePhone = `+16465557901`;
+    expect((await signedTurn(lovePhone, "slop.date")).outcome).toBe("handled");
+    expect((await signedTurn(lovePhone, "Kai, 1996, 11211")).outcome).toBe("handled");
+    expect(await stored(lovePhone)).toEqual({ age: 29, phoneAge: 29, domains: ["love"] });
+    const loveFirst = await signedTurn(lovePhone, "I'm 15");
+    expect(loveFirst.outcome).toBe("handled");
+    expect(loveFirst.replies).toEqual(["Thanks for your interest in slop.date. You need to be at least 18 to join, so we can't sign you up."]);
+    expect(await stored(lovePhone)).toEqual({ age: 15, phoneAge: 15, domains: [] });
+
+    // 2. Main-line (ntwrk) member who picked friends and dating says "I'm 15"
+    const hubPhone = `+16465557902`;
+    expect((await signedTurn(hubPhone, "hello")).outcome).toBe("handled");
+    expect((await signedTurn(hubPhone, "Sam, 1995, 11211")).outcome).toBe("handled");
+    expect(await stored(hubPhone)).toEqual({ age: 30, phoneAge: 30, domains: [] });
+    expect((await signedTurn(hubPhone, "friends and dating")).outcome).toBe("handled");
+    expect(await stored(hubPhone)).toEqual({ age: 30, phoneAge: 30, domains: ["friendship", "love"] });
+    const hubFirst = await signedTurn(hubPhone, "I'm 15");
+    expect(hubFirst.outcome).toBe("handled");
+    expect(hubFirst.replies).toEqual([UNDER_18_AGE_DECLINE]);
+    // Under-18 age is stored on the person + phone floor, dating ("love") is disabled,
+    // and person_minor_signals is set so matching/introductions stay blocked across every app.
+    expect(await stored(hubPhone)).toEqual({ age: 15, phoneAge: 15, domains: ["friendship"] });
+    const [hubSignal] = await sql<{ has_signal: boolean }[]>`select exists(
+      select 1 from platform.person_minor_signals s join platform.phone_identities ph on ph.person_id = s.person_id where ph.e164 = ${hubPhone}
+    ) as has_signal`;
+    expect(hubSignal?.has_signal).toBe(true);
+    const hubOtherApp = await signedTurn(hubPhone, "peon.biz");
+    expect(hubOtherApp.replies).toEqual(["Thanks for your interest in peon.biz. You need to be at least 18 to join, so we can't sign you up."]);
+
+    // 3. Adult control phrases do NOT trigger an 18+ refusal or lower the stored age
+    for (const [offset, phrase] of [[3, "I'm 15 minutes away"], [4, "my son is 15"]] as const) {
+      const adultPhone = `+1646555790${offset}`;
+      expect((await signedTurn(adultPhone, "slop.date")).outcome).toBe("handled");
+      expect((await signedTurn(adultPhone, "Maya, 1996, 11211")).outcome).toBe("handled");
+      const res = await signedTurn(adultPhone, phrase);
+      expect(res.replies.join(" ")).not.toContain("at least 18");
+      expect(await stored(adultPhone)).toEqual({ age: 29, phoneAge: 29, domains: ["love"] });
+    }
   });
 
   test.each([["I'm 15 minutes away"], ["my son is 15"], ["I'm 29"], ["I taught 9th grade for years"], ["I'm looking for 15 people for a picnic"],
@@ -81,7 +166,9 @@ describe.skipIf(!pgAvailable)("an age a member states in the chat (Postgres)", (
     ["i was born in ohio in 2010 moved to new york"], ["I'm 29. I was born in Ohio in 2010 my husband and I moved here"]].map((row, n) => [row[0]!, n] as const))(
     "%s keeps an adult member's age and dating", async (line, n) => {
       const phone = await datingMember(50 + n);
+      takeReplies(phone);
       await text(phone, line);
+      expect(takeReplies(phone).join(" ")).not.toContain("at least 18");
       expect(await stored(phone)).toEqual({ age: 29, phoneAge: 29, domains: ["love"] });
       expect(await text(phone, "friends.help")).toBe("join_asked");
       expect(await text(phone, "yes")).toBe("joined");

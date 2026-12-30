@@ -11,6 +11,8 @@ import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOSTS: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
+/** Invite-only ntwrk fixture for tests covering invite_only / referral invariants (default APPS.ntwrk is open signup). */
+const INVITE_ONLY_NTWRK: Record<AppId, AppInfo> = { ...APPS, ntwrk: { ...APPS.ntwrk, joinMode: "invite" } };
 /** What a site sends next to the ticked box: the app's own opt-in text (GET /api/app returns it). */
 const consentOf = (app: AppId) => ({ sms: true, wording: APPS[app].consent.text });
 
@@ -107,6 +109,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     const attributed: unknown[] = [];
     let invitationLost = true;
     const c = make(store, {
+      apps: INVITE_ONLY_NTWRK,
       findInvitation: async (app, value) => {
         checked.push(app);
         return app === "ntwrk" && value === token ? referral : undefined;
@@ -249,10 +252,10 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   });
 
   test("age is person-level: 15 on ntwrk (invited), then 25 on love joins as 15 (a minor: never matched)", async () => {
-    const c = make(store), phone = newPhone();
+    const c = make(store, { apps: INVITE_ONLY_NTWRK }), phone = newPhone();
     const before = await login(c, "ntwrk", phone);
     expect((await join(c, "ntwrk", before, 15)).body.error).toBe("invite_only");
-    const inv = await c.api.accounts.invite(APPS.ntwrk, phone);
+    const inv = await c.api.accounts.invite(INVITE_ONLY_NTWRK.ntwrk, phone);
     // The invite made the person: a session from before it ends (SD-054), and a new login gets the person.
     expect((await call(c, "ntwrk", "GET", "/api/me", undefined, before)).status).toBe(401);
     const ntwrk = await login(c, "ntwrk", phone);
@@ -274,7 +277,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   });
 
   test("an invite_only join still records its age statement (spec/siteEnrollment.md)", async () => {
-    const c = make(store), phone = newPhone();
+    const c = make(store, { apps: INVITE_ONLY_NTWRK }), phone = newPhone();
     const ntwrk = await login(c, "ntwrk", phone);
     expect((await join(c, "ntwrk", ntwrk, 15)).body.error).toBe("invite_only");
     const love = await login(c, "love", phone);
@@ -283,12 +286,22 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect((await c.api.accounts.personFor(phone))!.lowestAge).toBe(15);
   });
 
+  test("ntwrk defaults to open adult signup without an invitation", async () => {
+    const c = make(store), phone = newPhone();
+    const cookie = await login(c, "ntwrk", phone);
+    expect((await call(c, "ntwrk", "GET", "/api/app")).body).toMatchObject({ id: "ntwrk", joinMode: "open" });
+    expect((await call(c, "ntwrk", "GET", "/api/me", undefined, cookie)).body).toMatchObject({ app: "ntwrk", membership: null, canJoin: true });
+    const res = await join(c, "ntwrk", cookie, 29, "Sam");
+    expect(res.status).toBe(200);
+    expect(res.body.membership).toMatchObject({ state: "active", firstName: "Sam" });
+  });
+
   test.each([
     { inviteToken: undefined, error: "invite_only" },
     { inviteToken: "unavailable", error: "invalid_invitation" },
     { inviteToken: null, error: "invalid_invitation" },
   ])("a browser refusal keeps only the coarse age floor on $error", async ({ inviteToken, error }) => {
-    const c = make(store), phone = newPhone();
+    const c = make(store, { apps: INVITE_ONLY_NTWRK }), phone = newPhone();
     const cookie = await login(c, "ntwrk", phone);
     const body = { firstName: "Sam", birthdate: "2011-03-15", consent: consentOf("ntwrk"), inviteToken };
     const stale = await call(c, "ntwrk", "POST", "/api/join", { ...body, signupView: "stale" }, cookie);
@@ -310,7 +323,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     { inviteToken: undefined, refusal: { error: "invite_only", message: APPS.ntwrk.brand.inviteOnly } },
     { inviteToken: null, refusal: { error: "invalid_invitation" } },
   ])("a refused invite ($inviteToken) ends underage unbound sessions", async ({ inviteToken, refusal }) => {
-    const c = make(store), phone = newPhone();
+    const c = make(store, { apps: INVITE_ONLY_NTWRK }), phone = newPhone();
     const cookie = await login(c, "ntwrk", phone);
     const other = await login(c, "love", phone);
     const denied = await call(c, "ntwrk", "POST", "/api/join", { firstName: "Sam", age: 12, consent: consentOf("ntwrk"), inviteToken }, cookie);
@@ -379,7 +392,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   });
 
   test("an underage statement at a missing invitation removes an existing membership", async () => {
-    const c = make(store), phone = newPhone();
+    const c = make(store, { apps: INVITE_ONLY_NTWRK }), phone = newPhone();
     expect((await join(c, "love", await login(c, "love", phone), 25)).status).toBe(200);
     const person = await c.api.accounts.personFor(phone);
     expect((await join(c, "ntwrk", await login(c, "ntwrk", phone), 12)).body.error).toBe("invite_only");

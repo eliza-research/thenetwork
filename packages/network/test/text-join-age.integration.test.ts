@@ -21,10 +21,10 @@ let evt = 0;
 const open: NetworkService[] = [];
 const newPhone = () => `+121255502${String(10 + ++phoneSeq).padStart(2, "0")}`;
 
-function service(clock: SimClock, apps = APPS) {
+function service(clock: SimClock, apps = APPS, env: Record<string, string> = { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" }) {
   const directs: { app: string; to: string; body: string }[] = [];
   const s = new NetworkService({
-    url, clock, instance: "text-join-age", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS, apps,
+    url, clock, instance: "text-join-age", log: () => {}, env, networks: NETS, apps,
     tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friendship: APP_SECRET, love: APP_SECRET },
     network: { seed: 1 },
     adapter: (_net, rt) => {
@@ -89,14 +89,14 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     const { s, directs } = service(clock);
     const p = newPhone();
     expect(await text(s, clock, p, "Sam 15, I live in Boston", { app: "friendship" })).toBe("join_asked");
-    expect(directs.at(-1)!.body).toMatch(/home city/);
+    expect(directs.at(-1)!.body).toMatch(/zip code or city|home city/i);
     expect(await text(s, clock, p, "Sam 25, I live in New York", { app: "friendship" })).toBe("joined");
     expect(await personLowest(p)).toBe(15);
     expect(await memberAge("friendship", p)).toBe(15);
     for (const first of ["Sam 15, Boston", "Sam, 15, Boston"]) {
       const q = newPhone();
       expect(await text(s, clock, q, first, { app: "friendship" })).toBe("join_asked");
-      expect(directs.at(-1)!.body).toMatch(/home city/);
+      expect(directs.at(-1)!.body).toMatch(/zip code or city|home city/i);
       expect(await text(s, clock, q, "Sam 25, New York", { app: "friendship" })).toBe("joined");
       expect([first, await personLowest(q), await memberAge("friendship", q)]).toEqual([first, 15, 15]);
     }
@@ -135,6 +135,23 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     expect(directs.filter(d => d.to === p && d.app === "ntwrk")).toHaveLength(2);
     expect(await pendingJoins()).toBe(0);
     expect(await sql`select 1 from platform.phone_identities where e164 = ${p}`).toHaveLength(0);
+  }, T);
+
+  test("default 18+ launch policy declines ages 13-17 immediately, records the floor, and refuses adult retries", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock, APPS, { PLATFORM_ENV: "dev" });
+    const p = newPhone();
+    expect(await text(s, clock, p, "15", { app: "love" })).toBe("under_age");
+    expect(directs.at(-1)!.body).toContain("at least 18");
+    expect(await text(s, clock, p, "Sam 25", { app: "love" })).toBe("under_age");
+    expect(await sql`select 1 from platform.phone_identities where e164 = ${p}`).toHaveLength(0);
+    const adult = newPhone();
+    expect(await text(s, clock, adult, "20", { app: "love" })).toBe("join_asked");
+    clock.advance(DAY + HOUR);
+    expect(await text(s, clock, adult, "Sam 25", { app: "love" })).toBe("joined");
+    expect(await personLowest(adult)).toBe(20);
+    expect(await memberAge("love", adult)).toBe(20);
   }, T);
 
   test("JA-6 spec/textEnrollment.md, \"A text join keeps the member id of a membership that is not removed\": a join that runs again for a live membership keeps its member id", async () => {

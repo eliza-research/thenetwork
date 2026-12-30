@@ -202,6 +202,9 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   homeHelpSafetyReview: "A team member needs to review requests that involve entering a home. I haven't contacted anyone or shared an address.",
   /** Matching is paused (the admin switch): the request waits as a standing request. */
   requestWaiting: "Got it. I'm not starting new introductions right now, but I'll keep your request open and look again soon.",
+  /** The request needs the member's own identity check first (spec/memberRequest.md). Said once. */
+  identityCheck: (what: string, link: string) =>
+    `Before I introduce you to new friends, I need to check that you're you and 18 or older. You take a photo of your ID and a selfie, and I only keep the result: ${link} Once that's done, I can look for ${what} again.`,
   /** A standing request found a match on a later try; sent only after a reviewer approved it. */
   requestRetryFound: "Good news: I may have found someone for what you asked about. Checking with them now.",
   /** `invites`: invite links work here (NetworkContext.invite); without them the text offers none. */

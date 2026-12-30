@@ -195,6 +195,37 @@ describe("unified UX regression tests", () => {
     expect(apiMessages.under_age).not.toContain("13 or older");
   });
 
+  test("/join does not pre-check Dating on ntwrk.party, friends.help, or peon.biz, and pre-checks Dating only on slop.date", () => {
+    const opened = joinStep(joinStart, { type: "openPage", viaAgent: false, fragmentName: false });
+    const profilePage = joinStep(opened, { type: "loaded", view: { result: "MayJoin", account: 1, reason: "NoBlock" }, appUnreachable: false, inviteOnly: false });
+
+    const checkedLanes = (html: string): Record<string, boolean> => {
+      const out: Record<string, boolean> = {};
+      for (const match of html.matchAll(/<input\b[^>]*data-lane-checkbox="([^"]+)"[^>]*>/g)) {
+        out[match[1]!] = /\bchecked(?:=""|\b)/.test(match[0]);
+      }
+      return out;
+    };
+
+    const expectations = [
+      { appKey: "Ntwrk", appId: "ntwrk", domain: "ntwrk.party", checked: { friendship: false, love: false, career: false } },
+      { appKey: "Friendship", appId: "friendship", domain: "friends.help", checked: { friendship: true, love: false, career: false } },
+      { appKey: "Career", appId: "career", domain: "peon.biz", checked: { friendship: false, love: false, career: true } },
+      { appKey: "Love", appId: "love", domain: "slop.date", checked: { friendship: false, love: true, career: false } },
+    ] as const;
+
+    for (const { appKey, appId, domain, checked } of expectations) {
+      const html = renderJoin(profilePage, {
+        app: appKey,
+        consentText: APPS[appId].consent.text,
+        minJoinAge: 18,
+        siteKey: "",
+        homeLabel: `Back to ${domain}`,
+      });
+      expect(checkedLanes(html), domain).toEqual(checked);
+    }
+  });
+
   test("all 4 SKILL.md files state adults 18+ at launch in Beat 1, require visible +1 808-788-1821, and ntwrk.party asks for hard dealbreakers", () => {
     for (const [domain, appKey] of [
       ["ntwrk.party", "Ntwrk"],

@@ -166,6 +166,50 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
     expect(assignSpy).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?state=abc");
   });
 
+  it("opens from the ID check link, starts the check and says so when it cannot start", async () => {
+    mountWithUrl("https://ntwrk.party/connect?check=id");
+    const calls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+    const assignSpy = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    let configured = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        calls.push({ url, method: init?.method ?? "GET", body: typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined });
+        if (url === "/api/sources") return Promise.resolve(Response.json({ ok: true, hasAccount: true, held: false, adultsOnly: false, sources: [], pendingBatches: [] }));
+        if (url === "/api/verify/identity/start") {
+          return Promise.resolve(configured
+            ? Response.json({ ok: true, sessionId: "vs_fixture", url: "https://verify.example.test/start/vs_fixture", status: "requires_input" })
+            : Response.json({ error: "stripe_identity_not_configured" }, { status: 503 }));
+        }
+        return Promise.resolve(Response.json({}, { status: 404 }));
+      }),
+    );
+    let latest: ConnectController | undefined;
+    function Harness() {
+      latest = useConnectPage({ siteKey: "" });
+      return <ConnectPageView {...latest} agentPrompt="Read the skill" />;
+    }
+    act(() => {
+      root.render(<Harness />);
+    });
+    await flushMicrotasks();
+    expect(container.textContent).toContain("You take a photo of your ID and a selfie. We only keep the result.");
+    expect(container.textContent).not.toContain("Google");
+    expect(Array.from(container.querySelectorAll("button")).map((b) => b.textContent?.trim())).toEqual(["Start the ID check"]);
+
+    act(() => latest?.onStartIdentityCheck());
+    await flushMicrotasks();
+    expect(container.textContent).toContain("Could not start the ID check. Please try again later.");
+    expect(assignSpy).not.toHaveBeenCalled();
+
+    configured = true;
+    act(() => latest?.onStartIdentityCheck());
+    await flushMicrotasks();
+    expect(calls.at(-1)).toEqual({ url: "/api/verify/identity/start", method: "POST", body: { returnUrl: "https://ntwrk.party/connect?check=done" } });
+    expect(assignSpy).toHaveBeenCalledWith("https://verify.example.test/start/vs_fixture");
+  });
+
   it("calls POST /api/sources/google/complete with connection_id on OAuth return, clears URL params, and renders clean Connected state with NO checkboxes or Sync now", async () => {
     const connId = "11111111-2222-4333-8444-555555555555";
     mountWithUrl(`https://ntwrk.party/connect?connected=google&google_connected=true&platform=google&connection_id=${connId}`);

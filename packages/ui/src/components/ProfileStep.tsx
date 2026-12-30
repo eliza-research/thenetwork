@@ -9,7 +9,7 @@ import { Field } from "./Field.tsx";
 import { FieldError } from "./FieldError.tsx";
 import { Input } from "./Input.tsx";
 import { Label } from "./Label.tsx";
-import { defaultLanesForApp, LanePicker, primaryLaneLabel } from "./LanePicker.tsx";
+import { LanePicker, primaryLaneLabel, signupDefaultLanesForApp } from "./LanePicker.tsx";
 import { Link } from "./Link.tsx";
 import { StepFrame } from "./StepFrame.tsx";
 
@@ -77,7 +77,7 @@ export function ProfileStep({
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
   const minorOnly = minJoinAge < 18 && minorAgeFromBirthdate(values.birthdate, clockToday);
-  const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
+  const selectedDomains = values.domains ?? signupDefaultLanesForApp(app, availableLanes);
   const startingLane = primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -99,6 +99,11 @@ export function ProfileStep({
         >
           <Input name="birthdate" type="date" autoComplete="off" required readOnly={loading} value={values.birthdate} onChange={(event) => onValuesChange({ birthdate: event.target.value })} />
         </Field>
+        {app === "Ntwrk" ? (
+          <p className="text-sm text-muted-foreground">
+            Choose what you want introductions for. Leave all unchecked to pause introductions for now; you can change this later.
+          </p>
+        ) : null}
         <LanePicker
           app={app}
           availableLanes={availableLanes}

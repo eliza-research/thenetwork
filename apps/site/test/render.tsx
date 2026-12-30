@@ -27,6 +27,7 @@ export function renderLanding(app: AppKey, state: Landing, options: { textLine: 
 export function renderJoin(
   page: JoinPage,
   options: {
+    app?: AppKey;
     consentText: string;
     minJoinAge: number;
     siteKey: string;
@@ -37,6 +38,7 @@ export function renderJoin(
 ): string {
   return renderToString(
     <JoinView
+      app={options.app}
       page={page}
       values={options.values ?? { firstName: "", birthdate: "", consent: false }}
       phone=""
@@ -93,6 +95,8 @@ export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): st
       onCheckPassed={ignore}
       onCheckFailed={ignore}
       onCheckExpired={ignore}
+      identityCheck="NotAsked"
+      onStartIdentityCheck={ignore}
       onConnectGoogle={ignore}
       onDisconnect={ignore}
       agentPrompt={defaultLinks.prompt}

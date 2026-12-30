@@ -373,6 +373,8 @@ export class NetworkRuntime {
   }
   /** Who the inbound message being handled came from: sends to them are direct replies. */
   replyingTo?: MemberId;
+  /** The page that starts the sender's identity check, while their message is handled. */
+  identityCheckLink?: string;
   /** Message ids are unique across restarts and instances: `${member}:${time}:${nonce}${seq}`. */
   private readonly nonce = randomUUID().slice(0, 8);
   private seq = 0;
@@ -515,6 +517,7 @@ export class NetworkRuntime {
       onPrivateInviteTurn: (memberId, messageId) => {
         if (this.signedMemberTurn(memberId, messageId)) this.unit.privateInviteTurn = true;
       },
+      identityCheckLink: memberId => (this.replyingTo === memberId ? this.identityCheckLink : undefined),
       homeHelpIntakePrompt: memberId => {
         if (!this.signedMemberTurn(memberId)) return;
         this.unit.privateHomeHelpTurn = true;
