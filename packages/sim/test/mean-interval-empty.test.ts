@@ -1,9 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { meanInterval } from "../src/paired.ts";
+import { meanInterval, paired, pairedLine } from "../src/paired.ts";
 
 describe("meanInterval with no observations", () => {
   test("an empty sample reports no mean, not a measured zero", () => {
     expect(meanInterval([])).toBe("- per seed (95% CI - to -, n 0 seeds)");
+  });
+
+  test("paired and pairedLine report no mean on empty samples too", () => {
+    const p = paired([], []);
+    expect(p.meanA).toBeNaN();
+    expect(p.meanB).toBeNaN();
+    expect(p.diff).toBeNaN();
+    expect(pairedLine([], [])).toContain("mean - (A -, B -)");
   });
 
   test("non-empty samples read as before", () => {
