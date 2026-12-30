@@ -68,6 +68,17 @@ describe("parseNaturalReschedule relative duration shifts", () => {
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 90 * MINUTE });
   });
 
+  it("reads 'two and a half hours' as two and a half hours, not nothing", () => {
+    expect(parseNaturalReschedule("move it two and a half hours later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 150 * MINUTE });
+    expect(parseNaturalReschedule("push it back two and a half hours", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 150 * MINUTE });
+    expect(parseNaturalReschedule("move it 1 and a half hours earlier", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 90 * MINUTE });
+    expect(parseNaturalReschedule("move it two and a quarter hours later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 135 * MINUTE });
+  });
+
   it("reads a decimal hour as named, not as its last digit in whole hours", () => {
     expect(parseNaturalReschedule("move it 1.5 hours later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 90 * MINUTE });
