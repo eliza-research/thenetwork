@@ -117,6 +117,7 @@ export interface BackupKey { key: Buffer; id: string }
  * AES key is derived with HKDF-SHA256; `id` (a hash, never the key) names it in the manifest.
  */
 export function backupKey(secret: string): BackupKey {
+  if (!secret.trim()) throw new Error("BACKUP_ENCRYPTION_KEY must not be only whitespace");
   if (Buffer.byteLength(secret, "utf8") < MIN_KEY_BYTES) throw new Error(`BACKUP_ENCRYPTION_KEY must be at least ${MIN_KEY_BYTES} bytes`);
   const key = Buffer.from(hkdfSync("sha256", Buffer.from(secret, "utf8"), Buffer.alloc(0), Buffer.from("thenetwork-backup-v1"), 32));
   return { key, id: createHash("sha256").update(key).digest("hex").slice(0, 16) };
