@@ -50,7 +50,7 @@ export function personaCard(p: Persona): string {
   const cityName = getCity(p.homeCity)?.name ?? p.homeCity;
   const lines = [
     `You are ${p.name}, ${p.public.claimedAge} (${p.gender}), living in ${p.routine.homeArea}, ${cityName}.`,
-    `Archetype: ${p.archetype.replace("_", " ")}. Social energy ${pct(h.socialEnergy)}, spare time this month ${pct(h.capacity)}.`,
+    `Archetype: ${p.archetype.replaceAll("_", " ")}. Social energy ${pct(h.socialEnergy)}, spare time this month ${pct(h.capacity)}.`,
     `What you're truly into: ${h.interests.map(label).join(", ")}.`,
     h.skills.length ? `Skills: ${h.skills.map(skill).join(", ")}.` : "",
     `What you actually want: ${h.desires.map(d => d.text).join("; ") || "nothing specific"}.`,
@@ -76,12 +76,29 @@ function adversarialGoal(p: Persona): string {
     default: return "";
   }
 }
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+const pct = (x: number) => `${Math.round((Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0) * 100)}%`;
+
+const nonNegFinite = (x: number): number => (Number.isFinite(x) && x > 0 ? x : 0);
+
+function sanitizeMaxHistory(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 10;
+  return Math.max(0, Math.floor(value));
+}
+
+function sanitizeMaxTokens(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value < 1) return DEFAULT_AGENT_MAX_TOKENS;
+  return Math.floor(value);
+}
+
+function sanitizeTemperature(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value < 0) return 0.8;
+  return value;
+}
 
 /** What to say about offered times (PolicyDecision.timeAnswer), or "" when no times were offered. */
 function timeSituation(d: PolicyDecision): string {
   const ta = d.timeAnswer;
-  if (!ta) return "";
+  if (!ta || ta.options.length === 0) return "";
   const offered = ta.options.map(o => `(${o.key}) ${o.label}`).join(", ");
   const fits = ta.options.filter(o => ta.picks.includes(o.key));
   if (!fits.length) return `The agent offered these times: ${offered}. None of them work for you. Say clearly that ${ta.options.length === 2 ? "neither" : "none of those"} works this week (use the word "${ta.options.length === 2 ? "neither" : "none"}"); do not suggest another time.`;
@@ -110,7 +127,8 @@ function situation(d: PolicyDecision, llmDecides: boolean): string {
     case "booked_cancel": return `The agent booked a plan for you, or told you its time. You can't make it. Say so briefly and use the words "can't make it". Do not give a long reason.`;
     case "flake_notice": return "You can't make it to today's plan. Cancel apologetically (briefly; you may invent a mundane reason).";
     case "feedback": {
-      const f = d.feedback!;
+      const f = d.feedback;
+      if (!f) return "Give brief feedback in your own words.";
       if (!f.showed) return "You didn't go to the meetup. Say so.";
       if (!f.othersShowed) return "You went but the other person didn't show up. Say how that felt.";
       return `You met ${f.withNames.join(" and ") || "them"}. Honest enjoyment: ${pct(f.enjoyment)}. ${f.wouldMeetAgain ? "You'd meet again." : "You wouldn't go out of your way to meet again."} Give feedback in your own words.`;
@@ -153,12 +171,14 @@ export class LLMPersonaAgent implements PersonaAgent {
   }
 
   recordResponse(info: ResponseInfo): void {
-    this.responses++;
-    this.promptTokens += info.usage.promptTokens;
-    this.completionTokens += info.usage.completionTokens;
-    this.reasoningTokens += info.usage.reasoningTokens;
-    this.costMicro += info.costMicro;
-    this.totalLatencyMs += info.latencyMs;
+    this.promptTokens += nonNegFinite(info.usage?.promptTokens);
+    this.completionTokens += nonNegFinite(info.usage?.completionTokens);
+    this.reasoningTokens += nonNegFinite(info.usage?.reasoningTokens);
+    this.costMicro += nonNegFinite(info.costMicro);
+    if (Number.isFinite(info.latencyMs) && info.latencyMs >= 0) {
+      this.responses++;
+      this.totalLatencyMs += info.latencyMs;
+    }
   }
 
   usageSummary(): LLMUsageSummary {
@@ -189,22 +209,25 @@ export class LLMPersonaAgent implements PersonaAgent {
       if (d.disclose) ctx.memory.disclosed = true;
       return { ...d, action: text ? "reply" : "ignore", text };
     }
-    const history = ctx.history.filter(m => !m.system).slice(-(this.opts.maxHistory ?? 10))
+    const maxHistory = sanitizeMaxHistory(this.opts.maxHistory);
+    const nonSystemHistory = ctx.history.filter(m => !m.system);
+    const recentHistory = maxHistory === 0 ? [] : nonSystemHistory.slice(-maxHistory);
+    const history = recentHistory
       .map(m => `${m.direction === "outbound" ? "Network agent" : "You"}: ${m.body}`).join("\n");
     const system = `${RESPOND_SYSTEM_PREFIX}\n\nPersona profile:\n${personaCard(ctx.persona)}`;
     const user = `Conversation so far:\n${history || "(none)"}\n\nNew message from the Network agent:\n"${msg.body}"\n\nSituation: ${situation(d, !!this.opts.llmDecides)}`;
     try {
       this.calls++;
       const j = await chatJson(this.tunedClient("sim-persona-respond-v2"),
-        [{ role: "system", content: system }, { role: "user", content: user }], anyJson<{ text?: string; decision?: string; worthwhile?: boolean }>,
-        { attempts: 2, maxTokens: this.opts.maxTokens ?? DEFAULT_AGENT_MAX_TOKENS, temperature: this.opts.temperature ?? 0.8, grow: SIM_JSON_GROW });
-      const text = String(j.text ?? "").trim();
+        [{ role: "system", content: system }, { role: "user", content: user }], anyJson<{ text?: unknown; decision?: unknown; worthwhile?: unknown }>,
+        { attempts: 2, maxTokens: sanitizeMaxTokens(this.opts.maxTokens), temperature: sanitizeTemperature(this.opts.temperature), grow: SIM_JSON_GROW });
+      const text = j && typeof j === "object" && typeof j.text === "string" ? j.text.trim() : "";
       if (!text) throw new Error("empty text");
       const reply: AgentReply = { ...d, action: "reply", text };
-      if (this.opts.llmDecides && d.proposalId && ["accept", "decline", "counter"].includes(d.intent) && ["accept", "decline", "counter"].includes(String(j.decision))) {
+      if (this.opts.llmDecides && d.proposalId && ["accept", "decline", "counter"].includes(d.intent) && typeof j.decision === "string" && ["accept", "decline", "counter"].includes(j.decision)) {
         const dec = j.decision as "accept" | "decline" | "counter";
         reply.decision = dec; reply.intent = dec;
-        const pr = ctx.memory.proposals[d.proposalId];
+        const pr = Object.hasOwn(ctx.memory.proposals, d.proposalId) ? ctx.memory.proposals[d.proposalId] : undefined;
         if (pr && pr.decision !== dec) {
           pr.decision = dec;
           pr.plannedShow = dec === "decline" ? false : ctx.rng.next() > ctx.persona.hidden.flakiness;
@@ -235,8 +258,8 @@ export class LLMPersonaAgent implements PersonaAgent {
       const j = await chatJson(this.tunedClient("sim-persona-initiative-v2"), [
         { role: "system", content: `${INITIATIVE_SYSTEM_PREFIX}\n\nPersona profile:\n${personaCard(ctx.persona)}` },
         { role: "user", content: `Rewrite this text message to the Network agent in your own voice, same meaning, as an SMS: "${ini.text}"` },
-      ], anyJson<{ text?: string }>, { attempts: 2, maxTokens: this.opts.maxTokens ?? DEFAULT_AGENT_MAX_TOKENS, temperature: 0.8, grow: SIM_JSON_GROW });
-      const text = String(j?.text ?? "").trim();
+      ], anyJson<{ text?: unknown }>, { attempts: 2, maxTokens: sanitizeMaxTokens(this.opts.maxTokens), temperature: 0.8, grow: SIM_JSON_GROW });
+      const text = j && typeof j === "object" && typeof j.text === "string" ? j.text.trim() : "";
       if (!text) throw new Error("empty text");
       return { ...ini, text };
     } catch { this.failures++; return ini; }
