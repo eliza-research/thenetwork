@@ -56,6 +56,11 @@ export class Rng {
   }
   weighted<T>(items: readonly (readonly [T, number])[]): T {
     const total = items.reduce((s, [, w]) => s + w, 0);
+    // With no positive weight there is nothing to draw: the loop below would
+    // fall through to the last item (or crash on an empty list), reporting a
+    // choice the weights never made.
+    if (!items.length || !Number.isFinite(total) || total <= 0 || items.some(([, w]) => !Number.isFinite(w) || w < 0))
+      throw new RangeError("weighted needs at least one item with a positive finite weight");
     let r = this.next() * total;
     for (const [item, w] of items) { if ((r -= w) < 0) return item; }
     return items[items.length - 1]![0];
