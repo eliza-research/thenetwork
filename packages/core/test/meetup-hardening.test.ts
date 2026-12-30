@@ -747,6 +747,24 @@ describe("Pass 2 Core Meetup Hardening", () => {
       expect(validateOutboundSms(friendshipInvite.text)).toEqual([]);
     }
 
+    // A contact-like member first name must not sink the whole invite:
+    // the career/ntwrk warm invite already falls back to a safe label,
+    // and love/friendship must do the same instead of failing style checks.
+    for (const app of [undefined, "friendship"] as const) {
+      const contactNameInvite = buildQualityGatedNetworkInviteScript(gate, {
+        variant: "mutual_spark",
+        ...(app ? { app } : {}),
+        memberFirstName: "evil.com",
+        cityName: "SF",
+      });
+      expect(contactNameInvite.ok).toBe(true);
+      if (contactNameInvite.ok) {
+        expect(contactNameInvite.text).not.toContain("evil.com");
+        expect(contactNameInvite.text).toContain("your host");
+        expect(validateOutboundSms(contactNameInvite.text)).toEqual([]);
+      }
+    }
+
     const isWellFormedUtf16 = (s: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
     expect(clampSms("a".repeat(400), undefined, 360).length).toBeLessThanOrEqual(360);
     const clampedEmoji = clampSms(`${"a".repeat(356)}\u{1F680}${"b".repeat(20)}`, undefined, 360);

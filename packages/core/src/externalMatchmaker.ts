@@ -1820,7 +1820,10 @@ export function buildQualityGatedNetworkInviteScript(
     return { ok: false, reason: "quality_gate_failed" };
   }
   const tone = params.tone ?? "standard";
-  const memberName = cleanPhrase(params.memberFirstName.trim().split(/\s+/)[0] || "your host");
+  const memberName = sanitizeUntrustedOpenerDetail(
+    params.memberFirstName.trim().split(/\s+/)[0],
+    "your host",
+  );
   const city = cleanPhrase(params.cityName);
   const isFriendship = (params.app !== undefined && isFriendshipDomain(params.app)) || params.variant === "friendship_hang";
 
