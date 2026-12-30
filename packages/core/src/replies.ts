@@ -56,6 +56,7 @@ export function normalizeReplyText(s: string): string {
     .normalize("NFKC")
     .replace(/[‘’ʼ`´]/g, "'")
     .replace(/[“”]/g, '"')
+    .replace(/¡/g, "") // "¡sí!" → "si!": the opening mark is emphasis, not content
     .replace(/\p{Cf}/gu, "")
     .toLowerCase()
     .normalize("NFD").replace(/\p{Mn}/gu, "").normalize("NFC") // "sí" → "si", "quizás" → "quizas"
