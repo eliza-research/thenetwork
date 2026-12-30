@@ -265,4 +265,48 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+  test("zero-retention guard rejects float-array biometric templates under stem-free keys", () => {
+    // Deterministic L2-normalized embeddings, the canonical face-template
+    // form (ArcFace 512-dim, dlib/FaceNet 128-dim).
+    const embedding = (dim: number, seed: number) => {
+      let s = seed;
+      const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const v = Array.from({ length: dim }, () => rnd() * 2 - 1);
+      const n = Math.sqrt(v.reduce((acc, x) => acc + x * x, 0));
+      return v.map((x) => x / n);
+    };
+
+    // Stem-free keys the key checks cannot see.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { features: embedding(512, 42) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { vector: embedding(128, 7) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { vendorPayload: { x: embedding(192, 99) } } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { payload: [embedding(512, 42)] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Legitimate metadata shapes stay allowed: score lists, probability
+    // distributions (non-negative, L1-normalized), integer histograms,
+    // unnormalized feature vectors, and all-positive normalized weights.
+    const distribution = Array.from({ length: 128 }, (_, i) => Math.exp(-i / 20));
+    const distSum = distribution.reduce((acc, x) => acc + x, 0);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          confidence: 0.98,
+          scores: [0.91, 0.87, 0.77],
+          distribution: distribution.map((x) => x / distSum),
+          histogram: Array.from({ length: 128 }, (_, i) => (i * 37) % 50),
+          unnormalized: embedding(512, 42).map((x) => x * 13.7),
+          selfieVerified: true,
+        },
+      }),
+    ).not.toThrow();
+  });
+
 });
