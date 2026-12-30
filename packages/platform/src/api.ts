@@ -145,14 +145,14 @@ export interface PublicApiOptions extends AccountHooks {
     input: { connectionId?: string; timezone?: string },
   ) => Promise<
     | { ok: true; status: "connected"; source: unknown; batchId: string | null; suggestionCount: number; scanError?: string }
-    | { ok: false; error: "invalid" | "not_connected" }
+    | { ok: false; error: string }
   >;
   onSyncGoogleSource?: (
     ctx: { personId: string; e164: string; app: AppId },
     input: { connectionId?: string; timezone?: string },
   ) => Promise<
     | { ok: true; status: "connected"; source: unknown; batchId: string | null; suggestionCount: number; scanError?: string }
-    | { ok: false; error: "invalid" | "not_connected" }
+    | { ok: false; error: string }
   >;
   onUpdateSourceSyncMode?: (ctx: { personId: string; sourceId: string }, syncMode: string) => Promise<unknown | null>;
   onDisconnectSource?: (ctx: { personId: string; e164: string; sourceId: string }) => Promise<boolean>;
@@ -1310,7 +1310,16 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           { ...(connectionId !== undefined ? { connectionId } : {}), ...(timezone !== undefined ? { timezone } : {}) },
         );
         if (!res.ok) {
-          return json(res.error === "not_connected" ? 404 : 400, { ok: false, error: res.error });
+          const status = res.error === "not_connected"
+            ? 404
+            : res.error === "source_authorization_denied"
+              ? 403
+              : res.error === "google_connect_unavailable" || res.error === "scan_unavailable"
+                ? 503
+                : res.error === "scan_unverified" || res.error === "scan_invalid_response" || res.error === "stage_failed"
+                  ? 502
+                  : 400;
+          return json(status, { ok: false, error: res.error });
         }
         return json(200, {
           ok: true,
