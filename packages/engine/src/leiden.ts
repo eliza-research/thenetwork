@@ -36,8 +36,23 @@ export function buildAdultCsrGraph(
   blocked: ReadonlySet<string>,
   minors: ReadonlySet<MemberId>,
 ): CsrAdultGraph {
-  const adults = [...members]
-    .filter(m => !minors.has(m.id) && canBeMatched(m.age))
+  const ineligible = new Set<MemberId>();
+  const uniqueAdults = new Map<MemberId, AdultGraphMemberInput>();
+  for (const m of members) {
+    if (minors.has(m.id) || !canBeMatched(m.age)) {
+      ineligible.add(m.id);
+      uniqueAdults.delete(m.id);
+      continue;
+    }
+    if (ineligible.has(m.id)) continue;
+    const prev = uniqueAdults.get(m.id);
+    if (!prev) {
+      uniqueAdults.set(m.id, m);
+    } else {
+      uniqueAdults.set(m.id, { ...prev, desireTags: [...prev.desireTags, ...m.desireTags] });
+    }
+  }
+  const adults = [...uniqueAdults.values()]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const V = adults.length;
@@ -536,10 +551,23 @@ export function updateLeidenLocalDynamic(
   if (V === 0 || base.twoM <= 0) return detectLeidenCommunities(graph, prev.gamma);
 
   const comm = new Int32Array(V);
-  let nextNewId = prev.communityCount + 1;
+  const remapExisting = new Map<number, number>();
+  let nextCommId = 0;
   for (let u = 0; u < V; u++) {
     const existing = prev.communityOf.get(graph.ids[u]!);
-    comm[u] = existing !== undefined ? existing : nextNewId++;
+    if (existing !== undefined && Number.isSafeInteger(existing) && existing >= 0) {
+      let dense = remapExisting.get(existing);
+      if (dense === undefined) {
+        dense = nextCommId++;
+        remapExisting.set(existing, dense);
+      }
+      comm[u] = dense;
+    } else {
+      comm[u] = -1;
+    }
+  }
+  for (let u = 0; u < V; u++) {
+    if (comm[u] === -1) comm[u] = nextCommId++;
   }
 
   const frontierSet = new Uint8Array(V);
@@ -635,11 +663,13 @@ export function computeAdamicAdar(
     const scores = new Map<MemberId, number>();
     for (const x of [...direct.keys()].sort()) {
       if (x === a || minors.has(x) || holds.has(x) || paused.has(x)) continue;
+      if (blocked.has(canonicalPairKey(a, x))) continue;
       const sx = direct.get(x)!;
       if (!isPositiveWeight(sx)) continue;
       const xNbrs = positive.get(x);
       if (!xNbrs || xNbrs.size <= 1) continue;
-      const entries = [...xNbrs.entries()].filter(([b, weight]) => b !== x && !minors.has(b) && isPositiveWeight(weight));
+      const entries = [...xNbrs.entries()].filter(([b, weight]) =>
+        b !== x && !minors.has(b) && isPositiveWeight(weight) && !blocked.has(canonicalPairKey(x, b)));
       if (entries.length <= 1) continue;
       const invLogDeg = 1 / Math.log(1 + entries.length);
       entries.sort((p, q) => (q[1] - p[1]) || (p[0] < q[0] ? -1 : 1));
