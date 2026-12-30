@@ -37,13 +37,27 @@ function side(p: LoveProfile) {
   };
 }
 
+function resolvePair(w: World, c: Pick<Candidate, "participants">): [MemberId, MemberId] | null {
+  if (!Array.isArray(c.participants) || c.participants.length !== 2) return null;
+  const rawA = c.participants[0];
+  const rawB = c.participants[1];
+  if (typeof rawA !== "string" || typeof rawB !== "string" || !rawA || !rawB) return null;
+  const a = w.canonical(rawA as MemberId);
+  const b = w.canonical(rawB as MemberId);
+  if (a === b) return null;
+  return [a, b];
+}
+
 export function loveJudgeContext(w: World, c: Candidate, o: LovePackOptions): { context: object; refs: Record<string, MemberId> } {
+  const pair = resolvePair(w, c);
+  if (!pair) return { context: { error: "not a dating pair" }, refs: {} };
   const P = loveProfiles(w.input);
-  const [a, b] = c.participants as [MemberId, MemberId];
+  const [a, b] = pair;
   const pa = P.get(a), pb = P.get(b);
-  if (c.participants.length !== 2 || !pa || !pb) return { context: { error: "not a dating pair" }, refs: {} };
+  if (!pa || !pb) return { context: { error: "not a dating pair" }, refs: {} };
   const mm = mutualMarkets(pa, pb, o, w.pack.geo.markets(w.cfg));
-  const shared = sorted(pa.shareableInterests.filter(t => pb.shareableInterests.includes(t)));
+  const pbShareable = new Set(pb.shareableInterests);
+  const shared = sorted([...new Set(pa.shareableInterests.filter(t => pbShareable.has(t)))]);
   return {
     refs: { P1: a, P2: b },
     context: {
@@ -55,14 +69,21 @@ export function loveJudgeContext(w: World, c: Candidate, o: LovePackOptions): { 
   };
 }
 
+const LOVE_JUDGE_RUBRIC = Object.freeze({
+  compact: Object.freeze({ version: LOVE_JUDGE_VERSION, system: LOVE_JUDGE_SYSTEM }),
+  matchable: Object.freeze({ version: LOVE_JUDGE_VERSION, system: LOVE_JUDGE_SYSTEM }),
+});
+
 export function loveJudge(o: LovePackOptions): JudgePack {
   return {
-    rubric: { compact: { version: LOVE_JUDGE_VERSION, system: LOVE_JUDGE_SYSTEM }, matchable: { version: LOVE_JUDGE_VERSION, system: LOVE_JUDGE_SYSTEM } },
+    rubric: LOVE_JUDGE_RUBRIC,
     buildContext: (w, c) => loveJudgeContext(w, c, o),
     hardGate: (w, c) => {
-      if (c.participants.length !== 2 || c.category !== "romance") return "not_one_to_one";
+      if (c.category !== "romance") return "not_one_to_one";
+      const pair = resolvePair(w, c);
+      if (!pair) return "not_one_to_one";
       const P = loveProfiles(w.input);
-      const [pa, pb] = c.participants.map(id => P.get(id));
+      const [pa, pb] = [P.get(pair[0]), P.get(pair[1])];
       if (!pa?.adult || !pb?.adult) return "underage";
       return seekingMatches(pa, pb) ? null : "orientation_mismatch";
     },
