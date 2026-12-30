@@ -7,29 +7,80 @@ import { historicalGates, officialGates, type GateResult } from "./gates.ts";
 import { careerMetrics, poolImpact, STAGES, type CareerMetrics } from "./metrics.ts";
 import { REALISM_V1, REALISM_V2, runCareerWorld } from "./world.ts";
 
-async function main() {
-  const arg = (k: string, d?: string) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 ? process.argv[i + 1]! : d; };
-  const seeds = simulationSeeds(arg("seeds", "1-4"));
-  const perCity = simulationNumber(arg("per-city", "400")), jobsPerCity = simulationNumber(arg("jobs", "80")), weeks = Number(arg("weeks", "8"));
-  const arms = arg("arms", "keyword,keyword3,greedy,oracle,pack")!.split(",");
-  const unknown = arms.filter(name => !Object.hasOwn(ARMS, name));
-  if (unknown.length) throw new Error(`unknown arm ${unknown.map(name => name || "<empty>").join(", ")}; known: ${Object.keys(ARMS).join(", ")}`);
+export interface CareerCliOptions {
+  seeds: number[];
+  perCity: number;
+  jobsPerCity: number;
+  weeks: number;
+  arms: string[];
+  realismName: "v1" | "v2";
+  gateArm: string;
+  impact: boolean;
+  jsonOut?: string;
+}
 
-  const argv = process.argv.slice(2);
-  const selector = (name: string) => {
+export function parseCareerCliArgs(argv: readonly string[]): CareerCliOptions {
+  const selector = (name: string): string | undefined => {
     const at = argv.findIndex(value => value === `--${name}` || value.startsWith(`--${name}=`));
     if (at < 0) return undefined;
     const token = argv[at]!;
-    return token.includes("=") ? token.slice(name.length + 3) : argv[at + 1] ?? "";
+    if (token.includes("=")) return token.slice(name.length + 3);
+    const next = argv[at + 1];
+    if (next === undefined || next.startsWith("--")) {
+      throw new Error(`missing value for --${name}`);
+    }
+    return next;
   };
+
+  const seeds = simulationSeeds(selector("seeds") ?? "1-4");
+  const perCity = simulationNumber(selector("per-city") ?? "400");
+  const jobsPerCity = simulationNumber(selector("jobs") ?? "80");
+  const weeksRaw = selector("weeks") ?? "8";
+  const weeks = simulationNumber(weeksRaw);
+  if (!Number.isInteger(weeks) || weeks <= 0) {
+    throw new Error(`invalid Career weeks "${weeksRaw}"; expected a positive integer`);
+  }
+
+  const rawArms = (selector("arms") ?? "keyword,keyword3,greedy,oracle,pack").split(",").map(s => s.trim());
+  const unknown = rawArms.filter(name => !Object.hasOwn(ARMS, name));
+  if (unknown.length) {
+    throw new Error(`unknown arm ${unknown.map(name => name || "<empty>").join(", ")}; known: ${Object.keys(ARMS).join(", ")}`);
+  }
+  const arms = [...new Set(rawArms)];
+
   const realismName = selector("realism") ?? "v2";
-  if (realismName !== "v1" && realismName !== "v2") throw new Error(`invalid Career realism "${realismName}"; expected v1 or v2`);
-  const realism = realismName === "v1" ? REALISM_V1 : REALISM_V2;
+  if (realismName !== "v1" && realismName !== "v2") {
+    throw new Error(`invalid Career realism "${realismName}"; expected v1 or v2`);
+  }
+
   const requestedGate = selector("gate-arm");
   const gateArm = requestedGate ?? "pack";
   if (requestedGate !== undefined && (!arms.includes(gateArm) || !arms.includes("keyword"))) {
     throw new Error(`invalid Career gate arm "${gateArm}"; select both the gate arm and keyword for comparison`);
   }
+
+  const jsonOut = selector("json");
+  if (jsonOut !== undefined && jsonOut.trim().length === 0) {
+    throw new Error("missing value for --json");
+  }
+
+  return {
+    seeds,
+    perCity,
+    jobsPerCity,
+    weeks,
+    arms,
+    realismName,
+    gateArm,
+    impact: argv.includes("--impact"),
+    ...(jsonOut !== undefined ? { jsonOut } : {}),
+  };
+}
+
+async function main() {
+  const opts = parseCareerCliArgs(process.argv.slice(2));
+  const { seeds, perCity, jobsPerCity, weeks, arms, realismName, gateArm, impact, jsonOut } = opts;
+  const realism = realismName === "v1" ? REALISM_V1 : REALISM_V2;
 
   const all: Record<string, CareerMetrics[]> = {};
   for (const a of arms) {
@@ -107,7 +158,7 @@ async function main() {
     show("Historical gate (first proposal)", historicalGates(all[gateArm]!, all.keyword));
   }
 
-  if (process.argv.includes("--impact")) {
+  if (impact) {
     for (const a of arms) {
       const pooled = poolImpact(all[a]!.map(m => m.impact));
       console.log(`\nImpact ratios, ${ARMS[a]!.name} (pooled over seeds; groups with n >= 30 per seed):`);
@@ -121,8 +172,7 @@ async function main() {
       }
     }
   }
-  const out = arg("json");
-  if (out) await writePath(out, JSON.stringify(all, null, 1));
+  if (jsonOut) await writePath(jsonOut, JSON.stringify(all, null, 1));
 }
 
 if (import.meta.main) await main();

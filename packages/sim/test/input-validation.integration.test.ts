@@ -110,12 +110,12 @@ test("the native population generators reject malformed counts and preserve expl
 });
 
 test.each([
-  ["friendship", ["--n", " ", "--only", "pack"]],
-  ["career", ["--per-city", "", "--arms", "pack"]],
-  ["career", ["--per-city", "0", "--jobs"]],
-] as const)("a blank or missing %s CLI population is invalid", async (app, args) => {
+  ["friendship", ["--n", " ", "--only", "pack"], "non-negative safe integer"],
+  ["career", ["--per-city", "", "--arms", "pack"], "non-negative safe integer"],
+  ["career", ["--per-city", "0", "--jobs"], "missing value for --jobs"],
+] as const)("a blank or missing %s CLI population is invalid", async (app, args, reason) => {
   await expect(cli(`packages/sim/src/apps/${app}/cli.ts`, ["--seeds", "1", "--weeks", "1", ...args])).rejects.toMatchObject({
-    code: 1, stderr: expect.stringContaining("non-negative safe integer"),
+    code: 1, stderr: expect.stringContaining(reason),
   });
 }, 100_000);
 
