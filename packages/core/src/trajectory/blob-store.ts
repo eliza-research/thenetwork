@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { ObjectStore } from "../runtime/object-store.ts";
 import type { SQL } from "../runtime/postgres.ts";
@@ -92,16 +92,44 @@ export class LocalFsTrajectoryBlobStore implements TrajectoryBlobStore {
     return target;
   }
 
+  /**
+   * pathFor checks the key lexically, but a symlink planted inside the root (a restored
+   * backup, another tool sharing the directory) would let put/get/delete follow it out of
+   * the root. Resolve the nearest existing ancestor of the target's directory and the
+   * target itself, and refuse when either lands outside the resolved root.
+   */
+  private async guardInsideRoot(target: string): Promise<void> {
+    const rootReal = await realpath(this.root).catch(() => this.root);
+    const inside = (p: string) => p === rootReal || p.startsWith(`${rootReal}${sep}`);
+    let ancestor = dirname(target);
+    for (;;) {
+      try {
+        if (!inside(await realpath(ancestor))) throw new Error(`trajectory key escapes root: ${target}`);
+        break;
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("trajectory key escapes root")) throw error;
+        if (ancestor === this.root) break;
+        ancestor = dirname(ancestor);
+      }
+    }
+    const targetReal = await realpath(target).catch(() => undefined);
+    if (targetReal && !inside(targetReal)) throw new Error(`trajectory key escapes root: ${target}`);
+  }
+
   async put(key: string, bytes: Uint8Array, _contentType?: string): Promise<void> {
     const target = this.pathFor(key);
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    await this.guardInsideRoot(target);
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     await writeFile(target, bytes, { mode: 0o600 });
     await chmod(target, 0o600);
   }
 
   async get(key: string): Promise<Uint8Array | undefined> {
+    const target = this.pathFor(key);
+    await this.guardInsideRoot(target);
     try {
-      return new Uint8Array(await readFile(this.pathFor(key)));
+      return new Uint8Array(await readFile(target));
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
       throw error;
@@ -129,7 +157,9 @@ export class LocalFsTrajectoryBlobStore implements TrajectoryBlobStore {
   }
 
   async delete(key: string): Promise<void> {
-    await rm(this.pathFor(key), { force: true });
+    const target = this.pathFor(key);
+    await this.guardInsideRoot(target);
+    await rm(target, { force: true });
   }
 }
 
