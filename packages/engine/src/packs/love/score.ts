@@ -405,5 +405,8 @@ export function lovePackValue(a: LoveProfile, b: LoveProfile, o: LovePackOptions
 
 export function responsiveness(p: LoveProfile): number {
   const h = p.history;
-  return (h.yes + 0.45 * 2) / (h.yes + h.no + h.silent + 2);
+  const count = (x: number) => (Number.isFinite(x) && x > 0 ? x : 0);
+  const yes = count(h.yes), no = count(h.no), silent = count(h.silent);
+  const scale = Math.max(yes, no, silent, 2);
+  return (yes / scale + (0.45 * 2) / scale) / (yes / scale + no / scale + silent / scale + 2 / scale);
 }
