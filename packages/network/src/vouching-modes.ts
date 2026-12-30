@@ -410,7 +410,10 @@ export function computeVouchAllowance(
   const incoming = activeValidIncomingVouches(member.memberId, allVouches, membersById);
   const access = evaluateMemberAccess(member, incoming, mode, overrides);
   const used = allVouches.filter(
-    v => v.voucherId === member.memberId && (v.status === "active" || v.status === "revoked_abuse"),
+    v => v.voucherId === member.memberId && (
+      v.status === "active" || v.status === "revoked_abuse"
+      || (v.status === "expired" && v.revokedReason === "account_erased")
+    ),
   ).length;
 
   const baseAllowance = member.isSeedVoucher
