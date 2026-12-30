@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   ALL_SEED_VENUES,
   applyVenueFeedback,
@@ -166,6 +167,17 @@ function slugify(text: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
+}
+
+const NON_ASCII_ALNUM = /(?=[^\x00-\x7f])[\p{L}\p{N}]/u;
+
+function organicVenueSlug(text: string): string {
+  const normalized = text.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+  const base = slugify(normalized);
+  const nfkd = normalized.normalize("NFKD");
+  if (base && !NON_ASCII_ALNUM.test(nfkd)) return base;
+  const hash = createHash("sha256").update(normalized, "utf8").digest("hex");
+  return base ? `${base.slice(0, 39)}-${hash.slice(0, 8)}` : `u-${hash.slice(0, 16)}`;
 }
 
 function issueToOutcome(
@@ -459,9 +471,9 @@ export class VenueManager {
     neighborhood: string,
   ): VenueRecord {
     const cleanName = name.trim();
-    const slug = slugify(cleanName);
+    const slug = organicVenueSlug(cleanName);
     for (const v of this.catalog.values()) {
-      if (v.city === city && slugify(v.name) === slug) {
+      if (v.city === city && organicVenueSlug(v.name) === slug) {
         return cloneVenue(v);
       }
     }
