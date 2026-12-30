@@ -10,6 +10,26 @@ const DEK_BYTES = 32;
 const KEK_INFO = Buffer.from("thenetwork-trajectory-kek-v1");
 const SYS_KEY_PREFIX = "sys:";
 const PERSON_KEY_PREFIX = "person:";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function assertKeyLength(key: Buffer, label: string): void {
+  if (!Buffer.isBuffer(key) || key.length !== DEK_BYTES) {
+    throw new Error(`trajectory ${label} must be ${DEK_BYTES} bytes`);
+  }
+}
+
+function requirePersonId(personId: string): string {
+  const normalized = normalizePersonId(personId);
+  if (!normalized) {
+    throw new Error("trajectory personId must be non-empty");
+  }
+  return normalized;
+}
 
 function normalizePersonId(personId: string): string {
   return personId.trim().toLowerCase();
@@ -20,8 +40,8 @@ export function trajectoryTombstoneHash(personId: string): string {
 }
 
 export function deriveMasterKek(masterKey: string): Buffer {
-  if (Buffer.byteLength(masterKey, "utf8") < MIN_MASTER_KEY_BYTES) {
-    throw new Error(`trajectory master key must be at least ${MIN_MASTER_KEY_BYTES} bytes`);
+  if (typeof masterKey !== "string" || masterKey.trim().length === 0 || Buffer.byteLength(masterKey, "utf8") < MIN_MASTER_KEY_BYTES) {
+    throw new Error(`trajectory master key must be at least ${MIN_MASTER_KEY_BYTES} non-blank bytes`);
   }
   return Buffer.from(hkdfSync("sha256", Buffer.from(masterKey, "utf8"), Buffer.alloc(0), KEK_INFO, 32));
 }
@@ -53,36 +73,61 @@ function aesGcmDecrypt(envelope: Buffer, key: Buffer, aad?: Buffer): Buffer {
 }
 
 export function wrapDek(dek: Buffer, kek: Buffer, personId: string): Buffer {
-  return aesGcmEncrypt(dek, kek, Buffer.from(normalizePersonId(personId), "utf8"));
+  assertKeyLength(dek, "DEK");
+  assertKeyLength(kek, "KEK");
+  return aesGcmEncrypt(dek, kek, Buffer.from(requirePersonId(personId), "utf8"));
 }
 
 export function unwrapDek(wrapped: Buffer, kek: Buffer, personId: string): Buffer {
-  const normalized = normalizePersonId(personId);
+  assertKeyLength(kek, "KEK");
+  const normalized = requirePersonId(personId);
   const candidates = [normalized];
   if (personId !== normalized) candidates.push(personId);
   const upper = normalized.toUpperCase();
   if (upper !== normalized && upper !== personId) candidates.push(upper);
+  let unwrapped: Buffer | undefined;
   let lastError: unknown;
   for (const aad of candidates) {
     try {
-      return aesGcmDecrypt(wrapped, kek, Buffer.from(aad, "utf8"));
+      unwrapped = aesGcmDecrypt(wrapped, kek, Buffer.from(aad, "utf8"));
+      break;
     } catch (err) {
       if (wrapped.length < IV_BYTES + TAG_BYTES) throw err;
       lastError = err;
     }
   }
-  throw lastError;
+  if (!unwrapped) throw lastError;
+  assertKeyLength(unwrapped, "unwrapped DEK");
+  return unwrapped;
 }
 
 export function encryptTrajectoryPayload(payload: Record<string, unknown>, key: Buffer, dekRef: string): string {
+  if (!isPlainRecord(payload)) {
+    throw new Error("trajectory payload must be a JSON object");
+  }
+  assertKeyLength(key, "DEK");
+  if (typeof dekRef !== "string" || dekRef.trim().length === 0) {
+    throw new Error("trajectory dekRef must be non-empty");
+  }
   const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
   return aesGcmEncrypt(plaintext, key, Buffer.from(dekRef, "utf8")).toString("base64url");
 }
 
 export function decryptTrajectoryPayload(encoded: string, key: Buffer, dekRef: string): Record<string, unknown> {
+  assertKeyLength(key, "DEK");
+  if (typeof dekRef !== "string" || dekRef.trim().length === 0) {
+    throw new Error("trajectory dekRef must be non-empty");
+  }
+  if (typeof encoded !== "string" || encoded.length === 0 || !BASE64URL_RE.test(encoded)) {
+    throw new Error("encrypted trajectory payload must be non-empty base64url");
+  }
   const raw = Buffer.from(encoded, "base64url");
   const plaintext = aesGcmDecrypt(raw, key, Buffer.from(dekRef, "utf8"));
-  return JSON.parse(plaintext.toString("utf8")) as Record<string, unknown>;
+  const parsed: unknown = JSON.parse(plaintext.toString("utf8"));
+  if (!isPlainRecord(parsed)) {
+    throw new Error("decrypted trajectory payload must be a JSON object");
+  }
+  return parsed;
 }
 
 function parsePersonRef(dekRef: string): { personId: string; rawPersonId: string; version: number } | undefined {
@@ -256,7 +301,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
       return dayKey ? deriveSystemDayKey(this.kek, dayKey) : undefined;
     }
     const parsed = parsePersonRef(normalizedRef);
-    if (!parsed) return undefined;
+    if (!parsed || !UUID_RE.test(parsed.personId)) return undefined;
     if (await this.isTombstoned(parsed.personId)) return undefined;
     const rows = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks
@@ -280,6 +325,8 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     } catch (err) {
       if ((err as { code?: string })?.code !== "42P01") throw err;
     }
-    await this.sql`delete from analytics.trajectory_deks where person_id = ${normalized}::uuid`;
+    if (UUID_RE.test(normalized)) {
+      await this.sql`delete from analytics.trajectory_deks where person_id = ${normalized}::uuid`;
+    }
   }
 }
