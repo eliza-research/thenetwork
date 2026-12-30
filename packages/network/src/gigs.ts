@@ -47,6 +47,7 @@ export interface GigPostingDraft {
   title?: string;
   category?: GigCategory;
   rateUnit?: GigRateUnitSlug;
+  rateUnitExplicit?: boolean;
   rateMinCents?: number;
   rateMaxCents?: number;
   rateConflict?: boolean;
@@ -245,7 +246,7 @@ const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${
 const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
-function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+function parseRateCents(text: string): { unit: GigRateUnitSlug; explicitUnit: boolean; minCents: number; maxCents: number } | { conflict: true } | undefined {
   const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
   if (usd) {
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
@@ -298,8 +299,17 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   if (usd && !leadUnit && !firstUnit && !secondUnit) return undefined;
   if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
   if (leadUnit && (firstUnit ?? secondUnit) && leadUnit !== (firstUnit ?? secondUnit)) return { conflict: true };
-  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? leadUnit ?? "fixed";
-  return { unit, minCents: lo, maxCents: hi };
+  const phraseFixedUnit: GigRateUnitSlug | undefined =
+    ((/\b(?:fixed|flat)\s+(?:(?:fee|price|pay)\s+)?(?:(?:of|at)\s+)?$/i.test(prefix)
+      && !/\b(?:not|no|never|without)\s+(?:an?\s+)?(?:fixed|flat)\s+(?:(?:fee|price|pay)\s+)?(?:(?:of|at)\s+)?$/i.test(prefix))
+      || /^in\s+total\b/i.test(tail))
+      ? "fixed"
+      : undefined;
+  const resolvedUnit = secondUnit ?? firstUnit ?? leadUnit;
+  if (phraseFixedUnit && resolvedUnit && resolvedUnit !== "fixed") return { conflict: true };
+  const explicitUnit = Boolean(resolvedUnit ?? phraseFixedUnit);
+  const unit: GigRateUnitSlug = resolvedUnit ?? phraseFixedUnit ?? "fixed";
+  return { unit, explicitUnit, minCents: lo, maxCents: hi };
 }
 
 const GIG_WFH = /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i;
@@ -336,6 +346,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.rateConflict = true;
   } else if (rate) {
     d.rateUnit = rate.unit;
+    d.rateUnitExplicit = rate.explicitUnit;
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;
   }
