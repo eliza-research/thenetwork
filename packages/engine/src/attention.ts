@@ -1004,7 +1004,7 @@ export function buildProbe(w: World, spec: ProbeSpec, recipient: MemberId, other
 export const PAUSE_PATH = "Reply STOP anytime to opt out.";
 /** The message body with the pause path appended once (PH-003), unless it already has one. */
 export function withPausePath(body: string): string {
-  return /\breply stop\b|\bstop to opt out\b|\bopt[- ]out\b/i.test(body) ? body : `${body}${/\n/.test(body) ? "\n" : " "}${PAUSE_PATH}`;
+  return /\breply stop anytime\b/i.test(body) ? body : `${body}${/\n/.test(body) ? "\n" : " "}${PAUSE_PATH}`;
 }
 
 export function digestText(lines: string[]): string {
