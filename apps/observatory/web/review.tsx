@@ -184,13 +184,13 @@ function useReviewCtl(cardKey: string): ReviewDraft {
 
 function teenIntroBlock(o: Opp): string | undefined {
   const roster = [...new Set([...o.participants, ...(o.alternates ?? [])])].map(id => store.members.get(id));
+  if (roster.some(m => !m || m.ageUnknown)) return "A participant has an unknown age";
   if (!roster.some(m => m?.minor)) return undefined;
   if (store.game?.unified?.teenStop || store.teenIntrosStopped) return "Teen introductions are stopped";
   if (!teenFriendApp(store.app)) return "Members under 18 are never introduced on this app";
   if (o.domain && o.domain !== "friendship") return "Members under 18 receive friendship introductions only";
   if (o.category && !teenFriendCategory(store.app, o.category)) return "Members under 18 receive friendship introductions only";
   if (!teenRosterSizeAllowed(true, roster.length)) return "Teen introductions must have 2 to 6 people";
-  if (roster.some(m => !m || m.ageUnknown)) return "A participant has an unknown age";
   if (o.teenChecksPending) return "Every participant needs a current staff age check on this app";
   for (const m of roster) {
     if (m?.age !== undefined && (m.age < teenFriendMinAge || m.age > teenFriendMaxAge)) {
@@ -415,13 +415,26 @@ function JudgedReviewsList() {
   const [stopId, setStopId] = useState<string | null>(null);
   const [stopReason, setStopReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const loadSeq = useRef(0);
   const load = () => {
+    const seq = ++loadSeq.current;
+    const scopeApp = store.app;
+    const scopeMode = store.mode;
+    const scopeAuth = store.authEpoch;
     void store.judgedReviews().then(r => {
+      if (seq !== loadSeq.current || store.app !== scopeApp || store.mode !== scopeMode || store.authEpoch !== scopeAuth) return;
       if (r.data) { setRows(r.data.items ?? r.data.reviews ?? []); setError(""); }
       else setError(r.error ?? "Could not load judged reviews");
     });
   };
-  useEffect(() => { load(); }, [s.app, s.mode]);
+  useEffect(() => {
+    setRows(null);
+    setError("");
+    setStopId(null);
+    setStopReason("");
+    load();
+    return () => { loadSeq.current += 1; };
+  }, [s.app, s.mode, s.authEpoch]);
   const stop = async (id: string, revision: number) => {
     const trimmed = stopReason.trim();
     if (!id || trimmed.length < 5 || busy) return;
@@ -473,7 +486,7 @@ function JudgedReviewsList() {
                 </form>
               ) : (
                 <div>
-                  <Button variant="outline" size="sm" onClick={() => setStopId(rowKey)}>Stop before reveal</Button>
+                  <Button variant="outline" size="sm" onClick={() => { setStopId(rowKey); setStopReason(""); }}>Stop before reveal</Button>
                 </div>
               )
             )}
