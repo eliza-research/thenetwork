@@ -6,7 +6,7 @@
 // Minors policy (PRD 17.4 as amended 2026-10-05): even as a baseline it never connects a member
 // under 18 to anyone (no random intros, and any proposal involving one is refused at dispatch);
 // minors get single-player value only: onboarding plus concierge answers and public suggestions.
-import { DAY, HOUR, MINUTE, type City, type MemberId, type Proposal, type ScoreComponents, type WorldSnapshot } from "@thenetwork/core";
+import { canBeMatched, DAY, HOUR, MINUTE, type City, type MemberId, type Proposal, type ScoreComponents, type WorldSnapshot } from "@thenetwork/core";
 import { bookedCancellationPrefix } from "@thenetwork/core/rules/outboundAdmission";
 // Engine availability helpers (pure; their import chain does not reach the simulator, so no cycle).
 import { availabilityProb, candidateSlots, standingFromFacets, type AvailabilityEvidence } from "../../engine/src/attention.ts";
@@ -167,7 +167,10 @@ export class StubNetwork implements NetworkUnderTest {
     for (const p of mine) this.dispatch(p, now);
     if (this.opts.randomIntros === false) return;
     const eligible = this.rng.shuffle([...this.members.values()].filter(m => m.city === city && this.canPropose(m, now)));
-    const nPairs = Math.max(eligible.length >= 2 ? 1 : 0, Math.round(eligible.length * (this.opts.introRate ?? 0.1)));
+    const introRate = typeof this.opts.introRate === "number" && Number.isFinite(this.opts.introRate) && this.opts.introRate >= 0
+      ? this.opts.introRate
+      : 0.1;
+    const nPairs = Math.max(eligible.length >= 2 ? 1 : 0, Math.round(eligible.length * introRate));
     const used = new Set<MemberId>();
     const snap = this.ctx.snapshot();
     for (let i = 0; i < eligible.length && used.size / 2 < nPairs; i++) {
@@ -217,10 +220,11 @@ export class StubNetwork implements NetworkUnderTest {
       this.ctx.log("proposal_skipped", { proposalId: p.id, reason: "minors_policy" });
       return;
     }
+    const uniqueParticipants = [...new Set(p.participants)];
     // Never double-book: drop anyone already in an open or scheduled opportunity.
     const busy = (id: MemberId) => [...this.opps.values()].some(o => (o.stage === "inviting" || o.stage === "scheduled") && o.invites.get(id)?.status !== "no" && o.p.participants.includes(id));
-    const free = p.participants.filter(id => !busy(id) && !this.member(id).optedOut);
-    if (free.length < (p.participants.length > 2 ? 3 : 2) || (p.participants.length === 2 && free.length < 2)) {
+    const free = uniqueParticipants.filter(id => !busy(id) && !this.member(id).optedOut);
+    if (free.length < (uniqueParticipants.length > 2 ? 3 : 2) || (uniqueParticipants.length === 2 && free.length < 2)) {
       this.ctx.log("proposal_skipped", { proposalId: p.id, reason: "participants busy or opted out" });
       return;
     }
@@ -245,7 +249,7 @@ export class StubNetwork implements NetworkUnderTest {
       return;
     }
     const others = opp.p.participants.filter(x => x !== m.id).map(id => this.member(id));
-    const why = opp.p.explanations[m.id] ?? "it seemed like a good fit";
+    const why = (Object.hasOwn(opp.p.explanations, m.id) ? opp.p.explanations[m.id] : undefined) ?? "it seemed like a good fit";
     let body: string;
     if (others.length === 1) {
       body = `Hi ${m.first}, I think you'd enjoy meeting ${others[0]!.display}: ${why}. Want an intro? An easy no is totally fine. Reply STOP anytime to opt out.`;
@@ -263,7 +267,12 @@ export class StubNetwork implements NetworkUnderTest {
     const opp = this.opps.get(pid);
     m.awaiting = undefined;
     if (opp && opp.stage === "scheduled" && yn === "yes" && opp.p.participants.length > 2 && opp.meetingAt && opp.meetingAt > this.ctx.clock.now() + 2 * HOUR) {
-      // Late yes to a group that already reached quorum: there's still room, add them.
+      // Late yes to a group that already reached quorum: only add if member is adult, opted in, and unblocked with attendees.
+      const existingGoing = [...opp.invites].filter(([, i]) => i.status === "yes").map(([id]) => id);
+      if (m.minor || m.optedOut || existingGoing.some(other => this.isBlocked(m.id, other))) {
+        this.send(m, "Thanks! That one has closed, but I'll keep you in mind.", { type: "info" });
+        return;
+      }
       opp.invites.set(m.id, { ...opp.invites.get(m.id)!, status: "yes" });
       const going = [...opp.invites].filter(([, i]) => i.status === "yes").map(([id]) => id);
       this.ctx.recordMeeting({ proposalId: opp.p.id, participants: going, at: opp.meetingAt, city: opp.p.city, kind: opp.p.kind });
@@ -392,7 +401,10 @@ export class StubNetwork implements NetworkUnderTest {
   }
 
   private handleBlock(m: MemberState, verb: "block" | "report", name: string) {
-    const target = [...this.members.values()].find(x => x.id !== m.id && (name.toLowerCase().includes(x.first.toLowerCase())));
+    const cleaned = name.trim().toLowerCase();
+    const target = cleaned
+      ? [...this.members.values()].find(x => x.id !== m.id && x.first.trim().length > 0 && cleaned.includes(x.first.trim().toLowerCase()))
+      : undefined;
     if (!target) { this.send(m, "I couldn't find who you mean. Can you give me their full name?", { type: "question", proactive: false }); return; }
     this.blocks.add(key(m.id, target.id));
     this.ctx.recordBlock(m.id, target.id);
@@ -444,7 +456,10 @@ export class StubNetwork implements NetworkUnderTest {
   private canPropose(m: MemberState, now: number) {
     if (m.minor) return false;
     if (m.stage !== "onboarded" || m.optedOut || m.unanswered >= 2 || m.awaiting) return false;
-    if (m.proactive.filter(t => now - t < 7 * DAY).length >= (this.opts.weeklyBudget ?? 2)) return false;
+    const weeklyBudget = typeof this.opts.weeklyBudget === "number" && Number.isFinite(this.opts.weeklyBudget) && this.opts.weeklyBudget >= 0
+      ? this.opts.weeklyBudget
+      : 2;
+    if (m.proactive.filter(t => now - t < 7 * DAY).length >= weeklyBudget) return false;
     if (!this.proactiveAllowed(m, now)) return false;
     return ![...this.opps.values()].some(o => (o.stage === "inviting" || o.stage === "scheduled") && o.p.participants.includes(m.id));
   }
@@ -468,7 +483,7 @@ export class StubNetwork implements NetworkUnderTest {
     if (m && !m.ageSeen) {
       // Created before the member was visible (e.g. not yet joined): re-read the declared age.
       const mem = this.ctx.snapshot().members.find(x => x.id === id);
-      if (mem) { m.minor = !(typeof mem.age === "number" && mem.age >= 18); m.ageSeen = true; }
+      if (mem) { m.minor = !canBeMatched(mem.age); m.ageSeen = true; }
     }
     if (!m) {
       const snap = this.ctx.snapshot();
@@ -478,8 +493,8 @@ export class StubNetwork implements NetworkUnderTest {
       const area = snap.facets.find(f => f.memberId === id && f.tags.includes("neighborhood"))?.value.replace(/^lives near /, "") ?? "downtown";
       m = {
         id, first: first ?? name, display: last ? `${first} ${last[0]}.` : name, city: mem?.homeCity ?? "sf", area,
-        // Fail closed: a member we can't see an adult age for is treated as a minor.
-        minor: !(typeof mem?.age === "number" && mem.age >= 18), ageSeen: !!mem,
+        // Fail closed: a member we can't see a valid finite adult age for is treated as a minor.
+        minor: !canBeMatched(mem?.age), ageSeen: !!mem,
         interests: snap.facets.filter(f => f.memberId === id && f.kind === "interest").map(f => f.value), conciergeCount: 0,
         quietHours: mem?.prefs.quietHours ?? [21, 9],
         stage: "new", answers: [], optedOut: false, unanswered: 0, proactive: [], lastInbound: 0,
