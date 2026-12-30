@@ -439,7 +439,8 @@ export function isVenueOpenAt(
     }
   }
   const remainingMinutes = bestRemaining < 0 ? 0 : bestRemaining;
-  return { open: bestRemaining >= bufferMin, remainingMinutes };
+  // bestRemaining stays -1 when no slot covers the start; that sentinel must not satisfy a negative buffer.
+  return { open: bestRemaining >= 0 && bestRemaining >= bufferMin, remainingMinutes };
 }
 
 /** Compute a 0..100 Bayesian Beta mean taste score for the venue across member archetypes. */
