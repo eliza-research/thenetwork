@@ -165,19 +165,19 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async actOnDelivery(id: string, on: Surface, at: number) {
     const d = this.deliveries.get(id);
-    if (!d || !pendingDeliveryMayClose(d.outcome === undefined)) return false;
+    if (!d || d.itemIds.length === 0 || !pendingDeliveryMayClose(d.outcome === undefined)) return false;
     this.settleDelivery(d, on, "acted", at);
     return true;
   }
 
   async pendingDeliveries(personId: string) {
-    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome).map(copyDelivery);
+    return [...this.deliveries.values()].filter(d => d.personId === personId && !d.outcome && d.itemIds.length > 0).map(copyDelivery);
   }
 
   async expireDeliveries(before: number, at: number) {
     const out: DeliveryRecord[] = [];
     for (const d of this.deliveries.values()) {
-      if (!pendingDeliveryMayExpire(d.outcome === undefined, d.sentAt, before)) continue;
+      if (d.itemIds.length === 0 || !pendingDeliveryMayExpire(d.outcome === undefined, d.sentAt, before)) continue;
       this.settleDelivery(d, d.target, "ignored", at);
       out.push(copyDelivery(d));
     }

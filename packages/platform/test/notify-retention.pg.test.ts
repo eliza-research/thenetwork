@@ -115,6 +115,26 @@ describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
     expect(await notify.signals(other.id)).toEqual(otherSignals);
     expect(await people.isSuppressed(accounts.phoneHash(phone))).toBe(true);
   });
+  // spec/notificationDispatch.md, "The sink receives only a recorded digest";
+  // spec/models/notify.md leave preserves netDel/netDelCounts
+  test("leaving one app keeps the person's weekly cap count", async () => {
+    const person = await accounts.createPerson("+12125550173", "inbound_message", 30);
+    for (const app of ["love", "friendship"] as const) await people.putMembership({app, personId: person.id, memberId: `${app}_cap_fixture`, state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now, leftAt: null});
+    const add = async (app: string, subjectId: string) => (await notify.addItem({personId: person.id, app, eventType: "fixture", subjectId, urgency: "normal", summary: `${subjectId} private fixture`}, now)).item;
+    const a = await add("love", "cap-a"), b = await add("friendship", "cap-b");
+    await notify.recordDelivery({deliveryId: "cap-love", personId: person.id, itemIds: [a.id], target: "imessage", countsTowardCap: true, sentAt: now - 2 * DAY}, 2);
+    await notify.recordDelivery({deliveryId: "cap-friendship", personId: person.id, itemIds: [b.id], target: "imessage", countsTowardCap: true, sentAt: now - DAY}, 2);
+    expect(await notify.capSendsSince(person.id, now - 7 * DAY + 1)).toEqual([now - 2 * DAY, now - DAY]);
+    await accounts.leave(APPS.love, {e164: "+12125550173", personId: person.id});
+    // The Love item is erased, but both accepted texts still count toward the weekly cap.
+    expect(await notify.getItems([a.id])).toEqual([]);
+    expect(await notify.capSendsSince(person.id, now - 7 * DAY + 1)).toEqual([now - 2 * DAY, now - DAY]);
+    // The bare ledger row is not a pending delivery and never settles as ignored.
+    expect((await notify.pendingDeliveries(person.id)).map(d => d.deliveryId)).toEqual(["cap-friendship"]);
+    await notify.expireDeliveries(now, now);
+    expect((await notify.signals(person.id)).find(s => s.surface === "imessage")?.ignored ?? 0).toBe(1);
+  });
+
   // spec/accountPrivacy.md, "The service completes each operation in its own scope"
   test("app leave and whole-account erasure remove scoped receipts and incoming photo relay records", async () => {
     const receiverPhone = "+12125550177";

@@ -106,7 +106,13 @@ begin
       join notify.inbox_items item on item.id = ref.id and item.person_id = person
       order by ref.ordinality
   ) where d.person_id = person;
-  delete from notify.deliveries where person_id = person and cardinality(item_ids) = 0;
+  -- A cap-counting delivery whose items were erased by leaving one app stays as a
+  -- bare ledger row (no items, no assistant link): the accepted text still counts
+  -- toward the person's weekly cap. Full erasure deletes it with everything else.
+  update notify.deliveries set assistant_link = null
+    where person_id = person and cardinality(item_ids) = 0 and counts_toward_cap;
+  delete from notify.deliveries where person_id = person and cardinality(item_ids) = 0
+    and (app is null or not counts_toward_cap);
   update notify.task_tokens token set item_ids = array(
     select item.id from unnest(token.item_ids) with ordinality ref(id, ordinality)
       join notify.inbox_items item on item.id = ref.id and item.person_id = person
