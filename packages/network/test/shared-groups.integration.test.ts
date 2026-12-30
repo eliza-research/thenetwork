@@ -256,6 +256,14 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     await w.say(STATEMENT);
     await w.say("Find me a climbing partner.");
     expect((await w.stored("friendship"))!.learned.interests).toEqual([]);
+    const [person] = await sql<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${w.phone}`;
+    const saidFacts = async () => (await sql<{ value: string }[]>`select value from network.facets where member_id = ${(await w.idOf("ntwrk"))!} and provenance = 'said' order by value`).map(f => f.value);
+    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, STATEMENT), "the words of an assistant after STOP").toBe("not_member");
+    expect(await saidFacts()).toEqual([]);
+    await w.say("START");
+    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, STATEMENT)).toBe("accepted");
+    expect(await saidFacts()).toEqual(["climbing"]);
+    expect((await w.stored("friendship"))!.learned.interests, "START resumes The Network, and the group stays stopped").toEqual([]);
 
     const young = "+17185553999";
     await w.join("Alex", "friends", young);
