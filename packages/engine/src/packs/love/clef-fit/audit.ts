@@ -41,9 +41,26 @@ function stats(xs: number[]) {
   return { n, mean, sd, p10: q(s, 0.1), p50: q(s, 0.5), p90: q(s, 0.9) };
 }
 
+function normalizeGroup(group: string | undefined): string | undefined {
+  if (typeof group !== "string") return undefined;
+  const trimmed = group.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function nonNegFinite(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export function auditRatings(members: readonly AuditMember[], o: { minN?: number; threshold?: number } = {}): AuditReport {
-  const minN = o.minN ?? 15, threshold = o.threshold ?? 0.8;
-  const rated = members.filter(m => Number.isFinite(m.overall));
+  const minN = typeof o.minN === "number" && Number.isFinite(o.minN) && o.minN >= 1 ? Math.floor(o.minN) : 15;
+  const threshold = typeof o.threshold === "number" && Number.isFinite(o.threshold) && o.threshold > 0 ? o.threshold : 0.8;
+  const byId = new Map<string, AuditMember>();
+  for (const m of members) {
+    if (!Number.isFinite(m.overall)) continue;
+    const normGroup = normalizeGroup(m.group);
+    byId.set(m.id, normGroup === m.group ? m : { ...m, group: normGroup });
+  }
+  const rated = [...byId.values()];
   const all = stats(rated.map(m => m.overall));
   const quint = ratingQuintiles(new Map(rated.map(m => [m.id, m.overall])));
   const top = new Set(rated.filter(m => ["q4", "q5"].includes(quint.get(m.id) ?? "")).map(m => m.id));
@@ -71,10 +88,17 @@ export function auditRatings(members: readonly AuditMember[], o: { minN?: number
     reportingByQuintile[k] = inQ.length ? inQ.filter(m => m.group).length / inQ.length : 0;
   }
   let outcomes: AuditReport["outcomes"];
-  const withOutcomes = rated.filter(m => (m.memberMonths ?? 0) > 0);
+  const withOutcomes = rated.filter(m => typeof m.memberMonths === "number" && Number.isFinite(m.memberMonths) && m.memberMonths > 0);
   if (withOutcomes.length) {
-    const row = (m: AuditMember, group: string) => ({ group, memberMonths: m.memberMonths!, proposals: m.proposals ?? 0, dates: m.dates ?? 0, secondDates: m.secondDates ?? 0 });
-    const byQuintile = biasMonitor(withOutcomes.map(m => row(m, quint.get(m.id)!)), { minN, threshold });
+    const row = (m: AuditMember, group: string) => ({
+      group,
+      memberMonths: m.memberMonths!,
+      proposals: nonNegFinite(m.proposals),
+      dates: nonNegFinite(m.dates),
+      secondDates: nonNegFinite(m.secondDates),
+    });
+    const withQuintile = withOutcomes.filter(m => quint.has(m.id));
+    const byQuintile = biasMonitor(withQuintile.map(m => row(m, quint.get(m.id)!)), { minN, threshold });
     const g = withOutcomes.filter(m => m.group && (groups.get(m.group)?.length ?? 0) >= minN);
     const byGroup = g.length ? biasMonitor(g.map(m => row(m, m.group!)), { minN, threshold }) : undefined;
     outcomes = { ...(byGroup ? { byGroup } : {}), byQuintile };
