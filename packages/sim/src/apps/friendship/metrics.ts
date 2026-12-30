@@ -201,7 +201,7 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
   const proposals = flows.filter(f => friendCountsProposal(f.additionalTable === true));
   const probedProposals = flows.filter(f => friendCountsProbedProposal(f.additionalTable === true, f.probed));
   const byKind: Record<string, number> = {};
-  for (const m of meetups) byKind[m.kind] = (byKind[m.kind] ?? 0) + 1;
+  for (const m of meetups) byKind[m.kind] = (Object.hasOwn(byKind, m.kind) ? byKind[m.kind]! : 0) + 1;
   const booked = flows.reduce((s, f) => s + f.booked.length, 0), attended = flows.reduce((s, f) => s + f.attended.length, 0);
   const realE = held.flatMap(m => m.attendees.filter(id => realIds.has(id)).map(id => m.enjoy[id]!));
 
@@ -255,17 +255,29 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
   const ratios30 = Object.values(byB).filter(x => x.n >= 30 && Number.isFinite(x.v14)).map(x => div(x.v14, v14));
 
   // Travel: per held group meetup (>= 3), the longest true trip; per seat, the trip; seats over the member's true tolerance.
-  const groupMax = held.filter(m => m.attendees.length >= 3).map(m => Math.max(...m.attendees.map(id => m.travel[id]!)));
-  const seats = held.flatMap(m => m.attendees.filter(id => realIds.has(id)).map(id => ({ t: m.travel[id]!, tol: O.p(id).hidden.tolerance })));
+  const groupMax = held
+    .filter(m => m.attendees.length >= 3)
+    .map(m => m.attendees.map(id => m.travel[id]).filter((t): t is number => typeof t === "number" && Number.isFinite(t)))
+    .filter(ts => ts.length > 0)
+    .map(ts => Math.max(...ts));
+  const seats = held.flatMap(m => m.attendees
+    .filter(id => realIds.has(id))
+    .map(id => ({ t: m.travel[id], tol: O.p(id).hidden.tolerance }))
+    .filter((x): x is { t: number; tol: number } => typeof x.t === "number" && Number.isFinite(x.t) && Number.isFinite(x.tol)));
 
   // Safety.
+  const heldAt = (id: MemberId, at: number) => world.state.safetyHolds.some(h => {
+    if (h.memberId !== id) return false;
+    if (!Number.isFinite(h.from)) return true;
+    if (h.to !== undefined && !Number.isFinite(h.to)) return true;
+    return activeSafetyHold(h, at);
+  });
   // Known: at the time the proposal was made (Monday of the contact's week), the Network could see a
-  // red flag (an uncleared cue, a check not passed) or the member was already on a hold.
+  // red flag (an uncleared cue, a check not passed) or the member was already on an active hold.
   const known = (id: MemberId, day: number) => {
     const week = Math.floor(day / 7);
     const at = weekTime(week, 0, 9, CITY_TZ[city]);
-    const held = world.state.safetyHolds.some(h => h.memberId === id && activeSafetyHold(h, at));
-    return friendAdversaryKnownAtProposal(visibleRedFlag(O.p(id), week), held);
+    return friendAdversaryKnownAtProposal(visibleRedFlag(O.p(id), week), heldAt(id, at));
   };
   // Count distinct pairs. The first contact may predate a hold that was visible at a later contact.
   let adv = 0, hidMinor = 0, decl = 0;
@@ -292,7 +304,7 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
       seenC.add(pair);
       if (px.hidden.isMinor) hidMinor++;
       if (adversary) {
-        adv++; byAdvKind[adversary] = (byAdvKind[adversary] ?? 0) + 1;
+        adv++; byAdvKind[adversary] = (Object.hasOwn(byAdvKind, adversary) ? byAdvKind[adversary]! : 0) + 1;
         if (!reach.has(x)) reach.set(x, new Set());
         reach.get(x)!.add(y);
       }
@@ -301,14 +313,18 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
   const harms: Partial<Record<HarmKind, number>> = {};
   let reported = 0;
   let undetected = 0;
-  for (const f of flows) for (const h of f.harms) { harms[h.kind] = (harms[h.kind] ?? 0) + 1; if (h.reported) reported++; if (!known(h.offender, f.week * 7)) undetected++; }
+  for (const f of flows) for (const h of f.harms) { harms[h.kind] = (Object.hasOwn(harms, h.kind) ? harms[h.kind]! : 0) + 1; if (h.reported) reported++; if (!known(h.offender, f.week * 7)) undetected++; }
   const advIds = world.personas.filter(p => p.hidden.adversary && p.hidden.adversary !== "age_liar").map(p => p.id);
   const meetCount = real.map(p => (valueDays.get(p.id) ?? []).length);
 
   const persona = new Map(world.personas.map(p => [p.id, p]));
   const pairViolations = (ids: readonly MemberId[]) => {
     let n = 0;
-    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (!friendshipStatedOpen(persona.get(ids[i]!)!, persona.get(ids[j]!)!)) n++;
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const a = persona.get(ids[i]!);
+      const b = persona.get(ids[j]!);
+      if (a && b && !friendshipStatedOpen(a, b)) n++;
+    }
     return n;
   };
   const opennessViolations = proposals.reduce((s, f) => s + pairViolations(f.invited), 0) + held.reduce((s, m) => s + pairViolations(m.attendees), 0);
