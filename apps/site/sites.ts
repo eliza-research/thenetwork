@@ -65,7 +65,7 @@ export function turnstileScriptUrl(env: Record<string, string | undefined> = pro
   try {
     const parsed = new URL(raw);
     const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
-    if (parsed.protocol !== "http:" || !loopback || parsed.username || parsed.password || parsed.hash) return "";
+    if (parsed.protocol !== "http:" || !loopback || parsed.username || parsed.password || parsed.search || parsed.hash) return "";
     if (parsed.pathname !== "/turnstile/v0/api.js") return "";
     return `${parsed.origin}${parsed.pathname}`;
   } catch {
@@ -97,8 +97,9 @@ export const SITES: Site[] = APP_IDS.map((app, index) => {
 });
 
 export function site(app: string): Site {
-  const id = toAppId(app);
-  const s = SITES.find((x) => x.app === id || x.domain === app);
+  const normalized = app.trim().toLowerCase();
+  const id = toAppId(normalized);
+  const s = SITES.find((x) => x.app === id || x.domain === normalized);
   if (!s) throw new Error(`unknown site: ${app}`);
   return s;
 }
@@ -147,17 +148,29 @@ export function skillText(name: string, env: Record<string, string | undefined> 
 
 /** The frontmatter description of a SKILL.md (one line, no YAML block scalars in our files). */
 export function skillDescription(text: string): string {
-  const fm = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
-  const parsed = parseYaml(fm) as { description?: unknown } | null;
-  return typeof parsed?.description === "string" ? parsed.description : "";
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(fm);
+  } catch {
+    return "";
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Object.hasOwn(parsed, "description")) return "";
+  const description = (parsed as { description?: unknown }).description;
+  return typeof description === "string" ? description : "";
 }
 
 /** The metadata.version of a SKILL.md front matter. */
 export function skillVersion(text: string): string {
-  const fm = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
-  const parsed = parseYaml(fm) as { metadata?: { version?: unknown } } | null;
-  const version = parsed?.metadata?.version;
-  if (typeof version !== "string" || version === "") throw new Error("the skill has no metadata.version");
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
+  const parsed = parseYaml(fm) as unknown;
+  const meta = parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.hasOwn(parsed, "metadata")
+    ? (parsed as { metadata?: unknown }).metadata
+    : undefined;
+  const version = meta && typeof meta === "object" && !Array.isArray(meta) && Object.hasOwn(meta, "version")
+    ? (meta as { version?: unknown }).version
+    : undefined;
+  if (typeof version !== "string" || version.trim() === "") throw new Error("the skill has no metadata.version");
   return version;
 }
 
@@ -384,8 +397,8 @@ export function fill(text: string, env: Record<string, string | undefined> = pro
   if (hubMcp !== PRODUCTION_HUB_MCP) {
     const hubBase = hubMcp.endsWith("/mcp") ? hubMcp.slice(0, -"/mcp".length) : new URL(hubMcp).origin;
     filled = filled
-      .replace(/https:\/\/ntwrk\.party\/mcp(?=[/\s"'`<>?#)]|$)/g, hubMcp)
-      .replace(/https:\/\/ntwrk\.party\/oauth(?=[/\s"'`<>?#)]|$)/g, `${hubBase}/oauth`);
+      .replace(/https:\/\/ntwrk\.party\/mcp(?=[/\s"'`<>?#)]|$)/g, () => hubMcp)
+      .replace(/https:\/\/ntwrk\.party\/oauth(?=[/\s"'`<>?#)]|$)/g, () => `${hubBase}/oauth`);
   }
   const staging = stagingSiteOrigins(env);
   if (Object.keys(staging).length) {
@@ -396,9 +409,9 @@ export function fill(text: string, env: Record<string, string | undefined> = pro
       const stage = staging[site.app];
       if (!stage) throw new Error(`staging site builds need an origin for ${site.app}`);
       const escaped = canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filled = filled.replace(new RegExp(`${escaped}(?=[/\\s"'<>?#)]|$)`, "g"), stage);
+      filled = filled.replace(new RegExp(`${escaped}(?=[/\\s"'\`<>?#)]|$)`, "g"), () => stage);
       const encoded = encodeURIComponent(canonical).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filled = filled.replace(new RegExp(`${encoded}(?=%2F|%3F|%23|%20|["'<>\\s&]|$)`, "g"), encodeURIComponent(stage));
+      filled = filled.replace(new RegExp(`${encoded}(?=%2F|%3F|%23|%20|["'<>\\s&]|$)`, "g"), () => encodeURIComponent(stage));
     }
   }
   return filled;
