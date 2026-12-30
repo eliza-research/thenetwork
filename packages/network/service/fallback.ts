@@ -1099,9 +1099,11 @@ export class ExternalFallbackOrchestrator {
 export async function purgeExpiredExternalRecCache(tx: SQL, now: number): Promise<number> {
   let purged = 0;
   try {
+    // readL2 serves a row as stale fallback until expires_at + 12h; purging at
+    // expires_at would delete that fallback before a restart can use it.
     const rows = await tx<{ cache_key: string }[]>`
       delete from platform.external_rec_cache
-      where expires_at <= ${new Date(now)}
+      where expires_at < ${new Date(now - 12 * HOUR)}
       returning cache_key`;
     purged += rows.length;
   } catch (err) {
