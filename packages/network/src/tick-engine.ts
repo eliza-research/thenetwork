@@ -72,6 +72,11 @@ export function preparedEngine(prepared: { request: EngineRequest; result: Engin
       runLog: {
         ...result.runLog,
         emptyStates: result.runLog.emptyStates.filter(s => commits([s.memberId])),
+        // Search outcomes name a member the same way emptyStates do: a changed
+        // member's prepared outcome is stale evidence, not a committed result.
+        ...(result.runLog.searchOutcomes
+          ? { searchOutcomes: result.runLog.searchOutcomes.filter(o => commits([o.memberId])) }
+          : {}),
         exposureDebt,
       },
     };
