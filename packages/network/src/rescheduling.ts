@@ -43,11 +43,12 @@ const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
 const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
 const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
 
-const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr";
-const NATURAL_PROP_DAY_TOKEN = "(?:next\\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|today|tonight|tomorrow|tmrw|tmr";
+const NATURAL_WEEKDAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat";
+const NATURAL_DAY_TOKEN = `(?:(?:this|next)\\s+)?(?:${NATURAL_WEEKDAY_TOKEN})|today|tonight|tomorrow|tmrw|tmr`;
+const NATURAL_PROP_DAY_TOKEN = NATURAL_DAY_TOKEN;
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
 const NATURAL_RESCHEDULE_WITH_ORIG = new RegExp(
-  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
+  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?(?:,?\\s+please)?\\s*[.!?]*$`,
   "i",
 );
 const NATURAL_RESCHEDULE_SINGLE = new RegExp(
@@ -76,6 +77,7 @@ function parse12hClock(raw: string, preferEvening = true): { hour: number; minut
     hour = (hour % 12) + (meridiem === "pm" ? 12 : 0);
   } else {
     if (hour > 23) return undefined;
+    if (m[1].startsWith("0") && m[2] !== undefined) return { hour, minute };
     if (hour >= 1 && hour <= 7) hour += 12;
     else if (preferEvening && hour >= 8 && hour <= 10) hour += 12;
   }
@@ -88,10 +90,12 @@ function resolveNaturalDayTarget(dayToken: string, now: number, tz: string): { w
   if (key === "today" || key === "tonight") return { weekday: lp.weekday, dayOffset: 0 };
   if (key === "tomorrow" || key === "tmrw" || key === "tmr") return { weekday: (lp.weekday + 1) % 7, dayOffset: 1 };
   const explicitNext = key.startsWith("next ");
-  const weekday = DAY_TO_LOCAL_WEEKDAY[explicitNext ? key.slice(5) : key];
+  const explicitThis = key.startsWith("this ");
+  const weekday = DAY_TO_LOCAL_WEEKDAY[explicitNext || explicitThis ? key.slice(5) : key];
   if (weekday === undefined) return undefined;
-  if (!explicitNext) return { weekday };
+  if (!explicitNext && !explicitThis) return { weekday };
   const delta = (weekday - lp.weekday + 7) % 7;
+  if (explicitThis) return { weekday, dayOffset: delta };
   return { weekday, dayOffset: delta === 0 ? 7 : delta < 4 ? delta + 7 : delta };
 }
 
