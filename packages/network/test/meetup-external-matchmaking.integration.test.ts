@@ -1876,11 +1876,23 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const contact = { channel: "hinge", externalHandle: "moved-stop", phoneE164: "+12125550173" } as const;
     const platformHash = svc.accounts.phoneHash(contact.phoneE164);
     const prospectHash = await svc.externalMatchmaker.computePhoneHash(contact.phoneE164);
-    expect(prospectHash).not.toBe(platformHash);
+    expect(prospectHash).toBe(platformHash);
     expect(await svc.externalMatchmaker.isSuppressed(contact)).toBe(false);
     await sql`insert into platform.suppression values (${platformHash}, 'operator_stop', now())`;
     expect(await svc.externalMatchmaker.isSuppressed(contact)).toBe(true);
     await sql`delete from platform.suppression where phone_hash = ${platformHash}`;
+    // Legacy unprefixed suppression rows remain readable by isSuppressed.
+    const legacyContact = { channel: "hinge", externalHandle: "legacy-unprefixed-stop", phoneE164: "+12125550174" } as const;
+    const legacyUnprefixedHash = await computeProspectHmacHash(HMAC_SECRET, legacyContact.phoneE164);
+    expect(legacyUnprefixedHash).not.toBe(svc.accounts.phoneHash(legacyContact.phoneE164));
+    await svc.meetup.suppressExternalProspect(
+      await computeProspectHmacHash(HMAC_SECRET, "hinge:legacy-other-handle"),
+      legacyUnprefixedHash,
+      "nyc",
+      "stopped",
+      null,
+    );
+    expect(await svc.externalMatchmaker.isSuppressed(legacyContact)).toBe(true);
 
     // A historical stopped row in a retained marketing.humans table still blocks prospect creation in meetup-store.
     await createLegacyContacts(sql);
