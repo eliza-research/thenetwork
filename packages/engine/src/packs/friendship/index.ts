@@ -1,6 +1,6 @@
 // The Friendship pack starts in NYC.
 // The archived 2026-10-08 friendship pack report has the design, the simulator and the gate results.
-import { getCity } from "@thenetwork/core";
+import { getCity, type City } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "../../config.ts";
 import { cityBucketGeo } from "../../geo.ts";
 import type { AppPack, EligibilityPolicy, GeneratorSpec, GeoModel } from "../../pack.ts";
@@ -17,14 +17,52 @@ import { friendshipVectors } from "./vectors.ts";
 
 export const FRIENDSHIP_PACK_VERSION = "friendship-pack-0.1.0";
 
+function deepFreezeClone<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  if (value instanceof RegExp) return new RegExp(value.source, value.flags) as unknown as T;
+  if (Array.isArray(value)) return Object.freeze(value.map(v => deepFreezeClone(v))) as unknown as T;
+  const copy: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    copy[k] = deepFreezeClone(v);
+  }
+  return Object.freeze(copy) as T;
+}
+
+function frozenReadonlySet<T>(values: Iterable<T>): ReadonlySet<T> {
+  const backing = new Set<T>(values);
+  const wrapper: ReadonlySet<T> = Object.freeze<ReadonlySet<T>>({
+    get size() { return backing.size; },
+    has: (value: T) => backing.has(value),
+    forEach: (cb: (value: T, value2: T, set: ReadonlySet<T>) => void, thisArg?: unknown) => {
+      backing.forEach((v, v2) => cb.call(thisArg, v, v2, wrapper));
+    },
+    entries: () => backing.entries(),
+    keys: () => backing.keys(),
+    values: () => backing.values(),
+    [Symbol.iterator]: () => backing[Symbol.iterator](),
+  });
+  return wrapper;
+}
+
 export const friendshipGeo: GeoModel = {
-  markets: cfg => cfg.cities.filter(c => !!getCity(c)),
+  markets: cfg => {
+    const out: City[] = [];
+    const seen = new Set<City>();
+    if (!Array.isArray(cfg?.cities)) return out;
+    for (const c of cfg.cities) {
+      if (typeof c === "string" && !seen.has(c as City) && !!getCity(c)) {
+        seen.add(c as City);
+        out.push(c as City);
+      }
+    }
+    return out;
+  },
   location: (w, id, start, end) => cityBucketGeo.location(w, id, start, end),
   overlap: (w, ids, start, end) => cityBucketGeo.overlap(w, ids, start, end),
   sharesArea: (w, ids, market, window) => cityBucketGeo.sharesArea(w, ids, market, window),
   pairReason: (w, a, b) => {
     const info = friendshipInfo(w);
-    const ia = info.get(a), ib = info.get(b);
+    const ia = info.get(w.canonical(a)), ib = info.get(w.canonical(b));
     if (!ia?.home || !ib?.home) return null;
     if (ia.city && ib.city && ia.city !== ib.city) return null;
     const city = ia.city ?? ib.city ?? FRIENDSHIP_CITY;
@@ -33,34 +71,37 @@ export const friendshipGeo: GeoModel = {
 };
 
 let elig: EligibilityPolicy | undefined;
-const eligibility = (): EligibilityPolicy => (elig ??= {
+const eligibility = (): EligibilityPolicy => (elig ??= Object.freeze({
   minMatchAge: 18,
-  accountTiers: [{ minAge: 13, maxAge: 17, matchable: false, label: "personal agent (13-17)" }],
+  accountTiers: Object.freeze([Object.freeze({ minAge: 13, maxAge: 17, matchable: false, label: "personal agent (13-17)" })]),
   memberRules: friendshipMemberRules(),
   pairRules: friendshipPairRules(),
   candidatePreRules: FRIENDSHIP_CANDIDATE_PRE_RULES,
   candidatePostRules: FRIENDSHIP_CANDIDATE_POST_RULES,
-});
+}));
 
-const FRIEND_OBJECTIVES = OBJECTIVES.filter(o => !o.romance);
+const FRIEND_OBJECTIVES = Object.freeze(OBJECTIVES.filter(o => !o.romance).map(o => deepFreezeClone(o)));
+const FRIEND_LANES = Object.freeze([
+  Object.freeze({ id: "social" as const, minors: "teenFriendship" as const }),
+  Object.freeze({ id: "hobby" as const, minors: "teenFriendship" as const }),
+]);
+const FRIEND_WARM_EDGES = frozenReadonlySet(["would_interact_again", "enjoyed", "knows", "vouched_for", "invited_by"]);
+const FRIEND_ACTIVITIES = Object.freeze(ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)).map(a => deepFreezeClone(a)));
 
 export const friendshipPack: AppPack = {
   id: "friendship",
   version: FRIENDSHIP_PACK_VERSION,
   ontology: {
     // No romance lane: Friendship never matches for love ("friends, not dates").
-    lanes: [
-      { id: "social", minors: "teenFriendship" },
-      { id: "hobby", minors: "teenFriendship" },
-    ],
+    lanes: FRIEND_LANES,
     contributorRoles: CONTRIBUTOR_ROLES,
     // Familiar = someone the member said they'd see again (or already knows); a bare "met" is not warm.
-    warmEdges: new Set(["would_interact_again", "enjoyed", "knows", "vouched_for", "invited_by"]),
+    warmEdges: FRIEND_WARM_EDGES,
     funnelProbe: { lane: "social", role: "peer" },
     objectives: FRIEND_OBJECTIVES,
     objectivesFor: (text, details, lane) => (lane === "romance" ? [] : objectivesFor(text, details, lane).filter(o => !o.romance)),
     constraints: b => ({ dealbreakers: networkConstraints(b).dealbreakers }),
-    isHost: match => match.some(f => f.tags.some(t => t.toLowerCase() === "host")),
+    isHost: match => Array.isArray(match) && match.some(f => Array.isArray(f?.tags) && f.tags.some((t: unknown) => typeof t === "string" && t.toLowerCase() === "host")),
   },
   get eligibility(): EligibilityPolicy { return eligibility(); },
   geo: friendshipGeo,
@@ -87,7 +128,7 @@ export const friendshipPack: AppPack = {
     kindBits: (_w, c) => friendshipKindBits(c),
     safeFallback: FRIENDSHIP_SAFE_FALLBACK,
   },
-  plans: { lane: "social", activities: ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)) },
+  plans: { lane: "social", activities: FRIEND_ACTIVITIES },
 };
 
 export { FRIENDSHIP_PLANS, DEFAULT_FRIENDSHIP_POLICY, friendshipPartnerEligible, planFriendshipWeek, nextSameSlot, type FriendshipPolicy, type FriendshipPlan, type FriendshipWeek, type FriendshipWeekInput } from "./planner.ts";
