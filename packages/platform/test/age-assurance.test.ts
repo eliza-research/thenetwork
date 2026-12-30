@@ -265,4 +265,58 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects hex and byte-array image payloads under benign keys", () => {
+    const jpeg = [
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+      0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+      0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0xff, 0xd9,
+    ];
+    const png = [
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+      0x1f, 0x15, 0xc4, 0x89,
+    ];
+
+    // Hex encodings of image bytes under ordinary keys.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: Buffer.from(jpeg).toString("hex") } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { attachment: Buffer.from(png).toString("hex").toUpperCase() },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // JSON byte arrays carrying image bytes, including nested in an array.
+    expect(() => assertZeroBiometricRetention({ metadata: { notes: jpeg } })).toThrow(
+      BiometricRetentionProhibitedError,
+    );
+    expect(() => assertZeroBiometricRetention({ metadata: { extra: [png] } })).toThrow(
+      BiometricRetentionProhibitedError,
+    );
+
+    // Digest-shaped hex, non-image hex, and non-image arrays stay allowed.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { signature: "ffd8ffe0" + "ab".repeat(28) } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          notes: Buffer.from("vendor attestation: subject verified adult, no image").toString("hex"),
+        },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { scores: [1, 2, 3, 4, 5] } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { blob: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { selfieVerified: true, biometricMatchScore: 0.98 } }),
+    ).not.toThrow();
+  });
 });
