@@ -4,7 +4,7 @@ import { classify, extractProfile, extractRedLineTags, normText, sentencesOf } f
 export interface SharedSentence { readonly text: string; readonly topic: SharedWords }
 
 const WITHHELD = new RegExp([
-  String.raw`\b(?:just |only )?between (?:us|you and (?:me|i)|ourselves)\b`,
+  String.raw`\b(?:just |only )?between (?:us|the two of us|ourselves|(?:you|me|i) (?:and|&) (?:you|me|i))\b`,
   String.raw`\boff the record\b`,
   String.raw`\bin (?:strict |total )?confidence\b`,
   String.raw`\bconfidential(?:ly)?\b`,
