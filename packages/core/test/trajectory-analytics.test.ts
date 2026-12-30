@@ -894,7 +894,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
         TRAJECTORY_STORAGE: "local",
         PLATFORM_ENV: "production",
       }),
-    ).toThrow(/TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev/);
+    ).toThrow(/TRAJECTORY_STORAGE=local is refused when PLATFORM_ENV is set and not dev, or when NODE_ENV=production/);
 
     const prodDefaultFromBlank = trajectoryBlobStoreFromEnv({
       PLATFORM_ENV: "production",

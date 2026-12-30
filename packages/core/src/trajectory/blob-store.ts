@@ -167,7 +167,8 @@ export function trajectoryBlobStoreFromEnv(
 ): TrajectoryBlobStore {
   const rawMode = env.TRAJECTORY_STORAGE?.trim();
   const platformEnv = env.PLATFORM_ENV?.trim();
-  const mode = rawMode || (platformEnv === "dev" || !platformEnv ? "local" : "r2");
+  const nodeProduction = env.NODE_ENV?.trim().toLowerCase() === "production";
+  const mode = rawMode || ((platformEnv === "dev" || !platformEnv) && !nodeProduction ? "local" : "r2");
   if (mode === "r2") {
     const accountId = env.TRAJECTORY_R2_ACCOUNT_ID?.trim();
     const endpoint =
@@ -197,8 +198,10 @@ export function trajectoryBlobStoreFromEnv(
   if (mode !== "local") {
     throw new Error(`TRAJECTORY_STORAGE must be one of r2, local, memory (got ${JSON.stringify(rawMode)})`);
   }
-  if (platformEnv && platformEnv !== "dev") {
-    throw new Error("TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev");
+  if ((platformEnv && platformEnv !== "dev") || nodeProduction) {
+    throw new Error(
+      "TRAJECTORY_STORAGE=local is refused when PLATFORM_ENV is set and not dev, or when NODE_ENV=production",
+    );
   }
   return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR?.trim() || "runs/trajectories");
 }
