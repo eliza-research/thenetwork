@@ -738,6 +738,17 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function nameTokens(s: string): string[] {
+  return s.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
+function venueMentionsNeighborhood(venue: string, neighborhood: string): boolean {
+  const words = nameTokens(venue);
+  const needle = nameTokens(neighborhood);
+  if (needle.length === 0) return false;
+  return words.some((_, i) => needle.every((word, j) => words[i + j] === word));
+}
+
 function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string | undefined {
   if (rec.venue) {
     const direct = findNeighborhood(city, rec.venue);
@@ -916,7 +927,7 @@ export function rankExternalRecs(
         proximity = minutes <= 10
           ? 1000
           : Math.max(0, Math.min(1000, Math.round(1000 * (1 - minutes / (maxMin * 1.5)))));
-      } else if (rec.venue && rec.venue.toLowerCase().includes(memberCtx.neighborhood.trim().toLowerCase())) {
+      } else if (rec.venue && venueMentionsNeighborhood(rec.venue, memberCtx.neighborhood)) {
         proximity = 1000;
       }
     }

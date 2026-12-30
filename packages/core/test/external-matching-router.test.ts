@@ -372,3 +372,67 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(res.reasons).toContain("age_above_prospect_max");
   });
 });
+
+describe("rankExternalRecs venue fallback", () => {
+  test("needs a whole-word neighborhood mention, not a substring", () => {
+    const phillipsHall = makeRec({
+      id: "phillips_hall",
+      city: "sf",
+      title: "Poetry night",
+      summary: "An evening of verse.",
+      venue: "Phillips Hall",
+    });
+    const upperMarket = makeRec({
+      id: "upper_market_cafe",
+      city: "sf",
+      title: "Coffee morning",
+      summary: "Slow morning coffee.",
+      venue: "Cafe on Upper Market Street",
+    });
+    const hillRanked = rankExternalRecs(
+      [phillipsHall],
+      { city: "sf", age: 30, neighborhood: "Hill", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(hillRanked).toHaveLength(1);
+    expect(hillRanked[0]!.components.proximity).toBe(500);
+    const marketRanked = rankExternalRecs(
+      [upperMarket],
+      { city: "sf", age: 30, neighborhood: "Upper Market", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(marketRanked).toHaveLength(1);
+    expect(marketRanked[0]!.components.proximity).toBe(1000);
+  });
+
+  test("keeps non-ASCII letters in both venue and neighborhood", () => {
+    const circleK = makeRec({
+      id: "circle_k",
+      city: "sf",
+      title: "Snack run",
+      summary: "Late snacks.",
+      venue: "Circle K",
+    });
+    const teaRoom = makeRec({
+      id: "tea_room",
+      city: "sf",
+      title: "Tea tasting",
+      summary: "Slow afternoon tea.",
+      venue: "Tea room · 唐人街",
+    });
+    const kTownRanked = rankExternalRecs(
+      [circleK],
+      { city: "sf", age: 30, neighborhood: "K-타운", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(kTownRanked).toHaveLength(1);
+    expect(kTownRanked[0]!.components.proximity).toBe(500);
+    const chinatownRanked = rankExternalRecs(
+      [teaRoom],
+      { city: "sf", age: 30, neighborhood: "唐人街", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(chinatownRanked).toHaveLength(1);
+    expect(chinatownRanked[0]!.components.proximity).toBe(1000);
+  });
+});
