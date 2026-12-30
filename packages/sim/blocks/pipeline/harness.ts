@@ -37,17 +37,41 @@ async function admin(q: string) {
   try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); }
 }
 
-/** A fresh migrated database of its own (pipeline_sim_<pid>), never the dev `network` database. */
+let throwawaySeq = 0;
+const THROWAWAY_DB_RE = /^pipeline_sim_\d+(?:_\d+)?$/;
+
+export function parseThrowawayDbName(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new Error(`Refusing to drop non-postgres URL: ${parsed.protocol}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "localhost" && host !== "127.0.0.1") {
+    throw new Error(`Refusing to drop non-local database host: ${host}`);
+  }
+  if (parsed.port !== String(DEV_PG_PORT)) {
+    throw new Error(`Refusing to drop database on unexpected port: ${parsed.port}`);
+  }
+  const db = parsed.pathname.replace(/^\//, "");
+  if (!THROWAWAY_DB_RE.test(db)) {
+    throw new Error(`Refusing to drop non-throwaway database: ${JSON.stringify(db)}`);
+  }
+  return db;
+}
+
+/** A fresh migrated database of its own (pipeline_sim_<pid>_<seq>), never the dev `network` database. */
 export async function throwawayDb(): Promise<string> {
   await devPgUp();
-  const db = `pipeline_sim_${process.pid}`;
-  await admin(`drop database if exists ${db} with (force)`);
-  await admin(`create database ${db}`);
+  const db = `pipeline_sim_${process.pid}_${++throwawaySeq}`;
+  await admin(`create database "${db}"`);
   const url = `postgres://${USER}@localhost:${DEV_PG_PORT}/${db}`;
   await migrate(url, { lockTimeout: "5s" });
   return url;
 }
-export async function dropDb(url: string) { await admin(`drop database if exists ${new URL(url).pathname.slice(1)} with (force)`).catch(() => {}); }
+export async function dropDb(url: string) {
+  const db = parseThrowawayDbName(url);
+  await admin(`drop database if exists "${db}" with (force)`);
+}
 
 /** One request the fake provider got, and whether it made a new message (a replayed key does not). */
 export interface ProviderCall { at: number; req: SendRequest; outcome: "delivered" | "replayed" | "outage" }
@@ -136,6 +160,12 @@ export async function post(svc: NetworkService, req: Request): Promise<{ status:
 
 /** Advance the clock in steps, ticking the service (the tick loop of serve.ts) and sending receipts. */
 export async function run(svc: NetworkService, clock: SimClock, fake: FakeBlooio, ms: number, step = 5 * MINUTE) {
+  if (!Number.isFinite(ms) || ms < 0) {
+    throw new Error(`Simulation duration ms must be a non-negative finite number, got ${ms}`);
+  }
+  if (!Number.isFinite(step) || step <= 0) {
+    throw new Error(`Simulation step must be a positive finite number, got ${step}`);
+  }
   for (let t = 0; t < ms; t += step) {
     clock.advance(Math.min(step, ms - t));
     await svc.inboxTick();
@@ -149,9 +179,16 @@ export async function run(svc: NetworkService, clock: SimClock, fake: FakeBlooio
 /** Blooio's receipts for what it accepted: delivered, or failed for a failing number. */
 export async function receipts(svc: NetworkService, clock: SimClock, fake: FakeBlooio) {
   while (fake.unreceipted.length) {
-    const id = fake.unreceipted.shift()!;
-    const d = [...fake.delivered.values()].find(x => x.providerId === id)!;
-    await post(svc, signedRequest(clock, receiptBody(clock, id, fake.failing.has(d.to) ? "failed" : "delivered")));
+    const id = fake.unreceipted[0]!;
+    const d = [...fake.delivered.values()].find(x => x.providerId === id);
+    if (!d) {
+      throw new Error(`Missing delivered message metadata for receipt ${id}`);
+    }
+    const res = await post(svc, signedRequest(clock, receiptBody(clock, id, fake.failing.has(d.to) ? "failed" : "delivered")));
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`Receipt webhook for ${id} failed with HTTP ${res.status}`);
+    }
+    fake.unreceipted.shift();
   }
 }
 
