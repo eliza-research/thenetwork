@@ -10,6 +10,7 @@ function ignoreListingCounts(field: string): string {
   const keepAge = (phrase: string, count: string, offset: number, text: string) =>
     AGE_CONTEXT.test(text.slice(0, offset)) ? phrase : count;
   return field
+    .replace(/\b(\d{1,3})['‘’ʼ`´]s\b/gi, "$1s")
     .replace(/\btwenty[ -]one\b/gi, "21")
     .replace(/\beighteen\b/gi, "18")
     .replace(LISTING_COUNT, keepAge)
