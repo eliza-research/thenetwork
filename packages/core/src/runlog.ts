@@ -69,8 +69,68 @@ export type RunRecordType = RunRecord["type"];
 /** A record before the logger stamps the sim time `t`. */
 export type RunRecordInput = RunRecord extends infer R ? R extends RunRecord ? Omit<R, "t"> & { t?: number } : never : never;
 
+const RUN_RECORD_TYPES: ReadonlySet<string> = new Set<RunRecordType>([
+  "run_start", "persona", "join", "message", "decision", "judgment", "proposal",
+  "meeting_scheduled", "outcome", "feedback", "block", "opt_out", "opt_in",
+  "participation_state", "location", "contact_swap", "adversarial_attempt",
+  "invariant_violation", "latent_opportunities", "scenario", "network_error",
+  "network_log", "run_end",
+]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertValidRunRecord(value: unknown, lineNumber: number): RunRecord {
+  if (!isPlainRecord(value)) {
+    throw new Error(`Invalid run log record at line ${lineNumber}: expected JSON object`);
+  }
+  const t = Object.hasOwn(value, "t") ? value.t : undefined;
+  if (typeof t !== "number" || !Number.isFinite(t)) {
+    throw new Error(`Invalid run log record at line ${lineNumber}: missing finite timestamp "t"`);
+  }
+  const type = Object.hasOwn(value, "type") ? value.type : undefined;
+  if (typeof type !== "string" || !RUN_RECORD_TYPES.has(type)) {
+    throw new Error(`Invalid run log record at line ${lineNumber}: unknown record type`);
+  }
+  if (type === "message") {
+    const msg = Object.hasOwn(value, "msg") ? value.msg : undefined;
+    if (!isPlainRecord(msg) || typeof msg.id !== "string" || typeof msg.memberId !== "string" || typeof msg.body !== "string") {
+      throw new Error(`Invalid run log record at line ${lineNumber}: malformed "message" payload`);
+    }
+  } else if (type === "network_log") {
+    const kind = Object.hasOwn(value, "kind") ? value.kind : undefined;
+    const detail = Object.hasOwn(value, "detail") ? value.detail : undefined;
+    if (typeof kind !== "string" || !isPlainRecord(detail)) {
+      throw new Error(`Invalid run log record at line ${lineNumber}: malformed "network_log" payload`);
+    }
+  } else if (type === "persona") {
+    const persona = Object.hasOwn(value, "persona") ? value.persona : undefined;
+    if (!isPlainRecord(persona) || typeof persona.id !== "string") {
+      throw new Error(`Invalid run log record at line ${lineNumber}: malformed "persona" payload`);
+    }
+  } else if (type === "proposal") {
+    const proposal = Object.hasOwn(value, "proposal") ? value.proposal : undefined;
+    const oracle = Object.hasOwn(value, "oracle") ? value.oracle : undefined;
+    if (!isPlainRecord(proposal) || !isPlainRecord(oracle)) {
+      throw new Error(`Invalid run log record at line ${lineNumber}: malformed "proposal" payload`);
+    }
+  } else if (type === "network_error" && typeof value.error !== "string") {
+    throw new Error(`Invalid run log record at line ${lineNumber}: malformed "network_error" payload`);
+  }
+  return value as unknown as RunRecord;
+}
+
 /** Parse a JSONL run log. */
 export function parseRunLog(text: string): RunRecord[] {
-  return text.replace(/^\uFEFF/, "").split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as RunRecord);
+  const lines = text.replace(/^\uFEFF/, "").split("\n");
+  const records: RunRecord[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    const parsed: unknown = JSON.parse(line);
+    records.push(assertValidRunRecord(parsed, i + 1));
+  }
+  return records;
 }
 
