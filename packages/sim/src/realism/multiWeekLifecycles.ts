@@ -56,9 +56,16 @@ const DEFAULT_REALISM_START = Date.UTC(2026, 10, 2, 16, 0, 0);
 export function runMultiWeekGigCofounderLifecycle(
   opts: MultiWeekGigCofounderOptions,
 ): MultiWeekGigCofounderResult {
-  const weeks = Math.max(2, Math.floor(opts.weeks ?? 4));
+  const weeks =
+    opts.weeks !== undefined && Number.isFinite(opts.weeks)
+      ? Math.max(2, Math.floor(opts.weeks))
+      : 4;
   const city: City = opts.city ?? "nyc";
-  const clock = new SimClock(opts.startMs ?? DEFAULT_REALISM_START);
+  const startMs =
+    opts.startMs !== undefined && Number.isFinite(opts.startMs)
+      ? opts.startMs
+      : DEFAULT_REALISM_START;
+  const clock = new SimClock(startMs);
   const rng = new Rng(hash32("multi-week-gig-cofounder", opts.seed, city));
 
   const workers = Array.from({ length: 24 }, (_, i) => ({
@@ -87,6 +94,7 @@ export function runMultiWeekGigCofounderLifecycle(
     role: i % 2 === 0 ? "technical" : "gtm_ops",
     domain: i % 3 === 0 ? "devtools" : "climate",
     pairedWith: null as MemberId | null,
+    pairStartedWeek: -1,
     sprintWeeks: 0,
   }));
 
@@ -104,7 +112,7 @@ export function runMultiWeekGigCofounderLifecycle(
   let cofounderMinorsBlocked = 0;
 
   for (let week = 0; week < weeks; week++) {
-    clock.set((opts.startMs ?? DEFAULT_REALISM_START) + week * 7 * DAY);
+    clock.set(startMs + week * 7 * DAY);
     const weekRng = rng.fork("week", week);
 
     // 1. Gig lifecycle tick
@@ -148,7 +156,7 @@ export function runMultiWeekGigCofounderLifecycle(
         if (repeatCandidate) gigRepeatHires++;
         picked.trustedPosters.add(gig.posterId);
       } else {
-        gigNoShows++;
+        gigNoShows += att.reliabilityDelta.noShows;
         picked.noShowCount += att.reliabilityDelta.noShows;
         picked.trustedPosters.delete(gig.posterId);
       }
@@ -162,9 +170,11 @@ export function runMultiWeekGigCofounderLifecycle(
         continue;
       }
       if (a.pairedWith) {
-        a.sprintWeeks++;
-        if (a.sprintWeeks === 2 && weekRng.bool(0.72)) {
-          cofounderMatchesRetained++;
+        if (a.pairStartedWeek < week) {
+          a.sprintWeeks++;
+          if (a.id < a.pairedWith && a.sprintWeeks === 2 && weekRng.bool(0.72)) {
+            cofounderMatchesRetained++;
+          }
         }
         continue;
       }
@@ -176,6 +186,8 @@ export function runMultiWeekGigCofounderLifecycle(
       if (weekRng.bool(0.62)) {
         a.pairedWith = partner.id;
         partner.pairedWith = a.id;
+        a.pairStartedWeek = week;
+        partner.pairStartedWeek = week;
         cofounderTrialSprintsStarted++;
       }
     }
@@ -278,9 +290,15 @@ const EXCHANGE_PROMPTS_BY_SUB: ReadonlyArray<{
 export function runMultiWeekExchangeLifecycle(
   opts: MultiWeekExchangeOptions,
 ): MultiWeekExchangeResult {
-  const days = Math.max(14, Math.floor(opts.days ?? 45));
+  const days =
+    opts.days !== undefined && Number.isFinite(opts.days)
+      ? Math.max(14, Math.floor(opts.days))
+      : 45;
   const city: City = opts.city ?? "nyc";
-  const startMs = opts.startMs ?? DEFAULT_REALISM_START;
+  const startMs =
+    opts.startMs !== undefined && Number.isFinite(opts.startMs)
+      ? opts.startMs
+      : DEFAULT_REALISM_START;
   const clock = new SimClock(startMs);
   const rng = new Rng(hash32("multi-week-exchange", opts.seed, city));
 
@@ -364,7 +382,7 @@ export function runMultiWeekExchangeLifecycle(
     const dayRng = rng.fork("day", day);
 
     for (const item of listings) {
-      if (item.status === "matched") continue;
+      if (item.status !== "active") continue;
 
       if (item.expiresAt <= now) {
         item.status = "expired";
