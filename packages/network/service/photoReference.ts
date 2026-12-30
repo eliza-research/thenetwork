@@ -546,6 +546,7 @@ function asPhotoRequest(t: string, region: string[]): string {
 
 function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
   const all = wordsOf(t), ends = sentenceEnds(t);
+  let refused = false;
   for (let v = 0; v < all.length; v++) {
     if (!VERBS.has(all[v]!)) continue;
     const words = all.slice(0, ends[v]);
@@ -570,7 +571,18 @@ function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
     if (!chosen) continue;
     let end = chosen.end;
     while (end < words.length && /^#?\d+$/.test(words[end]!)) end++;
-    if (!relayPhotoReferenceAllowed(asPhotoRequest(t, words.slice(v, end)))) return NONE;
+    const region = words.slice(v, end);
+    let candidateText = t;
+    const prevComma = words.lastIndexOf(",", v - 1);
+    if (prevComma > 0 && clauseHasNegation(words.slice(0, prevComma), -1)) {
+      const span = new RegExp(region.map(w => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join(String.raw`[\s,;:'"()\[\]?.!]*`)).exec(t);
+      const cut = span ? t.lastIndexOf(",", span.index) : -1;
+      if (cut >= 0) candidateText = t.slice(cut + 1).trimStart();
+    }
+    if (!relayPhotoReferenceAllowed(asPhotoRequest(candidateText, region))) {
+      refused = true;
+      continue;
+    }
     if (chosen.target.kind === "ask" && chosen.target.ambiguous) return { kind: "ambiguous_match" };
     const target = chosen.target.kind === "one" ? chosen.target.thread.recipientMemberId : null;
     const s = scopeOf(ctx, target, false);
@@ -579,7 +591,7 @@ function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
     const r = resolve(chosen.phrase, s, flagsOf(phraseText, original, s), recipients);
     return { kind: "send", target: chosen.target, result: r.result, numbers: numbersOf(r.result.chosen), wantsSet: r.wantsSet, why: r.why, alsoText: chosen.alsoText };
   }
-  return null;
+  return refused ? NONE : null;
 }
 
 function otherRecipient(words: string[], ctx: ReaderContext, draft: ReaderDraft): { target: Target; at: number; len: number } | null {
@@ -599,11 +611,40 @@ function otherRecipient(words: string[], ctx: ReaderContext, draft: ReaderDraft)
   return null;
 }
 
+const REDIRECT_CANCEL = new Set(["don't", "dont", "never", "stop", "cancel", "withdraw", "unsend", "scratch"]);
+const SEND_GERUNDS = new Set(["sending", "sharing", "showing", "giving", "forwarding", "passing", "texting"]);
+const CLAUSE_BREAK = new Set([",", "but"]);
+
+function clauseHasNegation(clause: string[], recipientAt: number): boolean {
+  if (recipientAt > 0 && clause[recipientAt - 1] === "not") return true;
+  for (let i = 0; i < clause.length; i++) {
+    const w = clause[i]!, next = clause[i + 1] ?? "";
+    if (REDIRECT_CANCEL.has(w)) return true;
+    if (w === "do" && next === "not") return true;
+    if (w === "hold" && next === "off") return true;
+    if (w === "changed" && next === "my" && clause[i + 2] === "mind") return true;
+    if (w === "not" && (VERBS.has(next) || SEND_GERUNDS.has(next))) return true;
+  }
+  return false;
+}
+
+function redirectClauseStart(words: string[], from: number): number {
+  for (let i = from - 1; i >= 0; i--) {
+    if (CLAUSE_BREAK.has(words[i]!)) return i + 1;
+  }
+  return 0;
+}
+
 function redirectOf(words: string[], original: string, ctx: ReaderContext, draft: ReaderDraft): PhotoReading | null {
   const found = otherRecipient(words, ctx, draft);
   if (!found) return null;
   const from = RECIPIENT_PREPS.has(words[found.at - 1] ?? "") ? found.at - 1 : found.at;
-  const phrase = [...words.slice(0, from), ...words.slice(found.at + found.len)].filter(w => !VERBS.has(w) && !AUX.has(w));
+  const clauseStart = redirectClauseStart(words, from);
+  const recipientClause = words.slice(clauseStart);
+  if (clauseHasNegation(recipientClause, from - clauseStart)) return null;
+  const dropPrefix = clauseStart > 0 && clauseHasNegation(words.slice(0, clauseStart - 1), -1);
+  const start = dropPrefix ? clauseStart : 0;
+  const phrase = [...words.slice(start, from), ...words.slice(found.at + found.len)].filter(w => !VERBS.has(w) && !AUX.has(w));
   const target = found.target;
   if (target.kind === "ask" && target.ambiguous) return { kind: "ambiguous_match" };
   const recipients = target.kind === "one" ? 1 : target.recipients;
