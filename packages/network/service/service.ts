@@ -5368,7 +5368,7 @@ export class NetworkService implements RuntimeHost {
       kind: "message", channel: "imessage" as never, messageId: rowId, from: e164, to: null, chatId: e164, isGroup: false, text, mediaUrls: [], transport: "imessage" as never, receivedAt: t,
     };
     const trimmedAbout = text.trim().slice(0, 1200);
-    const latestMembership = (await this.people.getMembership(personId, appId)) ?? m;
+    const latestMembership = (await this.people.getMembership(personId, appId).catch(() => null)) ?? m;
     if (trimmedAbout && trimmedAbout !== latestMembership.profile.about) {
       await this.people.putMembership({ ...latestMembership, profile: { ...latestMembership.profile, about: trimmedAbout } }).catch(() => {});
     }
