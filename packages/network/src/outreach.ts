@@ -129,6 +129,7 @@ export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = ()
  * (Interruptions also need the member's send window: ConsentNetwork.timingOk.)
  */
 export function allowedAt(t: number, quietHours: [number, number], tz: string = NY): boolean {
+  if (!Number.isFinite(t) || quietHours.some(h => !Number.isFinite(h) || h < 0 || h > 24)) return false;
   return !withinQuietHours(localDateParts(t, tz).hour, ...quietHours);
 }
 
