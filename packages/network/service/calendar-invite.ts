@@ -22,7 +22,7 @@ export function calendarInviteRequest(text: string): CalendarRequest | undefined
 
 function cityTz(city?: string | null): string {
   const key = city?.trim().toLowerCase();
-  if (key && key in CITY_TZ) return CITY_TZ[key as keyof typeof CITY_TZ];
+  if (key && Object.hasOwn(CITY_TZ, key)) return CITY_TZ[key as keyof typeof CITY_TZ];
   return CITY_TZ.nyc;
 }
 
@@ -43,7 +43,23 @@ function isWhichBookingReply(reply: string): boolean {
 
 function networkCityOf(networkId: string): string {
   const part = networkId.split(":")[1]?.trim().toLowerCase();
-  return part && part in CITY_TZ ? part : "nyc";
+  return part && Object.hasOwn(CITY_TZ, part) ? part : "nyc";
+}
+
+/** Validate a ScheduledVideo URL before emitting it in an ICS URL property (prevents RFC 5545 line injection and unsafe schemes). */
+export function sanitizeCalendarVideoUrl(raw: string | null | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\u0085\u2028\u2029\s]/.test(trimmed)) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "https:") return undefined;
+  if (parsed.username || parsed.password) return undefined;
+  return trimmed;
 }
 
 function localStart(at: number, city?: string | null): string {
@@ -131,7 +147,7 @@ async function bookings(tx: SQL, app: AppInfo, networkId: string, memberId: stri
 
 function eligible(row: Booking, now: number): boolean {
   const isVideo = row.work_channel === "ScheduledVideo";
-  const hasPlace = isVideo ? !!row.video_url?.trim() : !!row.venue?.trim();
+  const hasPlace = isVideo ? !!sanitizeCalendarVideoUrl(row.video_url) : !!row.venue?.trim();
   const told = isVideo ? true : row.booking_told;
   return calendarMeetingEligible(true, true, true, told, hasPlace, bookingStartMs(row) - now);
 }
@@ -204,8 +220,8 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   if (!value) return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
   const { current, issued, memberId } = value;
   const start = bookingStartMs(current);
-  const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
-  const videoUrl = isVideo ? current.video_url!.trim() : undefined;
+  const videoUrl = current.work_channel === "ScheduledVideo" ? sanitizeCalendarVideoUrl(current.video_url) : undefined;
+  const isVideo = videoUrl !== undefined;
   const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
   if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, ...(videoUrl ? { leakOptions: { contactAllow: [videoUrl] } } : {}) }).length) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
