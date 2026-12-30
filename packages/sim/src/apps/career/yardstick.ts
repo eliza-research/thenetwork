@@ -17,14 +17,20 @@ const pairId = (a: MemberId, b: MemberId) => (a < b ? `${a}|${b}` : `${b}|${a}`)
 export function careerMarket(week: number, snapshot: EngineInput, cfgIn: EngineConfigInput, pack: AppPack, r: EngineResult): CareerMarket {
   const cfg = resolveConfig(cfgIn);
   const w = new World(canonicalInput(snapshot), cfg, localEmbed, pack);
-  const proposed = new Set(r.proposals.filter(p => p.lane !== "Cofounder").map(p => pairId(p.participants[0]!, p.participants[1]!)));
+  const proposed = new Set(
+    r.proposals
+      .filter(p => p.lane !== "Cofounder" && p.participants.length === 2)
+      .map(p => pairId(p.participants[0]!, p.participants[1]!)),
+  );
   const best = new Map<string, MarketPair>();
   const room = new Map<MemberId, number>();
   const budget = (id: MemberId) => {
-    const mi = w.get(id)!;
+    const mi = w.get(id);
+    if (!mi) return 0;
     return mi.inOpenOpportunity ? 0 : Math.max(0, cfg.budgets[mi.m.state].limit - mi.recentProactive);
   };
   const roomOf = (id: MemberId) => {
+    if (!w.get(id)) return 0;
     const seat = jobOf(w, id);
     return Math.min(seat ? slateCap(w, seat) : laneLimits("Hire").weeklyCapacity, budget(id));
   };
@@ -139,7 +145,7 @@ export function marketMeasures(markets: readonly CareerMarket[]): MarketMeasures
       for (const p of xs) c.set(p[side], (c.get(p[side]) ?? 0) + 1);
       return c;
     };
-    const proposed = m.pairs.filter(p => p.proposed);
+    const proposed = m.pairs.filter(p => p.proposed && Number.isFinite(p.value));
     out.greedyValue += proposed.reduce((s, p) => s + p.value, 0);
     const byCand = count(proposed, "cand"), bySeat = count(proposed, "job");
     const bestCand = count(best.chosen, "cand"), bestSeat = count(best.chosen, "job");
@@ -147,13 +153,16 @@ export function marketMeasures(markets: readonly CareerMarket[]): MarketMeasures
     for (const l of m.load.values()) if (l.proposals > l.room) out.overRoom++;
     for (const id of new Set(m.pairs.map(p => p.cand))) {
       const room = m.room.get(id) ?? 0, n = byCand.get(id) ?? 0;
-      if (room === 0) continue;
+      if (!Number.isFinite(room) || room <= 0) continue;
       out.candidateProposals[Math.min(4, n)]!++;
       if (n >= room) out.candidatesAtCap++;
       if (n === 0) out.candidatesUnserved++;
       if (n === 0 && bestCand.has(id)) out.optimumOnlyCandidates++;
     }
-    const seats = [...degree.keys()].filter(id => (m.room.get(id) ?? 0) > 0)
+    const seats = [...degree.keys()].filter(id => {
+      const r = m.room.get(id) ?? 0;
+      return Number.isFinite(r) && r > 0;
+    })
       .sort((a, b) => (degree.get(b)! - degree.get(a)!) || (a < b ? -1 : 1));
     if (seats.some(id => !bySeat.has(id))) {
       const room = new Map(m.room);
