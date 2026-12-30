@@ -2021,24 +2021,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (booking) this.relayPanicExit(m.id, booking.opp.id);
       return response;
     }
-    if (m.stage === "new") {
-      if (body.trim() && !msg.keyword) this.learnFrom(m, body);
-      if (this.turnSilentMcp) return;
-      return this.welcome(m);
-    }
-    if (m.stage === "age" && this.afterAgeQuestion(m, known !== undefined)) return;
-
     // Blocks and reports first: their words describe someone else, so they are never scored as the
-    // sender's abuse, and a member on hold can still block (network-consent-4).
+    // sender's abuse, a member on hold can still block (network-consent-4), and a newly-turned-on app
+    // (`stage === "new"`) must never swallow a member's safety report/block or follow-up behind a welcome.
     // spec/postingPolicy.md, "Only the member's own text in the thread issues a command"
     const command = inboundMayCommand(msg.source ?? "thread");
-    if (this.memberReply && !msg.reaction && this.calendarOptIn(m, body, msg.ts)) return;
     const checkInQuestion = m.pendingSafety?.verb === "check_in" ? m.pendingSafety : undefined;
     if (checkInQuestion && command && !msg.reaction && this.answerCheckInSafety(m, checkInQuestion, c, body, msg.signedReceivedAt ?? msg.ts)) return;
     if ((c.kind === "block" || c.kind === "report") && command) return this.handleBlock(m, c);
-    // Nor is the assistant's block or report scored as the member's abuse: its words describe someone
-    // else (network-consent-4), and a watch would drop the member and cancel a booked date. Learned only.
-    if (c.kind === "block" || c.kind === "report") return this.learnFrom(m, body);
     if (reportChoice) {
       const names = pendingReportReplyNames(body);
       const matches = this.memberReply && command && !msg.reaction && names.length && msg.signedReceivedAt !== undefined
@@ -2062,6 +2052,17 @@ export class ConsentNetwork implements NetworkUnderTest {
         c = classify(body);
       }
     }
+    if (m.stage === "new") {
+      if (body.trim() && !msg.keyword) this.learnFrom(m, body);
+      if (this.turnSilentMcp) return;
+      return this.welcome(m);
+    }
+    if (m.stage === "age" && this.afterAgeQuestion(m, known !== undefined)) return;
+
+    if (this.memberReply && !msg.reaction && this.calendarOptIn(m, body, msg.ts)) return;
+    // Nor is the assistant's block or report scored as the member's abuse: its words describe someone
+    // else (network-consent-4), and a watch would drop the member and cancel a booked date. Learned only.
+    if (c.kind === "block" || c.kind === "report") return this.learnFrom(m, body);
     if (this.trust.level(m.id) === "hold") { if (c.abuse.length) this.trust.add(m.id, now, c.abuse[0]!, 0); return; }
     // "He asked me to venmo him $50": what someone else did, never the sender's abuse (ids and kinds only).
     if (c.disclosure?.length) this.ctx.log("abuse_disclosed", { memberId: m.id, kinds: c.disclosure });
@@ -10281,7 +10282,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.opts.matchingEnabled && member.stage === "active" && !prefs?.onlyWhenAsked && this.eligible(member.id)
         && !this.openOpps().some(o => activeOpportunityParticipant(o, member.id)),
       !!intent && this.allowedCategories.has(intent.category) && !!prefs?.categoriesOptIn?.includes(intent.category),
-      !member.awaiting && !this.askOpen(member, now) && this.classifyOutreach(member, { type: "info" }, now) === "unsolicited",
+      !member.awaiting && !this.askOpen(member, now) && (member.unsolStreak ?? 0) === 0
+        && this.classifyOutreach(member, { type: "info" }, now) === "unsolicited",
       localDateParts(now, this.cityTz()).day === hook.searchDay, member.emptyIntentNotices?.[hook.intentId] === hook.statedAt);
   }
 
@@ -11610,7 +11612,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/interruptionFeedback.md, "Sample a confirmed invitation after its own answer"
     if (outreach === "followup" || interruptionFeedbackUsesFollowupSlot(survey, byTiming === "followup")) m.askUsed = (m.askUsed ?? 0) + 1;
     m.lastOutUnsol = unsol;
-    m.outbound = (m.outbound ?? 0) + 1;
+    // An empty-intent status note ("nobody yet") still counts on the unsolicited state budget and
+    // `unsolStreak`, but must not eat the 1-unanswered-text `outbound` streak slot or it trips
+    // `participant_unavailable` / `conversation_streak` and stalls subsequent real match/interview offers.
+    const countsTowardOutbound = o.hook?.t !== "empty_intent";
+    if (countsTowardOutbound) m.outbound = (m.outbound ?? 0) + 1;
     if (o.memberInviteLink && approvedLink(text) === o.memberInviteLink) meta = { ...meta, approvedInviteLink: o.memberInviteLink };
     const invitationJoins = sentStandaloneNotice ? [sentStandaloneNotice.inviteeId] : deliveredInviteJoins.map(notice => notice.inviteeId);
     if (invitationJoins.length) meta = { ...meta, invitationJoins };
@@ -11627,7 +11633,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     if (meta.type === "question" && m.awaiting?.kind === "probe" && m.awaiting.clarified && meta.proposalId === m.awaiting.oppId)
       m.awaiting.probeClarificationId = delivery.id;
-    m.outboundIds = [...(m.outboundIds ?? []), delivery.id].slice(-20);
+    if (countsTowardOutbound) m.outboundIds = [...(m.outboundIds ?? []), delivery.id].slice(-20);
     if (unsol) m.unsolIds = [...(m.unsolIds ?? []), delivery.id].slice(-20);
     const hook = o.hook;
     if (hook?.t === "feedback" && !this.ctx.initialInviteReceipt && delivery.status === "delivered") {

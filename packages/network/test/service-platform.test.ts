@@ -235,7 +235,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const p = newPhone();
     expect(await text(s, clock, p, "Lee 25", { app: "friendship" })).toBe("joined");
     expect(await text(s, clock, p, "love")).toBe("join_asked");
-    expect(await text(s, clock, p, "Lee 25")).toBe("joined");
+    expect(await text(s, clock, p, "yes")).toBe("joined");
     // In the friendship chat: "I'm 16 years old" (first person, present tense).
     expect(await text(s, clock, p, "actually I am 16 years old", { app: "friendship" })).toBe("handled");
     expect(await lowestAge(p)).toBe(16);
@@ -323,7 +323,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const p = newPhone();
     expect(await text(s, clock, p, "Dee 30", { app: "friendship" })).toBe("joined");
     expect(await text(s, clock, p, "love")).toBe("join_asked");
-    expect(await text(s, clock, p, "Dee 30")).toBe("joined");
+    expect(await text(s, clock, p, "yes")).toBe("joined");
     const fr = (await memberOf("friendship", p))!;
     expect(await text(s, clock, p, "I act like I am 12 years old around my nephew", { app: "friendship" })).toBe("handled");
     expect(await lowestAge(p)).toBe(30);
@@ -605,7 +605,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const p = newPhone();
     await text(s, clock, p, "Ren 32", { app: "friendship" });
     await text(s, clock, p, "love");
-    await text(s, clock, p, "Ren 32");
+    await text(s, clock, p, "yes");
     const sl = (await memberOf("love", p))!, fr = (await memberOf("friendship", p))!;
     const proposedAt = new Date(clock.now());
     await sql`insert into network.opportunities (app_id,id,kind,state,city,objective,created_at,updated_at)

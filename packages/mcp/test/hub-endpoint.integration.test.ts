@@ -238,7 +238,7 @@ describe("ChatGPT on the ntwrk.party endpoint", () => {
     expect(status.body?.result.structuredContent).toMatchObject({ app: "career", status: "active" });
   });
 
-  test("The Network stays invite-only on the ntwrk.party endpoint: signup without an invitation creates no membership", async () => {
+  test("The Network allows open adult signup on the ntwrk.party endpoint without an invitation", async () => {
     const env = setup();
     const flow = await consentFor(env, "ntwrk", PHONE_B, { redirect: CHATGPT, openai: true });
     expect(flow.consentStatus).toBe(200);
@@ -251,11 +251,14 @@ describe("ChatGPT on the ntwrk.party endpoint", () => {
       decision: "join", signupView: field("signupView"), consentVersion: field("consentVersion"), smsConsent: "yes",
       firstName: "Ash", birthdate: "1993-01-15", homeCity: "nyc", invitation: "",
     });
+    expect(sent.status).toBe(200);
     const html = await sent.text();
-    expect(html).toMatch(/invitation/i);
+    expect(html).toContain("Signup confirmed.");
+    const signupApproval = /name="signupApproval" value="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect(signupApproval).not.toBe("");
     const who = await env.accounts.byPhoneHash(env.accounts.phoneHash(PHONE_B));
     const membership = who ? await env.people.getMembership(who.person.id, "ntwrk") : undefined;
-    expect(membership ?? null).toBeNull();
+    expect(membership).toMatchObject({ app: "ntwrk", state: "active", firstName: "Ash" });
   });
 });
 

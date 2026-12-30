@@ -885,7 +885,7 @@ export class OutboundQueue {
   /** Commit only an extant immutable row. The person lock is shared with canonical erasure. */
   private async acceptReceipt(row: QueueRow, receipt: SendReceipt): Promise<StatusChange> {
     const from = { phase: row.status === "unknown_acceptance" ? "AcceptanceUnknown" : "Sending" } as const;
-    const providerPhase = receipt.status === "queued" ? "ProviderAccepted" : receiptPhase(receipt.status);
+    const providerPhase = receipt.status === "queued" || receipt.status === "pending" ? "ProviderAccepted" : receiptPhase(receipt.status);
     const accepted = stepReceipt(from, { type: "recordAcceptance", providerPhase });
     const status = accepted.phase in ACCEPTED_STATUS ? ACCEPTED_STATUS[accepted.phase as keyof typeof ACCEPTED_STATUS] : undefined;
     const acceptedAt=receipt.acceptedAt??this.now;

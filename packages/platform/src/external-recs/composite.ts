@@ -25,7 +25,7 @@ import {
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { platformEnv } from "../env.ts";
 import { filterExcludedEmployers } from "./career.ts";
-import { eventPassesRedLines } from "./events.ts";
+import { eventPassesRedLines, isSinglesEventCandidate } from "./events.ts";
 import { parameterizeLocalExchangeUrl } from "./local-exchange.ts";
 import {
   toDbAudienceCeiling,
@@ -558,6 +558,15 @@ export class CompositeExternalRecProvider {
           rejectedCount += 1;
           continue;
         }
+        if (
+          EVENT_REC_KINDS.has(query.kind)
+          && query.kind !== "ExtLoveSingles"
+          && query.domain !== "love"
+          && isSinglesEventCandidate(candidate)
+        ) {
+          rejectedCount += 1;
+          continue;
+        }
         const screened = screenExternalRecommendation(candidate, query.city, this.clock, {
           quarantinedIds: this.quarantinedIds,
           quarantinedDomains: this.quarantinedDomains,
@@ -620,6 +629,9 @@ export class CompositeExternalRecProvider {
     );
     if (EVENT_REC_KINDS.has(opts.kind)) {
       filtered = filtered.filter((rec) => rec.startsAt === undefined || rec.startsAt > nowMs);
+      if (opts.kind !== "ExtLoveSingles" && opts.domain !== "love") {
+        filtered = filtered.filter((rec) => !isSinglesEventCandidate(rec));
+      }
       if (opts.redLines) {
         filtered = filtered.filter((rec) => eventPassesRedLines(rec, opts.redLines, opts.city));
       }

@@ -683,14 +683,24 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       }
       if (url.includes("/v3/organizations/org-99/events/")) {
         return jsonResponse({
-          events: [{
-            id: "eb-org-1",
-            name: { text: "Chicago Singles Coffee Social" },
-            description: { text: "Daytime coffee chat for local singles" },
-            url: "https://www.eventbrite.com/e/chicago-singles-coffee-12345",
-            start: { utc: "2026-11-22T17:00:00Z" },
-            venue: { name: "West Loop Cafe", address: { city: "Chicago" } },
-          }],
+          events: [
+            {
+              id: "eb-org-1",
+              name: { text: "Chicago Singles Coffee Social" },
+              description: { text: "Daytime coffee chat for local singles" },
+              url: "https://www.eventbrite.com/e/chicago-singles-coffee-12345",
+              start: { utc: "2026-11-22T17:00:00Z" },
+              venue: { name: "West Loop Cafe", address: { city: "Chicago" } },
+            },
+            {
+              id: "eb-org-2",
+              name: { text: "Chicago Lakefront Run & Coffee" },
+              description: { text: "Saturday morning neighborhood run and espresso" },
+              url: "https://www.eventbrite.com/e/chicago-lakefront-run-12346",
+              start: { utc: "2026-11-22T15:00:00Z" },
+              venue: { name: "West Loop Cafe", address: { city: "Chicago" } },
+            },
+          ],
         });
       }
       if (url.includes("www.eventbrite.com/d/ny--new-york/")) {
@@ -821,12 +831,14 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(parseLumaPublicCityHtml("<html></html>", "nyc", { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 }, 3600)).toEqual([]);
 
     // Eventbrite host-owned v3 org API + public city JSON-LD (zero /v3/events/search/)
+    // Non-dating ExtPublicEvent queries filter out singles events while keeping non-singles org events.
     const ebOrg = await new EventbriteEventsProvider().fetchCandidates(
       { city: "chicago", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
     expect(ebOrg.ok).toBe(true);
     expect(ebOrg.candidates).toHaveLength(1);
+    expect(ebOrg.candidates[0]!.url).toBe("https://www.eventbrite.com/e/chicago-lakefront-run-12346");
 
     const ebCity = await new EventbriteEventsProvider().fetchCandidates(
       { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
