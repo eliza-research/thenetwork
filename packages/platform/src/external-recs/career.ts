@@ -455,13 +455,18 @@ function scoreJobTagRelevance(
     }
     const slug = qTag.split(":").pop()!.replace(/_/g, " ").trim().toLowerCase();
     const tokens = slug.split(/\s+/).filter(t => t.length >= 2);
-    if (slug && titleLower.includes(slug)) {
+    // Whole-word phrase match, as in scoreMunicipalCandidate: a slug inside another
+    // word is not relevance ("ai" in "available", "arts" in "parts" ranked unrelated
+    // jobs as matches and kept them past the relevance filter).
+    const wordMatch = (haystack: string, phrase: string): boolean =>
+      phrase.length > 0 && new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "[\\s-]+")}\\b`).test(haystack);
+    if (wordMatch(titleLower, slug)) {
       total += 65;
-    } else if (tokens.length > 0 && tokens.some(tok => tok.length >= 3 && titleLower.includes(tok))) {
+    } else if (tokens.some(tok => tok.length >= 3 && wordMatch(titleLower, tok))) {
       total += 55;
-    } else if (slug && bodyLower.includes(slug)) {
+    } else if (wordMatch(bodyLower, slug)) {
       total += 40;
-    } else if (tokens.length > 0 && tokens.some(tok => tok.length >= 3 && bodyLower.includes(tok))) {
+    } else if (tokens.some(tok => tok.length >= 3 && wordMatch(bodyLower, tok))) {
       total += 30;
     }
   }
