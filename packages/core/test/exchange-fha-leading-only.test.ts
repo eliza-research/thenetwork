@@ -19,6 +19,11 @@ describe("FHA leading-only statements", () => {
     expect(checkFhaCompliance("Sunny 2BR, only a Christian", "housing_apt").violations).toContain("fha_religion");
     expect(checkFhaCompliance("Sunny 2BR, only a white", "housing_apt").violations).toContain("fha_race_or_national_origin");
     expect(checkFhaCompliance("Quiet unit, only a Muslim.", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Sunny 2BR, only Jewish", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Sunny 2BR, only kosher", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Sunny 2BR, only halal tenants", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Sunny 2BR, only a Jewish", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Sunny 2BR, only a middle eastern", "housing_apt").violations).toContain("fha_race_or_national_origin");
   });
 
   test("ordinary 'only' listings stay clean", () => {
@@ -27,5 +32,7 @@ describe("FHA leading-only statements", () => {
     expect(checkFhaCompliance("Sunny 2BR, only a Christian school nearby, kids welcome", "housing_apt").ok).toBe(true);
     expect(checkFhaCompliance("2BR sublet, only two blocks from the park, service animals welcome", "housing_sublet").ok).toBe(true);
     expect(checkFhaCompliance("2BR family apartment, rooftop hot tub is for only adults after 9pm, kids welcome", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Sunny 2BR, only kosher meals are served in the building, kids welcome", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Quiet unit near the only Jewish community center in the area", "housing_apt").ok).toBe(true);
   });
 });
