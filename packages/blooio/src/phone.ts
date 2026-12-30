@@ -28,7 +28,10 @@ export function toE164(raw: string): string | null {
   else if (digits.length === 10) out = `+1${digits}`;
   else if (digits.length === 11 && digits.startsWith("1")) out = `+${digits}`;
   else out = `+${digits}`;
-  return E164.test(out) ? out : null;
+  if (!E164.test(out)) return null;
+  // NANP: a +1 number's area code starts with 2-9, so "012-345-6789" is not a spelling of a dialable number.
+  if (out.startsWith("+1") && out.length === 12 && out[2]! < "2") return null;
+  return out;
 }
 
 export function isE164(s: string): boolean {
