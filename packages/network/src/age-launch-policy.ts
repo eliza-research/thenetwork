@@ -3,7 +3,7 @@
 // Defaults to 18+ adults only (`NETWORK_ALLOW_MINORS` unset or falsy) while preserving
 // all 13-17 teen friendship safety rules intact when `NETWORK_ALLOW_MINORS=1` is enabled
 // (for example on the dedicated teen-verified branch or once real age assurance is live).
-import { ADULT_AGE, MIN_MEMBER_AGE, canBeMatched, canJoin, validAge, type AppId } from "@thenetwork/core";
+import { ADULT_AGE, MIN_MEMBER_AGE, canBeMatched, canJoin, isAppId, validAge, type AppId } from "@thenetwork/core";
 
 /** Default minor-participation policy on this branch (false = 18+ adults only at v1 launch). */
 export const DEFAULT_ALLOW_MINORS = false;
@@ -30,7 +30,11 @@ export interface AgeLaunchPolicySummary {
  * overridden via `NETWORK_ALLOW_MINORS=1|true` or `NETWORK_ALLOW_MINORS=0|false`.
  */
 export function allowMinorsFromEnv(env: AgeLaunchPolicyEnv = process.env): boolean {
-  const raw = env.NETWORK_ALLOW_MINORS?.trim().toLowerCase();
+  if (!env || typeof env !== "object" || !Object.hasOwn(env, "NETWORK_ALLOW_MINORS")) {
+    return DEFAULT_ALLOW_MINORS;
+  }
+  const rawVal = env.NETWORK_ALLOW_MINORS;
+  const raw = typeof rawVal === "string" ? rawVal.trim().toLowerCase() : undefined;
   if (raw === undefined || raw === "") return DEFAULT_ALLOW_MINORS;
   if (raw === "1" || raw === "true") return true;
   if (raw === "0" || raw === "false") return false;
@@ -61,7 +65,7 @@ export function canEnterLaneUnderLaunchPolicy(
   app: AppId,
   env: AgeLaunchPolicyEnv = process.env,
 ): boolean {
-  if (!validAge(age)) return false;
+  if (!validAge(age) || !isAppId(app)) return false;
   if (canBeMatched(age)) return true;
   if (!allowMinorsFromEnv(env) || !canJoin(age)) return false;
   return app === "friendship" || app === "ntwrk";
@@ -86,7 +90,8 @@ export function requiresAgeVerification(opts: {
   requireYoungAdultStepUp?: boolean;
   requireDatingVerification?: boolean;
 }): boolean {
-  if (!validAge(opts.age)) return true;
+  if (!opts || typeof opts !== "object") return true;
+  if (!validAge(opts.age) || !isAppId(opts.app)) return true;
   if (!canBeMatched(opts.age) || opts.inTeenRoster) return true;
   if (opts.app === "love" && opts.requireDatingVerification !== false) return true;
   if (opts.requireYoungAdultStepUp && opts.age <= YOUNG_ADULT_STEP_UP_MAX_AGE) return true;
