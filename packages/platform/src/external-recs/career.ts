@@ -257,6 +257,12 @@ function listingText(raw: unknown): string {
   return stripInlineContacts(cleanExternalSnippet(raw, 8192));
 }
 
+function hnNestedReply(hit: Record<string, unknown>, storyId: string | undefined): boolean {
+  const parentId = String(hit.parent_id ?? "").replace(/[^0-9]/g, "");
+  const hitStoryId = String(hit.story_id ?? "").replace(/[^0-9]/g, "") || storyId;
+  return Boolean(parentId && hitStoryId && parentId !== hitStoryId);
+}
+
 export function extractCareerTags(
   parts: readonly (string | undefined)[],
   fallbackTag: string,
@@ -1133,7 +1139,7 @@ export class HnHiringProvider implements ExternalRecProvider {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
       const fullComment = listingText(hit.comment_text);
-      if (!objectId || !comment) continue;
+      if (!objectId || !comment || hnNestedReply(hit, storyId)) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
         continue;
@@ -2273,7 +2279,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
       const fullComment = listingText(hit.comment_text);
-      if (!objectId || !comment) continue;
+      if (!objectId || !comment || hnNestedReply(hit, storyId)) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
         continue;
