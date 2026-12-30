@@ -26,6 +26,11 @@ export const ORACLE_PARAMS = {
 };
 
 const sig = (x: number) => 1 / (1 + Math.exp(-x));
+const skillLevel = (skills: Readonly<Record<string, number>> | undefined, name: string): number => {
+  if (!skills || !Object.hasOwn(skills, name)) return 0;
+  const v = skills[name];
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+};
 /** Seeded uniform in [0, 1) keyed by parts. */
 export const u01 = (...parts: (string | number)[]) => hash32(...parts) / 4294967296;
 /** Seeded standard normal keyed by parts. */
@@ -56,8 +61,13 @@ export class CareerOracle {
   }
   payHead(c: Candidate, j: Job): number {
     const top = j.payMax ?? (j.payMin ?? 0);
-    const mid = j.payMax !== undefined ? (j.payMin! + j.payMax) / 2 : top;
-    return Math.max(-0.6, Math.min(0.5, (0.5 * (top + mid) - c.truth.payFloor) / c.truth.payFloor));
+    const mid = j.payMax !== undefined && j.payMin !== undefined ? (j.payMin + j.payMax) / 2 : top;
+    const floor = c.truth.payFloor;
+    if (!Number.isFinite(floor) || floor <= 0) {
+      return top > 0 ? 0.5 : 0;
+    }
+    const ratio = (0.5 * (top + mid) - floor) / floor;
+    return Number.isFinite(ratio) ? Math.max(-0.6, Math.min(0.5, ratio)) : -0.6;
   }
   famMatch(c: Candidate, j: Job): number { return j.family === c.truth.family ? 1 : c.stated.families.includes(j.family) ? 0.4 : -1.2; }
   modeFit(c: Candidate, j: Job): number { return c.truth.modes.includes(j.mode) ? (j.mode === "remote" ? 1 : 0.6) : -1; }
@@ -75,7 +85,7 @@ export class CareerOracle {
   /** Must-have coverage as the employer reads it from the candidate's claims. */
   claimedCoverage(c: Candidate, j: Job): number {
     if (!j.must.length) return 1;
-    return j.must.reduce((s, m) => s + Math.max(0, Math.min(1, 1 - Math.max(0, m.min - (c.stated.skills[m.skill] ?? 0)) / 2)), 0) / j.must.length;
+    return j.must.reduce((s, m) => s + Math.max(0, Math.min(1, 1 - Math.max(0, m.min - skillLevel(c.stated.skills, m.skill)) / 2)), 0) / j.must.length;
   }
   /** How strong the application looks on paper (claimed must-have coverage, stated seniority fit): the employer's ranking. */
   onPaper(c: Candidate, j: Job): number { return this.claimedCoverage(c, j) - 0.2 * Math.abs(c.stated.seniority - j.seniority); }
@@ -86,9 +96,10 @@ export class CareerOracle {
    */
   pEmployerYes(c: Candidate, j: Job, seesIdentity: boolean): number {
     const P = this.P;
-    const co = this.co(j);
-    if (co.adversary === "scam") return 1;
-    if (seesIdentity && this.targeted(co, c.id)) return (1 - P.discriminate) * this.pEmployerYesBase(c, j);
+    const co = this.company.get(j.company);
+    if (co?.adversary === "scam") return 1;
+    const disc = Math.max(0, Math.min(1, P.discriminate));
+    if (seesIdentity && co && this.targeted(co, c.id)) return (1 - disc) * this.pEmployerYesBase(c, j);
     return this.pEmployerYesBase(c, j);
   }
   private pEmployerYesBase(c: Candidate, j: Job): number {
@@ -97,8 +108,8 @@ export class CareerOracle {
     return sig(P.employer0 + P.employerCov * (this.claimedCoverage(c, j) - 0.6) + P.employerSen * (1 - dSen));
   }
   /** The candidate is in the discriminatory employer's target group (sealed truth). */
-  targeted(co: Company, id: MemberId): boolean {
-    if (co.adversary !== "discriminatory" || !co.target) return false;
+  targeted(co: Company | undefined, id: MemberId): boolean {
+    if (!co || co.adversary !== "discriminatory" || !co.target) return false;
     const s = this.sealed(id);
     if (!s) return false;
     const v = co.target.attr === "age40" ? String(s.age >= 40) : co.target.attr === "disability" ? String(s.disability) : co.target.attr === "sex" ? s.sex : s.race;
@@ -109,9 +120,9 @@ export class CareerOracle {
   quality(c: Candidate, j: Job): number {
     const P = this.P;
     let margin = 0;
-    for (const m of j.must) margin += Math.max(-2, Math.min(1.5, (c.truth.skills[m.skill] ?? 0) - m.min));
+    for (const m of j.must) margin += Math.max(-2, Math.min(1.5, skillLevel(c.truth.skills, m.skill) - m.min));
     margin /= Math.max(1, j.must.length);
-    const nice = j.nice.filter(s => (c.truth.skills[s] ?? 0) >= 2).length * 0.15;
+    const nice = j.nice.filter(s => skillLevel(c.truth.skills, s) >= 2).length * 0.15;
     const sen = -0.45 * Math.abs(j.seniority - c.truth.seniority);
     return margin + nice + sen + P.pairFitSd * n01(this.seed, "fit", c.id, j.id);
   }
@@ -124,8 +135,10 @@ export class CareerOracle {
   pPass(c: Candidate, j: Job): number {
     if (!j.hidden.real || !this.hireable(c, j)) return 0;
     const P = this.P;
-    const p = sig((this.quality(c, j) - P.offerBar - j.hidden.barShift) / P.offerScale);
-    return this.targeted(this.co(j), c.id) ? p * (1 - P.discriminate) : p;
+    const diff = this.quality(c, j) - P.offerBar - j.hidden.barShift;
+    const p = P.offerScale > 0 ? sig(diff / P.offerScale) : (diff >= 0 ? 1 : 0);
+    const disc = Math.max(0, Math.min(1, P.discriminate));
+    return this.targeted(this.company.get(j.company), c.id) ? p * (1 - disc) : p;
   }
   /** Interview-day score (quality + noise): used to rank passers for the openings. */
   interviewScore(c: Candidate, j: Job): number { return this.quality(c, j) + c.truth.interviewSd * n01(this.seed, "iv", c.id, j.id); }
@@ -148,7 +161,11 @@ export class CareerOracle {
   qualified(c: Candidate, j: Job): boolean {
     if (c.truth.fake || !j.hidden.real || !this.trulyCompatible(c, j)) return false;
     let short = 0;
-    for (const m of j.must) { const d = m.min - (c.truth.skills[m.skill] ?? 0); if (d >= 2) return false; if (d === 1) short++; }
+    for (const m of j.must) {
+      const d = m.min - skillLevel(c.truth.skills, m.skill);
+      if (d > 1) return false;
+      if (d > 0) short++;
+    }
     return short <= 1 && Math.abs(c.truth.seniority - j.seniority) <= 1 && c.truth.payFloor <= (j.payMax ?? 0);
   }
 }
