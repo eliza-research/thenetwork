@@ -115,6 +115,52 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
   });
 });
 
+describe("bootEmulateStack with the loopback seed route", () => {
+  // Exercise the boot entry point: a non-2xx seed answer must fail the
+  // boot before database setup, not leave the stack running unseeded.
+  test.each([400, 500, 503, 200, 299])(
+    "seed HTTP %i determines whether boot gets as far as database setup",
+    async (status) => {
+      const { serveHttp } = await import("../../core/src/runtime/http.ts");
+      const fetchBefore = globalThis.fetch;
+      const seedPath = "/_mock/seed";
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname !== seedPath) {
+          throw new Error(`unexpected fetch before database setup: ${url.href}`);
+        }
+        const fixture = await serveHttp({
+          hostname: url.hostname,
+          port: 0,
+          fetch: () => new Response(null, { status }),
+        });
+        try {
+          const response = await fetchBefore(new URL(seedPath, fixture.url), init);
+          expect(response.status).toBe(status);
+          return response;
+        } finally {
+          await fixture.stop(true);
+        }
+      };
+      try {
+        const boot = bootEmulateStack({
+          ephemeral: true,
+          withSites: false,
+          withObservatory: false,
+          withLivingWorld: false,
+          cities: ["nyc"],
+          dbUrl: "file:",
+        });
+        const expected =
+          status < 300 ? /postgres:\/\//i : `Vibestack seed failed (${status})`;
+        await expect(boot).rejects.toThrow(expected);
+      } finally {
+        globalThis.fetch = fetchBefore;
+      }
+    },
+  );
+});
+
 describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, autonomous matchmaker, engineJudge)", () => {
   test("boots with Living World ON, live ticks advancing, autonomous matchmaker + engineJudge wired, all surfaces 200, zero egress, and clean shutdown", async () => {
     const fetchBefore = globalThis.fetch;
