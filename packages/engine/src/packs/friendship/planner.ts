@@ -41,6 +41,7 @@ import { circleCoherent } from "../../../../core/src/generated/groupFormation.ts
 import { laneLimits } from "../../../../core/src/generated/matchLane.ts";
 import { noPairValue, pairValueScale } from "../../../../core/src/generated/pairValue.ts";
 import { isPlanAlternate, planActivityWindowEnd } from "../../../../core/src/generated/planFormation.ts";
+import { friendshipSeatFitsFormat } from "../../../../core/src/generated/friendshipPlanningSeats.ts";
 import { candidateSlots, type TimeSlot } from "../../attention.ts";
 import { DEFAULT_ATTENTION, DEFAULT_PLANS, type AttentionConfig, type PlansConfig } from "../../config.ts";
 import { isMinor, memberReason, pairReason, teenGroupReason } from "../../filters.ts";
@@ -506,12 +507,22 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       && (!openTableVenue || venueFits(openTableVenue, [id], inp.maxBudgetTierOf?.([id]))));
     // Moving an already compatible alternate into a seat preserves every pair at the table.
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
-    if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;
+    // spec/friendshipPlanningSeats.md: travel screening can leave two members of a
+    // recurring group; that final pair meets one-to-one only if both allow the
+    // format and pass its member rules, as a partner plan (not a 2-person group
+    // below its quorum/size minimum, and not silently dropped when eligible).
+    const screenedToPair = !p.partner && invited.length === 2 && source !== "new";
+    const pairEligible = screenedToPair && invited.every(id =>
+      w.get(id)?.m.prefs.formats.includes("one_to_one") === true
+      && memberReason(w, id, { category: p.category, role: "peer", format: "one_to_one", timeSensitive: false }) === null);
+    if (screenedToPair && !friendshipSeatFitsFormat(true, true, pairEligible)) return null;
+    if (invited.length < (p.partner || screenedToPair ? 2 : Math.min(p.quorum, 3))) return null;
     if (!p.partner && invited.length < pcfg.size.min && source === "new") return null;
     const plan: FriendshipPlan = {
       ...p, invited, alternates, minutes, source, options: [p.window],
       ...(venue ? { venueId: venue.id, place: { name: venue.name, area: venue.area } } : {}),
-      quorum: p.partner ? 2 : Math.min(p.quorum, invited.length),
+      ...(screenedToPair ? { partner: true, size: { min: 2, target: 2, max: 2 } } : {}),
+      quorum: p.partner || screenedToPair ? 2 : Math.min(p.quorum, invited.length),
     };
     if (pol.timeOptions && (source !== "crew_session" || pol.crewOptions)) plan.options = timeOptions(plan, venue);
     if (!friendshipRosterVerified(w, planRoster(plan)) || (teen && teenPlanReason(w, plan, venueOf, plan.options) !== null)) return null;

@@ -280,11 +280,15 @@ describe("Friendship weekly planner repeat format", () => {
     const venue = PLAN_VENUES.find(v => v.activities.includes("coffee_crawl"));
     if (!venue) throw new Error("Missing curated coffee crawl venue");
     const ids = ["a", "b", "c"];
-    const repeats = (formats: Preferences["formats"], positive: string[]) => {
+    const repeats = (formats: Preferences["formats"], positive: string[], travelC?: number) => {
       const mini = new Mini(ids.map(id => ({ id, name: id, age: 30, area: venue.area, interests: ["coffee"] })));
       for (const id of ids) mini.facets.push({
         id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified",
         tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1,
+      });
+      if (travelC !== undefined) mini.facets.push({
+        id: "c:travel", memberId: "c", kind: "preference", value: "Travel at most one minute",
+        tags: [`friendship:max_travel:${travelC}`], scope: "agent_private", provenance: "said", confidence: 1,
       });
       const snapshot = mini.ctx().snapshot();
       const input: EngineInput = {
@@ -312,5 +316,10 @@ describe("Friendship weekly planner repeat format", () => {
     expect(repeats(["one_to_one"], ["a", "b"])).toMatchObject([{ invited: ["a", "b"], partner: true }]);
     expect(repeats(["small_group"], ["a", "b", "c"])).toMatchObject([{ invited: ["a", "b", "c"], partner: false }]);
     expect(repeats(["one_to_one"], ["a", "b", "c"])).toEqual([]);
+    // Travel screening in finish() can also leave two members: the final pair
+    // must allow one-to-one, and the plan becomes a partner plan.
+    expect(repeats(["small_group"], ["a", "b", "c"], 1)).toEqual([]);
+    expect(repeats(["one_to_one", "small_group"], ["a", "b", "c"], 1))
+      .toMatchObject([{ invited: ["a", "b"], partner: true, quorum: 2, size: { min: 2, target: 2, max: 2 } }]);
   });
 });
