@@ -434,7 +434,7 @@ const DEFAULT_REC_TTL_MS = 6 * 3600 * 1000;
 const HN_ITEM_URL_RE = /^https:\/\/news\.ycombinator\.com\/item\?id=\d{1,12}$/;
 const ADZUNA_LAND_URL_RE = /^https:\/\/(?:www\.)?adzuna\.com\/land\/ad\/\d+/i;
 const URL_CONTROL_RE = /[\u0000-\u001f\u007f\s]/;
-const URL_PHONE_SMUGGLE_RE = /(?:\+?1[-.\s()]*)?\(?\d{3}\)?[-.\s]+\d{3}[-.\s]+\d{4}|(?:phone|tel|sms|text|call|whatsapp|wa|telegram|tg)=[^&]*\d{7,}/i;
+const URL_PHONE_SMUGGLE_RE = /(?:\+?1[-.\s()_\/]*)?(?:\(\d{3}\)[-.\s_\/]*\d{3}[-.\s_\/]*\d{4}|\d{3}[-.\s_\/]+\d{3}[-.\s_\/]+\d{4})|(?:phone|tel|sms|text|call|whatsapp|wa|telegram|tg)=[^&]*\d{7,}/i;
 
 const ENCODED_TRAVERSAL_RE = /%(?:2e|2f|5c)/i;
 
