@@ -438,10 +438,26 @@ export class PgPeopleStore implements PeopleStore {
 
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
     const at = input.at;
+    // One transaction under the person-row lock (same lock disableMemberDomains takes):
+    // concurrent first writes serialize, so check-then-copy cannot race a sibling
+    // enable/disable, and a failed explicit write rolls the backfill back instead of
+    // leaving partial stored rows that hide the remaining fallback domains forever.
+    // The backfill insert stays on-conflict-do-nothing, so duplicate materialization
+    // is idempotent even if a caller already runs inside its own transaction.
+    const run = async (tx: SQL): Promise<MemberDomainRecord> => {
+    await tx`select id from platform.people where id = ${input.personId}::uuid for update`;
+    for (const row of await new PgPeopleStore(tx).listMemberDomains(input.personId)) {
+      if (row.source !== "membership_fallback") continue;
+      await tx`insert into platform.member_domains
+          (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
+        values (${input.personId}::uuid, ${row.domain}, ${row.enabled}, ${row.originBrand},
+          ${"membership_backfill"}, ${ts(row.enabledAt)}, ${ts(row.disabledAt ?? null)}, ${ts(at)})
+        on conflict (person_id, domain) do nothing`;
+    }
     const originBrand = input.originBrand ?? "ntwrk";
     const source = input.source ?? "onboarding";
     const hasOrigin = input.originBrand !== undefined;
-    const [r] = await this.sql<Row[]>`insert into platform.member_domains
+    const [r] = await tx<Row[]>`insert into platform.member_domains
         (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
       values (${input.personId}::uuid, ${input.domain}, ${input.enabled}, ${originBrand}, ${source}, ${ts(at)}, ${input.enabled ? null : ts(at)}, ${ts(at)})
       on conflict (person_id, domain) do update set
@@ -461,6 +477,8 @@ export class PgPeopleStore implements PeopleStore {
       enabledAt: ms(r!.enabled_at) ?? at,
       ...(disabledAt !== null ? { disabledAt } : {}),
     };
+    };
+    return typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql);
   }
 
   async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {

@@ -466,6 +466,90 @@ for (const s of stores) {
       expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["love", "friendship"]);
     });
 
+    test("first explicit domain row keeps legacy fallback domains", async () => {
+      const c = makeCtx(store);
+      const legacyPhone = newPhone();
+      const legacy = await c.api.accounts.createPerson(legacyPhone, "otp_sms", 26);
+      await store.putMembership({
+        app: "love",
+        personId: legacy.id,
+        memberId: `legacy_love_${legacy.id}`,
+        state: "active",
+        review: null,
+        firstName: "Legacy",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      await store.putMembership({
+        app: "career",
+        personId: legacy.id,
+        memberId: `legacy_career_${legacy.id}`,
+        state: "paused",
+        review: null,
+        firstName: "Legacy",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      expect(await store.listMemberDomains(legacy.id)).toMatchObject([
+        { domain: "love", enabled: true, source: "membership_fallback" },
+        { domain: "career", enabled: false, source: "membership_fallback" },
+      ]);
+      await store.setMemberDomain({
+        personId: legacy.id, domain: "friendship", enabled: true,
+        originBrand: "friendship", source: "onboarding", at: c.clock.t + 1000,
+      });
+      const rows = await store.listMemberDomains(legacy.id);
+      expect(rows.find(r => r.domain === "love")).toMatchObject({ enabled: true, source: "membership_backfill" });
+      expect(rows.find(r => r.domain === "career")).toMatchObject({ enabled: false, source: "membership_backfill" });
+      expect(rows.find(r => r.domain === "friendship")).toMatchObject({ enabled: true, source: "onboarding" });
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["love", "friendship"]);
+    });
+
+    test("concurrent first writes both preserve their explicit opt-ins", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const person = await c.api.accounts.createPerson(phone, "otp_sms", 26);
+      const at = c.clock.t;
+      await store.putMembership({
+        app: "love", personId: person.id, memberId: `legacy-love-${person.id}`, state: "paused",
+        review: null, firstName: null, profile: {}, joinedAt: at, leftAt: null,
+      });
+      const [love, friendship] = await Promise.all([
+        c.api.accounts.updateDomains({ personId: person.id, e164: phone, enable: ["love"] }),
+        c.api.accounts.updateDomains({ personId: person.id, e164: phone, enable: ["friendship"] }),
+      ]);
+      expect([love.applied.enabled, friendship.applied.enabled]).toEqual([["love"], ["friendship"]]);
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "friendship"]);
+    });
+
+    test("concurrent first enable and sibling disable do not overwrite each other", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const person = await c.api.accounts.createPerson(phone, "otp_sms", 26);
+      const at = c.clock.t;
+      await store.putMembership({
+        app: "love", personId: person.id, memberId: `legacy-love-${person.id}`, state: "paused",
+        review: null, firstName: null, profile: {}, joinedAt: at, leftAt: null,
+      });
+      await store.putMembership({
+        app: "career", personId: person.id, memberId: `legacy-career-${person.id}`, state: "active",
+        review: null, firstName: null, profile: {}, joinedAt: at, leftAt: null,
+      });
+      await Promise.all([
+        store.setMemberDomain({
+          personId: person.id, domain: "love", enabled: true,
+          originBrand: "love", source: "onboarding", at: at + 1000,
+        }),
+        store.disableMemberDomains(person.id, ["career"], "domain_command", at + 1000),
+      ]);
+      const rows = await store.listMemberDomains(person.id);
+      expect(rows.find(r => r.domain === "love")).toMatchObject({ enabled: true, source: "onboarding" });
+      expect(rows.find(r => r.domain === "career")).toMatchObject({ enabled: false, source: "domain_command" });
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love"]);
+    });
+
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
