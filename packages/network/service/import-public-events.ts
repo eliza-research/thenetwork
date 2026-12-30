@@ -8,6 +8,11 @@ import { km, NEIGHBORHOODS, VENUES } from "../src/geo.ts";
 
 const SOURCE = "nyc-parks";
 const FEED = "https://data.cityofnewyork.us/resource/w3wp-dpdi.json";
+const MAX_TIMESTAMP_MS = 253_402_300_799_999;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
+const LONE_SURROGATE = /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/;
+const KNOWN_LISTING_FIELDS = ["link", "title", "location", "parknames", "starttime", "endtime", "categories", "coordinates", "description"] as const;
+const validTimestamp = (at: number): boolean => Number.isSafeInteger(at) && at >= 0 && at <= MAX_TIMESTAMP_MS;
 const nyOffsets = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "longOffset" });
 const offsetAt = (at: number) => nyOffsets.formatToParts(at).find(part => part.type === "timeZoneName")!.value.slice(3);
 const YOUTH = /\b(kids?|children|family|families|teens?|toddlers?|youth|junior|school-age|summer camps?)\b/iu;
@@ -40,16 +45,28 @@ function localTime(value: unknown): number | undefined {
   if (!Number.isFinite(civilAsUtc) || new Date(civilAsUtc).toISOString() !== `${timestamp}Z`) return undefined;
   const offsets = new Set([offsetAt(civilAsUtc - DAY), offsetAt(civilAsUtc + DAY)]);
   const candidates = [...offsets].map(offset => Date.parse(`${timestamp}${offset}`))
-    .filter(at => Number.isFinite(at) && offsets.has(offsetAt(at)) && Date.parse(`${timestamp}${offsetAt(at)}`) === at);
+    .filter(at => validTimestamp(at) && offsets.has(offsetAt(at)) && Date.parse(`${timestamp}${offsetAt(at)}`) === at);
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 const text = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
+function cleanField(value: unknown): string | undefined {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string" || LONE_SURROGATE.test(value)) return undefined;
+  const normalized = value.replace(/\s+/gu, " ").trim();
+  return CONTROL_CHAR.test(normalized) ? undefined : normalized;
+}
+function isPlainObject(raw: unknown): raw is Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const proto = Object.getPrototypeOf(raw);
+  return proto === Object.prototype || proto === null;
+}
 function parksSoloAgeEvidence(value: unknown): ParksSoloAgeEvidence {
-  if (typeof value !== "string" || value.length > MAX_AGE_EVIDENCE_DESCRIPTION_LENGTH) {
+  if (typeof value !== "string" || LONE_SURROGATE.test(value) || value.length > MAX_AGE_EVIDENCE_DESCRIPTION_LENGTH) {
     return { solo_all_ages: null, solo_minimum_age: null };
   }
   const description = text(value).replaceAll("&nbsp;", " ");
+  if (CONTROL_CHAR.test(description)) return { solo_all_ages: null, solo_minimum_age: null };
   const sentences = (description.match(/[^.!?]+[.!?]?/gu) ?? []).map(text);
   const agePhrases = [
     ...sentences.filter(sentence => SOLO_STANDALONE_MINIMUM.test(sentence)),
@@ -67,8 +84,8 @@ function parksSoloAgeEvidence(value: unknown): ParksSoloAgeEvidence {
 }
 
 function listingLink(raw: unknown): string | undefined {
-  if (!raw || typeof raw !== "object" || !("url" in raw) || typeof raw.url !== "string") return undefined;
-  const url = URL.parse(raw.url);
+  if (!isPlainObject(raw) || !Object.hasOwn(raw, "url") || typeof raw.url !== "string" || LONE_SURROGATE.test(raw.url) || CONTROL_CHAR.test(raw.url)) return undefined;
+  const url = URL.parse(raw.url.trim());
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.port
     || !["nycgovparks.org", "www.nycgovparks.org"].includes(url.hostname)
     || !/^\/events\/\d{4}\/\d{2}\/\d{2}\/[a-z0-9-]+\/?$/iu.test(url.pathname)) return undefined;
@@ -76,24 +93,25 @@ function listingLink(raw: unknown): string | undefined {
 }
 
 function isFeedListing(raw: unknown): raw is Record<string, unknown> {
-  return !!raw && typeof raw === "object" && !Array.isArray(raw) && "guid" in raw
-    && ("starttime" in raw || "endtime" in raw || "title" in raw);
+  return isPlainObject(raw) && Object.hasOwn(raw, "guid")
+    && KNOWN_LISTING_FIELDS.some(field => Object.hasOwn(raw, field));
 }
 
 function parkEvent(row: Record<string, unknown>, checkedAt: number): PublishedParkEvent | undefined {
   const id = typeof row.guid === "number" && Number.isSafeInteger(row.guid) ? String(row.guid) : text(row.guid);
   const link = listingLink(row.link);
   const start = localTime(row.starttime), end = localTime(row.endtime);
-  const title = text(row.title);
-  const venue = [...new Set([text(row.location), text(row.parknames)].filter(Boolean))].join(", ");
-  const categories = text(row.categories).toLowerCase();
+  const title = cleanField(row.title), location = cleanField(row.location), parknames = cleanField(row.parknames), rawCategories = cleanField(row.categories);
+  if (title === undefined || location === undefined || parknames === undefined || rawCategories === undefined) return undefined;
+  const venue = [...new Set([location, parknames].filter(Boolean))].join(", ");
+  const categories = rawCategories.toLowerCase();
   const tags = [...new Set(categories.split("|").map(t => t.trim()).filter(t => t && t.length <= 60))].sort().slice(0, 20);
   const [lat = NaN, lng = NaN, ...extra] = text(row.coordinates).split(",").map(value => value.trim() ? Number(value) : NaN);
   const publicPlace = !extra.length && lat >= 40.47 && lat <= 40.92 && lng >= -74.27 && lng <= -73.68 && venue.length > 0 && venue.length <= 160;
   if (!/^\d{1,18}$/.test(id) || !link || start === undefined || end === undefined || !title || title.length > 160
     || !publicEventAllowed(true, publicPlace, ONLINE.test(`${title} ${venue} ${categories}`), YOUTH.test(`${title} ${categories}`), checkedAt, start, end)) return undefined;
   const position = { lat, lng };
-  const names = [text(row.location).toLowerCase(), text(row.parknames).toLowerCase()];
+  const names = [location.toLowerCase(), parknames.toLowerCase()];
   const area = VENUES.find(v => names.includes(v.name.toLowerCase()))?.neighborhood
     ?? NEIGHBORHOODS.reduce((a, b) => km(a, position) <= km(b, position) ? a : b).name;
   return {
@@ -104,6 +122,7 @@ function parkEvent(row: Record<string, unknown>, checkedAt: number): PublishedPa
 }
 export async function importPublicEvents(sql: SQL, clock: Clock, request: typeof fetch = fetch, env: DevLoopbackEnv = process.env): Promise<{ published: boolean; events: number }> {
   const checkedAt = clock.now();
+  if (!validTimestamp(checkedAt)) throw new Error("NYC Parks scan timestamp is out of range");
   const url = new URL(resolveDevLoopbackUrl(env.PUBLIC_EVENTS_FEED_URL, FEED, env));
   url.search = new URLSearchParams({
     $select: "guid,link,title,location,parknames,starttime,endtime,categories,coordinates,description",
