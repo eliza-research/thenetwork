@@ -547,7 +547,7 @@ export function explicitRepeatRequest(body: string, options?: { requireCounterpa
 }
 
 /** Idioms with a no-word that do not say no: "yes, no doubt", "no complaints", "wouldn't miss it". */
-const AGAIN_YES_IDIOM = /\b(no (?:doubt|question|hesitation|complaints?|regrets?|notes)|(?:wouldn'?t|won'?t|would not|will not) (?:miss|change|hesitate|say no|swap (?:anyone|anybody|them))|(?:don'?t|do not) (?:want|wanna) to miss|(?:don'?t|do not) (?:want|wanna) a different (?:group|crowd|crew|table|lineup|roster)(?=\s*[,!.]?\s*(?:keep us together|stick with (?:this|the same)|same (?:group|people|crowd|crew)))|not gonna lie|not to lie)\b/g;
+const AGAIN_YES_IDIOM = /\b(no (?:doubt|question|hesitation|complaints?|regrets?|notes|changes?(?: needed)?|objections?|issues?|problems?|worries|rush)|(?:wouldn'?t|won'?t|would not|will not) (?:miss|change|hesitate|say no|swap (?:anyone|anybody|them))|(?:don'?t|do not) (?:want|wanna) to miss|(?:don'?t|do not) (?:want|wanna) a different (?:group|crowd|crew|table|lineup|roster)(?=\s*[,!.]?\s*(?:keep us together|stick with (?:this|the same)|same (?:group|people|crowd|crew)))|not gonna lie|not to lie)\b/g;
 
 /**
  * The answer to "Would you do it again with this group?" after a plan (plans ask 8): yes, no, or
@@ -601,6 +601,7 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
   if (/\b(probably not|(?:absolutely|definitely|certainly|surely) not|not a chance|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|hard pass|count me out|of course not|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
   if (asksForDifferentGroup(s)) return "unclear";
+  if (/\bno rush to decide(?:\s+(?:yet|now))?(?:\s*[,!.].*)?$/.test(t.trim())) return "unclear";
   if (DESCRIPTIVE_IN.test(t)) return "unclear";
   const answer = afterCourtesy.trim();
   if (/^(?:(?:i'?ll|i will|i'?m going to|i have to) skip (?:the next|next|this) (?:one|time|round)|skip me (?:next time|for the next one))[.!]*$/.test(answer)) return "no";
