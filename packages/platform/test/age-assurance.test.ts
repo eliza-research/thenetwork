@@ -265,4 +265,46 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects prohibited keys spelled in look-alike Unicode encodings", () => {
+    // Deterministic unit-norm embedding, the canonical face-template form.
+    const embedding = Array.from({ length: 128 }, (_, i) => Math.sin(i * 12.9898) * 0.088);
+    const norm = Math.sqrt(embedding.reduce((s, v) => s + v * v, 0));
+    const faceTemplate = embedding.map((v) => v / norm);
+
+    // Fullwidth, Cyrillic, ligature, circled, math-bold, accented, and Greek
+    // spellings of prohibited keys, carrying template payloads.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "ｆａｃｅｅｍｂｅｄｄｉｎｇ": faceTemplate } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "sеlfie": "vendor-template-blob" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "selﬁe": faceTemplate } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "ⓢⓔⓛⓕⓘⓔ": "vendor-template-blob" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "𝐛𝐢𝐨𝐦𝐞𝐭𝐫𝐢𝐜𝐭𝐞𝐦𝐩𝐥𝐚𝐭𝐞": faceTemplate } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "sélfie": "vendor-template-blob" } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "facevectοr": faceTemplate } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Benign keys in any script, and attestation flags, stay allowed.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "café": "note", "примечание": "note" } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { "σημείωση": "note", "ｎｏｔｅｓ": "note" } }),
+    ).not.toThrow();
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { selfieVerified: true, scores: [0.9, 0.8] } }),
+    ).not.toThrow();
+  });
 });
