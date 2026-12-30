@@ -58,7 +58,7 @@ function freeScore(p: LoveProfile, s: number): number {
 function buildVenuePrefs(
   p: LoveProfile,
   override: Partial<MemberVenuePrefs> | undefined,
-  redLines: { strictSober: boolean; nonDrinker: boolean; lowWalking: boolean; daytimeOnly: boolean }
+  redLines: { strictSober: boolean; nonDrinker: boolean; lowWalking: boolean; lowNoise: boolean; daytimeOnly: boolean }
 ): MemberVenuePrefs {
   return {
     memberId: p.id,
@@ -74,7 +74,7 @@ function buildVenuePrefs(
     wheelchairNeeded: override?.wheelchairNeeded ?? false,
     lowWalking: override?.lowWalking === true || redLines.lowWalking,
     smokeFree: override?.smokeFree,
-    lowNoiseRequired: override?.lowNoiseRequired,
+    lowNoiseRequired: override?.lowNoiseRequired === true || redLines.lowNoise,
     daytimeOnly: override?.daytimeOnly === true || redLines.daytimeOnly,
     maxBudgetTier: override?.maxBudgetTier ?? 2,
     maxTravelMinutes: override?.maxTravelMinutes,
@@ -109,9 +109,10 @@ export function planFirstDate(
     ...(prefA?.daytimeOnly || prefB?.daytimeOnly ? { anyDaytimeOnly: true } : {}),
     ...(venueCtx?.isAfterDark !== undefined ? { isAfterDark: venueCtx.isAfterDark } : {}),
   });
-  const activity = loveActivity(first, partner, rl);
-  let v = PUBLIC_VENUE[activity] ?? PUBLIC_VENUE.coffee!;
+  let activity = loveActivity(first, partner, rl);
+  let v = Object.hasOwn(PUBLIC_VENUE, activity) ? PUBLIC_VENUE[activity]! : PUBLIC_VENUE.coffee!;
   if ((rl.anyStrictSober || rl.anyNonDrinker) && v.venue === "a bar") {
+    activity = "coffee";
     v = PUBLIC_VENUE.coffee!;
   }
   const daytimeOnly = activity === "hike" || rl.anyDaytimeOnly;
@@ -143,10 +144,10 @@ export function planFirstDate(
       const rlA = loveRedLinesOf(first, first);
       const rlB = loveRedLinesOf(partner, partner);
       const memberA = buildVenuePrefs(first, prefA, {
-        strictSober: rlA.anyStrictSober, nonDrinker: rlA.anyNonDrinker, lowWalking: rlA.anyLowWalking, daytimeOnly: rlA.anyDaytimeOnly,
+        strictSober: rlA.anyStrictSober, nonDrinker: rlA.anyNonDrinker, lowWalking: rlA.anyLowWalking, lowNoise: rlA.anyLowNoise === true, daytimeOnly: rlA.anyDaytimeOnly,
       });
       const memberB = buildVenuePrefs(partner, prefB, {
-        strictSober: rlB.anyStrictSober, nonDrinker: rlB.anyNonDrinker, lowWalking: rlB.anyLowWalking, daytimeOnly: rlB.anyDaytimeOnly,
+        strictSober: rlB.anyStrictSober, nonDrinker: rlB.anyNonDrinker, lowWalking: rlB.anyLowWalking, lowNoise: rlB.anyLowNoise === true, daytimeOnly: rlB.anyDaytimeOnly,
       });
       const areas: string[] = [];
       for (const a of venueCtx.memberAreas ?? []) if (typeof a === "string" && a.trim().length > 0) areas.push(a);
@@ -201,9 +202,15 @@ export function planFromInput(
     const from = canonical(edge.from), to = canonical(edge.to);
     return (from === aId && to === bId) || (from === bId && to === aId);
   });
+  if (!Number.isFinite(input.now)) return null;
+  if (input.safetyHolds !== undefined && !Array.isArray(input.safetyHolds)) return null;
   const held = input.safetyHolds?.some(hold => {
+    if (!hold || typeof hold !== "object" || typeof hold.memberId !== "string") return true;
     const id = canonical(hold.memberId);
-    return (id === aId || id === bId) && hold.from <= input.now && (hold.to === undefined || input.now < hold.to);
+    if (id !== aId && id !== bId) return false;
+    if (!Number.isFinite(hold.from)) return true;
+    if (hold.to !== undefined && !Number.isFinite(hold.to)) return true;
+    return hold.from <= input.now && (hold.to === undefined || input.now < hold.to);
   }) ?? false;
   if (!loveDatePairAllowed(blocked, held)) return null;
   const profiles = loveProfiles(input);
@@ -237,6 +244,19 @@ export const PROBE_PHOTO_MAX = 1;
  * valid opaque photo id. At most PROBE_PHOTO_MAX.
  */
 export function probePhotoRefs(subject: ProbePhotoSubject, recipient: { age: number | undefined }): ProbePhotoRef[] {
-  if (!canBeMatched(subject.age) || !canBeMatched(recipient.age) || !subject.photoConsent || subject.held) return [];
-  return subject.photoIds.filter(isOpaquePhotoId).slice(0, PROBE_PHOTO_MAX).map(id => ({ id }));
+  if (
+    !subject || !recipient
+    || !canBeMatched(subject.age) || !canBeMatched(recipient.age)
+    || subject.photoConsent !== true || subject.held
+    || !Array.isArray(subject.photoIds)
+  ) return [];
+  const seen = new Set<string>();
+  const out: ProbePhotoRef[] = [];
+  for (const id of subject.photoIds) {
+    if (typeof id !== "string" || !isOpaquePhotoId(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id });
+    if (out.length >= PROBE_PHOTO_MAX) break;
+  }
+  return out;
 }
