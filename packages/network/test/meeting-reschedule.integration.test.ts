@@ -102,6 +102,14 @@ test("conditional and question reschedule texts keep the format reply instead of
   await w.run(HOUR);
   expect(booking().reschedule).toBeUndefined();
   expect(booking().meetingAt).toBe(originalAt);
+  await w.say("a", "move it to Sunday at 2pm if it rains");
+  await w.run(HOUR);
+  expect(booking().reschedule).toBeUndefined();
+  expect(booking().meetingAt).toBe(originalAt);
+  await w.say("a", "push it back an hour unless it is sunny");
+  await w.run(HOUR);
+  expect(booking().reschedule).toBeUndefined();
+  expect(booking().meetingAt).toBe(originalAt);
 });
 
 test("a reschedule offer stops being current when a participant books near the proposed time", async () => {
