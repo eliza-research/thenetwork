@@ -22,7 +22,14 @@ function bitmapColumn(block: CandidateBlock, postings: Postings) {
   for (const [tag, positions] of postings) {
     const words = new Map<number, number>();
     for (const at of positions) {
-      const n = block.profiles[at]!.ordinal, word = n >>> 5;
+      if (!Number.isSafeInteger(at) || at < 0 || at >= block.profiles.length) {
+        throw new RangeError(`posting position must be an integer in [0, ${block.profiles.length}), got ${String(at)}`);
+      }
+      const n = block.profiles[at]!.ordinal;
+      if (!Number.isSafeInteger(n) || n < 0) {
+        throw new RangeError(`profile ordinal must be a non-negative safe integer, got ${String(n)}`);
+      }
+      const word = Math.floor(n / 32);
       words.set(word, (words.get(word) ?? 0) | (1 << (n & 31)));
     }
     if (words.size * 128 < block.profiles.length) sparse.set(tag, words);
@@ -33,7 +40,7 @@ function bitmapColumn(block: CandidateBlock, postings: Postings) {
 
 function unpack(words: Map<number, number> | undefined): Bits {
   let result = 0n;
-  if (words) for (const [word, mask] of words) result |= BigInt(mask >>> 0) << BigInt(word * 32);
+  if (words) for (const [word, mask] of words) result |= BigInt(mask >>> 0) << (BigInt(word) * 32n);
   return result;
 }
 
@@ -65,14 +72,22 @@ function memo<K>(compute: (key: K) => Bits) {
 }
 
 function postingIndex(w: World, block: CandidateBlock) {
-  const classes = vectorsOf(w).packClasses!;
+  const classes = vectorsOf(w).packClasses;
+  if (!classes) throw new Error(`pack ${w.pack.id} has no pack classes`);
   const segments: Column<string> = new Map(), reaches: Column<ReadonlySet<string>> = new Map();
   const standing: Column<number> = new Map();
   const own: Column<number> = new Map(), min: Column<number> = new Map(), max: Column<number> = new Map();
   const lengths = new Map<string, { interests: number; seeks: number; packClass: number; caps?: readonly number[]; members: Bits }>();
-  let unsegmented = 0n, unrestricted = 0n;
+  let all = 0n, unsegmented = 0n, unrestricted = 0n;
   for (const p of block.profiles) {
+    if (!Number.isSafeInteger(p.ordinal) || p.ordinal < 0) {
+      throw new RangeError(`profile ordinal must be a non-negative safe integer, got ${String(p.ordinal)}`);
+    }
+    if (!Number.isFinite(p.standing)) {
+      throw new RangeError(`profile standing must be finite, got ${String(p.standing)}`);
+    }
     const mask = bit(p.ordinal);
+    all |= mask;
     if (p.segment) {
       include(segments, p.segment.own, mask);
       include(reaches, p.segment.partners, mask);
@@ -84,8 +99,9 @@ function postingIndex(w: World, block: CandidateBlock) {
       include(max, range.max, mask);
     } else unrestricted |= mask;
     include(standing, p.standing, mask);
-    const caps = classes.affinityCaps?.(w, p);
-    const key = [p.interests.length, p.seeks.length, p.packClass, caps].join("/");
+    const rawCaps = classes.affinityCaps?.(w, p);
+    const caps = rawCaps ? Object.freeze([...rawCaps]) : undefined;
+    const key = `${p.interests.length}/${p.seeks.length}/${p.packClass}/${caps === undefined ? "none" : caps.join(",")}`;
     let size = lengths.get(key);
     if (!size) {
       size = { interests: p.interests.length, seeks: p.seeks.length, packClass: p.packClass!, caps, members: 0n };
@@ -99,7 +115,6 @@ function postingIndex(w: World, block: CandidateBlock) {
   const atLeast = memo((value: number) => unrestricted | select(own, v => v >= value));
   const atMost = memo((value: number) => unrestricted | select(own, v => v <= value));
   const below = memo((value: number) => select(standing, v => v < value));
-  const all = bit(block.profiles.length) - 1n;
   const interests = bitmapColumn(block, block.interests);
   const offers = bitmapColumn(block, block.offers);
   const seeks = bitmapColumn(block, block.seeks);
@@ -112,7 +127,7 @@ function postingIndex(w: World, block: CandidateBlock) {
   } };
 }
 
-const indices = new WeakMap<CandidateBlock, ReturnType<typeof postingIndex>>();
+const indices = new WeakMap<World, WeakMap<CandidateBlock, ReturnType<typeof postingIndex>>>();
 
 function utility(lane: MatchLane, complement: number, affinity: number, traits: boolean, baseOnly: boolean, cap: number): number {
   const weights = laneWeights(lane);
@@ -124,9 +139,18 @@ function utility(lane: MatchLane, complement: number, affinity: number, traits: 
 export interface PostingBucket { readonly bound: number; readonly members: Bits }
 
 export function postingBuckets(w: World, block: CandidateBlock, p: MatchProfile): PostingBucket[] {
-  let index = indices.get(block);
-  if (!index) { index = postingIndex(w, block); indices.set(block, index); }
-  const vectors = vectorsOf(w), classes = vectors.packClasses!;
+  if (!Number.isFinite(p.standing)) {
+    throw new RangeError(`profile standing must be finite, got ${String(p.standing)}`);
+  }
+  if (!Number.isFinite(p.uncertainty) || p.uncertainty < 0) {
+    throw new RangeError(`profile uncertainty must be a finite non-negative number, got ${String(p.uncertainty)}`);
+  }
+  const vectors = vectorsOf(w), classes = vectors.packClasses;
+  if (!classes) throw new Error(`pack ${w.pack.id} has no pack classes`);
+  let byBlock = indices.get(w);
+  if (!byBlock) { byBlock = new WeakMap(); indices.set(w, byBlock); }
+  let index = byBlock.get(block);
+  if (!index) { index = postingIndex(w, block); byBlock.set(block, index); }
   const traits = (vectors.traits?.costs.length ?? 0) > 0;
   const rules = laneLimits(p.lane).rules;
   const target = p.standing - laneOffset(p.lane, p.side);
