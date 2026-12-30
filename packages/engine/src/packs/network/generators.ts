@@ -18,7 +18,7 @@ import { isHomeEntry, isMinor, memberReason, pairReason } from "../../filters.ts
 import { humanVectorOf } from "../../humanVector.ts";
 import type { GeneratorSpec } from "../../pack.ts";
 import {
-  circleCandidate, eventMembers, eventRiskText, label, makeCandidate, pairCandidate, searchFor, warmPathValue, type GenCtx, type MatchedFields,
+  circleCandidate, eventMembers, eventRiskText, label, makeCandidate, normalTag, pairCandidate, searchFor, warmPathValue, type GenCtx, type MatchedFields,
 } from "../../genkit.ts";
 import { circleEvidence, type Circle } from "../../match/circles.ts";
 import { compareText, laneCategory, type MatchProfile } from "../../match/profile.ts";
@@ -170,7 +170,7 @@ export function eventAnchor(ctx: GenCtx): Candidate[] {
     if (ev.start > horizon || ev.start < w.now || ev.category === "romance") continue;
     const lane = eventLane(ev.category);
     const timeSensitive = ev.start - w.now < DAY;
-    const tags = ev.tags.map(t => t.toLowerCase());
+    const tags = [...new Set(ev.tags.map(normalTag).filter(Boolean))];
     const pool = eventMembers(ctx, ev, "attendee", timeSensitive).flatMap(id => {
       const profile = w.match.profilesOf(id).find(p => p.lane === lane && p.market === ev.city);
       const mi = w.get(id);
@@ -432,7 +432,7 @@ export function secondEncounter(ctx: GenCtx): Candidate[] {
   const eventsByTag = new Map<string, NetworkEvent[]>();
   for (const ev of w.events) {
     if (ev.start < w.now || ev.start > horizon) continue;
-    for (const tag of new Set(ev.tags.map(t => t.toLowerCase()))) {
+    for (const tag of new Set(ev.tags.map(normalTag).filter(Boolean))) {
       const list = eventsByTag.get(tag);
       if (list) list.push(ev); else eventsByTag.set(tag, [ev]);
     }
