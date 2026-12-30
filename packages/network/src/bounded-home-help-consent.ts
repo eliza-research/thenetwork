@@ -42,7 +42,21 @@ const keyValid = (key: HomeHelpConsentKey) => UUID.test(key.id) && int32(key.rev
 const active = (["Pending", "Sent", "Accepted"] as const).filter(phase => canInvalidateHomeHelp({ phase }, true));
 const cancelled = step({ phase: "Pending" }, { type: "invalidateHomeHelp", planInvalidated: true }).phase;
 const responseFor: Record<Decision, Response> = { accept: "Accepted", decline: "Declined", withdraw: "Withdrawn" };
-const participants = (plan: HomeHelpReviewPlan) => [plan.requesterId, ...plan.helperIds];
+const participants = (plan: HomeHelpReviewPlan) => [...new Set([plan.requesterId, ...plan.helperIds])];
+
+function parseTimestampMs(value: unknown): number | undefined {
+  let ms: number;
+  if (value instanceof Date) ms = value.getTime();
+  else if (typeof value === "number") ms = value;
+  else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    ms = Date.parse(trimmed);
+  } else return undefined;
+  if (!Number.isFinite(ms)) return undefined;
+  const truncated = Math.trunc(ms);
+  return Number.isSafeInteger(truncated) ? truncated : undefined;
+}
 
 /** Uses the app transaction, generated consent transitions, and the existing live approval authority. */
 export class BoundedHomeHelpConsent {
@@ -75,7 +89,7 @@ export class BoundedHomeHelpConsent {
   }
 
   private async noticeKey(tx: SQL, app: AppId, noticeId: string, recipientId: string): Promise<NoticeKey | undefined> {
-    if (!UUID.test(noticeId)) return;
+    if (typeof noticeId !== "string" || !UUID.test(noticeId) || typeof recipientId !== "string" || !recipientId.trim()) return;
     const [row] = await tx<{ plan_id: string; revision: number }[]>`select plan_id,revision from network.bounded_home_help_consent
       where app_id=${app} and notice_id=${noticeId} and recipient_id=${recipientId}`;
     if (row) return { app, id: row.plan_id, revision: row.revision, noticeId, recipientId };
@@ -121,7 +135,14 @@ export class BoundedHomeHelpConsent {
     const plan = await this.approval(tx, key);
     if (!plan) return false;
     const now = this.now(), acceptedAt = key.acceptedAt ?? now;
-    if (!plan.approval || !Number.isSafeInteger(acceptedAt) || acceptedAt < plan.approval.at || acceptedAt > now) return false;
+    if (
+      !plan.approval
+      || !Number.isSafeInteger(now)
+      || !Number.isSafeInteger(plan.approval.at)
+      || !Number.isSafeInteger(acceptedAt)
+      || acceptedAt < plan.approval.at
+      || acceptedAt > now
+    ) return false;
     const roster = await this.recipients(tx, plan);
     const row = roster.rows.find(candidate => candidate.recipient_id === key.recipientId && candidate.notice_id === key.noticeId);
     if (!row || !roster.exact || roster.stopped) return false;
@@ -151,8 +172,13 @@ export class BoundedHomeHelpConsent {
     const row = roster.rows.find(candidate => candidate.recipient_id === key.actor.memberId);
     if (!row || !roster.exact || !await this.authorizeActor(tx, key.app, key.actor)) return;
     const now = this.now(), receivedAt = key.receivedAt ?? now;
-    const since = key.decision === "withdraw" ? row.answered_at : row.sent_at;
-    if (!since || !Number.isSafeInteger(receivedAt) || !homeHelpResponseAfterDelivery(since.getTime(), receivedAt, now)) return;
+    const sinceMs = parseTimestampMs(key.decision === "withdraw" ? row.answered_at : row.sent_at);
+    if (
+      !Number.isSafeInteger(now)
+      || sinceMs === undefined
+      || !Number.isSafeInteger(receivedAt)
+      || !homeHelpResponseAfterDelivery(sinceMs, receivedAt, now)
+    ) return;
     const phase = responseFor[key.decision];
     if (row.phase === phase) return phase;
     const next = key.decision === "withdraw"
@@ -170,7 +196,7 @@ export class BoundedHomeHelpConsent {
     if (!plan) return;
     const roster = await this.recipients(tx, plan);
     const accepted = roster.rows.filter(row => row.phase === "Accepted").length;
-    if (homeHelpConsentComplete(true, roster.exact, 1 + plan.helperIds.length, accepted)) return plan;
+    if (homeHelpConsentComplete(true, roster.exact, participants(plan).length, accepted)) return plan;
   }
 
   /** Seal existing cycles on a canonical STOP, hold, offer withdrawal or other participant invalidation. */
