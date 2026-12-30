@@ -37,10 +37,17 @@ export function bookingNoticeKey(opportunity: string, member: string, revision: 
 
 export function bookingNoticeRevision(id: string): number {
   const key = venueBookingNoticeBase(id) ?? (id.startsWith(cofounderRevealPrefix) ? id.slice(cofounderRevealPrefix.length) : id);
-  const match = key.startsWith(venueBookingNoticePrefix)
-    ? /:r(\d+)$/.exec(key)
-    : key.startsWith(bookingNoticePrefix) ? /:r(\d+):\d+$/.exec(key) : null;
-  return match ? Number(match[1]) : 0;
+  if (key.startsWith(venueBookingNoticePrefix)) {
+    const parts = key.slice(venueBookingNoticePrefix.length).split(":");
+    const match = parts.length === 4 ? /^r(\d+)$/.exec(parts[3]!) : null;
+    return match ? Number(match[1]) : 0;
+  }
+  if (key.startsWith(bookingNoticePrefix)) {
+    const parts = key.slice(bookingNoticePrefix.length).split(":");
+    const match = parts.length === 4 && /^\d+$/.test(parts[3]!) ? /^r(\d+)$/.exec(parts[2]!) : null;
+    return match ? Number(match[1]) : 0;
+  }
+  return 0;
 }
 
 export function venueBookingNoticeBase(id: string): string | undefined {
@@ -90,7 +97,8 @@ export function venueBookingLink(
   );
   const reviewed = booking.review?.decision === "approve" && !booking.review.invalidated;
   const currentNow = now ?? 0;
-  if (venueBookingLinkAllowed(reviewed, booking.stage === "scheduled", !!accepted && !!recipientOrCity && booking.participants.includes(recipientOrCity), !!link, (booking.meetingAt ?? currentNow) > currentNow)) return link;
+  const future = Number.isFinite(booking.meetingAt) && Number.isFinite(currentNow) && (booking.meetingAt as number) > currentNow;
+  if (venueBookingLinkAllowed(reviewed, booking.stage === "scheduled", !!accepted && !!recipientOrCity && booking.participants.includes(recipientOrCity), !!link, future)) return link;
 }
 
 export function approvedVenueBookingLink(booking: VenueBooking, recipient: string, accepted: boolean, now: number, text: string, exactMessage: boolean, city?: CityId, noticeRevision = 0): string | undefined {
