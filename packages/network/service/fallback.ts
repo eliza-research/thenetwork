@@ -1009,7 +1009,10 @@ export class ExternalFallbackOrchestrator {
       readonly memberId: MemberId;
       readonly memberAge: number;
       readonly command: FallbackSmsCommand;
-    },
+    } & Pick<
+      ExternalFallbackFetchInput,
+      "memberNeighborhood" | "excludedEmployers" | "redLines" | "maxBudgetCents"
+    >,
   ): Promise<{ readonly body: string; readonly publicLinks: readonly string[] } | undefined> {
     const session = await this.loadSession(tx, opts.appId, opts.memberId);
     if (!session || session.lastShown.length === 0) return undefined;
@@ -1073,7 +1076,10 @@ export class ExternalFallbackOrchestrator {
       return { body: `Thanks — reported and hidden #${opts.command.index} (${rec.title}).`, publicLinks: [] };
     }
 
-    // "more"
+    // "more" — forward the member's current filters so the next page keeps the
+    // same red-line, employer-exclusion, budget, and neighborhood screening as
+    // the first page. Callers reload them live; they are never persisted in the
+    // session row (excluded employer names are private).
     const next = await this.fetchRecommendations(tx, {
       appId: opts.appId,
       memberId: opts.memberId,
@@ -1083,6 +1089,10 @@ export class ExternalFallbackOrchestrator {
       kind: session.kind,
       candidateTags: session.candidateTags,
       ...(session.category ? { category: session.category } : {}),
+      ...(opts.memberNeighborhood ? { memberNeighborhood: opts.memberNeighborhood } : {}),
+      ...(opts.excludedEmployers ? { excludedEmployers: opts.excludedEmployers } : {}),
+      ...(opts.redLines ? { redLines: opts.redLines } : {}),
+      ...(opts.maxBudgetCents !== undefined ? { maxBudgetCents: opts.maxBudgetCents } : {}),
       inNetworkCount: 0,
       hoursWaited: externalDefaultWaitHours,
       memberRequested: true,
