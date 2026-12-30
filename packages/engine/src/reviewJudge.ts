@@ -77,7 +77,7 @@ function probeTexts(probe: ReviewPacketProbe): (string | null | undefined)[] {
 
 export function packetSuspect(packet: ReviewPacket, rawFirstNames: string[]): boolean {
   const texts: (string | null | undefined)[] = [
-    ...rawFirstNames, packet.objective, ...packet.roster.map(m => m.told),
+    ...rawFirstNames, ...packet.roster.map(m => m.firstName), packet.objective, ...packet.roster.map(m => m.told),
     packet.plan?.activity, packet.plan?.place.name, packet.plan?.place.area,
     ...packet.probes.flatMap(probeTexts),
     ...packet.replacements.flatMap(r => r.probes.flatMap(probeTexts)),
@@ -190,9 +190,11 @@ const CAREER_HIRE_RELAY_RUBRIC_TEXT = [
 
 function hasCareerHireRelayReveal(packet: ReviewPacket): boolean {
   if (packet.app !== "career" || packet.kind !== "intro" || packet.category !== "professional" || packet.lane !== "Hire"
-    || packet.rubric !== "adult" || packet.ageFacts.rosterHasMinor || packet.plan !== null || packet.replacements.length !== 0
+    || packet.rubric !== "adult" || packet.ageFacts.rosterHasMinor
+    || (packet.ageFacts.youngest !== null && !canBeMatched(packet.ageFacts.youngest))
+    || packet.plan !== null || packet.replacements.length !== 0
     || packet.roster.length !== 2 || packet.probes.length !== 2
-    || !packet.roster.every(member => !member.minor && canBeMatched(member.age))) return false;
+    || !packet.roster.every(member => !member.minor && !member.teen && canBeMatched(member.age))) return false;
   const candidate = packet.roster.find(member => member.role === "candidate");
   const manager = packet.roster.find(member => member.role === "manager");
   if (!candidate || !manager || candidate.ref === manager.ref) return false;
@@ -207,8 +209,10 @@ const FRIENDSHIP_PLAN_ROSTER_RUBRIC_TEXT = `For an adult Friendship plan, "${REV
 
 function hasFriendshipPlanRosterPreview(packet: ReviewPacket): boolean {
   if (packet.app !== "friendship" || packet.origin !== "planner" || packet.plan === null || packet.probes.length === 0
+    || packet.roster.length === 0
     || packet.rubric !== "adult" || packet.ageFacts.rosterHasMinor
-    || !packet.roster.every(member => !member.minor && canBeMatched(member.age))) return false;
+    || (packet.ageFacts.youngest !== null && !canBeMatched(packet.ageFacts.youngest))
+    || !packet.roster.every(member => !member.minor && !member.teen && canBeMatched(member.age))) return false;
   return [...packet.probes, ...packet.replacements.flatMap(replacement => replacement.probes)].every(probe =>
     probe.reveal.text.includes(REVEAL_GOING_PLACEHOLDER)
     && ![probe.text, probe.fallback, probe.reveal.fallback].some(text => text?.includes(REVEAL_GOING_PLACEHOLDER)));
@@ -285,6 +289,24 @@ type StrictValue = string | number | boolean | null | readonly StrictValue[] | S
 
 const JSON_NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const JSON_ESCAPES: Record<string, string> = { "\"": "\"", "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+function isForbiddenReplyCodeUnit(code: number): boolean {
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029;
+}
+
+function hasLoneSurrogate(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
 
 class StrictReader {
   private at = 0;
@@ -365,21 +387,24 @@ class StrictReader {
     let out = "";
     for (;;) {
       const c = this.text[this.at++];
-      if (c === undefined || c < " ") throw new ReplyRefused();
-      if (c === "\"") return out;
+      if (c === undefined || isForbiddenReplyCodeUnit(c.charCodeAt(0))) throw new ReplyRefused();
+      if (c === "\"") {
+        if (hasLoneSurrogate(out)) throw new ReplyRefused();
+        return out;
+      }
       if (c !== "\\") { out += c; continue; }
       const e = this.text[this.at++];
       if (e === "u") {
         const hex = this.text.slice(this.at, this.at + 4);
         if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new ReplyRefused();
-        const unescaped = String.fromCharCode(Number.parseInt(hex, 16));
-        if (unescaped < " ") throw new ReplyRefused();
-        out += unescaped;
+        const code = Number.parseInt(hex, 16);
+        if (isForbiddenReplyCodeUnit(code)) throw new ReplyRefused();
+        out += String.fromCharCode(code);
         this.at += 4;
         continue;
       }
       const mapped = e !== undefined && Object.hasOwn(JSON_ESCAPES, e) ? JSON_ESCAPES[e] : undefined;
-      if (mapped === undefined || mapped < " ") throw new ReplyRefused();
+      if (mapped === undefined || isForbiddenReplyCodeUnit(mapped.charCodeAt(0))) throw new ReplyRefused();
       out += mapped;
     }
   }
@@ -409,8 +434,9 @@ const isSaidName = (v: StrictValue | undefined): v is SaidName => typeof v === "
 interface ReadReply { said: VerdictWord; reason: JudgeReasonCode; explanation: string; checksClear: boolean; minorChecksClear: boolean }
 
 function readReply(text: string, rubric: ReviewPacket["rubric"]): ReadReply | undefined {
+  if (typeof text !== "string" || (rubric !== "adult" && rubric !== "minor")) return undefined;
   if (text.length > REPLY_MAX_CHARS) return undefined;
-  const trimmed = text.trim();
+  const trimmed = text.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
   if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return undefined;
   let doc: StrictValue;
   try { doc = new StrictReader(trimmed).document(); }
