@@ -73,7 +73,11 @@ const floorAt = (before: AgeFloorRecord | undefined, age: number, at: number): n
 const livePerson = (p: Person | undefined): Person | undefined => (p && p.deletedAt === null ? p : undefined);
 
 export const joinBirthDateUsable = (birthKey: number, at: number): boolean =>
-  birthKeyOfParts(Math.trunc(birthKey / 10000), Math.trunc(birthKey / 100) % 100, birthKey % 100) === birthKey && birthKeyUsable(birthKey, earliestDayKeyOf(at));
+  Number.isSafeInteger(birthKey)
+  && birthKey > 0
+  && Number.isFinite(at)
+  && birthKeyOfParts(Math.trunc(birthKey / 10000), Math.trunc(birthKey / 100) % 100, birthKey % 100) === birthKey
+  && birthKeyUsable(birthKey, earliestDayKeyOf(at));
 
 export const readingAge = (stated: AgeReading, at: number): number =>
   stated.kind === "age" ? stated.age : ageOnDay(stated.birthDate, earliestDayKeyOf(at));
@@ -154,10 +158,11 @@ export const createdFirstExact = (floor: AgeFloorRecord | undefined): boolean | 
   floor === undefined ? null : floorFirstExact(floor, false);
 
 export function ageWrite(s: AgeStanding, stated: AgeReading, at: number): AgeWrite | undefined {
+  if (!Number.isFinite(at)) return undefined;
   const today = earliestDayKeyOf(at);
   if (stated.kind === "birthDate" && !joinBirthDateUsable(stated.birthDate, at)) return undefined;
   const statedAge = readingAge(stated, at);
-  if (!validAge(statedAge)) return undefined;
+  if (!validAge(statedAge) || !Number.isInteger(statedAge)) return undefined;
   const typed = typedReading(statedAge, today);
   const floorBefore = floorReadings(s.floor);
   const person = livePerson(s.person);
@@ -180,8 +185,9 @@ export function ageWrite(s: AgeStanding, stated: AgeReading, at: number): AgeWri
 
 export function verifiedBrowserBirthWrite(s: AgeStanding, key: number, at: number) {
   const person = livePerson(s.person);
+  if (!person || !joinBirthDateUsable(key, at)) return;
   const inputAge = ageOnDay(key, earliestDayKeyOf(at));
-  if (!person || !joinBirthDateUsable(key, at) || !verifiedBrowserBirthMayBeKept(true, inputAge)) return;
+  if (!verifiedBrowserBirthMayBeKept(true, inputAge)) return;
   const change = personAfter(person, at, exactReading(key), key, inputAge);
   const combined = mergeRecords(change.readings, floorReadings(s.floor)) ?? change.readings;
   const bar = teenBarOnConflict(readingsConflict(combined), ageOnDay(combined.youngest, latestDayKeyOf(at)));
