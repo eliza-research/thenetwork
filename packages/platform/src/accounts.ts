@@ -255,9 +255,13 @@ const ATTRIBUTION_KEYS = new Set<keyof SignupAttribution>([
   "referrerHost",
 ]);
 const ATTRIBUTION_EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
-const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s()._:-]{7,}\d/g;
+const ATTRIBUTION_DATE_STAMP_RE = /^(?:19|20)\d{2}[_:](?:0[1-9]|1[0-2])[_:](?:0[1-9]|[12]\d|3[01])(?:[_:]\d{1,3}|(?:[_:]\d{2}){2,3})?$/;
 const attributionPiiLike = (value: string): boolean =>
-  ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(run => run.replace(/\D/g, "").length >= 10);
+  ATTRIBUTION_EMAIL_RE.test(value) ||
+  (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(
+    run => run.replace(/\D/g, "").length >= 10 && !ATTRIBUTION_DATE_STAMP_RE.test(run),
+  );
 const REFERRER_HOST_RE = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*\.?|\[[a-f\d:.]+\])(?::\d{1,5})?$/i;
 const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}$/;
 
