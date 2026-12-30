@@ -102,10 +102,24 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
 const toMs = (v: number | undefined, fallback: number): number =>
   v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
 
+/**
+ * Inbound attachments carry a MIME `media_type` (docs/research/blooio.md). Only image attachments are
+ * media for the photo intake: a video, voice note or document must not be fetched as a photo, occupy
+ * one of the four photo slots, or draw a "send a JPEG" reply to a message that was never a photo.
+ * Image types the intake cannot store (HEIC, GIF) stay, so the sender still gets that guidance, and
+ * attachments with no usable type (legacy string form, missing field, generic octet-stream) stay too:
+ * the intake sniffs the bytes either way.
+ */
+const isImageAttachment = (a: Obj): boolean => {
+  const type = str(a.media_type)?.toLowerCase().split(";")[0]?.trim();
+  if (!type || !type.includes("/")) return true;
+  return type.startsWith("image/") || type === "application/octet-stream";
+};
+
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
   return [...new Set(attachments
-    .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined))
+    .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) && isImageAttachment(a) ? str(a.url) : undefined))
     .filter((u): u is string => !!u && isAllowedMediaUrl(u, env)))];
 }
 
