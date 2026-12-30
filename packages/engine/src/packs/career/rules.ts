@@ -324,7 +324,9 @@ export const careerGeo: GeoModel = {
     return out;
   },
   overlap(w, ids, start, end, preferred) {
-    if (end <= start) return null;
+    // Same guard as overlapInMarkets: with zero/one distinct members the market
+    // intersection is vacuous, and a NaN window would report NaN hours.
+    if (new Set(ids).size < 2 || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
     const sets = ids.map(id => new Set(careerMarkets(w, id)));
     const common = w.cfg.cities.filter(c => sets.every(s => s.has(c)));
     if (!common.length) return null;
