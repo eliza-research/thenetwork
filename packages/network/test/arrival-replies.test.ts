@@ -44,6 +44,22 @@ test.each([
   expect(parseLateArrivalReport(body)).toEqual({ isLate: false });
 });
 
+test.each([
+  "Her train is stuck", "His subway is stuck", "Their bus is stuck", "Her traffic is bad",
+  "She's stuck in traffic", "He is stuck in traffic", "They're stuck in traffic",
+])("does not relay a third person's stuck trip as the sender running late for %j", body => {
+  expect(parseArrivalText(body)).toBeUndefined();
+});
+
+test.each(["My train is stuck", "I'm stuck in traffic", "Traffic is bad", "Train is stuck", "Stuck in traffic"])(
+  "still relays the sender's own stuck trip for %j",
+  body => expect(parseArrivalText(body)?.state).toBe("late"),
+);
+
+test("a direct late report after a third person's stuck trip still relays with its ETA", () => {
+  expect(parseArrivalText("Her train is stuck, I'm running 10 min late")).toMatchObject({ state: "late", etaMinutes: 10 });
+});
+
 test.each(["I'm inside", "im inside", "I am inside", "we're inside", "we are inside"])(
   "reads a current arrival in %j",
   body => expect(parseArrivalText(body)?.state).toBe("arrived"),
