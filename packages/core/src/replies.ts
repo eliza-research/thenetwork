@@ -520,9 +520,19 @@ export function classifyYesNo(text: string): ReplyAnswer {
 // -------------------------------------------------------------------------- repeat feedback
 
 const EXPLICIT_REPEAT = /^(?:(?:yes|yeah)[, ]+)?(?:(?:i would|i'd|would)(?: definitely| really)?(?: love to| like to)? |(?:i want to|let's) )(?:do (?:it|that)|meet(?: up)?|see (?:you|them|him|her|each other)|hang out|get together) again(?:\s+(?:soon|sometime|tomorrow|next\s+(?:week|weekend|month|time)|this\s+(?:week|weekend)|please))*$/i;
-const PLAN_REPEAT_COURTESY = /^\s*(?:no (?:worr(?:y|ies)|rush|pressure|problem|probs?|stress|sweat|biggie|plans that day)(?: at all| there)?|(?:it'?s a )?no[- ]brainer)(?:\s*[,!.;:—–]+\s*|\s*$)/;
+const PLAN_REPEAT_COURTESY = /^\s*(?:no (?:worr(?:y|ies)|rush|pressure|problem|probs?|stress|sweat|biggie|plans that day)(?: at all| there)?|(?:it'?s a )?no[- ]brainer|sin problema|no te preocupes|no hay problema|no pasa nada|de nada)(?:\s*[,!.;:—–]+\s*|\s*$)/;
 const PLAN_REPEAT_CONTEXT = /^(?:(?:we (?:all|both)|i) (?:came|made it|showed up)|(?:it|that) was (?:great|fun|nice)|we clicked)$/;
-const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|for sure)(?: again)?|again for sure|count me in(?: for the next one| next time)?|sign me up|i'm down to do it again|sure(?: thing)?|sounds (?:good|great|fun|lovely|perfect|wonderful)|i'?m in|i am in|i'?m down|love to|i'?d love to|let'?s do it|of course|in a heartbeat|any day(?: of the week)?)[.!]*$/;
+const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|for sure)(?: again)?|again for sure|count me in(?: for the next one| next time)?|sign me up|i'm down to do it again|sure(?: thing)?|sounds (?:good|great|fun|lovely|perfect|wonderful)|i'?m in|i am in|i'?m down|love to|i'?d love to|let'?s do it|of course|in a heartbeat|any day(?: of the week)?|s[ií] claro|claro que s[ií]|por supuesto(?: que s[ií])?|claro|dale|vale|me apunto|cuenta conmigo|con gusto|me encantar[ií]a|s[ií](?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero|otra vez|de nuevo))|otra vez|de nuevo|(?:hag[aá]moslo|vamos a hacerlo|quiero hacerlo|me encantar[ií]a hacerlo|vamos) (?:otra vez|de nuevo))[.!]*$/;
+// Spanish plan-again answers. planAgainOf reads the raw lowercased text (accents kept), so the
+// patterns accept accented and unaccented spellings. Refusals are clause-scoped like the shared
+// reader's Spanish bare refusals: "nunca he ido" is attendance, not an answer about the group.
+const PLAN_SPANISH_ATTENDANCE = /\b(?:no pude (?:ir|llegar)|no fui|nadie (?:m[aá]s )?(?:vino|fue|lleg[oó](?![a-záéíóú]))|no lleg[oó] nadie|(?:nunca|jam[aá]s)\s+(?:he|ha|hab[ií]a|fui|fue|volv[ií]|volvi[oó]|llegu[eé]|lleg[oó])(?![a-záéíóú]))\b/;
+const PLAN_SPANISH_NO_CLAUSE = /(?:^|[.!?;,:—–]\s*)¡?(?:(?:lo siento|perd[oó]n|gracias|no)[,. ]+)?(?:nunca m[aá]s|nunca jam[aá]s|jam[aá]s|para nada|de ninguna (?:manera|forma)|ni loc[oa]|ni hablar|ni de broma|qu[eé] va|mejor no|esta vez no|imposible|paso|(?:nunca|jam[aá]s)(?: jam[aá]s)?(?: en (?:la|mi) vida)?(?: (?:otra vez|de nuevo))?)(?=\s*(?:$|[.!;,]|,?\s*(?:gracias|perd[oó]n|lo siento)\b))/;
+const PLAN_SPANISH_NO_SCAN = /\b(?:nunca m[aá]s(?!\s+(?:mensajes|textos|fui|he|volv[ií])(?![a-záéíóú]))|para nada|de ninguna (?:manera|forma)|ni loc[oa]|ni hablar|ni de broma)\b/;
+const PLAN_SPANISH_NO_ABSOLUTO = /(?:^|[.!?;,:—–]\s*)¡?(?:(?:lo siento|perd[oó]n|gracias|no)[,. ]+)?en absoluto(?=\s*(?:$|[.!;,]|,?\s*(?:gracias|perd[oó]n|lo siento)\b))/;
+const PLAN_SPANISH_YES_CLAUSE = /(?:^|[.!?;,:—–]\s*)¡?(?:s[ií] claro|claro que s[ií]|por supuesto(?: que s[ií])?|claro|dale|vale|me apunto|cuenta conmigo|con gusto|me encantar[ií]a|otra vez|de nuevo|(?:hag[aá]moslo|vamos a hacerlo|quiero hacerlo|me encantar[ií]a hacerlo|vamos) (?:otra vez|de nuevo)|s[ií](?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero|otra vez|de nuevo)))(?=\s*(?:$|[.!;,]|,?\s*(?:gracias|porfa|por favor)\b))/;
+const PLAN_SPANISH_ROSTER = /\b(?:con (?:otro|otra|otros|otras) (?:grupo|gente|personas)|otro grupo|otra gente|grupo diferente|gente diferente|sin (?:ellos|ellas)|con otros|otras personas)\b/;
+const PLAN_SPANISH_EXPLICIT_REPEAT = /^(?:s[ií][, ]+)?(?:hag[aá]moslo|vamos a hacerlo|quiero hacerlo|me encantar[ií]a hacerlo) (?:otra vez|de nuevo)(?:\s+(?:pronto|mañana|manana|la pr[oó]xima semana|la proxima semana))*$/;
 
 function pairRepeatContext(clause: string): boolean {
   return clause === "i had a good time" || PLAN_REPEAT_CONTEXT.test(clause);
@@ -530,8 +540,9 @@ function pairRepeatContext(clause: string): boolean {
 
 function explicitRepeatClause(clause: string, context = (part: string) => PLAN_REPEAT_CONTEXT.test(part)): boolean {
   const parts = clause.split(",").map(part => part.trim());
-  return EXPLICIT_REPEAT.test(clause) ||
-    (parts.length > 1 && context(parts[0]!) && EXPLICIT_REPEAT.test(parts.slice(1).join(", ")));
+  const hit = (c: string) => EXPLICIT_REPEAT.test(c) || PLAN_SPANISH_EXPLICIT_REPEAT.test(c);
+  return hit(clause) ||
+    (parts.length > 1 && context(parts[0]!) && hit(parts.slice(1).join(", ")));
 }
 
 /** Read a first-person follow-up request in its own clause. */
@@ -596,11 +607,17 @@ export function opposesRepeat(text: string): boolean {
 export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const t = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
   if (/\b(couldn'?t make it|didn'?t (go|make it)|nobody else|no one else|never showed|didn'?t show)\b/.test(t)) return "unclear";
+  if (PLAN_SPANISH_ATTENDANCE.test(t)) return "unclear";
   const afterCourtesy = t.replace(PLAN_REPEAT_COURTESY, "");
   if (opposesRepeat(t)) return "no";
-  const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
+  // "No sé" and "no estoy seguro" are hedges: their "no" must not reach the refusal scan below.
+  const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ").replace(/\bno s[eé](?![a-záéíóú])|\bno estoy segur[oa]\b/g, " ");
   if (/\b(probably not|(?:absolutely|definitely|certainly|surely) not|not a chance|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|hard pass|count me out|of course not|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
+  if (PLAN_SPANISH_NO_CLAUSE.test(s) || PLAN_SPANISH_NO_SCAN.test(s)) return "no";
+  // "En absoluto" intensifies a preceding yes ("sí, en absoluto"); alone it refuses.
+  if (PLAN_SPANISH_NO_ABSOLUTO.test(s) && !PLAN_SPANISH_YES_CLAUSE.test(s)) return "no";
   if (asksForDifferentGroup(s)) return "unclear";
+  if (PLAN_SPANISH_ROSTER.test(s)) return "unclear";
   if (DESCRIPTIVE_IN.test(t)) return "unclear";
   const answer = afterCourtesy.trim();
   if (/^(?:(?:i'?ll|i will|i'?m going to|i have to) skip (?:the next|next|this) (?:one|time|round)|skip me (?:next time|for the next one))[.!]*$/.test(answer)) return "no";
@@ -617,6 +634,9 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   if (answers.length > 0 && answers.every(clause => EXPLICIT_REPEAT.test(clause) || PLAN_REPEAT_ANSWER.test(clause))) return "yes";
   const gratitudeFree = t.replace(/\b(?:thanks|thank you|thx)(?: so much| a lot| very much)? again\b/g, " ");
   if (/\b(yes|yeah|yep|definitely|absolutely|for sure|again|count me in|(?:wouldn'?t|would not) say no)\b/.test(gratitudeFree)) return "yes";
+  // "Gracias otra vez" thanks again; it does not answer the plan-again question.
+  const spanishFree = gratitudeFree.replace(/\bgracias (?:otra vez|de nuevo)\b/g, " ");
+  if (/\b(?:otra vez|de nuevo)\b/.test(spanishFree) || PLAN_SPANISH_YES_CLAUSE.test(s)) return "yes";
   return "unclear";
 }
 
