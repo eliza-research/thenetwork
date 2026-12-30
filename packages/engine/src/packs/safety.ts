@@ -5,7 +5,8 @@ export function safetyReviewCleared(facets: readonly Facet[], now: number): bool
   let signalAt: number | undefined, clearedAt: number | undefined;
   for (const facet of facets) {
     const at = facet.observedAt ?? facet.validFrom;
-    for (const tag of facet.tags) {
+    for (const rawTag of facet.tags) {
+      const tag = rawTag.trim().toLowerCase();
       if (tag.startsWith("safety:") || (tag.startsWith("verify:") && tag.endsWith(":fail"))) {
         signalAt = Math.max(signalAt ?? -Infinity, at ?? now);
       } else if (tag === "review:cleared" && facet.provenance === "vouched" && at !== undefined && at <= now) {
