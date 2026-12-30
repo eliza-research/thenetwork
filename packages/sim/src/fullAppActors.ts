@@ -196,10 +196,11 @@ function birthKeyForAge(ageYears: number, startMs: number, rng: Rng): number {
   const startDate = new Date(startMs);
   const startYear = startDate.getUTCFullYear();
   const startMonth = startDate.getUTCMonth() + 1;
-  // Choose a birth month strictly before startMonth when possible so exact age equals ageYears on startMs.
-  const month = startMonth > 2 ? rng.int(1, startMonth - 1) : 1;
+  // Choose a birth month/year strictly before startMs so exact age equals ageYears even in January.
+  const inJanuary = startMonth === 1;
+  const month = inJanuary ? rng.int(2, 12) : startMonth > 2 ? rng.int(1, startMonth - 1) : 1;
   const day = rng.int(1, 25);
-  const birthYear = startYear - ageYears;
+  const birthYear = startYear - ageYears - (inJanuary ? 1 : 0);
   return birthKeyOfParts(birthYear, month, day) ?? birthYear * 10_000 + month * 100 + day;
 }
 
@@ -291,12 +292,17 @@ export interface BuildPopulationOptions {
 }
 
 export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPopulation {
+  if (!Number.isFinite(opts.seed)) throw new RangeError(`Invalid population seed: ${opts.seed}`);
   const startMs = opts.startMs ?? FULL_APP_SIM_DEFAULT_START_MS;
+  if (!Number.isFinite(startMs)) throw new RangeError(`Invalid population startMs: ${startMs}`);
   const cities: readonly City[] = opts.cities && opts.cities.length > 0 ? opts.cities : ["nyc"];
   const primaryCity = cities[0] ?? "nyc";
   const phase1Count = opts.phase1Count ?? 36;
   const phase2OrganicCount = opts.phase2OrganicCount ?? 64;
   const teenCount = opts.teenCount ?? 6;
+  for (const [label, count] of [["phase1Count", phase1Count], ["phase2OrganicCount", phase2OrganicCount], ["teenCount", teenCount]] as const) {
+    if (!Number.isInteger(count) || count < 0) throw new RangeError(`Invalid ${label}: ${count}`);
+  }
   const rng = new Rng(hash32("full-app-population", opts.seed, startMs));
 
   let seq = 0;
@@ -769,15 +775,21 @@ export function decideMultiLaneExpansion(
   rng: Rng,
 ): FullAppLane | null {
   if (!canBeMatched(actor.ageAtStart) || isMinor(actor.ageAtStart)) return null;
-  if (actor.expandableLanes.length === 0) return null;
-  if (goodMeetingsCount < 1 && daysActive < 8) return null;
-  const prob = goodMeetingsCount >= 1 ? 0.55 : 0.2;
+  const candidates = actor.expandableLanes.filter((lane) => !actor.enabledLanes.includes(lane));
+  if (candidates.length === 0) return null;
+  const hasGoodMeeting = Number.isFinite(goodMeetingsCount) && goodMeetingsCount >= 1;
+  const activeLongEnough = Number.isFinite(daysActive) && daysActive >= 8;
+  if (!hasGoodMeeting && !activeLongEnough) return null;
+  const prob = hasGoodMeeting ? 0.55 : 0.2;
   if (!rng.bool(prob)) return null;
-  return rng.pick(actor.expandableLanes);
+  return rng.pick(candidates);
 }
 
 /** Builds the 6 canonical deterministic chaos waves for Phase 2. */
 export function buildDefaultChaosWaves(days = 21): readonly FullAppChaosWaveSpec[] {
+  if (!Number.isFinite(days) || days < 2) {
+    throw new RangeError(`Invalid chaos wave duration days: ${days}`);
+  }
   const scale = days < 18 ? days / 21 : 1;
   const day = (d: number) => Math.max(1, Math.min(days - 1, Math.round(d * scale)));
   return [
@@ -846,8 +858,12 @@ export interface TeenContactAuditInput {
 /** Audits any proposed or delivered contact against all 9 formal teen safety rules (spec/friendIntroAge.md, spec/matchLane.md). */
 export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<keyof FullAppTeenGates, number>> {
   const violations: Partial<Record<keyof FullAppTeenGates, number>> = {};
-  const hasMinor = input.participants.some((p) => isMinor(p.ageAtStart));
+  const hasMinor = input.participants.some((p) => !Number.isFinite(p.ageAtStart) || isMinor(p.ageAtStart));
   if (!hasMinor) return violations;
+  if (!Number.isFinite(input.nowMs)) {
+    violations.teen_gap_contact = 1;
+    return violations;
+  }
 
   const minDay = earliestDayKeyOf(input.nowMs);
   const maxDay = latestDayKeyOf(input.nowMs);
@@ -933,7 +949,15 @@ export function decideHostedEventConversion(
   if (!canBeMatched(actor.ageAtStart) || actor.isAdversarial) {
     return { rsvped: false, attended: false, convertedToSignup: false };
   }
-  const shared = actor.interests.filter((t) => eventTags.includes(t)).length;
+  const tagSet = new Set(eventTags.map((t) => t.trim().toLowerCase()).filter(Boolean));
+  const seenInterests = new Set<string>();
+  let shared = 0;
+  for (const raw of actor.interests) {
+    const key = raw.trim().toLowerCase();
+    if (!key || seenInterests.has(key)) continue;
+    seenInterests.add(key);
+    if (tagSet.has(key)) shared += 1;
+  }
   const rsvpProb = clamp01(0.68 + shared * 0.14 - actor.skepticism * 0.25);
   const rsvped = rng.bool(rsvpProb);
   if (!rsvped) return { rsvped: false, attended: false, convertedToSignup: false };
