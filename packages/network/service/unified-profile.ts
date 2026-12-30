@@ -54,17 +54,35 @@ const isLiveMembership = (m: Membership | undefined): m is Membership =>
 const laneContextForApp = (app: AppId): TagLaneContext =>
   app === "love" ? "Love" : app === "career" ? "Hire" : "Friend";
 
+const hasLaneOnlyPrefix = (tag: string): boolean => {
+  const lower = tag.trim().toLowerCase();
+  return LANE_ONLY_FACET_PREFIXES.some(prefix => lower.startsWith(prefix));
+};
+
+const hasAnyLaneOnlyTag = (tags: readonly string[] | null | undefined): boolean =>
+  (tags ?? []).some(t => typeof t === "string" && hasLaneOnlyPrefix(t));
+
+const normalizeRedLines = (raw: unknown): string[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is string => typeof x === "string")
+    .map(v => v.trim().toLowerCase())
+    .filter(Boolean);
+};
+
+const escapeLikePrefix = (value: string): string => value.replace(/[\\_%]/g, "\\$&");
+
 const isGeneralShareableTag = (tagId: string, targetApp: AppId, minor: boolean): boolean => {
   const node = TAG_BY_ID.get(tagId);
   if (!node) return false;
   if (node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) return false;
-  if (LANE_ONLY_FACET_PREFIXES.some(prefix => tagId.startsWith(prefix))) return false;
+  if (hasLaneOnlyPrefix(tagId)) return false;
   return isTagAllowedInContext(node.id, laneContextForApp(targetApp), "soft", "explicit_user", minor, false);
 };
 
 const isGeneralInterestValue = (value: string, tags: readonly string[] | null): boolean => {
-  if (!value.trim() || value.trim().length < 2) return false;
-  if ((tags ?? []).some(t => LANE_ONLY_FACET_PREFIXES.some(p => t.startsWith(p)))) return false;
+  if (typeof value !== "string" || !value.trim() || value.trim().length < 2) return false;
+  if (hasAnyLaneOnlyTag(tags)) return false;
   return true;
 };
 
@@ -141,6 +159,7 @@ export async function collectSharedBaseProfile(
           where app_id = ${m.app} and member_id = ${m.memberId} and kind = 'boundary'
             and status = 'confirmed' and (valid_to is null or valid_to > ${new Date(now)})`;
         for (const r of boundaryRows) {
+          if (hasAnyLaneOnlyTag(r.tags)) continue;
           for (const tag of r.tags ?? []) {
             if (typeof tag === "string" && tag.trim()) redLineSet.add(tag.trim().toLowerCase());
           }
@@ -150,10 +169,14 @@ export async function collectSharedBaseProfile(
           const [availRow] = await tx<{ value: string; tags: string[] | null }[]>`
             select value, tags from network.facets
             where app_id = ${m.app} and member_id = ${m.memberId} and kind = 'availability_pattern'
-              and status = 'confirmed' and (valid_to is null or valid_to > ${new Date(now)})
+              and status = 'confirmed' and sensitive is null
+              and (valid_to is null or valid_to > ${new Date(now)})
             order by observed_at desc nulls last, valid_from desc nulls last limit 1`;
-          if (availRow?.value?.trim()) {
-            availability = { value: availRow.value.trim(), tags: (availRow.tags ?? []).filter(Boolean) };
+          if (availRow?.value?.trim() && !hasAnyLaneOnlyTag(availRow.tags)) {
+            availability = {
+              value: availRow.value.trim(),
+              tags: (availRow.tags ?? []).filter((t): t is string => typeof t === "string" && t.trim().length > 0 && !hasLaneOnlyPrefix(t)),
+            };
           }
         }
 
@@ -238,11 +261,11 @@ export async function syncSharedProfileToTarget(
     membershipChanged = true;
   }
   if (shared.redLines.length > 0) {
-    const existingRedLines = Array.isArray(nextProfile.redLines)
+    const existingRaw = Array.isArray(nextProfile.redLines)
       ? nextProfile.redLines.filter((x): x is string => typeof x === "string")
       : [];
-    const mergedRedLines = [...new Set([...existingRedLines, ...shared.redLines])].sort();
-    if (mergedRedLines.length !== existingRedLines.length || mergedRedLines.some((v, i) => v !== existingRedLines[i])) {
+    const mergedRedLines = [...new Set([...normalizeRedLines(existingRaw), ...normalizeRedLines(shared.redLines)])].sort();
+    if (mergedRedLines.length !== existingRaw.length || mergedRedLines.some((v, i) => v !== existingRaw[i])) {
       nextProfile.redLines = mergedRedLines;
       membershipChanged = true;
     }
@@ -253,8 +276,9 @@ export async function syncSharedProfileToTarget(
 
   // 2. Sync shared preferences, red lines, availability, general interests & tags into the target runtime.
   await target.runtime.scoped(async tx => {
-    if (shared.quietHours) {
-      const patch = { quietHours: shared.quietHours };
+    const validQuietHours = parseQuietHoursTuple(shared.quietHours);
+    if (validQuietHours) {
+      const patch = { quietHours: validQuietHours };
       await tx`update network.members set prefs = coalesce(prefs, '{}'::jsonb) || ${patch}::jsonb
         where app_id = ${target.app} and id = ${target.memberId}`;
     }
@@ -350,10 +374,8 @@ export async function propagateSharedUpdateToEnabledLanes(
       changed = true;
     }
     if (update.redLines) {
-      const prior = Array.isArray(nextProfile.redLines)
-        ? nextProfile.redLines.filter((x): x is string => typeof x === "string")
-        : [];
-      const incoming = update.redLines.values.map(v => v.trim().toLowerCase()).filter(Boolean);
+      const prior = normalizeRedLines(nextProfile.redLines);
+      const incoming = normalizeRedLines(update.redLines.values);
       const nextRedLines = update.redLines.mode === "replace"
         ? [...new Set(incoming)].sort()
         : [...new Set([...prior, ...incoming])].sort();
@@ -387,8 +409,9 @@ export async function propagateSharedUpdateToEnabledLanes(
     }
 
     await rt.scoped(async tx => {
-      if (update.quietHours) {
-        const patch = { quietHours: update.quietHours };
+      const validQuietHours = parseQuietHoursTuple(update.quietHours);
+      if (validQuietHours) {
+        const patch = { quietHours: validQuietHours };
         await tx`update network.members set prefs = coalesce(prefs, '{}'::jsonb) || ${patch}::jsonb
           where app_id = ${m.app} and id = ${m.memberId}`;
       }
@@ -398,8 +421,9 @@ export async function propagateSharedUpdateToEnabledLanes(
       }
       if (update.redLines) {
         if (update.redLines.mode === "replace") {
+          const escapedMemberId = escapeLikePrefix(m.memberId);
           await tx`delete from network.facets where app_id = ${m.app} and member_id = ${m.memberId} and kind = 'boundary'
-            and (id like ${`${m.memberId}:mcp:redline:%`} or id like ${`${m.memberId}:shared:redline:%`})`;
+            and (id like ${`${escapedMemberId}:mcp:redline:%`} escape '\\' or id like ${`${escapedMemberId}:shared:redline:%`} escape '\\')`;
         }
         for (const tag of update.redLines.values) {
           const clean = tag.trim().toLowerCase();
@@ -417,10 +441,10 @@ export async function propagateSharedUpdateToEnabledLanes(
           on conflict (id) do update set value = excluded.value, tags = excluded.tags, status = 'confirmed', valid_to = null, observed_at = ${nowDate}`;
       }
       if (update.removeTags?.length) {
-        const ids = update.removeTags.filter(id => isGeneralShareableTag(id, m.app, minor) || TAG_BY_ID.has(id));
+        const ids = update.removeTags.filter(id => isGeneralShareableTag(id, m.app, minor));
         if (ids.length) {
           await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}
-            and entity_type = 'member' and tag_id = any(${tx.array(ids, "TEXT")})`;
+            and entity_type = 'member' and polarity = 'has' and tag_id = any(${tx.array(ids, "TEXT")})`;
         }
       }
       if (update.addTags?.length) {
