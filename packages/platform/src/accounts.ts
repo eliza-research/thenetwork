@@ -993,7 +993,7 @@ export class Accounts {
       for (const [k, s] of [...this.memBoundarySignals.entries()]) {
         if (s.subjectPhoneHash !== oldHash) continue;
         this.memBoundarySignals.delete(k);
-        const nextKey = `${newHash}:${s.reporterHash}:${s.appId}:${s.kind}`;
+        const nextKey = `${newHash}|${s.reporterHash}|${s.appId}|${s.kind}`;
         const existing = this.memBoundarySignals.get(nextKey);
         this.memBoundarySignals.set(nextKey, {
           ...s,
@@ -1145,12 +1145,16 @@ export class Accounts {
   ): Promise<{ ok: true; workModes: MemberWorkModes } | { ok: false; error: "under_age" | "unauthorized" }> {
     const person = await this.store.getPerson(personId);
     if (!person || person.deletedAt !== null) return { ok: false, error: "unauthorized" };
-    const banned = e164 ? await this.banned(e164, person) : await this.store.isBanned("", personId);
+    const hashes = e164 ? [] : await this.store.phoneHashesOf(personId);
+    const banned = e164
+      ? await this.banned(e164, person)
+      : (await this.store.isBanned("", personId))
+        || (await Promise.all(hashes.map(h => this.store.isBanned(h, personId)))).some(Boolean);
     const held = (e164 ? await this.held(e164) : false) || await this.hasActiveSafetyHoldOrQuarantine(personId);
     if (banned || held) return { ok: false, error: "unauthorized" };
     const age = e164
       ? await this.lowestAge(e164, person)
-      : effectiveAgeAt(await this.store.ageStanding(personId, null), this.now());
+      : effectiveAgeAt(await this.store.ageStanding(personId, hashes[0] ?? null), this.now());
     if (age === undefined || age < adultAge || await this.store.minorSignalOpen(personId)) return { ok: false, error: "under_age" };
     const saved = await this.store.setWorkModes({ personId, modes, at: this.now() });
     return {
@@ -1167,9 +1171,10 @@ export class Accounts {
 
   async memberDomains(personId: string, e164?: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[]; workModes?: MemberWorkModes }> {
     const person = await this.store.getPerson(personId);
+    const hashes = e164 ? [] : await this.store.phoneHashesOf(personId);
     const rawAge = e164
       ? await this.lowestAge(e164, person)
-      : effectiveAgeAt(await this.store.ageStanding(personId, null), this.now());
+      : effectiveAgeAt(await this.store.ageStanding(personId, hashes[0] ?? null), this.now());
     const minorSignal = await this.store.minorSignalOpen(personId);
     const age = minorSignal && rawAge !== undefined && rawAge >= adultAge ? adultAge - 1 : rawAge;
     const availableDomains = availableDomainsForAge(age);
@@ -1185,13 +1190,21 @@ export class Accounts {
 
   async updateDomains(input: Omit<UpdateMemberDomainsInput, "store" | "now"> & { e164?: string }): Promise<UpdateMemberDomainsResult> {
     const person = await this.store.getPerson(input.personId);
-    const banned = Boolean(input.banned) || (input.e164 ? await this.banned(input.e164, person) : await this.store.isBanned("", input.personId));
+    const hashes = input.e164 ? [] : await this.store.phoneHashesOf(input.personId);
+    const banned = Boolean(input.banned) || (input.e164
+      ? await this.banned(input.e164, person)
+      : (await this.store.isBanned("", input.personId))
+        || (await Promise.all(hashes.map(h => this.store.isBanned(h, input.personId)))).some(Boolean));
     const phoneHeld = input.e164 ? await this.held(input.e164) : false;
     const safetyHeld = await this.hasActiveSafetyHoldOrQuarantine(input.personId);
-    const suppressed = Boolean(input.suppressed) || (input.e164 ? await this.store.isSuppressed(this.phoneHash(input.e164)) : false);
+    const suppressed = Boolean(input.suppressed) || (input.e164
+      ? await this.store.isSuppressed(this.phoneHash(input.e164))
+      : (await Promise.all(hashes.map(h => this.store.isSuppressed(h)))).some(Boolean));
     const held = Boolean(input.held) || phoneHeld || safetyHeld || suppressed || !person || person.deletedAt !== null;
     const minorSignal = Boolean(input.minorSignal) || await this.store.minorSignalOpen(input.personId);
-    const age = input.age ?? (input.e164 ? await this.lowestAge(input.e164, person) : undefined);
+    const age = input.age ?? (input.e164
+      ? await this.lowestAge(input.e164, person)
+      : person ? effectiveAgeAt(await this.store.ageStanding(input.personId, hashes[0] ?? null), this.now()) : undefined);
     return updateMemberDomains({
       ...input,
       store: this.store,
