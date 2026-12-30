@@ -78,6 +78,9 @@ const OPENING_COUNT = `(?:${OPENING_NUMBER}|${MULTIPLIER_COUNT}|zero|no|${SPELLE
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-]|\\$\\s*)(?<!\\b(?:several|few|many|some|multiple)\\s+)(${OPENING_COUNT})\\s+(open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const AUDIENCE_PEOPLE = /\b(?:for(?:\s+(?:a|an|the)\s+(?:party|event|group|wedding|dinner|lunch|gathering)\s+of)?|serving|serves|hosting|feeding|expecting|teach(?:ing)?|train(?:ing)?|coach(?:ing)?|interview(?:ing)?|tutor(?:ing)?|helping|party of|group of|event of|team of|staff of|company of|department of|crew of)\s*$/i;
 const SEEKING_PEOPLE = /\b(?:need|want|looking|seeking|hiring|hire)(?:\s+for)?\s*$/i;
+// A referral count ("refer 3 people") or an application cap ("close applications after 20 people")
+// in the same clause is not the opening count.
+const REFERRAL_OR_DEADLINE_PEOPLE = /\b(?:refer(?:s|red|ring|ral|rals)?|applications?\s+(?:close|closing|deadline)|close\s+applications?|application\s+deadline)\b[^,.;]*$/i;
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
 const REFUSED_OPENINGS = new RegExp(
   String.raw`\b(?:not|rather than|instead of)\s+(?:${LABELED_OPENING_COUNT.source}|${MULTIPLIED_OPENING_COUNT.source})`,
@@ -295,7 +298,7 @@ export function parsePosting(body: string): PostingDraft {
   const counts = t.replace(REFUSED_OPENINGS, " ");
   const labeled = [...counts.matchAll(new RegExp(LABELED_OPENING_COUNT.source, "gi"))].find(hit => {
     const before = counts.slice(0, hit.index);
-    return !(/^people$/i.test(hit[2]!) && AUDIENCE_PEOPLE.test(before) && !SEEKING_PEOPLE.test(before));
+    return !(/^people$/i.test(hit[2]!) && (AUDIENCE_PEOPLE.test(before) || REFERRAL_OR_DEADLINE_PEOPLE.test(before)) && !SEEKING_PEOPLE.test(before));
   });
   const open = labeled ?? MULTIPLIED_OPENING_COUNT.exec(counts) ?? counted;
   if (open?.[1]) d.openings = readOpeningCount(open[1]);
