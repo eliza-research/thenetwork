@@ -181,7 +181,12 @@ export class Notifier {
     const budget = weeklyDigest(recent.length, this.cfg.weeklyCap, items.length, requested.length);
     if (budget === "HoldDigest") {
       const hold: Hold = { personId, reason: "weekly_cap" };
-      if (recent.length > 0) hold.until = Math.min(...recent) + WEEK_MS;
+      // `until` is when the budget actually frees a slot: with more cap sends in the
+      // window than the cap (e.g. externally recorded sends, a lowered cap), the
+      // oldest send expiring still leaves the cap full. A zero cap never frees.
+      const sorted = [...recent].sort((a, b) => a - b);
+      const release = sorted.find(sentAt => sorted.filter(t => t > sentAt).length < this.cfg.weeklyCap);
+      if (release !== undefined) hold.until = release + WEEK_MS;
       holds.push(hold);
       return;
     }
