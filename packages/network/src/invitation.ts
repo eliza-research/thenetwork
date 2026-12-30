@@ -74,9 +74,9 @@ export function directInviteVouch(body: string, purpose: "request" | "privacy" =
 // friendship stated in words is the same evidence as its digits, and a compound
 // must read whole rather than as its unit ("twenty-five" is 25, never "five").
 const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
-const dozenAmount = String.raw`(?:(?:half(?:\s+of)?|(?:a\s+quarter|three\s+quarters?)\s+of)\s+)?a\s+dozen|(?:(?:a\s+)?couple(?:\s+of)?|${spelledAmount}|\d{1,4})\s+dozen`;
+const dozenAmount = String.raw`(?:(?:half(?:\s+of)?|(?:(?:a\s+)?quarter|three\s+quarters?)\s+of)\s+)?a\s+dozen|(?:(?:a\s+)?couple(?:\s+of)?|${spelledAmount}|\d{1,4})\s+dozen`;
 const inviteDuration = new RegExp(
-  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?\+?|an?|${spelledAmount}|couple(?:\s+of)?|${dozenAmount})(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(days?|weeks?|wks?|months?|mos?|years?|yrs?|decades?)(\s+and\s+a\s+half)?\b`,
+  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:(?:a\s+)?quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?\+?|an?|${spelledAmount}|couple(?:\s+of)?|${dozenAmount})(?:\s+and\s+(?:a\s+half|(?:a\s+)?quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(days?|weeks?|wks?|months?|mos?|years?|yrs?|decades?)(\s+and\s+a\s+half)?\b`,
   "i",
 );
 const secondDurationWithUnit = new RegExp(
@@ -93,7 +93,7 @@ function durationAmount(raw: string): number {
   const text = raw.toLowerCase().replace(/\s+/g, " ");
   const dozen = /^(.+) dozen$/.exec(text);
   if (dozen) return 12 * durationAmount(dozen[1]!);
-  if (/^a quarter\b/.test(text)) return 0.25;
+  if (/^(?:a )?quarter\b/.test(text)) return 0.25;
   if (/^three quarters?\b/.test(text)) return 0.75;
   if (/^(?:a )?half\b/.test(text)) return 0.5;
   if (/^(?:a )?couple\b/.test(text)) return 2;
@@ -144,7 +144,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const wholeMonths = (total: number) => lowered ? Math.max(0, Math.ceil(total) - 1) : Math.floor(total);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
   const secondBare = secondWithUnit === null
-    ? (/^\s*,?\s*and\s+(a\s+quarter|three\s+quarters?|half)(?:\s+of)?(?:\s+an?)?(?:\s+(days?|weeks?|wks?|months?|mos?|years?|yrs?|decades?)\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
+    ? (/^\s*,?\s*and\s+((?:a\s+)?quarter|three\s+quarters?|half)(?:\s+of)?(?:\s+an?)?(?:\s+(days?|weeks?|wks?|months?|mos?|years?|yrs?|decades?)\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
       ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(days?|weeks?|wks?|months?|mos?|years?|yrs?|decades?)\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
     : null;
   const second = secondWithUnit ?? secondBare;
