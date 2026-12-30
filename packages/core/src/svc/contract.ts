@@ -37,20 +37,39 @@ export interface NetworkRouteAuthorityV1 {
   readonly realmId: string;
 }
 
+function readExactPlainRecord(
+  value: unknown,
+  expectedKeys: readonly string[],
+): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  if (Object.getOwnPropertySymbols(value).length !== 0) return undefined;
+  const ownNames = Object.getOwnPropertyNames(value);
+  if (ownNames.length !== expectedKeys.length) return undefined;
+  const snapshot: Record<string, unknown> = Object.create(null);
+  for (const key of expectedKeys) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (
+      !desc ||
+      !desc.enumerable ||
+      "get" in desc ||
+      "set" in desc
+    )
+      return undefined;
+    snapshot[key] = desc.value;
+  }
+  return snapshot;
+}
+
 /** Structural validation only; this does not verify a signature or grant admission. */
 export function parseNetworkRouteAuthorityV1(
   value: unknown,
 ): NetworkRouteAuthorityV1 | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    return undefined;
-  const record = value as Record<string, unknown>;
   const keys = ["version", "routeId", "generation", "audience", "realmId"];
-  if (
-    Object.keys(record).length !== keys.length ||
-    Object.keys(record).some((key) => !keys.includes(key)) ||
-    record.version !== 1
-  )
-    return undefined;
+  const record = readExactPlainRecord(value, keys);
+  if (!record || record.version !== 1) return undefined;
   const boundedId = (input: unknown, limit: number): input is string =>
     typeof input === "string" &&
     input.length <= limit &&
@@ -236,13 +255,18 @@ export function parseApprovedRelayPhotos(
   const time = (v: unknown): v is number =>
     typeof v === "number" && Number.isSafeInteger(v) && v > 0;
   const photos: ApprovedRelayPhoto[] = [];
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry))
-      return undefined;
-    const p = entry as Record<string, unknown>;
+  for (let i = 0; i < value.length; i += 1) {
+    const slotDesc = Object.getOwnPropertyDescriptor(value, String(i));
     if (
-      Object.keys(p).length !== keys.length ||
-      Object.keys(p).some((k) => !keys.includes(k)) ||
+      !slotDesc ||
+      !slotDesc.enumerable ||
+      "get" in slotDesc ||
+      "set" in slotDesc
+    )
+      return undefined;
+    const p = readExactPlainRecord(slotDesc.value, keys);
+    if (
+      !p ||
       p.version !== 1 ||
       !NETWORK_APP_IDS.includes(p.app as NetworkAppId)
     )
@@ -282,24 +306,26 @@ export function parseApprovedRelayPhotos(
       p.expiresAt - p.consentedAt > RELAY_PHOTO_CONSENT_TTL_MS
     )
       return undefined;
-    photos.push({
-      version: 1,
-      app: p.app as NetworkAppId,
-      itemId: p.itemId as string,
-      threadId: p.threadId as string,
-      senderMemberId: p.senderMemberId as string,
-      recipientMemberId: p.recipientMemberId as string,
-      photoId: p.photoId,
-      sha256: p.sha256,
-      bytes: p.bytes,
-      contentType: p.contentType as ApprovedRelayPhoto["contentType"],
-      consentId: p.consentId as string,
-      consentedAt: p.consentedAt,
-      reviewId: p.reviewId as string,
-      reviewedAt: p.reviewedAt,
-      policyVersion: p.policyVersion as string,
-      expiresAt: p.expiresAt,
-    });
+    photos.push(
+      Object.freeze({
+        version: 1,
+        app: p.app as NetworkAppId,
+        itemId: p.itemId as string,
+        threadId: p.threadId as string,
+        senderMemberId: p.senderMemberId as string,
+        recipientMemberId: p.recipientMemberId as string,
+        photoId: p.photoId,
+        sha256: p.sha256,
+        bytes: p.bytes,
+        contentType: p.contentType as ApprovedRelayPhoto["contentType"],
+        consentId: p.consentId as string,
+        consentedAt: p.consentedAt,
+        reviewId: p.reviewId as string,
+        reviewedAt: p.reviewedAt,
+        policyVersion: p.policyVersion as string,
+        expiresAt: p.expiresAt,
+      }),
+    );
   }
   const first = photos[0];
   if (!first) return undefined;
@@ -311,7 +337,7 @@ export function parseApprovedRelayPhotos(
     photos.some((p) => shared.some((k) => p[k] !== first[k]))
   )
     return undefined;
-  return photos;
+  return Object.freeze(photos) as ApprovedRelayPhoto[];
 }
 
 export interface DeliverRequest {
