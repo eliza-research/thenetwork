@@ -37,31 +37,78 @@ export interface SkillsConfig {
   TEXT_LINE: string;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
+}
+
 function origin(v: string, name: string): string {
+  const trimmed = v.trim();
   let u: URL;
   try {
-    u = new URL(v);
+    u = new URL(trimmed);
   } catch {
     throw new Error(`${name} must be an absolute URL (got ${JSON.stringify(v)})`);
   }
-  if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") throw new Error(`${name} must use https (got ${v})`);
-  return v.replace(/\/+$/, "");
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && isLoopbackHost(u.hostname))) {
+    throw new Error(`${name} must use https (got ${v})`);
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
+function validateMcpTemplate(template: string): string {
+  const trimmed = template.trim();
+  if (!trimmed.includes("{domain}")) {
+    throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${template})`);
+  }
+  const sampleA = new URL(origin(trimmed.replaceAll("{domain}", "site-a.example"), "MCP_URL"));
+  const sampleB = new URL(origin(trimmed.replaceAll("{domain}", "site-b.example"), "MCP_URL"));
+  if (sampleA.hostname === sampleB.hostname || sampleA.username || sampleA.password || sampleA.search || sampleA.hash) {
+    throw new Error(`MCP_URL must place {domain} in the host without credentials, query, or fragment (got ${template})`);
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
+function normalizeSiteDomain(domain: string): string {
+  const normalized = domain.trim().replace(/\.+$/, "").toLowerCase();
+  if (!normalized || /[\s/\\@?#]/.test(normalized)) {
+    throw new Error(`domain must be a bare hostname (got ${JSON.stringify(domain)})`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(`https://${normalized}`);
+  } catch {
+    throw new Error(`domain must be a bare hostname (got ${JSON.stringify(domain)})`);
+  }
+  if (
+    parsed.hostname !== normalized
+    || parsed.port
+    || parsed.pathname !== "/"
+    || parsed.search
+    || parsed.hash
+    || parsed.username
+    || parsed.password
+  ) {
+    throw new Error(`domain must be a bare hostname (got ${JSON.stringify(domain)})`);
+  }
+  return normalized;
 }
 
 export function skillsConfig(env: Record<string, string | undefined> = process.env): SkillsConfig {
   const staging = stagingSiteOrigins(env);
+  const rawBackend = env.BACKEND_ORIGIN?.trim();
+  const rawMcpUrl = env.MCP_URL?.trim();
   if (Object.keys(staging).length) {
-    const backend = env.BACKEND_ORIGIN ? new URL(origin(env.BACKEND_ORIGIN, "BACKEND_ORIGIN")) : undefined;
+    const backend = rawBackend ? new URL(origin(rawBackend, "BACKEND_ORIGIN")) : undefined;
     if (!backend || backend.origin === DEFAULT_BACKEND_ORIGIN || Object.values(staging).includes(backend.origin) || backend.hostname.endsWith(".") || backend.pathname !== "/" || backend.search || backend.hash || backend.username || backend.password) {
       throw new Error("staging sites need an explicit isolated BACKEND_ORIGIN");
     }
   }
-  if (Object.keys(staging).length && env.MCP_URL && env.MCP_URL !== DEFAULT_MCP_URL) throw new Error("staging MCP_URL must use the configured site's /mcp endpoint");
-  const BACKEND_ORIGIN = origin(env.BACKEND_ORIGIN || DEFAULT_BACKEND_ORIGIN, "BACKEND_ORIGIN");
-  const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
-  if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
-  origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
-  const TEXT_LINE = env.TEXT_LINE || env.NETWORK_TEXT_LINE || DEFAULT_TEXT_LINE;
+  if (Object.keys(staging).length && rawMcpUrl && rawMcpUrl.replace(/\/+$/, "") !== DEFAULT_MCP_URL) {
+    throw new Error("staging MCP_URL must use the configured site's /mcp endpoint");
+  }
+  const BACKEND_ORIGIN = origin(rawBackend || DEFAULT_BACKEND_ORIGIN, "BACKEND_ORIGIN");
+  const MCP_URL = validateMcpTemplate(rawMcpUrl || DEFAULT_MCP_URL);
+  const TEXT_LINE = env.TEXT_LINE?.trim() || env.NETWORK_TEXT_LINE?.trim() || DEFAULT_TEXT_LINE;
   if (!/^\+[1-9]\d{7,14}$/.test(TEXT_LINE)) throw new Error(`TEXT_LINE must be an E.164 number (got ${TEXT_LINE})`);
   return { BACKEND_ORIGIN, MCP_URL, TEXT_LINE };
 }
@@ -72,10 +119,14 @@ export const DEFAULT_TEXT_LINE = "+18087881821";
 
 /** The MCP endpoint of one site (for example https://slop.date/mcp). */
 export function mcpUrlFor(domain: string, env: Record<string, string | undefined> = process.env): string {
+  const normalizedDomain = normalizeSiteDomain(domain);
   const staging = stagingSiteOrigins(env);
-  const app = Object.values(APPS).find(a => a.domain === domain);
-  if (app && staging[app.id]) { skillsConfig(env); return `${staging[app.id]}/mcp`; }
-  return skillsConfig(env).MCP_URL.replaceAll("{domain}", domain).replace(/\/+$/, "");
+  const app = Object.values(APPS).find(a => a.domain === normalizedDomain);
+  if (app && Object.hasOwn(staging, app.id) && staging[app.id]) {
+    skillsConfig(env);
+    return `${staging[app.id]!.replace(/\/+$/, "")}/mcp`;
+  }
+  return skillsConfig(env).MCP_URL.replaceAll("{domain}", normalizedDomain).replace(/\/+$/, "");
 }
 
 export const { BACKEND_ORIGIN, MCP_URL, TEXT_LINE } = skillsConfig();
