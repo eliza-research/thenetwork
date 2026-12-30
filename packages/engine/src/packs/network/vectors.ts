@@ -241,23 +241,25 @@ export function memberTags(w: World, memberId: MemberId, lane?: MatchLane): Memb
     else if (INTEREST_KINDS.has(f.kind)) add(interests, plainTags(f.tags));
   }
   const parsed = parseOntologyTags(matchFacets);
-  for (const sc of parsed.statedConnections) {
-    const role = connectionLaneRole(sc.connectionType, sc.direction);
-    if (!role || (friend && role.lane !== "Friend")) continue;
-    const domTag = `ont_${sc.domain}`;
-    const roleTag = `ont_${sc.connectionType}_${sc.role}`;
-    interests.add(domTag);
-    if (sc.direction === "offers") {
-      offers.add(roleTag);
-      offers.add(sc.role);
-      for (const comp of COMPLEMENT_PARTNERS.get(sc.role) ?? []) seeks.add(comp);
-    } else if (sc.direction === "seeks") {
-      seeks.add(roleTag);
-      seeks.add(sc.role);
-    } else {
-      const poolTag = `ont_pool_${sc.connectionType}_${sc.domain}`;
-      offers.add(poolTag);
-      seeks.add(poolTag);
+  if (!isMinor(w, memberId)) {
+    for (const sc of parsed.statedConnections) {
+      const role = connectionLaneRole(sc.connectionType, sc.direction);
+      if (!role || (friend && role.lane !== "Friend")) continue;
+      const domTag = `ont_${sc.domain}`;
+      const roleTag = `ont_${sc.connectionType}_${sc.role}`;
+      interests.add(domTag);
+      if (sc.direction === "offers") {
+        offers.add(roleTag);
+        offers.add(sc.role);
+        for (const comp of COMPLEMENT_PARTNERS.get(sc.role) ?? []) seeks.add(comp);
+      } else if (sc.direction === "seeks") {
+        seeks.add(roleTag);
+        seeks.add(sc.role);
+      } else {
+        const poolTag = `ont_pool_${sc.connectionType}_${sc.domain}`;
+        offers.add(poolTag);
+        seeks.add(poolTag);
+      }
     }
   }
   for (const g of parsed.guilds) interests.add(`guild_${g}`);
@@ -512,10 +514,18 @@ function sharesGuildContainerFlat(fa: FlatAdultVector, fb: FlatAdultVector): boo
 function sharedDomainRungPairFlat(seeker: FlatAdultVector, mentor: FlatAdultVector): [number, number] | undefined {
   const sRungs = seeker.vec.capital.domainRungs;
   const mRungs = mentor.vec.capital.domainRungs;
-  for (const [dom, sCoord] of Object.entries(sRungs)) {
+  let best: { pair: [number, number]; rank: number } | undefined;
+  for (const dom of Object.keys(sRungs).sort()) {
+    if (!Object.hasOwn(mRungs, dom)) continue;
+    const sCoord = sRungs[dom];
     const mCoord = mRungs[dom];
-    if (mCoord) return [sCoord.value, mCoord.value];
+    if (!sCoord || !mCoord || !Number.isFinite(sCoord.value) || !Number.isFinite(mCoord.value)) continue;
+    const sr = sCoord.value;
+    const mr = mCoord.value;
+    const rank = mr - sr > 4.0 ? 0 : stepAheadDeltaOk(sr, mr, 0.75, 2.75) ? 3 : mr > sr ? 2 : 1;
+    if (!best || rank > best.rank) best = { pair: [sr, mr], rank };
   }
+  if (best) return best.pair;
   return seeker.topRung > 0 && mentor.topRung > 0 ? [seeker.topRung, mentor.topRung] : undefined;
 }
 
@@ -532,19 +542,22 @@ function baseDirectedUtility(a: MatchProfile, b: MatchProfile): number {
 }
 
 export function pairPassesVectorGuard(w: World, a: MemberId, b: MemberId, intent?: Intent): boolean {
+  const cType = intent ? connectionTypeForIntent(intent) : undefined;
+  if (cType === "parent_support_adult") {
+    const ma = w.get(a);
+    const mb = w.get(b);
+    if (!ma || !mb || isMinor(w, a) || isMinor(w, b)) return false;
+    const adultMin = Math.max(ADULT_AGE, w.pack.eligibility.minMatchAge);
+    if (!parentSupportSafe(ma.m.age, mb.m.age, adultMin, false)) return false;
+  }
   const fa = flatVectorOf(w, a);
   const fb = flatVectorOf(w, b);
   if (!fa || !fb) return true;
   if (intent && isMoonshotColdAsk(intent)) {
     if (fb.topRung - fa.topRung > 3.5 || (fb.flags & HV_HIGH_DISCRETION_TARGET) !== 0) return false;
   }
-  const cType = intent ? connectionTypeForIntent(intent) : undefined;
   const spec = cType ? CONNECTION_ONTOLOGY_SPECS[cType] : undefined;
   const objs = intent ? objectivesFor(intent.objective, intent.details, intent.category) : [];
-  if (cType === "parent_support_adult") {
-    const adultMin = Math.max(ADULT_AGE, w.pack.eligibility.minMatchAge);
-    if (!parentSupportSafe(fa.age, fb.age, adultMin, false)) return false;
-  }
   const sharedGuild = (spec?.chettyMixedSesContainer ?? false)
     || objs.some(o => o.crossClassGuild === true)
     || setsOverlap(fa.guilds, fb.guilds);
@@ -651,14 +664,14 @@ function networkPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   if (a.lane === "Exchange") {
     if (isExchangeEntityId(a.id) && isExchangeEntityId(b.id)) return exchangePackBound(w, a, b);
     const base = baseDirectedUtility(a, b);
-    const clsA = a.packClass ?? 0;
-    const clsB = b.packClass ?? 0;
+    const clsA = a.packClass ?? networkPackClass(w, a);
+    const clsB = b.packClass ?? networkPackClass(w, b);
     const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Exchange : 0;
     return tagCap === 0 ? base : clampScale(base + tagCap);
   }
   const base = baseDirectedUtility(a, b);
-  const clsA = a.packClass ?? 0;
-  const clsB = b.packClass ?? 0;
+  const clsA = a.packClass ?? networkPackClass(w, a);
+  const clsB = b.packClass ?? networkPackClass(w, b);
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE[tagLaneOf(a.lane)] : 0;
   if ((clsA & 1) === 0 && (clsB & 1) === 0) return tagCap === 0 ? base : clampScale(base + tagCap);
   const fa = flatVectorOf(w, a.memberId);
@@ -690,7 +703,7 @@ function networkPackClass(w: World, entity: MatchEntity): number {
 function networkPackClassCap(w: World, a: MatchProfile, partnerClass: number, untouched: boolean): number {
   if (!untouched) return pairValueScale;
   if ((a.lane === "Exchange" && isExchangeEntityId(a.id)) || (partnerClass & 4) !== 0) return pairValueScale;
-  const clsA = a.packClass ?? 0;
+  const clsA = a.packClass ?? networkPackClass(w, a);
   const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE[tagLaneOf(a.lane)] : 0;
   if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return tagCap;
   const fa = flatVectorOf(w, a.memberId);
