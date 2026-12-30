@@ -290,8 +290,8 @@ export function videoMeetingTransportFromEnv(
     roomUrl: string,
     nbf: number,
     exp: number,
-  ): Promise<string> {
-    if (!dailyMode || !dailyTokensUrl || !roomName) return roomUrl;
+  ): Promise<string | undefined> {
+    if (!dailyMode || !dailyTokensUrl || !roomName) return undefined;
     try {
       const tokenRes = await fetchImpl(dailyTokensUrl, {
         method: "POST",
@@ -313,15 +313,15 @@ export function videoMeetingTransportFromEnv(
       });
       if (!tokenRes.ok) {
         await tokenRes.body?.cancel().catch(() => {});
-        return roomUrl;
+        return undefined;
       }
       const tokenData = (await tokenRes.json().catch(() => ({}))) as Record<string, unknown>;
       const token = typeof tokenData.token === "string" ? tokenData.token.trim() : "";
-      if (!token) return roomUrl;
+      if (!token) return undefined;
       const joined = attachDailyMeetingToken(roomUrl, token);
-      return isValidWorkVideoLink(joined) ? joined : roomUrl;
+      return isValidWorkVideoLink(joined) ? joined : undefined;
     } catch {
-      return roomUrl;
+      return undefined;
     }
   }
 
@@ -392,6 +392,7 @@ export function videoMeetingTransportFromEnv(
               const updUrl = typeof updData.url === "string" ? updData.url.trim() : "";
               if (!updUrl || !isValidWorkVideoLink(updUrl)) return { ok: false, error: "invalid_video_url" };
               const joinUrl = await withDailyMeetingToken(roomName, updUrl, nbf, exp);
+              if (!joinUrl) return { ok: false, error: "meeting_token_failed" };
               return { ok: true, id: roomName, url: joinUrl };
             }
           }
@@ -416,8 +417,12 @@ export function videoMeetingTransportFromEnv(
             : typeof data.name === "string"
               ? data.name
               : undefined;
-        const joinUrl = dailyMode ? await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp) : url;
-        return { ok: true, ...(id ? { id } : {}), url: joinUrl };
+        if (dailyMode) {
+          const joinUrl = await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp);
+          if (!joinUrl) return { ok: false, error: "meeting_token_failed" };
+          return { ok: true, ...(id ? { id } : {}), url: joinUrl };
+        }
+        return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
       }
@@ -481,8 +486,12 @@ export function videoMeetingTransportFromEnv(
             : typeof data.name === "string"
               ? data.name
               : req.meetingId;
-        const joinUrl = dailyMode ? await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp) : url;
-        return { ok: true, ...(id ? { id } : {}), url: joinUrl };
+        if (dailyMode) {
+          const joinUrl = await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp);
+          if (!joinUrl) return { ok: false, error: "meeting_token_failed" };
+          return { ok: true, ...(id ? { id } : {}), url: joinUrl };
+        }
+        return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
       }
