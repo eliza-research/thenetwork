@@ -516,9 +516,11 @@ function buildMatchableContext(w: World, c: Candidate) {
       { category: c.category, attendingCount: c.participants.length, directTie }) : [];
     return { ...rest, ...(rel.length ? { private_boundary_relevant_to: rel } : {}) };
   });
+  const pairs = context.pairs.map(({ proposed_together_days_ago: _p, past_interactions: _i, feedback: _f, ...rest }) =>
+    ({ ...rest, past_interactions: [], feedback: [] }));
   const refs: Record<string, MemberId> = {};
   for (const [r, id] of Object.entries(all)) if (c.participants.includes(id)) refs[r] = id;
-  return { refs, context: { ...context, people } };
+  return { refs, context: { ...context, people, pairs } };
 }
 
 // ---- the entry point -----------------------------------------------------------------------------
