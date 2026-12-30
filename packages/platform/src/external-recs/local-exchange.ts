@@ -246,8 +246,51 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
     if (hood && !parsed.searchParams.has("query")) parsed.searchParams.set("query", hood.label);
   } else if (host.endsWith("facebook.com") && parsed.pathname.startsWith("/marketplace/")) {
     if (maxDollars !== null && !parsed.searchParams.has("maxPrice")) parsed.searchParams.set("maxPrice", String(maxDollars));
+    // Facebook Marketplace carries both the search terms and the
+    // neighborhood in the single `query` parameter of its search path
+    // (the shape buildDeepLinksForQuery emits). Merge the neighborhood
+    // into that query instead of dropping it, and turn a bare city
+    // landing into the same search path when only the neighborhood (or
+    // terms a cached landing missed) is known. Item paths stay untouched.
+    const cityLanding = /^\/marketplace\/[^/]+\/?$/.test(parsed.pathname);
+    if (cityLanding || parsed.pathname.includes("/search")) {
+      const existingQuery = parsed.searchParams.get("query")?.trim() ?? "";
+      const baseQuery = existingQuery || terms;
+      const hoodAlreadyNamed =
+        hood !== null &&
+        new RegExp(`(?<![a-z0-9])${hood.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(baseQuery);
+      const mergedQuery = [baseQuery, hood && !hoodAlreadyNamed ? hood.label : ""]
+        .filter(Boolean)
+        .join(" ");
+      if (mergedQuery && mergedQuery !== existingQuery) {
+        if (cityLanding) {
+          parsed.pathname = `${parsed.pathname.replace(/\/?$/, "/")}search/`;
+        }
+        parsed.searchParams.set("query", mergedQuery);
+      }
+    }
   } else if (host.endsWith("offerup.com")) {
     if (maxDollars !== null && !parsed.searchParams.has("price_max")) parsed.searchParams.set("price_max", String(maxDollars));
+    // OfferUp likewise carries terms and neighborhood in the single `q`
+    // parameter of its /search path (the shape buildDeepLinksForQuery
+    // emits); its no-terms landing is /explore/k/1. Merge the
+    // neighborhood into `q` instead of dropping it, and move the
+    // explore landing to /search when terms or a neighborhood is known.
+    // Item paths stay untouched.
+    if (parsed.pathname === "/search" || /^\/explore\/k\/1\/?$/.test(parsed.pathname)) {
+      const existingQuery = parsed.searchParams.get("q")?.trim() ?? "";
+      const baseQuery = existingQuery || terms;
+      const hoodAlreadyNamed =
+        hood !== null &&
+        new RegExp(`(?<![a-z0-9])${hood.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(baseQuery);
+      const mergedQuery = [baseQuery, hood && !hoodAlreadyNamed ? hood.label : ""]
+        .filter(Boolean)
+        .join(" ");
+      if (mergedQuery && mergedQuery !== existingQuery) {
+        parsed.pathname = "/search";
+        parsed.searchParams.set("q", mergedQuery);
+      }
+    }
   } else if (host.endsWith("taskrabbit.com") || host.endsWith("thumbtack.com")) {
     if (maxDollars !== null && !parsed.searchParams.has("max_price")) parsed.searchParams.set("max_price", String(maxDollars));
     if (hood && !parsed.searchParams.has("area")) parsed.searchParams.set("area", hood.slug);
