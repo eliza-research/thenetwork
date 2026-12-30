@@ -203,9 +203,9 @@ export function parseMunicipalOpenDataRows(
 
     const rawDesc = cleanExternalSnippet(row.description ?? row.summary ?? row.categories ?? "", 220);
     const parkNames = cleanExternalSnippet(row.parknames ?? "", 120);
-    const venue = stripInlineContacts(
-      cleanExternalSnippet(row.location ?? row.parknames ?? row.venue ?? row.site_name ?? "", 120),
-    );
+    const venue = [row.location, row.parknames, row.venue, row.site_name]
+      .map(value => stripInlineContacts(cleanExternalSnippet(value ?? "", 120)))
+      .find(Boolean) ?? "";
     const summary = stripInlineContacts(rawDesc || (venue ? `Public municipal event at ${venue}` : `Public municipal event in ${city.toUpperCase()}`));
     const combined = `${title} ${summary} ${venue}`;
     if (ONLINE_RE.test(combined)) continue;
