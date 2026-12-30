@@ -43,4 +43,20 @@ describe("BlooioAdapter receipt lookup", () => {
     expect(err).toBeInstanceOf(ChannelSendError);
     expect(err.code).toBe("not_found");
   });
+
+  test("a superseded message is a terminal failure, not an unknown status", async () => {
+    const client = {
+      async getMessageStatus() {
+        return { data: { id: "msg_123", chat_id: "chat_1", status: "superseded", protocol: "whatsapp_business" } };
+      },
+    };
+    const adapter = new BlooioAdapter(client as never);
+    const receipt = await adapter.receipt({
+      to: "+12125550101",
+      text: "hello",
+      idempotencyKey: "tn:row-1",
+      providerMessageId: "msg_123",
+    });
+    expect(receipt.status).toBe("failed");
+  });
 });
