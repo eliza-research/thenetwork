@@ -126,6 +126,37 @@ function decayedBaselineStrikes(before: ReliabilityEvidence, now?: number): numb
   return Math.max(0, raw - timeDecay);
 }
 
+function countedStrikes(evidence: ReliabilityEvidence): number {
+  return reliabilityRawStrikes({ ...evidence, strikes: 0 });
+}
+
+type CounterField = "noShows" | "lateCancels4h" | "lateCancels24h" | "rescheduleChurn" | "lateArrivals" | "ghostAfterYes";
+
+/**
+ * Readers take max(strikes, strikes counted from the per-kind counters), and the counters
+ * never decay on their own. When a writer materializes time decay or a staff reduction into
+ * `strikes`, trim the counters to that total so the counted floor cannot revive strikes
+ * that already expired or were removed. The remaining total stays in `strikes`.
+ */
+function trimCountersToStrikes(evidence: ReliabilityEvidence, strikes: number): ReliabilityEvidence {
+  if (countedStrikes(evidence) <= strikes) return evidence;
+  const next: { -readonly [K in keyof ReliabilityEvidence]: ReliabilityEvidence[K] } = { ...evidence };
+  const order: CounterField[] = ["lateCancels24h", "lateArrivals", "rescheduleChurn", "lateCancels4h", "ghostAfterYes", "noShows"];
+  while (countedStrikes(next) > strikes) {
+    const field = order.find(candidate => roundedCount(next[candidate]) > 0);
+    if (!field) break;
+    next[field] = roundedCount(next[field]) - 1;
+  }
+  return next;
+}
+
+/** Staff reduction: lower the raw total and trim the counters so the reduction takes effect. */
+export function reduceReliabilityStrikes(before: ReliabilityEvidence, reduceBy: number): ReliabilityEvidence {
+  const delta = Number.isFinite(reduceBy) ? Math.max(1, Math.floor(reduceBy)) : 1;
+  const strikes = Math.max(0, rawStrikes(before) - delta);
+  return trimCountersToStrikes({ ...before, strikes }, strikes);
+}
+
 export function recordReliabilityChange(
   before: ReliabilityEvidence,
   kind: ReliabilityChangeKind,
@@ -137,46 +168,51 @@ export function recordReliabilityChange(
   const hadPriorNoShow = now !== undefined
     ? (adverseBase > 0 && priorNoShowStrikes(before) >= firstNoShowStrikes)
     : priorNoShowStrikes(before) >= firstNoShowStrikes;
+  const decayed = now !== undefined && reliabilityTimeDecay(before, now) > 0
+    ? trimCountersToStrikes(before, adverseBase)
+    : before;
   switch (kind) {
     case "provisional_no_show":
       return {
-        ...before,
+        ...decayed,
         strikes: adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
         provisionalNoShow: true,
         ...stamp,
       };
-    case "confirmed_no_show":
-      return {
-        ...before,
-        noShows: (before.noShows ?? 0) + 1,
-        strikes: before.provisionalNoShow
-          ? adverseBase
-          : adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes),
+    case "confirmed_no_show": {
+      const nextStrikes = before.provisionalNoShow
+        ? adverseBase
+        : adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+      return trimCountersToStrikes({
+        ...decayed,
+        noShows: (decayed.noShows ?? 0) + 1,
+        strikes: nextStrikes,
         completedSinceLastNoShow: 0,
         provisionalNoShow: false,
         ...stamp,
-      };
+      }, nextStrikes);
+    }
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
       const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
         ? repeatNoShowStrikes
         : firstNoShowStrikes;
       const reduced = Math.max(0, strikes - charged);
-      return { ...before, strikes: reduced, provisionalNoShow: false };
+      return trimCountersToStrikes({ ...before, strikes: reduced, provisionalNoShow: false }, reduced);
     }
     case "reverse_confirmed_no_show": {
       const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
         ? repeatNoShowStrikes
         : firstNoShowStrikes;
       const reduced = Math.max(0, strikes - charged);
-      return {
+      return trimCountersToStrikes({
         ...before,
         noShows: Math.max(0, (before.noShows ?? 0) - 1),
         strikes: reduced,
         provisionalNoShow: false,
         ...(now !== undefined && Number.isFinite(now) ? { updatedAt: now } : {}),
-      };
+      }, reduced);
     }
     case "staff_clear":
       return {
@@ -197,34 +233,34 @@ export function recordReliabilityChange(
     }
     case "late_cancel_4h":
       return {
-        ...before,
+        ...decayed,
         strikes: adverseBase + lateCancel4hStrikes,
         completedSinceLastNoShow: 0,
-        lateCancels4h: (before.lateCancels4h ?? 0) + 1,
+        lateCancels4h: (decayed.lateCancels4h ?? 0) + 1,
         ...stamp,
       };
     case "late_cancel_24h":
       return {
-        ...before,
+        ...decayed,
         strikes: adverseBase + lateCancel24hStrikes,
         completedSinceLastNoShow: 0,
-        lateCancels24h: (before.lateCancels24h ?? 0) + 1,
+        lateCancels24h: (decayed.lateCancels24h ?? 0) + 1,
         ...stamp,
       };
     case "late_arrival":
       return {
-        ...before,
+        ...decayed,
         strikes: adverseBase + rescheduleChurnStrikes,
         completedSinceLastNoShow: 0,
-        lateArrivals: (before.lateArrivals ?? 0) + 1,
+        lateArrivals: (decayed.lateArrivals ?? 0) + 1,
         ...stamp,
       };
     case "ghost_after_yes":
       return {
-        ...before,
+        ...decayed,
         strikes: adverseBase + lateCancel4hStrikes,
         completedSinceLastNoShow: 0,
-        ghostAfterYes: (before.ghostAfterYes ?? 0) + 1,
+        ghostAfterYes: (decayed.ghostAfterYes ?? 0) + 1,
         ...stamp,
       };
   }
