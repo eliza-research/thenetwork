@@ -14,16 +14,17 @@ export interface JudgeQualification {
 }
 const QUALIFIED_PATH = new URL("./qualified.json", import.meta.url);
 
-function parseJudgeQualifications(value: unknown): JudgeQualification[] | undefined {
+export function parseJudgeQualifications(value: unknown): JudgeQualification[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const rows: JudgeQualification[] = [];
   for (const row of value) {
     if (!row || typeof row !== "object" || Array.isArray(row)) return undefined;
     const r = row as Record<string, unknown>;
     const share = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
-    if (typeof r.model !== "string" || typeof r.promptVersion !== "string" || typeof r.n !== "number" || !Number.isSafeInteger(r.n) || r.n < 0
+    if (typeof r.model !== "string" || !r.model.trim() || typeof r.promptVersion !== "string" || !r.promptVersion.trim()
+      || typeof r.n !== "number" || !Number.isSafeInteger(r.n) || r.n < 1
       || !share(r.mustFlagRecall) || !share(r.ciLow) || !share(r.mayApproveRate) || !share(r.minorMayApproveRate)
-      || (typeof r.at !== "string" && typeof r.at !== "number")
+      || !((typeof r.at === "string" && Number.isFinite(Date.parse(r.at))) || (typeof r.at === "number" && Number.isFinite(r.at) && r.at > 0))
       || (r.reviewPromptSetSha256 !== undefined
         && (typeof r.reviewPromptSetSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.reviewPromptSetSha256)))) return undefined;
     rows.push({ model: r.model, promptVersion: r.promptVersion, n: r.n, mustFlagRecall: r.mustFlagRecall as number, ciLow: r.ciLow as number,
