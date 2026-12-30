@@ -149,8 +149,16 @@ const NO_SPONSORSHIP = new RegExp(String.raw`\bno (?:(?:visa|h-?1b) )?sponsorshi
 const SPONSORSHIP_OFFER = new RegExp(String.raw`\b(?:can|will|we) sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes|provided|offered)\b|\b(?:we(?: are|'re)?|can|will) (?:now )?(?:offer|provide|offering|providing) (?:(?:visa|h-?1b) )?sponsorship\b|\bwe(?: are|'re) (?:now )?${SPONSORING}`, "i");
 const PAY_RANGE = /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s*(?:-|–|—|to)\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
 const PAY_BETWEEN = /\bbetween\s+(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s+and\s+(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
-const NON_YEARLY_PAY_LEAD = /\b(?:(?:hourly|daily|weekly|bi[- ]?weekly|monthly)(?:\s+(?:pay|rate|salary|compensation))?|(?:bonus|relocation|commission|equity|stock(?:\s+options?)?|options?|rsus?|travel|training|education)(?:\s+(?:target|grant|budget|package|allowance))?)(?:\s+(?:is|of))?\s*[:=]?\s*$/i;
-const NON_YEARLY_PAY_TAIL = /^\s*(?:(?:\/\s*|(?:per|an?|every)\s+)(?:hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month)|hourly|daily|weekly|bi[- ]?weekly|monthly|(?:(?:sign[- ]?on|signing|one[- ]time)\s+)?bonus)\b/i;
+const BENEFIT_NOUN = String.raw`(?:401\s*\(?k\)?|retirement|stipend|pension|hsa|employer\s+(?:match|matching|contribution))`;
+const BENEFIT_FILLER = String.raw`(?:plan|savings|company|employer|annual|yearly|total|maximum|max|benefits?|target|grant|budget|package|allowance|match|matching|contribution|amount|value|worth|valued\s+at|up\s+to|for\s+(?:health(?:\s+care)?|childcare|wellness|education|transportation))`;
+const NON_YEARLY_PAY_LEAD = new RegExp(
+  String.raw`\b(?:(?:hourly|daily|weekly|bi[- ]?weekly|monthly)(?:\s+(?:pay|rate|salary|compensation))?|(?:bonus|relocation|commission|equity|stock(?:\s+options?)?|options?|rsus?|travel|training|education)(?:\s+(?:target|grant|budget|package|allowance|match|matching|contribution))?|${BENEFIT_NOUN}(?:\s+${BENEFIT_FILLER})*)(?:\s+(?:is|of))?\s*[:=]?\s*$`,
+  "i",
+);
+const NON_YEARLY_PAY_TAIL = new RegExp(
+  String.raw`^\s*(?:(?:\/\s*|(?:per|an?|every)\s+)(?:hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month)|hourly|daily|weekly|bi[- ]?weekly|monthly|(?:(?:sign[- ]?on|signing|one[- ]time)\s+)?bonus|(?:(?:in|as|for)\s+(?:an?\s+|our\s+|the\s+)?|is\s+(?:an?\s+|our\s+|the\s+)?)?(?:annual\s+|yearly\s+|total\s+)?${BENEFIT_NOUN}(?:\s+(?:match|matching|contribution))?)\b`,
+  "i",
+);
 const STATED_PAY = /(?<![\w.,])(?!401\s*k\b)(?:\$\s*\d[\d,.]*\s*k?|\d+(?:\.\d+)?\s*k)\b/i;
 const BARE_PLACE_CLAUSE = /\b(?:in|near)\s+([a-z][a-z '.-]{1,32}?)(?=\s*(?:[,.;!?]|$)|\s+(?:but|where|paying|must|nice|with|for|and)\b|\$)/i;
 const IDIOM_IN = /\b(?:(?:i'?m|im|we'?re|we are|you'?re)\s+in|count\s+(?:me|us)\s+in)\b/gi;
