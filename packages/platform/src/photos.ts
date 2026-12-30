@@ -211,7 +211,7 @@ function exifOrientation(t: Uint8Array): number | undefined {
   return undefined;
 }
 
-const PNG_KEEP = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "sRGB"]);
+const PNG_KEEP = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "sRGB", "acTL", "fcTL", "fdAT"]);
 function stripPng(b: Uint8Array): Uint8Array {
   const out: Uint8Array[] = [b.subarray(0, 8)];
   let i = 8, end = false, first = true;
