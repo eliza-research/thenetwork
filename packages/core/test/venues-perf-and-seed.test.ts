@@ -380,6 +380,18 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
     expect(nanBlocked).toEqual([]);
   });
 
+  test("isVenueOpenAt counts actual elapsed minutes across DST transitions", () => {
+    const tz = "America/Los_Angeles";
+    const elixir = seedVenuesForCity("sf").find(v => v.id === "sf-elixir-mission")!;
+    const fallBackStart = fromLocal(2026, 11, 1, 0.5, tz);
+    expect(isVenueOpenAt(elixir, tz, fallBackStart, 120)).toEqual({ open: true, remainingMinutes: 150 });
+    const controlStart = fromLocal(2026, 11, 8, 0.5, tz);
+    expect(isVenueOpenAt(elixir, tz, controlStart, 120)).toEqual({ open: false, remainingMinutes: 90 });
+    const lateClose = { ...elixir, hours: [{ weekday: 5, openMin: 12 * 60, closeMin: 28 * 60 }] };
+    const springForwardStart = fromLocal(2026, 3, 8, 1.5, tz);
+    expect(isVenueOpenAt(lateClose, tz, springForwardStart, 120)).toEqual({ open: false, remainingMinutes: 90 });
+  });
+
   test("micro-benchmarks: midpoint (< 40 ms for 2k calls) and open-hours (< 60 ms for 15x2k calls)", () => {
     const midpointInputs: Array<{ city: LaunchCity; areas: string[]; mode: "love" | "group" }> = [
       { city: "sf", areas: ["Mission District", "North Beach"], mode: "love" },
