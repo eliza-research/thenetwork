@@ -22,7 +22,7 @@ const nonNeg = (v: number | undefined): number => (Number.isFinite(v) ? Math.max
 const roundedNonNeg = (v: number | undefined): number => Math.round(nonNeg(v));
 
 export function reliabilityRawStrikes(evidence: ReliabilityEvidence): number {
-  const noShows = nonNeg(evidence.noShows);
+  const noShows = roundedNonNeg(evidence.noShows);
   const absent = noShows <= 0 ? 0 : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const counted = absent
     + roundedNonNeg(evidence.lateCancels4h) * lateCancel4hStrikes
@@ -33,9 +33,11 @@ export function reliabilityRawStrikes(evidence: ReliabilityEvidence): number {
   return Math.max(roundedNonNeg(evidence.strikes), counted);
 }
 
+const validPositiveTs = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+
 export function reliabilityAnchorMs(evidence: ReliabilityEvidence): number | undefined {
-  const candidate = evidence.lastStrikeAt ?? evidence.updatedAt;
-  return typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0 ? candidate : undefined;
+  return validPositiveTs(evidence.lastStrikeAt) ?? validPositiveTs(evidence.updatedAt);
 }
 
 /**
@@ -87,7 +89,9 @@ export function reliabilityRecoveryInfo(evidence: ReliabilityEvidence, now?: num
   const tier = effectiveReliabilityTier(evidence, now);
   const inCoolOff = tier === "RelCoolOff" || tier === "RelSuspended";
   const anchor = reliabilityAnchorMs(evidence) ?? null;
-  const clockNow = now !== undefined && Number.isFinite(now) ? now : anchor;
+  const clockNow = now !== undefined && Number.isFinite(now)
+    ? (anchor !== null ? Math.max(anchor, now) : now)
+    : anchor;
 
   let nextDecayAt: number | null = null;
   let coolOffEndsAt: number | null = null;
