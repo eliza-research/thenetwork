@@ -11,6 +11,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { canBeMatched, type AppId, type Edge, type MemberId, type WorldSnapshot } from "@thenetwork/core";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { effectiveAgeAt } from "@thenetwork/platform/age";
+import { ageFloorColumns, ageStandingOf } from "@thenetwork/platform/postgres";
 import { keyedHash } from "@thenetwork/platform/phone";
 import {
   activeValidIncomingVouches,
@@ -95,11 +97,9 @@ interface VouchDbRow {
 
 interface PersonInfoRow {
   id: string;
-  lowest_age: number | null;
   age_verified_at: Date | string | null;
   phone_hash: string | null;
   created_at: Date | string;
-  deleted_at: Date | string | null;
 }
 
 export interface VouchingStoreOptions {
@@ -176,6 +176,60 @@ export interface SnapshotVouchEvaluation {
 function msOf(value: Date | string | null | undefined): number {
   if (!value) return 0;
   return value instanceof Date ? value.getTime() : Date.parse(value);
+}
+
+async function optionalAgeRows<T>(tx: SQL, read: (db: SQL) => Promise<T[]>): Promise<T[]> {
+  const reserved = typeof tx.begin !== "function";
+  if (reserved) await tx`savepoint vouch_age`;
+  try {
+    const rows = await (reserved ? read(tx) : tx.begin(read));
+    if (reserved) await tx`release savepoint vouch_age`;
+    return rows;
+  } catch (err) {
+    if (reserved) {
+      await tx`rollback to savepoint vouch_age`;
+      await tx`release savepoint vouch_age`;
+    }
+    if (!isOptionalTableError(err)) throw err;
+    return [];
+  }
+}
+
+async function ageFloors(tx: SQL, hashes: string[]) {
+  if (!hashes.length) return new Map();
+  const rows = await optionalAgeRows(tx, db => db<{ phone_hash: string }[]>`
+    select f.phone_hash, ${ageFloorColumns(db)}
+    from platform.age_floor f where f.phone_hash = any(${db.array(hashes, "TEXT")})`);
+  return new Map(rows.map(row => [row.phone_hash, ageStandingOf(row).floor]));
+}
+
+async function peopleWithAge(tx: SQL, ids: string[], at: number, targetHash: string | null = null) {
+  if (!ids.length) return [];
+  const people = await tx<PersonInfoRow[]>`
+    select id::text as id, phone_hash, age_verified_at, created_at, lowest_age,
+      birth_date, birth_lower, birth_upper, birth_youngest, birth_first_exact
+    from platform.people where id = any(${tx.array(ids, "TEXT")}::uuid[]) and deleted_at is null`;
+  const hashes = [...new Set([
+    ...people.map(p => p.phone_hash).filter((h): h is string => h !== null),
+    ...(targetHash ? [targetHash] : []),
+  ])];
+  const floors = await ageFloors(tx, hashes);
+  const signups = await optionalAgeRows(tx, db => db<{ person_id: string; initial_minor_age: number; eligible_at: Date }[]>`
+    select person_id::text as person_id, initial_minor_age, eligible_at
+    from platform.signup_eligibility where person_id = any(${db.array(ids, "TEXT")}::uuid[])`);
+  const signupByPerson = new Map(signups.map(s => [s.person_id, { initialMinorAge: s.initial_minor_age, eligibleAt: msOf(s.eligible_at) }]));
+  return people.map(p => {
+    const personStanding = ageStandingOf(p).person;
+    const signup = signupByPerson.get(p.id);
+    const primaryAge = effectiveAgeAt({ person: personStanding, floor: p.phone_hash ? floors.get(p.phone_hash) : undefined, signup }, at);
+    const targetAge = targetHash && targetHash !== p.phone_hash
+      ? effectiveAgeAt({ person: personStanding, floor: floors.get(targetHash), signup }, at)
+      : undefined;
+    const age = primaryAge !== undefined && targetAge !== undefined
+      ? Math.min(primaryAge, targetAge)
+      : (primaryAge ?? targetAge);
+    return { ...p, age };
+  });
 }
 
 /** Format member-facing reply for `MY VOUCHES` / `VOUCHES` (leak-free: zero other-member PII). */
@@ -402,17 +456,18 @@ export class VouchingStore {
   private async buildPersonEvalContext(
     tx: SQL,
     personId: string,
+    at: number,
     hints: { isAdult?: boolean; verifiedIdentity?: boolean; banned?: boolean; safetyHold?: boolean },
   ): Promise<{
-    person: PersonInfoRow;
+    person: Pick<PersonInfoRow, "phone_hash">;
     standing: StandingRow | undefined;
     memberRecord: VouchMemberRecord;
     membersById: Map<string, VouchMemberRecord>;
     allVouches: VouchRecord[];
     activeVoucheesCount: number;
   } | null> {
-    const [person] = await tx<PersonInfoRow[]>`
-      select id::text as id, lowest_age, age_verified_at, phone_hash, created_at, deleted_at
+    const [person] = await tx<Pick<PersonInfoRow, "phone_hash">[]>`
+      select phone_hash
       from platform.people
       where id = ${personId}::uuid and deleted_at is null`;
     if (!person) return null;
@@ -440,10 +495,7 @@ export class VouchingStore {
         .map(v => v.voucher_person_id),
     ])];
 
-    const voucherPeople = await tx<PersonInfoRow[]>`
-      select id::text as id, lowest_age, age_verified_at, phone_hash, created_at, deleted_at
-      from platform.people
-      where id = any(${tx.array(voucherIds, "TEXT")}::uuid[]) and deleted_at is null`;
+    const voucherPeople = await peopleWithAge(tx, voucherIds, at);
     const phoneHashesByPerson = new Map(voucherPeople.map(p => [p.id, p.phone_hash]));
     const { banned, safetyHeld, minorSignals } = await this.safetyFlagsForPeople(tx, voucherPeople.map(p => p.id), phoneHashesByPerson);
 
@@ -458,11 +510,7 @@ export class VouchingStore {
     for (const p of voucherPeople) {
       const st = standingByPerson.get(p.id);
       const isTarget = p.id === personId;
-      const isAdult = !minorSignals.has(p.id) && (
-        isTarget && hints.isAdult !== undefined
-          ? hints.isAdult
-          : (p.lowest_age !== null && canBeMatched(p.lowest_age))
-      );
+      const isAdult = canBeMatched(p.age) && !minorSignals.has(p.id) && !(isTarget && hints.isAdult === false);
       const verifiedIdentity = isTarget && hints.verifiedIdentity !== undefined
         ? (hints.verifiedIdentity || p.age_verified_at !== null)
         : p.age_verified_at !== null;
@@ -606,8 +654,19 @@ export class VouchingStore {
           and status = 'active'
         order by created_at asc, id asc
         for update`;
+      if (!pending.length) return 0;
+      const [joining] = await peopleWithAge(t, [personId], nowDate.getTime(), phoneHash);
+      const joinSafety = await this.safetyFlagsForPeople(t, [personId], new Map([[personId, phoneHash]]));
+      const underAgeOnJoin = !joining || !canBeMatched(joining.age) || joinSafety.minorSignals.has(personId);
       let bound = 0;
       for (const row of pending) {
+        if (underAgeOnJoin) {
+          await t`
+            update platform.member_vouches
+            set status = 'expired', revoked_at = ${nowDate}, revoked_reason = 'under_age_on_join', updated_at = ${nowDate}
+            where id = ${row.id}::uuid`;
+          continue;
+        }
         if (row.voucher_person_id === personId) {
           await t`
             update platform.member_vouches
@@ -654,7 +713,7 @@ export class VouchingStore {
     const mode = input.mode ?? this.activeMode() ?? RECOMMENDED_LAUNCH_VOUCHING_MODE;
     const nowDate = new Date(input.at ?? this.now());
     return this.runInTx(tx, async t => {
-      const ctx = await this.buildPersonEvalContext(t, input.personId, input);
+      const ctx = await this.buildPersonEvalContext(t, input.personId, nowDate.getTime(), input);
       if (!ctx) return null;
       const standing = ctx.standing?.vouch_code
         ? ctx.standing
@@ -703,7 +762,7 @@ export class VouchingStore {
 
     return this.runInTx(tx, async t => {
       await t`select pg_advisory_xact_lock(hashtextextended(${`member-vouch:${input.voucherPersonId}`}, 0))`;
-      const ctx = await this.buildPersonEvalContext(t, input.voucherPersonId, {
+      const ctx = await this.buildPersonEvalContext(t, input.voucherPersonId, nowDate.getTime(), {
         isAdult: input.voucherIsAdult,
         verifiedIdentity: input.voucherVerifiedIdentity,
         banned: input.voucherBanned,
@@ -730,8 +789,8 @@ export class VouchingStore {
           || (ctx.person.phone_hash && ctx.person.phone_hash === targetHash)) {
           return { ok: false, error: "self_vouch", maxAllowance };
         }
-        const [existingByPhone] = await t<PersonInfoRow[]>`
-          select p.id::text as id, p.lowest_age, p.age_verified_at, p.phone_hash, p.created_at, p.deleted_at
+        const [existingByPhone] = await t<{ id: string }[]>`
+          select p.id
           from platform.people p
           left join platform.phone_identities ph on ph.person_id = p.id and ph.hold is null
           where p.deleted_at is null and (ph.e164 = ${input.target.e164} or p.phone_hash = ${targetHash})
@@ -772,22 +831,23 @@ export class VouchingStore {
 
       // Check target safety & age if target is known or banned by phone hash
       if (voucheePersonId) {
-        const [vp] = await t<PersonInfoRow[]>`
-          select id::text as id, lowest_age, age_verified_at, phone_hash, created_at, deleted_at
-          from platform.people where id = ${voucheePersonId}::uuid and deleted_at is null`;
+        const [vp] = await peopleWithAge(t, [voucheePersonId], nowDate.getTime(), voucheePhoneHash);
         if (!vp) return { ok: false, error: "vouchee_not_found", maxAllowance };
         const targetHashes = new Map<string, string | null>([[vp.id, vp.phone_hash ?? voucheePhoneHash]]);
         const targetSafety = await this.safetyFlagsForPeople(t, [vp.id], targetHashes);
         if (targetSafety.banned.has(vp.id) || targetSafety.safetyHeld.has(vp.id)) {
           return { ok: false, error: "vouchee_blocked", maxAllowance };
         }
-        if (targetSafety.minorSignals.has(vp.id) || (vp.lowest_age !== null && !canBeMatched(vp.lowest_age))) {
+        if (targetSafety.minorSignals.has(vp.id) || (vp.age !== undefined && !canBeMatched(vp.age))) {
           return { ok: false, error: "under_age", maxAllowance };
         }
       } else if (voucheePhoneHash) {
         const [phoneBan] = await t<{ id: string }[]>`
           select id from platform.bans where phone_hash = ${voucheePhoneHash} limit 1`;
         if (phoneBan) return { ok: false, error: "vouchee_blocked", maxAllowance };
+        const floor = (await ageFloors(t, [voucheePhoneHash])).get(voucheePhoneHash);
+        const age = effectiveAgeAt({ person: undefined, floor }, nowDate.getTime());
+        if (age !== undefined && !canBeMatched(age)) return { ok: false, error: "under_age", maxAllowance };
       }
 
       // Check duplicate active vouch before consuming allowance
@@ -1088,12 +1148,9 @@ export class VouchingStore {
     }
 
     const extraVoucherIds = [...new Set(vouchRows.map(v => v.voucher_person_id).filter(pid => !phoneHashByPerson.has(pid)))];
-    const extraVoucherPeople = extraVoucherIds.length
-      ? await tx<PersonInfoRow[]>`
-          select id::text as id, lowest_age, age_verified_at, phone_hash, created_at, deleted_at
-          from platform.people
-          where id = any(${tx.array(extraVoucherIds, "TEXT")}::uuid[]) and deleted_at is null`
-      : [];
+    const people = await peopleWithAge(tx, [...personIds, ...extraVoucherIds], this.now());
+    const ageByPerson = new Map(people.map(p => [p.id, p.age]));
+    const extraVoucherPeople = people.filter(p => !phoneHashByPerson.has(p.id));
     const activeExtraVouchers = new Set(extraVoucherPeople.map(p => p.id));
     const allPhoneHashes = new Map(phoneHashByPerson);
     for (const p of extraVoucherPeople) allPhoneHashes.set(p.id, p.phone_hash);
@@ -1131,7 +1188,9 @@ export class VouchingStore {
         || (vf && vf.agePass && !vf.ageFail)
         || (mExt.ageCheckPassed === true && mExt.ageCheckFailed !== true),
       );
-      const isAdult = canBeMatched(m.age) && !mExt.minorSignalAt && !(pid && safety.minorSignals.has(pid));
+      const age = pid ? ageByPerson.get(pid) : undefined;
+      const isAdult = canBeMatched(m.age) && (age === undefined || canBeMatched(age))
+        && !mExt.minorSignalAt && !(pid && safety.minorSignals.has(pid));
       const isBanned = Boolean(pid && safety.banned.has(pid));
       const isSafetyHold = Boolean((pid && safety.safetyHeld.has(pid)) || mExt.accountStatus === "restricted");
       const rec: VouchMemberRecord = {
@@ -1156,7 +1215,7 @@ export class VouchingStore {
       const st = standingByPerson.get(p.id);
       membersByPersonId.set(p.id, {
         memberId: p.id,
-        isAdult: p.lowest_age !== null && canBeMatched(p.lowest_age) && !safety.minorSignals.has(p.id),
+        isAdult: canBeMatched(p.age) && !safety.minorSignals.has(p.id),
         verifiedIdentity: p.age_verified_at !== null,
         isSeedVoucher: st?.is_seed_voucher === true,
         ...(st?.seed_allowance !== null && st?.seed_allowance !== undefined ? { seedAllowance: st.seed_allowance } : {}),
