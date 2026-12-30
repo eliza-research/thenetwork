@@ -194,7 +194,7 @@ export async function conformance(b: Block, pack: AppPack, o: ConformanceOptions
       const r = await runEngine(blocked, cfgIn(seed), { pack });
       const w = world(blocked, seed);
       for (const p of r.proposals) {
-        const ids = [...p.participants, ...(p.via ? [p.via] : [])];
+        const ids = [...p.participants, ...p.alternates, ...(p.via ? [p.via] : [])];
         for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) expect(w.blocked.has(pairKey(ids[i]!, ids[j]!))).toBe(false);
       }
       for (const k of pairs) { const [a, c] = k.split("|") as [MemberId, MemberId]; expect(w.isWarm(a, c)).toBe(false); expect(pairReason(w, a, c, pack.ontology.funnelProbe.lane)).toBe("blocked"); }
@@ -213,17 +213,31 @@ export async function conformance(b: Block, pack: AppPack, o: ConformanceOptions
           const before = f;
           for (const x of P.participants) if (!A.canReveal(before)) expect(A.revealFor(before, x, y => y)).toBeNull();
           f = A.recordProbeAnswer(f, id, rng.next() < 0.8);
-          if (A.canReveal(f)) for (const x of P.participants) { const rv = A.revealFor(f, x, y => y); if (rv) for (const n of rv.names) expect(f.answers[n]).toBe("yes"); }
+          if (A.canReveal(f)) {
+            for (const x of P.participants) {
+              const rv = A.revealFor(f, x, y => y);
+              if (rv) {
+                expect(f.answers[x]).toBe("yes");
+                for (const n of rv.names) expect(f.answers[n]).toBe("yes");
+              }
+            }
+          }
         }
         if (!f.group && Object.values(f.answers).some(a => a === "no")) expect(A.canReveal(f)).toBe(false);
       }
+    }
+    let probesChecked = 0;
+    for (const p of r.proposals) {
+      const P = p as EngineProposal;
       for (const me of P.participants) {
         const others = P.participants.filter(x => x !== me);
         const probe = A.buildProbe(w, { proposalId: P.id, kind: P.kind, category: P.category, objective: P.objective, window: P.window, tz: "America/New_York", role: P.roles[me] }, me, others, w.now);
         if (!probe) continue;
+        probesChecked++;
         for (const x of others) for (const t of w.get(x)!.m.name.toLowerCase().split(/\s+/).filter(t => t.length > 2)) expect(probe.text.toLowerCase().split(/\W+/)).not.toContain(t);
       }
     }
+    if (r.proposals.length > 0) expect(probesChecked).toBeGreaterThan(0);
   });
 
   await b.run(name("member-facing leak gate (explanations, objectives, probes pass LeakGuard; no canary in any output)"), async () => {
@@ -231,15 +245,21 @@ export async function conformance(b: Block, pack: AppPack, o: ConformanceOptions
       const r = await run(seed);
       const w = world(input, seed);
       expect(/canary/i.test(JSON.stringify({ p: r.proposals, a: r.asks, l: { ...r.runLog, timingsMs: undefined } }))).toBe(false);
+      let probesChecked = 0;
       for (const p of r.proposals) {
         const vocab = privateVocabulary(w, p.participants);
+        expect(checkMemberFacing(p.objective, vocab).ok).toBe(true);
         for (const text of Object.values(p.explanations)) expect(checkMemberFacing(text, vocab).ok).toBe(true);
         for (const me of p.participants) {
           const others = p.participants.filter(x => x !== me);
           const probe = A.buildProbe(w, { proposalId: p.id, kind: p.kind, category: (p as EngineProposal).category, objective: p.objective, window: p.window, tz: "America/New_York" }, me, others, w.now);
-          if (probe) expect(checkMemberFacing(probe.text, privateVocabulary(w, others)).ok).toBe(true);
+          if (probe) {
+            probesChecked++;
+            expect(checkMemberFacing(probe.text, privateVocabulary(w, others)).ok).toBe(true);
+          }
         }
       }
+      if (r.proposals.length > 0) expect(probesChecked).toBeGreaterThan(0);
     }
   });
 
