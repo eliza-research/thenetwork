@@ -239,22 +239,28 @@ export const priceFor = (model: unknown) => (typeof model === "string" ? OPENAI_
  */
 export function usageOf(data: any, requestedModel?: string): Pick<ResponseInfo, "usage" | "costMicro" | "costKnown" | "finishReason"> {
   const u = data?.usage ?? {};
-  const promptTokens = u.prompt_tokens ?? 0, completionTokens = u.completion_tokens ?? 0;
-  const reported = u.buyer_cost_micro ?? (typeof u.cost === "number" ? u.cost * 1e6 : undefined);
+  // The usage block is provider output: a malformed count or cost must never
+  // credit the budget (a negative charge) or poison it with NaN.
+  const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const promptTokens = count(u.prompt_tokens), completionTokens = count(u.completion_tokens);
+  const validCost = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  const reported = validCost(u.buyer_cost_micro) ? u.buyer_cost_micro
+    : validCost(u.cost) ? u.cost * 1e6 : undefined;
   const p = priceFor(data?.model) ?? priceFor(requestedModel);
-  const cached = u.prompt_tokens_details?.cached_tokens ?? 0, writes = u.prompt_tokens_details?.cache_write_tokens ?? 0;
-  const priced = p ? Math.max(0, promptTokens - cached - writes) * p.input + cached * p.cachedInput + writes * p.cacheWrite + completionTokens * p.output : 0;
+  const cached = Math.min(count(u.prompt_tokens_details?.cached_tokens), promptTokens);
+  const writes = Math.min(count(u.prompt_tokens_details?.cache_write_tokens), promptTokens - cached);
+  const priced = p ? (promptTokens - cached - writes) * p.input + cached * p.cachedInput + writes * p.cacheWrite + completionTokens * p.output : 0;
   const usage: ResponseInfo["usage"] = {
     promptTokens,
     completionTokens,
-    reasoningTokens: u.completion_tokens_details?.reasoning_tokens ?? 0,
+    reasoningTokens: count(u.completion_tokens_details?.reasoning_tokens),
     cachedPromptTokens: cached,
     cacheWriteTokens: writes,
   };
   Object.defineProperty(usage, "cachedTokens", { value: cached, enumerable: false, configurable: true });
   return {
     usage,
-    costMicro: Number(reported ?? priced) || 0,
+    costMicro: reported ?? priced,
     costKnown: reported !== undefined || p !== undefined || (promptTokens === 0 && completionTokens === 0),
     finishReason: data?.choices?.[0]?.finish_reason,
   };
