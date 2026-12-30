@@ -9,6 +9,7 @@ import {
   LocalExchangeDeepLinkProvider,
   RentAHumanBountiesProvider,
   SinglesCuratedEventsProvider,
+  TaskRabbitThumbtackGigProvider,
   UpworkGigProvider,
   YcCofounderAndStartupProvider,
   type ExternalRecFetchContext,
@@ -548,5 +549,116 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:nyc:nyc-queens",
       "rentahuman:nyc:nyc-remote",
     ]);
+  });
+});
+
+describe("structured zero-rate gigs are refused", () => {
+  test("RentAHuman and Upwork drop explicit zero budgets and recover malformed budgets from text", async () => {
+    const rahRes = await new RentAHumanBountiesProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(async () => new Response(JSON.stringify({
+        result: {
+          bounties: [
+            { id: "zero", title: "Pickup Flyers", location: "NYC", budgetCents: 0 },
+            { id: "paid", title: "Move Boxes", location: "NYC", budgetCents: 15_000 },
+            { id: "malformed", title: "Paint Fence", description: "Pay is $500 for the day", location: "NYC", budgetCents: -5 },
+            { id: "stringzero", title: "String Zero", description: "Budget is $500", location: "NYC", budgetCents: "0" },
+            { id: "stringpaid", title: "String Paid", description: "Budget is $500", location: "NYC", budgetCents: "15000" },
+            { id: "oversized", title: "Oversized", description: "Budget is $500", location: "NYC", budgetCents: 6_000_000 },
+          ],
+        },
+      }), { status: 200 })),
+    );
+    expect(rahRes.candidates.map(c => [c.id, c.priceCents])).toEqual([
+      ["rentahuman:nyc:paid", 15_000],
+      ["rentahuman:nyc:malformed", 50_000],
+      ["rentahuman:nyc:stringpaid", 15_000],
+      ["rentahuman:nyc:oversized", undefined],
+    ]);
+
+    const upworkRes = await new UpworkGigProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(async () => new Response(JSON.stringify({
+        jobs: [
+          { id: "zero", title: "Free Contract", description: "Build it", budgetCents: 0 },
+          { id: "paid", title: "Paid Contract", description: "Build it", budgetCents: 90_000 },
+          { id: "malformed", title: "Text Contract", description: "Budget is $500", budgetCents: -5 },
+          { id: "stringzero", title: "String Zero", description: "Budget is $500", budgetCents: "0" },
+          { id: "stringpaid", title: "String Paid", description: "Budget is $500", budgetCents: "15000" },
+          { id: "oversized", title: "Oversized", description: "Budget is $500", budgetCents: 6_000_000 },
+        ],
+      }), { status: 200 })),
+    );
+    expect(upworkRes.candidates.map(c => [c.id, c.priceCents])).toEqual([
+      ["upwork:paid", 90_000],
+      ["upwork:malformed", 50_000],
+      ["upwork:stringpaid", 15_000],
+      ["upwork:oversized", undefined],
+    ]);
+  });
+
+  test("Upwork GraphQL zero and sub-cent amounts are refused, positive hourly wins, absent or malformed falls back to text", async () => {
+    const node = (id: string, extra: Record<string, unknown>) => ({
+      node: { id, ciphertext: `~${id}`, title: `Contract ${id}`, description: "Build it", ...extra },
+    });
+    const res = await new UpworkGigProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(
+        async () => new Response(JSON.stringify({
+          data: {
+            marketplaceJobPostings: {
+              edges: [
+                node("zeroempty", { description: "", amount: { rawValue: "0.00", currency: "USD" } }),
+                node("zerosupplies", { description: "Supplies cost $40 - $60.", amount: { rawValue: "0.00", currency: "USD" } }),
+                node("subcent", { amount: { rawValue: "0.004", currency: "USD" } }),
+                node("zerohourly", {
+                  amount: { rawValue: "0.00", currency: "USD" },
+                  hourlyBudgetMin: { rawValue: "30" },
+                  hourlyBudgetMax: { rawValue: "45" },
+                }),
+                node("hourlyzero", { description: "Budget is $500", hourlyBudgetMax: { rawValue: "0.00" } }),
+                node("blank", { description: "Budget is $500", amount: { rawValue: " ", currency: "USD" } }),
+                node("malformed", { description: "Budget is $600", amount: { rawValue: "abc", currency: "USD" } }),
+                node("absent", { description: "Budget is $700" }),
+                node("oversized", { description: "Budget is $500", amount: { rawValue: "60000", currency: "USD" } }),
+                node("oversizedhourly", {
+                  description: "Budget is $500",
+                  amount: { rawValue: "60000", currency: "USD" },
+                  hourlyBudgetMax: { rawValue: "45" },
+                }),
+              ],
+            },
+          },
+        }), { status: 200 }),
+        { PLATFORM_ENV: "production", MOCK_SERVICES_URL: undefined, UPWORK_API_TOKEN: "upw_oauth_tok" },
+      ),
+    );
+    expect(res.candidates.map(c => [c.id, c.priceCents])).toEqual([
+      ["upwork:zerohourly", 4_500],
+      ["upwork:blank", 50_000],
+      ["upwork:malformed", 60_000],
+      ["upwork:absent", 70_000],
+      ["upwork:oversized", undefined],
+      ["upwork:oversizedhourly", 4_500],
+    ]);
+  });
+
+  test("TaskRabbit and Thumbtack zero quotes do not publish a free price", async () => {
+    const res = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(async (input) => {
+        const url = String(input);
+        if (url.includes("/exchange/taskrabbit/v1/taskers")) {
+          return new Response(JSON.stringify({
+            taskers: [{ id: "tr-zero", title: "Furniture Assembly", slug: "furniture-assembly", hourlyRateCents: 0 }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          pros: [{ id: "tt-zero", businessName: "Licensed Electricians", categorySlug: "electricians", estimateCents: 0 }],
+        }), { status: 200 });
+      }),
+    );
+    expect(res.candidates).toHaveLength(2);
+    expect(res.candidates.map(c => c.priceCents)).toEqual([undefined, undefined]);
   });
 });
