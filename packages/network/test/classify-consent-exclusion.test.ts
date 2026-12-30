@@ -72,3 +72,50 @@ describe("consent exclusion conditions", () => {
     expect(venue).toEqual({ answer: "unclear", keys: [], why: "conditional" });
   });
 });
+
+describe("probe selection errors", () => {
+  const options = [
+    { key: "a", label: "Thursday 7pm", start: 1, end: 2 },
+    { key: "b", label: "Saturday 11am", start: 3, end: 4 },
+    { key: "c", label: "Sunday 2pm", start: 5, end: 6 },
+  ];
+  const read = (text: string) => {
+    const r = parseProbeReply(text, options);
+    return [r.answer, r.keys];
+  };
+
+  test("'why not <day>' proposes that day", () => {
+    expect(read("Why not Saturday")).toEqual(["yes", ["b"]]);
+    expect(read("why not thursday")).toEqual(["yes", ["a"]]);
+    expect(read("why not sunday then")).toEqual(["yes", ["c"]]);
+    expect(read("why not the first one")).toEqual(["yes", ["a"]]);
+    expect(read("Why not")).toEqual(["yes", ["a", "b", "c"]]);
+    expect(read("Sure, why not. Saturday")).toEqual(["yes", ["b"]]);
+    expect(read("yes, not Sunday though")).toEqual(["yes", ["a", "b"]]);
+  });
+
+  test("a bare clock names a time, not every option", () => {
+    expect(read("7 works for me")).toEqual(["yes", ["a"]]);
+    expect(read("7 sounds good")).toEqual(["yes", ["a"]]);
+    expect(read("11 works")).toEqual(["yes", ["b"]]);
+    expect(read("2:00 works")).toEqual(["yes", ["c"]]);
+    for (const sample of ["5 works", "10:30 works", "8 works for me", "7:30 works", "12 works",
+      "31 works", "24:00 works", "25 works", "99:30 works", "31pm works", "19pm works"])
+      expect(read(sample), sample).toEqual(["unclear", []]);
+    expect(read("19 works")).toEqual(["yes", ["a"]]);
+    expect(read("2 works")).toEqual(["yes", ["b"]]);
+    expect(read("7pm works")).toEqual(["yes", ["a"]]);
+    expect(read("at 2 works")).toEqual(["unclear", []]);
+  });
+
+  test("an excluded last option stays out", () => {
+    for (const sample of [
+      "All of them except the last", "any of them except the last", "all work except the last",
+      "whichever except the last", "All of them except the last one", "any of them but the last one",
+      "all three but the last", "everything except the last", "any day but the last",
+    ]) expect(read(sample), sample).toEqual(["yes", ["a", "b"]]);
+    expect(read("All three but Thursday")).toEqual(["yes", ["b", "c"]]);
+    expect(read("All three except Thursday")).toEqual(["yes", ["b", "c"]]);
+    expect(read("the last works")).toEqual(["yes", ["c"]]);
+  });
+});
