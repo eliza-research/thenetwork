@@ -341,8 +341,9 @@ function parseClockHourMinute(text: string, preferEvening = true): { hour: numbe
   const daypart = DAYPART_HOUR.find(([rx]) => rx.test(accepted))?.[1];
   if (daypart !== undefined) {
     const stated = /\b(?:at|to)\s+((?:1[0-2]|[1-9])(?::[0-5]\d)?)\b(?!:\d|\s*[ap]\.?m\b)/i.exec(accepted);
-    if (stated && (daypart !== 12 || stated[1]!.startsWith("12"))) {
-      return parse12hClock(stated[1]! + (daypart < 12 ? "am" : "pm"));
+    if (stated) {
+      const meridiem = daypart < 12 || (daypart === 12 && Number(stated[1]!.split(":")[0]) === 11) ? "am" : "pm";
+      return parse12hClock(stated[1]! + meridiem);
     }
   }
   const clock = parseClockTime(accepted, preferEvening);
