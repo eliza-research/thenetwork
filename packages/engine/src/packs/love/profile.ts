@@ -155,8 +155,20 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
   }
   const open = new Map<MemberId, string[]>();
   const counts = new Map<MemberId, Record<string, number>>();
-  for (const a of input.recentAsks ?? []) { const c = counts.get(C(a.memberId)) ?? {}; c[a.reason] = (c[a.reason] ?? 0) + 1; counts.set(C(a.memberId), c); }
   for (const a of input.recentAsks ?? []) {
+    if (a.at > now) continue;
+    const id = C(a.memberId);
+    const c = counts.get(id) ?? {};
+    const prev = Object.hasOwn(c, a.reason) ? c[a.reason]! : 0;
+    if (a.reason === "__proto__") {
+      Object.defineProperty(c, a.reason, { value: prev + 1, enumerable: true, writable: true, configurable: true });
+    } else {
+      c[a.reason] = prev + 1;
+    }
+    counts.set(id, c);
+  }
+  for (const a of input.recentAsks ?? []) {
+    if (a.at > now) continue;
     const id = C(a.memberId), k = `${id}|${a.reason}`;
     const askField = a.reason.startsWith("love_") ? a.reason.slice("love_".length) : undefined;
     const answered = a.answeredAt !== undefined && a.answeredAt <= now;
@@ -175,7 +187,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
   if (rawEntityTags) {
     const idfLists: (readonly StructuredTagRecord[])[] = [];
     for (const m of sortedMembers) {
-      const raw = rawEntityTags[m.id];
+      const raw = Object.hasOwn(rawEntityTags, m.id) ? rawEntityTags[m.id] : undefined;
       if (!raw || raw.length === 0) continue;
       const adult = adultForMatching(m);
       const projected = projectTagsForLane(raw, "Love", !adult, ALLOW_USER_STATED_CULTURAL_PREF);
@@ -226,8 +238,24 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       : sc.startsWith("multi:") ? { mode: "multi", markets: sc.slice(6).split(",").filter(Boolean) as City[] } : undefined;
     const mm = oneDomain("max_miles:");
     const ri = oneDomain("religion_importance:");
-    const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
-    const wants = hasDomain("wants:"), self = hasDomain("self:");
+    const parsedRi = ri !== undefined && ri.trim().length > 0 ? Number(ri) : Number.NaN;
+    const religionImportance = Number.isFinite(parsedRi) ? parsedRi : undefined;
+    const parseScoredVector = (items: readonly string[]): number[] | undefined => {
+      if (items.length !== 5) return undefined;
+      const values: number[] = [];
+      for (const item of items) {
+        const eq = item.indexOf("=");
+        if (eq < 0) return undefined;
+        const rawNum = item.slice(eq + 1).trim();
+        if (!rawNum) return undefined;
+        const parsed = Number(rawNum);
+        if (!Number.isFinite(parsed)) return undefined;
+        values.push(parsed);
+      }
+      return values;
+    };
+    const wants = parseScoredVector(hasDomain("wants:"));
+    const self = parseScoredVector(hasDomain("self:"));
     const freeSet = new Set(hasDomain("free:"));
     const interestFacets = fs.filter(f => f.kind === "interest" && f.tags[0] && f.tags[0].trim().length > 0 && !NEVER_USED.test(f.tags[0]));
     const interestFacet = new Map<string, string>();
@@ -270,7 +298,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
         wantsKids: oneDomain("wants_kids:"),
         kidsTimeline: oneDomain("kids_timeline:"),
         religion: oneDomain("religion:"),
-        religionImportance: ri !== undefined ? Number(ri) : undefined,
+        religionImportance,
         politics: oneDomain("politics:"),
         relationshipStyle: oneDomain("relationship_style:") ?? oneDomain("monogamy:"),
         cannabis: oneDomain("cannabis:") ?? oneDomain("420:") ?? oneDomain("drugs:"),
@@ -287,9 +315,9 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       shareableInterests: [...new Set(interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!))].sort(),
       activities: [...new Set(hasDomain("activity:"))].sort(),
       free: SLOTS.filter(s => freeSet.has(s)),
-      wants: wants.length === 5 ? wants.map(num) : undefined,
+      wants,
       wantsBody: [...new Set(hasDomain("wants_body:"))].sort(),
-      self: self.length === 5 ? self.map(num) : undefined,
+      self,
       identity: oneDomain("identity:"), orientation: oneDomain("orientation:"),
       safety: [...new Set(has("safety:"))].sort(),
       verification,
