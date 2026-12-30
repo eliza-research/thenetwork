@@ -53,6 +53,23 @@ function rawStrikes(evidence: ReliabilityEvidence) {
   return reliabilityRawStrikes(evidence);
 }
 
+export type NoShowCorroboration = {
+  reportedMissingIdentified: boolean;
+  receivedFeedbackPrompt: boolean;
+  hasFeedback: boolean;
+};
+
+export function corroboratedReliabilityNoShow(
+  finding: { mark: string; reliabilityNoShow: boolean },
+  corroboration: NoShowCorroboration,
+): boolean {
+  return finding.reliabilityNoShow
+    && finding.mark !== "Attended"
+    && corroboration.reportedMissingIdentified
+    && corroboration.receivedFeedbackPrompt
+    && !corroboration.hasFeedback;
+}
+
 export function reliabilityTierOf(evidence: ReliabilityEvidence, now?: number) {
   return effectiveReliabilityTier(evidence, now);
 }
