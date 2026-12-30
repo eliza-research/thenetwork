@@ -606,6 +606,80 @@ describe("Pass 2 Core Meetup Hardening", () => {
       activity: "coffee",
     });
 
+    // Contact details must not persist in prospect facets, whether they arrive
+    // in a string value or in a prefixed facet key with a boolean value.
+    expect(
+      sanitizeProspectFacets({
+        interest: "coffee, call 212-555-0102",
+        activity: "meet at 123 Bedford Ave",
+        "love:free:212-555-0102": true,
+        "love:free:123 bedford ave": true,
+        religion: "jewish",
+        "love:religion:jewish": true,
+      })
+    ).toEqual({
+      religion: "jewish",
+      "love:religion:jewish": true,
+    });
+    expect(sanitizeProspectFacets({ interest: "5k run", activity: "route 66 diner" })).toEqual({
+      interest: "5k run",
+      activity: "route 66 diner",
+    });
+
+    // Colon-separated contacts (colon is the facet key's own separator) and
+    // ordinary spellings outside the original shapes must not persist either.
+    expect(
+      sanitizeProspectFacets({
+        interest: "call 212:555:0102",
+        activity: "meet at 123 Ocean Way",
+        "love:free:212:555:0102": true,
+        "love:free:123:bedford:ave": true,
+        "love:free:123 ocean way": true,
+        "love:goal:coffee ig samlee": true,
+        religion: "jewish",
+      })
+    ).toEqual({ religion: "jewish" });
+    expect(
+      sanitizeProspectFacets({
+        interest: "123 Martin Luther King Jr Blvd",
+        activity: "123456 Main St",
+        "love:free:p.o. box 456": true,
+        "love:free:ig samlee": true,
+      })
+    ).toEqual({});
+    // Benign facets near the widened shapes stay.
+    expect(
+      sanitizeProspectFacets({
+        interest: "ig stories",
+        activity: "discord server hangout",
+        "love:free:trail running": true,
+        "love:free:highway drives": true,
+      })
+    ).toEqual({
+      interest: "ig stories",
+      activity: "discord server hangout",
+      "love:free:trail running": true,
+      "love:free:highway drives": true,
+    });
+    // Quantity phrases and app-content nouns are not addresses or handles.
+    expect(
+      sanitizeProspectFacets({
+        interest: "5 mile trail",
+        activity: "100 best trail",
+        "love:free:2024 summer circle": true,
+        "love:goal:discord movie night": true,
+        "love:free:discord gaming": true,
+        "love:free:linkedin job search": true,
+      })
+    ).toEqual({
+      interest: "5 mile trail",
+      activity: "100 best trail",
+      "love:free:2024 summer circle": true,
+      "love:goal:discord movie night": true,
+      "love:free:discord gaming": true,
+      "love:free:linkedin job search": true,
+    });
+
     const uncontacted = {
       id: "p-ttl-1",
       city: "sf",

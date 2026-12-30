@@ -171,6 +171,9 @@ function decodeLeetSocialAppLabels(v: string): string | null {
 }
 const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also|well-known|long-term|short-term|up-to-date|two-factor|cutting-edge|high-quality|full-time|part-time|real-time|open-source|state-of-the-art|follow-up|day-to-day|face-to-face|one-on-one|step-by-step|word-of-mouth|easy-to-use|ready-to-use|built-in|add-on|check-in|sign-up)\\b)@?[a-z][a-z0-9_.-]{2,29}(?![a-z0-9_.@-])";
 const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
+// A bare word after an app name ("coffee ig samlee") is a handle only when it is not an
+// ordinary noun for that app's content ("instagram stories", "discord server").
+const BARE_HANDLE_VALUE = "(?!(?:stories|story|post|posts|reel|reels|video|videos|photo|photos|group|groups|server|servers|channel|channels|account|accounts|profile|profiles|app|apps|live|chat|chats|message|messages|thread|threads|dance|trend|trends|marketplace|messenger|payment|payments|pay|hangout|hangouts|call|calls|feed|page|pages|bio|link|links|follower|followers|following|friend|friends|community|communities|event|events|music|song|songs|game|games|stream|streams|movie|movies|gaming|job|jobs|search|career|networking|news|updates|support|help|night|club|party)\\b)" + SOCIAL_HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
 export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
@@ -187,14 +190,22 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   { name: "email", re: new RegExp(`\\b[a-z0-9._%+-]{1,64}\\s{0,3}@\\s{0,3}(?:${PROVIDERS})\\b|\\b[a-z0-9._%+-]{2,64}\\s{0,3}(?:\\(at\\)|\\[at\\]|<at>|\\{at\\}|\\bat\\b)\\s{0,3}(?:${PROVIDERS})(?=\\s*(?:$|[.,;!?)]|dot\\b|com\\b))`) },
   // "maya at example dot com", "maya [at] example [dot] com", "maya<at>example<dot>com".
   { name: "email_spelled", re: /\b[a-z0-9._%+-]{1,64}[\s([{<]{1,3}at[\s)\]}>]{1,3}[a-z0-9-]{1,63}(?:[\s([{<]{1,3}dot[\s)\]}>]{1,3}[a-z0-9-]{1,63}){0,4}[\s([{<]{1,3}dot[\s)\]}>]{1,3}[a-z]{2,10}\b/ },
-  // "123 Bedford Ave", "40 W 25th St" (a number, one to three words, a street suffix).
-  // Not a time ("7 PM at St. Mary's Park") and no preposition in between.
-  { name: "street_address", re: /\b\d{1,5}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from)\b)[a-z0-9.]+){1,3}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway)\b/ },
+  // "123 Bedford Ave", "40 W 25th St", "123 Ocean Way", "123 Martin Luther King Jr Blvd",
+  // "123456 Main St" (a number, one to five words, a street suffix).
+  // Not a time ("7 PM at St. Mary's Park") and no preposition or pronoun in between, so
+  // prose like "100 meters that way" stays clean.
+  { name: "street_address", re: /\b\d{1,6}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from|the|a|an|that|this|other|my|your|his|her|our|their|it|is|was|are|were|and|or|but|of|for|with|over|under|into|about|after|before|between|through|each|every|any|some|not|only|same|too|very|just|now|mile|miles|km|meter|meters|metre|metres|foot|feet|yard|yards|minute|minutes|hour|hours|best|top|summer|winter|autumn)\b)[a-z0-9.]+){1,5}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway|way|cir|circle|trl|trail|sq|square|hwy|highway)\b/ },
+  // "P.O. Box 456", "PO Box 456", "post office box 456".
+  { name: "street_address", re: /\b(?:p\.?\s*o\.?|post\s+office)\s+box\s+\d+\b/ },
   { name: "url", re: new RegExp(`\\b(?:https?|hxxps?|h\\*\\*ps?|tg|telegram|whatsapp|signal|snapchat|instagram|discord|venmo|cashapp|kik|line|weixin|viber|skype|messenger|fb-messenger|zoommtg|zoomus|wire|session|fb|sms|facetime|duo|imo|revolut|wise|qq|briar|simplex|threema|element|zelle|paypal|wechat|kakaotalk|threads|linkedin|slack):\\/\\/\\S+|\\bwww\\.\\S+|\\b[a-z0-9][a-z0-9-]*\\.(?:${TLDS})\\b(?:\\/\\S*)?|\\b[a-z0-9][a-z0-9-]+\\.(?!(?:${FILE_EXTS})\\/)[a-z]{2,24}\\/\\S+`) },
   // "@samlee", "dm me@samlee" (an @ inside a word but not an email).
   { name: "handle", re: /(?:^|[^a-z0-9._%+-])@[a-z0-9_][a-z0-9_.]{1,29}|[a-z0-9]@[a-z0-9_]{2,30}(?![a-z0-9_]*\.[a-z])/ },
   // "ig: samlee_nyc", "my insta is samlee_nyc", "snap @sam", "discord sam#1234".
   { name: "handle", re: new RegExp("\\b(?:" + SOCIAL_APPS + ")\\b\\s*(?:[:=]|is|handle|handle is|is at|at)?\\s*@?(?:[a-z0-9_.]*[_.\\d#][a-z0-9_.#]*[a-z0-9]|(?<=[:=@]\\s*)[a-z][a-z0-9]{2,29})") },
+  // "coffee ig samlee": a bare alphabetic handle right after an app name, no separator.
+  // Ambiguous app words (snap, signal, line) are left out; ordinary content nouns are
+  // excluded in BARE_HANDLE_VALUE.
+  { name: "handle", re: new RegExp("\\b(?:ig|insta|instagram|snapchat|tiktok|twitter|telegram|tg|whatsapp|discord|venmo|kik|threads|bluesky|bsky|linkedin|facebook|wechat)[ \\t]+" + BARE_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:handle|username|user name|screen name|gamertag)\\s*(?:is\\b|[:=])\\s*" + HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:(?:find|add|follow|dm|message|hit) me(?: up)?|hmu) on (?:" + SOCIAL_APPS + ")[ \\t,;:]+(?:as )?" + SOCIAL_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:(?:my|your|his|her|our|their) (?:" + SOCIAL_APPS + ") is|(?:" + SOCIAL_APPS + ") me at)[ \\t]+" + SOCIAL_HANDLE_VALUE) },

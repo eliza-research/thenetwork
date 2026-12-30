@@ -621,6 +621,16 @@ const ALLOWED_FACET_PREFIXES = [
 const FORBIDDEN_FACET_PATTERN =
   /(raw_html|html_dump|photo_url|photo_base64|clef|appearance_score|race|ethnicity|health_diagnosis|income|ssn|last_name|employer|ig_handle|instagram|transcript)/i;
 
+// Colon is the facet key's own segment separator, so a contact can hide in colon
+// spelling ("love:free:212:555:0102", "123:bedford:ave") that the space/dash patterns
+// miss. Also run the screen on a colon-opened form; benign segments ("love:religion:
+// jewish") open to ordinary words and stay clean.
+function facetHasContact(text: string): boolean {
+  if (findContactKinds(text).length > 0) return true;
+  const opened = text.replace(/(?<=[a-z0-9]):(?=[a-z0-9])/gi, " ");
+  return opened !== text && findContactKinds(opened).length > 0;
+}
+
 export function sanitizeProspectFacets(
   raw: Record<string, unknown>
 ): Record<string, string | boolean> {
@@ -629,7 +639,7 @@ export function sanitizeProspectFacets(
   for (const [k, v] of Object.entries(raw)) {
     if (count >= 30) break;
     const key = k.trim().toLowerCase();
-    if (!key || FORBIDDEN_FACET_PATTERN.test(key)) continue;
+    if (!key || FORBIDDEN_FACET_PATTERN.test(key) || facetHasContact(key)) continue;
     const allowed =
       ALLOWED_FACET_EXACT.has(key) ||
       ALLOWED_FACET_PREFIXES.some(prefix => key.startsWith(prefix));
@@ -642,6 +652,7 @@ export function sanitizeProspectFacets(
       if (
         val &&
         !FORBIDDEN_FACET_PATTERN.test(val) &&
+        !facetHasContact(val) &&
         !containsUrlOrBrandSpam(val) &&
         detectExternalPromptInjection(val) === null
       ) {
