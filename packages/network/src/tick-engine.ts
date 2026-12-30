@@ -50,7 +50,7 @@ export function preparedEngine(prepared: { request: EngineRequest; result: Engin
   return async current => {
     const ids = new Set<string>([...prepared.request.input.members, ...current.input.members].map(m => m.id));
     const before = evidence(prepared.request.input, ids), now = evidence(current.input, ids);
-    const usable = preparedRunUsable(prepared.request.key === current.key,
+    const usable = prepared.request.deps === current.deps && preparedRunUsable(prepared.request.key === current.key,
       stableStringify(prepared.request.config) === stableStringify(current.config), before.shared === now.shared);
     if (!usable) throw new EngineRunDue({ ...current, input: structuredClone(current.input) });
     const changed = [...new Set([...before.owners.keys(), ...now.owners.keys()])].filter(key => before.owners.get(key) !== now.owners.get(key));
