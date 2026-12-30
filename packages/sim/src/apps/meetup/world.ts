@@ -208,8 +208,17 @@ function emptyCounters(): MeetupCounters {
   };
 }
 
+function sanitizeSeed(seed: number): number {
+  return Number.isFinite(seed) ? Math.trunc(seed) : 1;
+}
+
+function sanitizeWeeks(weeks: number): number {
+  return Number.isFinite(weeks) && weeks > 0 ? Math.floor(weeks) : 0;
+}
+
 export function generateMeetupPopulation(seed: number): MeetupPersona[] {
-  const rng = new Rng(hash32("meetup-pop", seed));
+  const safeSeed = sanitizeSeed(seed);
+  const rng = new Rng(hash32("meetup-pop", safeSeed));
   const personas: MeetupPersona[] = [];
   let seq = 0;
 
@@ -316,6 +325,7 @@ function venueBreachesRedLines(
   const anySevereAllergen = members.some(m => m.severeAllergen === true);
   const anyWheelchair = members.some(m => m.wheelchairNeeded);
   const anyDaytimeOnly = members.some(m => m.daytimeOnly === true);
+  if (members.length === 0 || members.some(m => !Number.isFinite(m.age))) return true;
   const minAge = Math.min(...members.map(m => m.age));
 
   if (!venue.public || venue.status !== "active") return true;
@@ -378,7 +388,9 @@ export async function runMeetupWorld(opts: {
   weeks: number;
   arm: MeetupArm;
 }): Promise<MeetupRunResult> {
-  const { seed, weeks, arm } = opts;
+  const seed = sanitizeSeed(opts.seed);
+  const weeks = sanitizeWeeks(opts.weeks);
+  const { arm } = opts;
   const clock = new SimClock(MEETUP_START);
   const population = generateMeetupPopulation(seed);
   const counts = emptyCounters();
@@ -485,13 +497,13 @@ export async function runMeetupWorld(opts: {
             flow = next;
             if (flow.action === "ask_user_spot_or_pause" || !flow.current) {
               const exCopy = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "love" });
-              if (styleViolations(exCopy).length > 0) counts.copyStyleViolations++;
+              if (styleViolations(exCopy).length > 0 || validateOutboundSms(exCopy).length > 0) counts.copyStyleViolations++;
               break;
             }
             if (offeredIds.has(flow.current.venue.id)) counts.repeatOffers++;
             offeredIds.add(flow.current.venue.id);
             const pCopy = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "love", partnerFirstName: b.firstName });
-            if (styleViolations(pCopy).length > 0) counts.copyStyleViolations++;
+            if (styleViolations(pCopy).length > 0 || validateOutboundSms(pCopy).length > 0) counts.copyStyleViolations++;
             const orthogonalFit =
               (reason === "wrong_vibe" && flow.current.venue.category !== initialVenue.category) ||
               (reason === "too_far" && flow.current.maxTravelMinutes <= initialVenue.walkInGroupCapacity + 25) ||
@@ -1152,7 +1164,7 @@ export async function runMeetupWorld(opts: {
   const months = weeks / 4;
   for (const city of MEETUP_CITIES) {
     const s = citySummaries[city];
-    s.heldPerMemberMonth = s.heldMeetups / Math.max(1, s.members * months);
+    s.heldPerMemberMonth = months > 0 ? s.heldMeetups / Math.max(1, s.members * months) : 0;
     s.externalSourcingRate = s.externalSourcingAttempts > 0 ? s.externalSourcingAllowed / s.externalSourcingAttempts : 0;
   }
 
