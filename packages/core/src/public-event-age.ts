@@ -46,13 +46,16 @@ const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?
 export function listedEventMinimumAge(
   event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
 ): number {
+  const foldSpelledAge = (field: string) => field
+    .replace(/\btwenty[- ]one\b/gi, "21")
+    .replace(/\beighteen\b/gi, "18");
   const words = [
     event.title,
     event.description ?? "",
     event.venue ?? "",
     event.listing?.venue ?? "",
     ...(event.tags ?? []),
-  ].map(ignoreListingCounts).join("\n");
+  ].map(field => ignoreListingCounts(foldSpelledAge(field))).join("\n");
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
