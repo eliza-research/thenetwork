@@ -324,6 +324,29 @@ describe("LLM understand prompt & schema + NL Career search + Exchange publish",
     if (cmd?.kind === "draft" && cmd.terms) {
       expect(cmd.terms.skills.map(s => s.id)).toEqual(expect.arrayContaining(["python", "sql"]));
     }
+
+    // Negated modes must not be added to the draft, and explicit onsite/hybrid without areas must not silently flip to remote.
+    const notRemote = careerSearchCommand("I'm looking for a software engineer job in brooklyn, not remote");
+    expect(notRemote).toMatchObject({
+      kind: "draft",
+      terms: {
+        role: "software_engineer",
+        modes: ["hybrid"],
+        areas: ["brooklyn"],
+      },
+    });
+    const onsiteNotHybrid = careerSearchCommand("I'm looking for an onsite registered nurse job in manhattan, no remote, not hybrid");
+    expect(onsiteNotHybrid).toMatchObject({
+      kind: "draft",
+      terms: {
+        role: "registered_nurse",
+        modes: ["onsite"],
+        areas: ["manhattan"],
+      },
+    });
+    expect(careerSearchCommand("I'm looking for an onsite registered nurse job")).toBeUndefined();
+    expect(careerSearchCommand("I'm looking for a hybrid data analyst job")).toBeUndefined();
+    expect(careerSearchCommand("I'm looking for a software engineer job, not remote")).toBeUndefined();
   });
 });
 
