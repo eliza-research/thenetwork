@@ -571,10 +571,10 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     isMinor: false,
   });
   const tags = [...new Set([
-    ...extracted.tags.map(t => t.tagId),
     `exchange:${category}`,
     `exchange:${subCategory}`,
     ...(isSpareSeat ? ["event_type:spare_seat"] : []),
+    ...extracted.tags.map(t => t.tagId),
   ])].slice(0, 10);
 
   const cleanedTitle = message
