@@ -64,9 +64,18 @@ export const segmentReaches = (a: MatchProfile, b: MatchProfile): boolean =>
   a.segment === undefined || b.segment === undefined || a.segment.partners.has(b.segment.own);
 
 function masksAccept(a: MatchProfile, b: MatchProfile): boolean {
+  const mine = a.masks;
   const theirs = b.masks;
-  return a.masks === undefined || theirs === undefined
-    || (a.masks.length === theirs.length && a.masks.every((mask, d) => (mask.accepts & theirs[d]!.own) !== 0));
+  if (mine === undefined || theirs === undefined) return true;
+  if (!Array.isArray(mine) || !Array.isArray(theirs) || mine.length !== theirs.length) return false;
+  for (let d = 0; d < mine.length; d++) {
+    if (!(d in mine) || !(d in theirs)) return false;
+    const mask = mine[d];
+    const other = theirs[d];
+    if (!mask || !other || !Number.isInteger(mask.accepts) || !Number.isInteger(other.own)) return false;
+    if ((mask.accepts & other.own) === 0) return false;
+  }
+  return true;
 }
 
 export const masksAdmit = (a: MatchProfile, b: MatchProfile): boolean => maskPairAllowed(masksAccept(a, b), masksAccept(b, a));
@@ -89,17 +98,7 @@ export function vectorsOf(w: World): PackVectors {
 export const packValueOf = (w: World, vectors: PackVectors, a: MatchProfile, b: MatchProfile): number | undefined =>
   vectors.packValue ? wholeNumber(vectors.packValue(w, a, b), "pack value") : undefined;
 
-const SCRATCH_TERMS: [UtilityTerm, UtilityTerm, UtilityTerm, UtilityTerm] = [
-  { weight: 0, value: 0 },
-  { weight: 0, value: 0 },
-  { weight: 0, value: 0 },
-  { weight: 0, value: 0 },
-];
-const SCRATCH_SIDE_A: PairSide = { utility: 0, standing: 0, uncertainty: 0, exchange: 0 };
-const SCRATCH_SIDE_B: PairSide = { utility: 0, standing: 0, uncertainty: 0, exchange: 0 };
-
-function fillSide(
-  target: PairSide,
+function buildSide(
   a: MatchProfile,
   weights: LaneWeights,
   complement: number,
@@ -108,45 +107,44 @@ function fillSide(
   hasTraits: boolean,
   packValue: number | undefined,
 ): PairSide {
-  const t0 = SCRATCH_TERMS[0];
-  const t1 = SCRATCH_TERMS[1];
-  const t2 = SCRATCH_TERMS[2];
-  const t3 = SCRATCH_TERMS[3];
-  t0.weight = weights.complement;
-  t0.value = complement;
-  t1.weight = weights.affinity;
-  t1.value = coverageValue(sharedInterests, a.interests.length);
-  t2.weight = hasTraits ? weights.closeness : 0;
-  t2.value = closeness;
-  t3.weight = packValue !== undefined ? weights.pack : 0;
-  t3.value = packValue ?? pairValueScale;
-  target.utility = directedUtility(SCRATCH_TERMS);
-  target.standing = a.standing;
-  target.uncertainty = a.uncertainty;
-  target.exchange = complement;
-  return target;
+  const terms: UtilityTerm[] = [
+    { weight: weights.complement, value: complement },
+    { weight: weights.affinity, value: coverageValue(sharedInterests, a.interests.length) },
+    { weight: hasTraits ? weights.closeness : 0, value: closeness },
+    { weight: packValue !== undefined ? weights.pack : 0, value: packValue ?? pairValueScale },
+  ];
+  return {
+    utility: directedUtility(terms),
+    standing: a.standing,
+    uncertainty: a.uncertainty,
+    exchange: complement,
+  };
 }
 
 export function pairArithmetic(a: MatchProfile, b: MatchProfile, costs: readonly number[], packAB: number | undefined, packBA: number | undefined): number {
+  if (a.lane !== b.lane) return noPairValue;
   const sharedInterests = intersectCount(a.interests, b.interests);
   const closeness = closenessOf(a, b, costs);
   const hasTraits = costs.length > 0;
   const weights = laneWeights(a.lane);
-  const sideA = fillSide(SCRATCH_SIDE_A, a, weights, complementOf(a, b), sharedInterests, closeness, hasTraits, packAB);
-  const sideB = fillSide(SCRATCH_SIDE_B, b, weights, complementOf(b, a), sharedInterests, closeness, hasTraits, packBA);
+  const sideA = buildSide(a, weights, complementOf(a, b), sharedInterests, closeness, hasTraits, packAB);
+  const sideB = buildSide(b, weights, complementOf(b, a), sharedInterests, closeness, hasTraits, packBA);
   return lanePairValue(a.lane, sideA, a.side, sideB, b.side);
 }
 
 export interface PairCheck { readonly value: number; readonly refusal: string | null }
 
 export function gatePair(w: World, a: MatchProfile, b: MatchProfile, arithmetic: number): PairCheck {
-  if (!Number.isFinite(arithmetic) || arithmetic < 0) return { value: noPairValue, refusal: "below_floor" };
+  if (!Number.isInteger(arithmetic) || arithmetic < 0 || arithmetic > pairValueScale) {
+    return { value: noPairValue, refusal: "below_floor" };
+  }
   const refusal = eligiblePair(w, a, b);
   return refusal === null ? { value: arithmetic, refusal } : { value: noPairValue, refusal };
 }
 
 export function pairValueOf(w: World, a: MatchProfile, b: MatchProfile): number {
   const vectors = vectorsOf(w);
+  if (eligiblePair(w, a, b) !== null) return noPairValue;
   const arithmetic = pairArithmetic(a, b, vectors.traits?.costs ?? [], packValueOf(w, vectors, a, b), packValueOf(w, vectors, b, a));
   return gatePair(w, a, b, arithmetic).value;
 }
