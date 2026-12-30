@@ -739,7 +739,7 @@ export class ConnectedSourcesService {
         const seenHashes = new Set(existingHashes.map(r => r.original_value_hash));
 
         const fresh = sanitized.filter(s => !existingFacetKeys.has(s.dedupeKey) && !seenHashes.has(s.valueHash));
-        if (!fresh.length) return { batchId: null, count: 0 };
+        if (!fresh.length) return { batchId: null, count: 0, accepted: [] as string[] };
 
         const batchId = randomUUID();
         const createdAtDate = new Date(syncedAt);
@@ -753,6 +753,7 @@ export class ConnectedSourcesService {
              ${data.userId as string}, ${data.organizationId as string}, ${data.chatId as string}, 1,
              ${createdAtDate}, ${expiresAtDate}, ${new Date(proposalWindowStart)}, ${new Date(proposalWindowEnd)},
              ${proposalTimezone}, ${tx.array(allowedKinds, "TEXT")}, ${retainOnDisconnect})`;
+        const accepted: string[] = [];
         for (const item of fresh) {
           const suggestionId = randomUUID();
           const factId = `source-suggestion:${suggestionId}`;
@@ -772,9 +773,13 @@ export class ConnectedSourcesService {
               (${suggestionId}::uuid, ${batchId}::uuid, ${targetApp}, ${item.connectionId}, ${item.source},
                ${observedAtDate}, ${new Date(sourceAuthorizedAt)}, ${item.kind}, ${item.confidence},
                null, '{}'::text[], ${item.valueHash}, ${item.scope}, 'accepted', ${factId})`;
+          accepted.push(suggestionId);
         }
-        return { batchId, count: fresh.length };
+        return { batchId, count: fresh.length, accepted };
       });
+      if (staged.accepted.length) {
+        await Promise.resolve(this.onFactsAccepted?.(source.personId, targetApp, staged.accepted)).catch(() => {});
+      }
       return {
         source: updatedSource,
         batchId: staged.batchId,
