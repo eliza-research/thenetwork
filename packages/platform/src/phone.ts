@@ -35,7 +35,7 @@ export const usOrCanadaArea = (area: string) =>
 export const isSyntheticPhone = (e164: string) => /^\+1\d{3}55501\d{2}$/.test(e164);
 
 /** "+1 •••-•••-0101": enough for the person to recognize their own number. */
-export const maskPhone = (e164: string) => `+1 •••-•••-${e164.slice(-4)}`;
+export const maskPhone = (e164: string) => (/^\+1\d{10}$/.test(e164) ? `+1 •••-•••-${e164.slice(-4)}` : "+1 •••-•••-••••");
 
 /**
  * A keyed hash (HMAC-SHA256) of a phone, IP or token. A plain sha256 of a phone is easy to reverse
