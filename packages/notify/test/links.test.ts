@@ -24,6 +24,18 @@ describe("notify assertSendableUrl hardening", () => {
     expect(assertSendableUrl("https://ntwrk.party/t/Ab%20Cd")).toBe("https://ntwrk.party/t/Ab%20Cd");
   });
 
+  test("rejects raw non-ASCII URLs that fit the character cap but not one SMS segment", () => {
+    // 22 + 130 = 152 chars, under MAX_URL_CHARS, but each raw accented
+    // letter forces UCS-2 encoding (70 chars per segment) and would
+    // percent-encode to six ASCII chars as a URI.
+    const accented = `https://ntwrk.party/t/${"ê".repeat(130)}`;
+    expect(accented.length).toBeLessThanOrEqual(160);
+    expect(() => assertSendableUrl(accented)).toThrow(/non-ASCII/i);
+    expect(() => assertSendableUrl("https://ntwrk.party/t/cafê")).toThrow(/non-ASCII/i);
+    // The percent-encoded spelling of the same path stays sendable.
+    expect(assertSendableUrl("https://ntwrk.party/t/caf%C3%AA")).toBe("https://ntwrk.party/t/caf%C3%AA");
+  });
+
   test("composeText refuses button-page base URLs carrying userinfo or non-default ports", () => {
     const item = {
       id: "inb_1",
