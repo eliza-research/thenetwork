@@ -15,6 +15,13 @@ describe("phone normalization", () => {
     expect(toE164("+49 (0)30 901820")).toBe("+4930901820");
     expect(toE164("+31 (0)20 123 4567")).toBe("+31201234567");
     expect(normalizeAddress("00353 (0)1 234 5678")).toBe("+35312345678");
+    expect(toE164("+62 (0)812 3456 7890")).toBe("+6281234567890");
+    expect(normalizeAddress("0062 (0)812 3456 7890")).toBe(normalizeAddress("+6281234567890"));
+    expect(toE164("+60 (0)12 345 6789")).toBe("+60123456789");
+    expect(toE164("+66 (0)81 234 5678")).toBe("+66812345678");
+    expect(toE164("+90 (0)532 123 4567")).toBe("+905321234567");
+    expect(toE164("+234 (0)803 123 4567")).toBe("+2348031234567");
+    expect(toE164("+972 (0)52 123 4567")).toBe("+972521234567");
     expect(toE164("(0)20 7946 0958")).toBeNull();
     expect(toE164("+1 (0)212 555 0101")).not.toBe("+12125550101");
   });
