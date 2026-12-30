@@ -96,7 +96,7 @@ export function textVariants(s: string): string[] {
   const out = new Set<string>();
   for (const v of plainVariants(s)) {
     out.add(v);
-    const collapsed = v.replace(/\b(?:[a-z][ .\-_*~·]){2,}[a-z]\b/g, m => m.replace(/[^a-z]/g, ""));
+    const collapsed = v.replace(/\b(?:[a-z][\s.\-_*~·]+){2,}[a-z]\b/g, m => m.replace(/[^a-z]/g, ""));
     out.add(collapsed);
     // Punctuation, symbols or emoji inside a word removed: "di-vorce", "di💔vorce", "d.i.v.o.r.c.e" (core-15).
     out.add(v.replace(/(?<=\p{L})[^\p{L}\p{N}\s]+(?=\p{L})/gu, ""));
