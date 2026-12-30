@@ -458,10 +458,11 @@ export class VouchingStore {
     for (const p of voucherPeople) {
       const st = standingByPerson.get(p.id);
       const isTarget = p.id === personId;
-      const isAdult = !minorSignals.has(p.id) && (
+      const dbAgeOk = p.lowest_age === null ? undefined : canBeMatched(p.lowest_age);
+      const isAdult = !minorSignals.has(p.id) && dbAgeOk !== false && (
         isTarget && hints.isAdult !== undefined
           ? hints.isAdult
-          : (p.lowest_age !== null && canBeMatched(p.lowest_age))
+          : dbAgeOk === true
       );
       const verifiedIdentity = isTarget && hints.verifiedIdentity !== undefined
         ? (hints.verifiedIdentity || p.age_verified_at !== null)
@@ -1039,10 +1040,10 @@ export class VouchingStore {
       verifiedFacetByMember.set(f.memberId, entry);
     }
 
-    let memberPeople: { id: string; person_id: string | null; phone_hash: string | null; age_verified_at: Date | string | null }[];
+    let memberPeople: { id: string; person_id: string | null; lowest_age: number | null; phone_hash: string | null; age_verified_at: Date | string | null }[];
     try {
-      memberPeople = await tx<{ id: string; person_id: string | null; phone_hash: string | null; age_verified_at: Date | string | null }[]>`
-        select m.id, m.person_id::text as person_id, p.phone_hash, p.age_verified_at
+      memberPeople = await tx<{ id: string; person_id: string | null; lowest_age: number | null; phone_hash: string | null; age_verified_at: Date | string | null }[]>`
+        select m.id, m.person_id::text as person_id, p.lowest_age, p.phone_hash, p.age_verified_at
         from network.members m
         left join platform.people p on p.id = m.person_id and p.deleted_at is null
         where m.app_id = ${app} and m.id = any(${tx.array(memberIds, "TEXT")})`;
@@ -1053,6 +1054,7 @@ export class VouchingStore {
 
     const personByMember = new Map<MemberId, string>();
     const memberByPerson = new Map<string, MemberId>();
+    const lowestAgeByPerson = new Map<string, number | null>();
     const phoneHashByPerson = new Map<string, string | null>();
     const personByPhoneHash = new Map<string, string>();
     const ageVerifiedPeople = new Set<string>();
@@ -1060,6 +1062,7 @@ export class VouchingStore {
       if (!row.person_id) continue;
       personByMember.set(row.id, row.person_id);
       if (!memberByPerson.has(row.person_id)) memberByPerson.set(row.person_id, row.id);
+      lowestAgeByPerson.set(row.person_id, row.lowest_age);
       phoneHashByPerson.set(row.person_id, row.phone_hash);
       if (row.phone_hash) personByPhoneHash.set(row.phone_hash, row.person_id);
       if (row.age_verified_at) ageVerifiedPeople.add(row.person_id);
@@ -1131,7 +1134,11 @@ export class VouchingStore {
         || (vf && vf.agePass && !vf.ageFail)
         || (mExt.ageCheckPassed === true && mExt.ageCheckFailed !== true),
       );
-      const isAdult = canBeMatched(m.age) && !mExt.minorSignalAt && !(pid && safety.minorSignals.has(pid));
+      const lowestAge = pid ? lowestAgeByPerson.get(pid) : undefined;
+      const isAdult = canBeMatched(m.age)
+        && (lowestAge === null || lowestAge === undefined || canBeMatched(lowestAge))
+        && !mExt.minorSignalAt
+        && !(pid && safety.minorSignals.has(pid));
       const isBanned = Boolean(pid && safety.banned.has(pid));
       const isSafetyHold = Boolean((pid && safety.safetyHeld.has(pid)) || mExt.accountStatus === "restricted");
       const rec: VouchMemberRecord = {

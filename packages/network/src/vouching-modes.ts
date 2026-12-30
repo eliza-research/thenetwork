@@ -313,6 +313,20 @@ export function evaluateMemberAccess(
     };
   }
 
+  if (!member.isAdult) {
+    return {
+      mode,
+      memberId: member.memberId,
+      canEnterMatching: false,
+      tier: "blocked",
+      priorityBoost: 0,
+      requiresVouch: false,
+      requiresVerification: false,
+      activeVoucherIds,
+      reason: "Member is under age.",
+    };
+  }
+
   if (member.isSeedVoucher) {
     return {
       mode,
