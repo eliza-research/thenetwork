@@ -34,7 +34,7 @@ const AGE_REPORT = new RegExp(
   + "(?:(?:only|just|actually|literally|barely|like|still)[ \\t]+){0,2}"
   + "(?:(?:an?[ \\t]+)?(?<age>\\d{1,2}(?!\\d)|(?:" + SUBJECT_AGE_WORDS.join("|") + ")\\b)"
   + "(?:[ \\t-]*(?:years?[ \\t-]+old|yrs?[ \\t-]+old|y/?o)\\b)?"
-  + "(?=[ \\t]*(?:$|\\.(?!\\d)|[,!?;)\n]|(?:and|but|from|here|tbh|apparently)\\b|(?:last|next|this) (?:week|month|year)\\b|yesterday\\b|tomorrow\\b|today\\b|recently\\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\\b))"
+  + "(?=[ \\t]*(?:$|\\.(?!\\d)|[,!?;)\n]|(?:and|but|from|here|tbh|apparently)\\b|(?:(?:late|early) )?last[ -](?:year|yr)\\b|a year ago\\b|(?:0?[0-9]|1[0-2]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) months? ago\\b|(?:last|next|this) (?:week|month|year)\\b|yesterday\\b|tomorrow\\b|today\\b|recently\\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\\b))"
   + "|(?<youth>" + YOUTH_MARKER + ")\\b(?![ \\t]+(?:teacher|counselor|coach|principal|nurse|staff|at heart|of a)\\b))",
   "gi",
 );
@@ -51,8 +51,8 @@ export function otherAgeStated(body: string): number | undefined {
     const after = t.slice(match.index + match[0].length);
     let birthdayTail: string | undefined;
     if (!youth && age) {
-      if (/\bturned\b/i.test(match[0]) && /^\s*last year\b/i.test(after)) {
-        value += 1;
+      if (/\bturned\b/i.test(match[0]) && /^\s*(?:(?:late |early )?last[ -](?:year|yr)|a year ago|(?:0?[0-9]|1[0-2]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) months? ago)\b/i.test(after)) {
+        if (value + 1 < ADULT_AGE) value += 1;
       } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|(?:'s| is) turning\b)/i.test(match[0])) {
         const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.exec(after);
         if (when) {
