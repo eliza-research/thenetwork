@@ -23,7 +23,7 @@ function resolveCloudDelegationApiBase(raw: string | undefined, env: DevLoopback
 export function productionCloudDelegation(o: { secret: string; now: () => number; realm?: NetworkLoginRealm; fetch?: typeof fetch; env?: DevLoopbackEnv; apiOrigin?: string }) {
   if (o.secret.length < 32) throw new Error("Cloud delegation requires the existing service authority");
   const env = o.env ?? process.env;
-  const apiOrigin = resolveCloudDelegationApiBase(o.apiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN ?? env.NETWORK_CLOUD_DELIVERY_ORIGIN, env);
+  const apiOrigin = resolveCloudDelegationApiBase([o.apiOrigin, env.NETWORK_CLOUD_AUTH_API_ORIGIN, env.NETWORK_CLOUD_DELIVERY_ORIGIN].find(v => v?.trim()), env);
   async function post(app: NetworkLoginApp, action: "exchange" | "validate", fields: Record<string, unknown>) {
     const target=networkTarget(app,o.realm??"canonical"),path=`${NETWORK_LOGIN_PATH}/${action}`,body=cloudJson({target,...fields});
     const response=await(o.fetch??fetch)(new Request(`${apiOrigin}${path}`,{method:"POST",body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000),
