@@ -82,7 +82,7 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
     const pres = mi.presence.filter(p => p.city === city);
     const homeP = pres.find(p => p.type === "home");
     const home = hoodForCity(city, homeP?.areas[0]);
-    const often = pres.flatMap(p => (p === homeP ? p.areas.slice(1) : p.areas)).map(a => hoodForCity(city, a)).filter((x): x is Neighborhood => !!x);
+    const often = [...new Map(pres.flatMap(p => (p === homeP ? p.areas.slice(1) : p.areas)).map(a => hoodForCity(city, a)).filter((x): x is Neighborhood => !!x).map(n => [n.id, n] as const)).values()];
     const val = (k: keyof typeof FT) =>
       ts.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
     const matchVal = (k: keyof typeof FT) =>
