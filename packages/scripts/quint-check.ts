@@ -56,7 +56,7 @@ export function modelCacheKey(
       seed: SEED,
       verify,
       typecheckOnly,
-      safetyCap: Number.isFinite(safetyCap) ? safetyCap : "inf",
+      safetyCap: Number.isNaN(safetyCap) ? "nan" : safetyCap === Number.POSITIVE_INFINITY ? "inf" : safetyCap === Number.NEGATIVE_INFINITY ? "-inf" : safetyCap,
       text,
     }))
     .digest("hex")
