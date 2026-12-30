@@ -104,6 +104,20 @@ function gigFieldsOf(text: string): GigSearchTerms | undefined {
   };
 }
 
+const GIG_MODE_NEGATION_PREFIX_RE = /(?:^|[\s,;(/—–-])(?:no|not|non|without|never|avoid(?:ing)?|no\s+more|don'?t\s+want|do\s+not\s+want)(?:[\s-]+(?:a|an|any|strictly|fully|purely|only))?[\s-]+$/i;
+
+function matchGigModeMention(normalized: string, pattern: RegExp): { affirmative: boolean; negated: boolean } {
+  const re = new RegExp(pattern.source, "gi");
+  let affirmative = false;
+  let negated = false;
+  for (let match = re.exec(normalized); match; match = re.exec(normalized)) {
+    const prefix = normalized.slice(0, match.index);
+    if (GIG_MODE_NEGATION_PREFIX_RE.test(prefix)) negated = true;
+    else affirmative = true;
+  }
+  return { affirmative, negated };
+}
+
 function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTerms | undefined {
   const intent = parseNaturalGigIntent(rawText);
   if (!intent) return undefined;
@@ -112,12 +126,29 @@ function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTe
     const spaced = area.replaceAll("_", " ");
     return normalized.includes(spaced) || normalized.includes(area);
   }).slice(0, 3);
+  const remoteMention = matchGigModeMention(normalized, /\bremote\b/i);
+  const hybridMention = matchGigModeMention(normalized, /\bhybrid\b/i);
+  const onsiteMention = matchGigModeMention(normalized, /\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i);
   const modes: string[] = [];
-  if (intent.mode && careerSearchModes.includes(intent.mode)) {
-    if (intent.mode === "remote" || areas.length > 0) modes.push(intent.mode);
+  if (remoteMention.affirmative) modes.push("remote");
+  if (hybridMention.affirmative) modes.push("hybrid");
+  if (onsiteMention.affirmative) modes.push("onsite");
+  if (modes.length === 0 && intent.mode && careerSearchModes.includes(intent.mode)) {
+    const negated = (intent.mode === "remote" && remoteMention.negated)
+      || (intent.mode === "hybrid" && hybridMention.negated)
+      || (intent.mode === "onsite" && onsiteMention.negated);
+    if (!negated) modes.push(intent.mode);
   }
   if (modes.length === 0) {
-    modes.push(...(areas.length > 0 ? ["onsite", "remote"] : ["remote"]));
+    if (areas.length > 0) {
+      if (!onsiteMention.negated) modes.push("onsite");
+      if (!remoteMention.negated) modes.push("remote");
+    } else if (!remoteMention.negated) {
+      modes.push("remote");
+    }
+  }
+  if (modes.length === 0 || (modes.some(m => m !== "remote") && areas.length === 0)) {
+    return undefined;
   }
   let rateUnit = intent.rateUnit;
   let floorCents = intent.rateMinCents;
