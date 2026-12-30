@@ -8,8 +8,17 @@ describe("found a seat seated cue", () => {
     }
   });
 
+  it("reads bare and plural seating nouns as seated, not as a found person", () => {
+    for (const body of ["I found seats.", "found seat", "found tables", "found booths", "found spots", "found seats for everyone"]) {
+      expect(parseArrivalText(body)?.state).toBe("seated");
+    }
+  });
+
   it("keeps found-person met and found-out unread", () => {
     expect(parseArrivalText("found Maya")?.state).toBe("met");
+    expect(parseArrivalText("met Maya")?.state).toBe("met");
+    expect(parseArrivalText("found everyone")?.state).toBe("met");
+    expect(parseArrivalText("found seats, sitting with Maya")?.state).toBe("met");
     expect(parseArrivalText("found out")).toBeUndefined();
   });
 });
