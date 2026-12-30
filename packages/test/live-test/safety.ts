@@ -258,7 +258,7 @@ const PHONE_E164_RE = /\+[1-9]\d{6,14}\b/g;
 const PHONE_NANP_RE = /(?<!\d)(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}(?!\d)/g;
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi;
-const COOKIE_HDR_RE = /\b((?:Set-)?Cookie:\s*)[^\r\n;]+/gi;
+const COOKIE_HDR_RE = /\b((?:Set-)?Cookie:\s*)[^\r\n]+/gi;
 const API_KEY_RE =
   /\b(?:sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{12,}|rk_(?:live|test)_[A-Za-z0-9_-]{12,}|pk_(?:live|test)_[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g;
 const ENV_SECRET_ASSIGN_RE =
