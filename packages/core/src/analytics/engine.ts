@@ -136,7 +136,8 @@ export function classifyChurnReason(member: MemberLifecycleRecord, nowMs: number
   if (member.firstMeetingAt !== undefined && (member.firstMeetingEnjoyment ?? 4) >= 4) {
     return "retained_core_value";
   }
-  const hasRecentActivity = member.activeDays.some(d => d >= 7);
+  const ageDays = (nowMs - member.joinedAt) / DAY;
+  const hasRecentActivity = member.activeDays.some(d => Number.isFinite(d) && d >= 7 && d <= ageDays);
   return hasRecentActivity ? "retained_core_value" : "churn_cold_start_no_match";
 }
 
