@@ -162,6 +162,9 @@ export const REPLY_LEXICON = {
   ],
   hedge: [
     "not sure", "not certain", "unsure", "uncertain", "maybe", "perhaps", "possibly",
+    "tentatively yes", "provisionally yes", "tentative yes", "provisional yes",
+    "tentative-yes", "provisional-yes",
+    "yes pending confirmation", "soft yes", "soft-yes",
     "might", "probably", "prob", "potentially", "idk", "i don't know", "don't know", "dunno",
     "let me check", "let me see", "let me think", "get back to you", "depends", "it depends",
     "we'll see", "tbd", "kinda", "kind of", "sort of", "hmm",
@@ -247,8 +250,27 @@ const NO_WAY_MISS_SRC =
   "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:(?:miss(?:ing)?|skip(?:ping)?) (?:it|this|that)|miss(?:ing)? out(?: on (?:it|this|that))?)";
 const SHARED_STRONG_NO_SRC =
   "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|(?:i'll|i will|i'd|ill|gonna|going to|i) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|not (?:gonna|going to) make it|not in a million years|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i (?:must|shall) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
+const TENTATIVE_ANSWER_SRC =
+  "(?:yes please|sure thing|yes|yeah|yea|yep|yup|sure|ok|okay|alright|absolutely|definitely|i'm in|i am in|count me in|sign me up|i'm down|i am down|i'm game|i am game|i'm there|that works|works for me|sounds (?:good|great|fun|perfect)|i accept|i agree)";
+const TENTATIVE_QUALIFIER_SRC = "(?:tentatively|provisionally|pending\\s+confirmation)";
+// A tentative qualifier hedges only the answer it qualifies: before or after an answer
+// token, inside "i'm tentatively in", or standing alone as its own sentence. A bare
+// standalone qualifier ("Yes. Tentative.") names no other referent, so it hedges the
+// answer; an ambiguous qualifier must not read as firm consent. The same adverb before
+// another verb ("I tentatively held a backup") qualifies that statement, so a firm yes
+// elsewhere in the reply stays firm.
+const TENTATIVE_TAIL_SRC =
+  "(?=\\s*(?:$|[.!?;:]|for\\b|until\\b|from\\b|of\\b|pending\\b|thanks\\b|thank you\\b|please\\b))";
+const SCOPED_TENTATIVE_HEDGE_SRC =
+  `${TENTATIVE_QUALIFIER_SRC}(?:\\s+speaking)?(?=[\\s,—–-]+${TENTATIVE_ANSWER_SRC}\\b)` +
+  `|${TENTATIVE_QUALIFIER_SRC}(?= (?:in|down|game|there)(?:\\s*(?:$|[.!?,;:])| (?:for|on)\\b)| (?:works|agree|accept|confirmed)\\b)` +
+  `|(?<=${TENTATIVE_ANSWER_SRC}[\\s,.!?;:—–-]+)(?:tentatively|provisionally|tentative|provisional|pending\\s+confirmation)${TENTATIVE_TAIL_SRC}` +
+  `|(?<=(?:^|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tonight|tomorrow|that|it|this) works[\\s,.!?;:—–-]+)(?:tentatively|provisionally|tentative|provisional|pending\\s+confirmation)${TENTATIVE_TAIL_SRC}` +
+  `|(?<=${TENTATIVE_ANSWER_SRC}[\\s,.!?;:—–-]+(?:(?:for|on)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tonight|tomorrow|today)[\\s,.!?;:—–-]+)(?:tentatively|provisionally|tentative|provisional|pending\\s+confirmation)${TENTATIVE_TAIL_SRC}` +
+  `|(?:^|(?<=[.!?;]\\s))(?:tentatively|provisionally|tentative|provisional|pending\\s+confirmation)(?=\\s*(?:$|[.!?;:]|for now\\b))` +
+  `|(?:tentative|provisional)(?=[\\s-]+yes\\b)`;
 const SHARED_HEDGE_SRC =
-  "\\b(?:not (?:sure|certain|100%|positive|definitely|decided)|unsure|uncertain|maybe|mayb|perhaps|possibly|might|probably|prob|potentially|idk|i don't know|don't know|dunno|let me (?:check|see|think|get back)|lemme (?:check|see|think)|i'll (?:think|check|see|let you know|get back)|think about it|get back to you|depends|it depends|we'll see|tbd|kinda|kind of|sort of|hmm+|hm+|who is it|who's (?:coming|going|it)|who else|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\\b";
+  `\\b(?:not (?:sure|certain|100%|positive|definitely|decided)|unsure|uncertain|maybe|mayb|perhaps|possibly|might|probably|prob|potentially|idk|i don't know|don't know|dunno|let me (?:check|see|think|get back)|lemme (?:check|see|think)|i'll (?:think|check|see|let you know|get back)|think about it|get back to you|depends|it depends|we'll see|tbd|${SCOPED_TENTATIVE_HEDGE_SRC}|soft(?=[\\s-]+yes\\b)|kinda|kind of|sort of|hmm+|hm+|who is it|who's (?:coming|going|it)|who else|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\\b`;
 const SHARED_COUNTER_SRC =
   "\\b(?:different (?:day|time|date|week)|another (?:day|time|date|week)|some ?other (?:day|time)|other day|next week instead|instead|reschedule|rain ?check|raincheck|later in the week|otro dia|otra fecha|otra hora|mas adelante|la proxima|otra vez)\\b";
 const SHARED_YES_SRC =
