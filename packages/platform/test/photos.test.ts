@@ -85,7 +85,7 @@ describe("metadata strip: an allowlist", () => {
     expect(has(j, "TRAILERSCAN")).toBe(false);
     expect(Array.from(j.subarray(-2))).toEqual([0xff, 0xd9]);
     // Two scans with a table and an APP segment between them; 0xFF00 and a restart marker inside the data.
-    const progressive = cat([0xff, 0xd8], seg(0xda, new Uint8Array(10)), enc("SCAN1"), [0xff, 0x00, 0xff, 0xd3], enc("MORE"),
+    const progressive = cat([0xff, 0xd8], seg(0xc2, new Uint8Array(15)), seg(0xda, new Uint8Array(10)), enc("SCAN1"), [0xff, 0x00, 0xff, 0xd3], enc("MORE"),
       seg(0xc4, new Uint8Array(20)), seg(0xe2, enc("ICC GPSLike")), seg(0xda, new Uint8Array(10)), enc("SCAN2"), [0xff, 0xd9]);
     const pj = stripMetadata(progressive, "image/jpeg");
     for (const x of ["SCAN1", "MORE", "SCAN2"]) expect(has(pj, x)).toBe(true);

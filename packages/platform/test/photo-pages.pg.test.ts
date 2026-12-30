@@ -17,7 +17,7 @@ interface PageAnswer { notice?: string; photos?: PagePhoto[]; [key: string]: unk
 const T = 120_000;
 const HOUR = 60 * 60_000;
 const SECRET = /ph_|pdr_|pof_|pri_|member_|[a-f0-9]{64}|sha256|https?:/;
-const jpeg = (tag: number) => Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x03, tag, tag, 0xff, 0xd9]);
+const jpeg = (tag: number) => Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, ...new Uint8Array(15), 0xff, 0xda, 0x00, 0x03, tag, tag, 0xff, 0xd9]);
 
 const CLEAN: PhotoScreenResult = { kind: "answered", riskPerMille: 0 };
 const FLAGGED: PhotoScreenResult = { kind: "answered", riskPerMille: 900 };
