@@ -108,10 +108,9 @@ function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTe
   const intent = parseNaturalGigIntent(rawText);
   if (!intent) return undefined;
   const category: GigCategory = intent.category && isGigCategory(intent.category) ? intent.category : "general_task";
-  const areas = careerSearchAreas.filter(area => {
-    const spaced = area.replaceAll("_", " ");
-    return normalized.includes(spaced) || normalized.includes(area);
-  }).slice(0, 3);
+  const areas = careerSearchAreas
+    .filter(area => new RegExp(`\\b${area.replaceAll("_", "[ _]")}\\b`).test(normalized))
+    .slice(0, 3);
   const modes: string[] = [];
   if (intent.mode && careerSearchModes.includes(intent.mode)) {
     if (intent.mode === "remote" || areas.length > 0) modes.push(intent.mode);

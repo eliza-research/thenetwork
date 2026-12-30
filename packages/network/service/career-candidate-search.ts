@@ -114,10 +114,9 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
   if (/\bremote\b/i.test(normalized)) modes.push("remote");
   if (/\bhybrid\b/i.test(normalized)) modes.push("hybrid");
   if (/\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i.test(normalized)) modes.push("onsite");
-  const areas = careerSearchAreas.filter(area => {
-    const spaced = area.replaceAll("_", " ");
-    return normalized.includes(spaced) || normalized.includes(area);
-  }).slice(0, 3);
+  const areas = careerSearchAreas
+    .filter(area => new RegExp(`\\b${area.replaceAll("_", "[ _]")}\\b`).test(normalized))
+    .slice(0, 3);
   if (modes.length === 0) modes.push(areas.length > 0 ? "hybrid" : "remote");
   if (modes.some(m => m !== "remote") && areas.length === 0) {
     modes.length = 0;
