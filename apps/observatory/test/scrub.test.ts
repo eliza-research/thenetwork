@@ -41,4 +41,23 @@ describe("scrubText defanged contact details", () => {
     expect(scrubText("version 1.2.3 shipped on 2026.12.11", false))
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
+
+  test("masks emoji-grouped phones whole", () => {
+    expect(scrubText("call 212💔555💔0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 212 💔 555 💔 0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call +44💔7911💔123456 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 555💔0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 2💔1💔2💔5💔5💔5💔0💔1💔0💔2 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 212❤️555❤️0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 212🇺🇸555🇺🇸0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("card 4111💔1111💔1111💔1111 here", false)).toBe("card [card] here");
+    expect(scrubText("ssn 123💔45💔6789 here", false)).toBe("ssn [ssn] here");
+  });
+
+  test("leaves ordinary emoji-grouped numbers alone", () => {
+    expect(scrubText("great job 🎉🎉 see you at 5", false)).toBe("great job 🎉🎉 see you at 5");
+    expect(scrubText("rated 5⭐ by 212 reviewers", false)).toBe("rated 5⭐ by 212 reviewers");
+    expect(scrubText("2020💔2021💔2022💔2023 were busy", false)).toBe("2020💔2021💔2022💔2023 were busy");
+    expect(scrubText("score 3💔2 at halftime", false)).toBe("score 3💔2 at halftime");
+  });
 });

@@ -15,6 +15,12 @@ const spelledPhone = (run: string) => {
   const digits = parts.reduce((n, p) => n + (/^\d+$/.test(p) ? p.length : 1), 0);
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
+// A separator run holding an emoji or another non-ASCII symbol, as the guard reads it in
+// contactVariants: "212💔555💔0102", "212 ★ 555 ★ 0102", "212❤️555❤️0102" (the variation
+// selector and joiner may ride along; light ASCII punctuation may too: "212-💔555").
+const EMOJI_SEP = String.raw`[\s.,;\/\-()\[\]{}*#|~:]{0,3}[^\x00-\x7F\p{L}\p{N}\s\p{M}][^\x00-\x7F\p{L}\p{N}\s]{0,15}[\s.,;\/\-()\[\]{}*#|~:]{0,3}`;
+/** A list of years is not a phone, however it is grouped: "2020💔2021💔2022💔2023" stays whole. */
+const notYearList = (match: string) => !match.split(/[^\d]+/).filter(Boolean).every(g => /^(?:19|20)\d\d$/.test(g));
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
@@ -24,6 +30,14 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b[a-z0-9._%+-]+[-~/+]at[-~/+](?:[a-z0-9-]+(?:[-~/+]dot[-~/+][a-z]{2,})+|gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail)\b/gi, label: "[email]" },
   // A bracket-dot domain: "example[.]com/x".
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
+  // A card or SSN grouped with emoji or other non-ASCII symbols: "4111💔1111💔1111💔1111",
+  // "123💔45💔6789" (the dash spellings are masked below; the emoji spelling must not show).
+  { re: new RegExp(String.raw`(?<![\d+])\d{4}(?:${EMOJI_SEP}\d{4}){3}\b`, "gu"), label: "[card]", when: notYearList },
+  { re: new RegExp(String.raw`(?<![\d+])\d{3}${EMOJI_SEP}\d{2}${EMOJI_SEP}\d{4}\b`, "gu"), label: "[ssn]" },
+  // A phone grouped with emoji or other non-ASCII symbols: "212💔555💔0102", "555💔0102",
+  // "+44💔7911💔123456", digitwise "2💔1💔2💔5💔5💔5💔0💔1💔0💔2" (the guard reads these
+  // through contactVariants; the console masks the raw spelling whole).
+  { re: new RegExp(String.raw`(?<![\d+])(?:\+\d{1,3}${EMOJI_SEP})?\d{3,4}${EMOJI_SEP}(?:\d{3,4}${EMOJI_SEP}){0,3}\d{4,6}\b|(?<![\d+])(?:\d${EMOJI_SEP}){6,18}\d\b`, "gu"), label: "[phone]", when: notYearList },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
