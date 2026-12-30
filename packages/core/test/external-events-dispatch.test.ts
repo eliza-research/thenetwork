@@ -120,6 +120,54 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     )).toEqual({ ok: false, reason: "private_location_in_public_copy" });
   });
 
+  test("street-address fragment of the venue address stays out of Luma and Meetup public copy", () => {
+    for (const draft of [
+      { ...VALID_DRAFT, description: "Meet us at 801 Broadway." },
+      { ...VALID_DRAFT, title: "Board Games at 801 Broadway" },
+    ]) {
+      expect(buildLumaCreateEventRequest(draft, "luma_key_1")).toEqual({
+        ok: false, reason: "private_location_in_public_copy",
+      });
+      expect(buildMeetupCreateEventRequest(
+        { ...draft, platform: "meetup" as const }, "nyc-games", "oauth_tok_1",
+      )).toEqual({ ok: false, reason: "private_location_in_public_copy" });
+    }
+    const near = { ...VALID_DRAFT, description: "Near Broadway and Union Square." };
+    expect(buildLumaCreateEventRequest(near, "luma_key_1").ok).toBe(true);
+    expect(buildMeetupCreateEventRequest(
+      { ...near, platform: "meetup" }, "nyc-games", "oauth_tok_1",
+    ).ok).toBe(true);
+  });
+
+  test("name-first address: venue name may publish, street fragment and spelling variants may not", () => {
+    const nameFirst = {
+      ...VALID_DRAFT,
+      venueName: "Blue Bottle",
+      venueAddress: "Blue Bottle, 801 Broadway, New York, NY",
+    };
+    const named = { ...nameFirst, description: "Meet us at Blue Bottle." };
+    expect(buildLumaCreateEventRequest(named, "luma_key_1").ok).toBe(true);
+    expect(buildMeetupCreateEventRequest(
+      { ...named, platform: "meetup" as const }, "nyc-games", "oauth_tok_1",
+    ).ok).toBe(true);
+
+    for (const draft of [
+      { ...nameFirst, description: "Meet us at 801 Broadway." },
+      { ...VALID_DRAFT, venueAddress: "801  Broadway, New York, NY", description: "Meet us at 801 Broadway." },
+      { ...VALID_DRAFT, venueAddress: "801 Broadway Avenue, New York, NY", description: "Meet us at 801 Broadway." },
+      { ...VALID_DRAFT, venueAddress: "801 Broadway Avenue, New York, NY", description: "Meet us at 801 Broadway Ave." },
+      { ...VALID_DRAFT, description: "Meet us at 801  Broadway." },
+      { ...VALID_DRAFT, description: "Meet us at 801 Broadway Avenue." },
+    ]) {
+      expect(buildLumaCreateEventRequest(draft, "luma_key_1")).toEqual({
+        ok: false, reason: "private_location_in_public_copy",
+      });
+      expect(buildMeetupCreateEventRequest(
+        { ...draft, platform: "meetup" as const }, "nyc-games", "oauth_tok_1",
+      )).toEqual({ ok: false, reason: "private_location_in_public_copy" });
+    }
+  });
+
   test("executeExternalEventRequest fails closed when live network is not opted in and rejects non-https non-loopback URLs", async () => {
     const req = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
     const blocked = await executeExternalEventRequest(req);

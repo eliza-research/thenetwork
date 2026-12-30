@@ -553,6 +553,57 @@ export function buildLumaEventPayload(input: {
   };
 }
 
+const STREET_SUFFIXES: Readonly<Record<string, string>> = {
+  avenue: "ave", ave: "avenue", street: "st", st: "street", road: "rd", rd: "road",
+  boulevard: "blvd", blvd: "boulevard", drive: "dr", dr: "drive", lane: "ln", ln: "lane",
+  place: "pl", pl: "place", court: "ct", ct: "court", parkway: "pkwy", pkwy: "parkway",
+  highway: "hwy", hwy: "highway", square: "sq", sq: "square", terrace: "ter", ter: "terrace",
+  trail: "trl", trl: "trail", circle: "cir", cir: "circle", alley: "aly", aly: "alley",
+};
+
+function streetSegmentVariants(segment: string): string[] {
+  const normalized = segment.replace(/\s+/g, " ").trim();
+  const words = normalized.split(" ");
+  const unitAt = words.findIndex(w => /^(?:suite|ste|apt|apartment|unit|floor|fl|#.*)$/i.test(w));
+  const coreWords = unitAt > 0 ? words.slice(0, unitAt) : words;
+  const suffixAt = coreWords.findIndex((w, i) => i > 0 && STREET_SUFFIXES[w.replace(/\.$/, "").toLowerCase()]);
+  const variants = new Set<string>([normalized, coreWords.join(" ")]);
+  if (suffixAt > 0) {
+    const suffix = coreWords[suffixAt]!.replace(/\.$/, "").toLowerCase();
+    const bare = coreWords.slice(0, suffixAt).join(" ");
+    variants.add(coreWords.slice(0, suffixAt + 1).join(" "));
+    variants.add(bare);
+    variants.add(`${bare} ${suffix}`);
+    variants.add(`${bare} ${STREET_SUFFIXES[suffix]}`);
+  } else {
+    for (const suffix of ["avenue", "ave", "street", "st", "road", "rd", "boulevard", "blvd", "drive", "dr", "lane", "ln", "place", "pl"]) {
+      variants.add(`${coreWords.join(" ")} ${suffix}`);
+    }
+  }
+  return [...variants];
+}
+
+function privateLocationTerms(draft: ExternalEventDraft): string[] {
+  const venueName = draft.venueName.replace(/\s+/g, " ").trim().toLowerCase();
+  const segments = draft.venueAddress.split(",")
+    .map(s => s.replace(/\s+/g, " ").trim())
+    .filter(s => s && s.toLowerCase() !== venueName);
+  const looksLikeStreet = (s: string) =>
+    /^\d+[a-z]?\s+\S/i.test(s) || /^(?:p\.?\s?o\.?\s+box|po box)\s+\d+/i.test(s);
+  let streetSegments = segments.filter(looksLikeStreet);
+  if (!streetSegments.length) {
+    const rest = [...segments];
+    if (rest.length > 1 && /^[a-z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/i.test(rest.at(-1)!)) rest.pop();
+    if (rest.length > 1) rest.pop();
+    streetSegments = rest;
+  }
+  return [
+    draft.venueAddress.replace(/\s+/g, " ").trim(),
+    ...streetSegments.flatMap(streetSegmentVariants),
+    draft.arrivalLandmark,
+  ];
+}
+
 export function buildLumaCreateEventRequest(
   draft: ExternalEventDraft,
   apiKey: string,
@@ -572,7 +623,7 @@ export function buildLumaCreateEventRequest(
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
-  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+  if (findLeaks(publicCopy, { exact: privateLocationTerms(draft), contacts: false }).length) {
     return { ok: false, reason: "private_location_in_public_copy" };
   }
 
@@ -839,7 +890,7 @@ export function buildMeetupCreateEventRequest(
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
-  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+  if (findLeaks(publicCopy, { exact: privateLocationTerms(draft), contacts: false }).length) {
     return { ok: false, reason: "private_location_in_public_copy" };
   }
 
