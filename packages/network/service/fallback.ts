@@ -416,7 +416,10 @@ export function formatExternalRecsSms(
   const publicLinks: string[] = [];
   const lines = recs.map((rec, idx) => {
     publicLinks.push(rec.url);
-    const where = rec.venue ? rec.venue : rec.city.toUpperCase();
+    // The venue is provider copy like the title: collapse it to one line and cap it at the
+    // same 80 chars, so a long venue cannot push the link and controls out of the SMS.
+    const venue = rec.venue?.replace(/\s+/g, " ").trim();
+    const where = venue ? [...venue].slice(0, 80).join("") : rec.city.toUpperCase();
     const title = rec.title.trim().slice(0, 80);
     return `${idx + 1}. ${title} (${where}) — ${rec.url}`;
   });
