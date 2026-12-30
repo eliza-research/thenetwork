@@ -7,7 +7,7 @@ import { type AppId as ConnectorApp, type Surface as ConnectorSurface, appListed
 import { appEndpointPath, appOpenAiEndpointPath } from "@thenetwork/core/rules/agentEntry";
 import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
 
-export { DOMAIN_IDS, isDomainId, MCP_APP_IDS, isMcpAppId, type DomainId, type McpAppId };
+export { DOMAIN_IDS, isDomainId, MCP_APP_IDS, isMcpAppId, toAppId as toMcpAppId, type DomainId, type McpAppId };
 
 export type Surface = "full" | "openai";
 
