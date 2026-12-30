@@ -1,6 +1,7 @@
 import { APP_IDS, publicAppId, toAppId } from "../src/types.ts";
 import { createHash, createHmac } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
@@ -351,7 +352,7 @@ test("parseNetworkRouteAuthorityV1 validates exact Eliza v4 route authority tupl
   }
 });
 
-test("eliza.lock.json pins Eliza v4 develop and matches linked @elizaos/plugin-network when prepared", async () => {
+test("eliza.lock.json pins Eliza v4 develop and the workspace plugin matches the signed contract", async () => {
   const repoRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
   const lockPath = path.join(repoRoot, "eliza.lock.json");
   expect(existsSync(lockPath)).toBe(true);
@@ -362,9 +363,10 @@ test("eliza.lock.json pins Eliza v4 develop and matches linked @elizaos/plugin-n
   expect(typeof lock.commit).toBe("string");
   expect(String(lock.commit)).toMatch(/^[0-9a-f]{40}$/);
 
-  const vibePath = path.join(repoRoot, ".eliza", "packages", "plugin-network", "src", "index.vibe");
-  const distPath = path.join(repoRoot, ".eliza", "packages", "plugin-network", "dist", "src", "index.js");
-  if (!existsSync(vibePath) || !existsSync(distPath)) return;
+  const pluginRoot = path.join(repoRoot, "packages", "plugin-network");
+  const vibePath = path.join(pluginRoot, "src", "index.vibe");
+  const distPath = path.join(pluginRoot, "dist", "src", "index.js");
+  expect(createRequire(import.meta.url).resolve("@elizaos/plugin-network")).toBe(realpathSync(distPath));
 
   const vibeSource = readFileSync(vibePath, "utf8");
   for (const endpoint of [SET_STATE_PATH, RELAY_PATH, UPDATES_PATH]) {

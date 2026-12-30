@@ -45,6 +45,6 @@
   },
   "devDependencies": {
     "@elizaos/core": "link:../../.eliza/packages/core",
-    "@elizaos/plugin-network": "link:../../.eliza/packages/plugin-network"
+    "@elizaos/plugin-network": "workspace:*"
   }
 }

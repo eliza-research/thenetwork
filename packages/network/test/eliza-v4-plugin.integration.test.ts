@@ -329,7 +329,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
   const stateParams = {
     parameters: {
       state: "traveling",
-      from: fromDate,
+      starts: fromDate,
       until: untilDate,
       evidence: `traveling from ${fromDate} until ${untilDate}`,
       note: "conference trip",
@@ -340,6 +340,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
     success: true,
     text: "Your availability is now traveling.",
     data: { replayed: false },
+    effectReceipts: [{ operation: "network.state", resource: { id: ariMemberId } }],
   });
   const firstEventId = (firstState?.data as Record<string, unknown> | undefined)?.eventId;
   expect(typeof firstEventId).toBe("string");
@@ -393,7 +394,8 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
   expect(updatesResult).toMatchObject({
     success: true,
     text: "Network updates:\n- Coffee plan confirmed for Saturday.",
-    data: { count: 1 },
+    data: { count: 1, updateIds: [] },
+    effectReceipts: [{ operation: "network.updates", resource: { id: ariMemberId } }],
   });
 
   const relayMsgId = "eliza-v4-relay-turn";
@@ -426,6 +428,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
     success: true,
     text: "Sent.",
     data: { decision: "pass", delivered: true, replayed: false },
+    effectReceipts: [{ operation: "network.relay", resource: { id: relayMsgId } }],
   });
   expect(relayedDeliveries).toHaveLength(1);
   expect(relayedDeliveries[0]).toMatchObject({
@@ -461,6 +464,7 @@ test("Eliza v4 @elizaos/plugin-network SET_STATE, GET_UPDATES, and RELAY execute
   expect(singlePlayerRelay).toEqual({
     success: false,
     text: "Relays are unavailable for this Network account.",
+    error: "Relays are unavailable for this Network account.",
     continueChain: false,
   });
   expect(relayedDeliveries).toHaveLength(1);

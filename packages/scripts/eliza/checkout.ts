@@ -53,11 +53,7 @@ const LOCK_GRACE_MS = 5_000;
 const LOCK_POLL_MS = 5_000;
 const LOCK_STALE_MS = 3_600_000;
 const ALIGNED_DEPS = ["effect", "vibelang-runtime"] as const;
-const PREPARED_PACKAGES = ["@elizaos/core", "@elizaos/plugin-network"] as const;
-const PACKAGE_DIRS = [
-  { name: "@elizaos/core", rel: "packages/core" },
-  { name: "@elizaos/plugin-network", rel: "packages/plugin-network" },
-] as const;
+const ELIZA_CORE = "@elizaos/core";
 
 function pnpmCommand(): string {
   return process.platform === "win32" ? "pnpm.cmd" : "pnpm";
@@ -206,16 +202,14 @@ function readStamp(root: string): ReadyStamp | undefined {
 }
 
 function artifactsPresent(root: string): boolean {
-  return PACKAGE_DIRS.every(({ rel }) => {
-    const base = path.join(root, rel, "dist", "src");
-    return existsSync(path.join(base, "index.js")) && existsSync(path.join(base, "index.d.ts"));
-  });
+  const base = path.join(root, "packages", "core", "dist", "src");
+  return existsSync(path.join(base, "index.js")) && existsSync(path.join(base, "index.d.ts"));
 }
 
 export function ready(at: ElizaCheckout): boolean {
   const stamp = readStamp(at.root);
   if (!stamp || stamp.commit !== at.commit) return false;
-  if (!PREPARED_PACKAGES.every((pkg) => stamp.packages.includes(pkg))) return false;
+  if (!stamp.packages.includes(ELIZA_CORE)) return false;
   if (gitHead(at.root) !== at.commit) return false;
   return artifactsPresent(at.root);
 }
@@ -228,16 +222,16 @@ function readDependencies(pkgJsonPath: string): Record<string, string> {
 }
 
 function assertRuntimeAlignment(at: ElizaCheckout): void {
-  const elizaPkgPath = path.join(at.root, "packages", "plugin-network", "package.json");
-  const localPkgPath = path.join(at.repo, "packages", "core", "package.json");
-  const elizaDeps = readDependencies(elizaPkgPath);
-  const localDeps = readDependencies(localPkgPath);
+  const elizaDeps = readDependencies(path.join(at.root, "packages", "core", "package.json"));
+  const localDeps = readDependencies(path.join(at.repo, "packages", "core", "package.json"));
+  const pluginDeps = readDependencies(path.join(at.repo, "packages", "plugin-network", "package.json"));
   for (const dep of ALIGNED_DEPS) {
     const elizaVersion = elizaDeps[dep];
     const localVersion = localDeps[dep];
-    if (!elizaVersion || !localVersion || elizaVersion !== localVersion) {
+    const pluginVersion = pluginDeps[dep];
+    if (!elizaVersion || elizaVersion !== localVersion || elizaVersion !== pluginVersion) {
       throw new Error(
-        `Version mismatch for "${dep}": pinned Eliza plugin-network has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}". Move both together.`,
+        `Version mismatch for "${dep}": pinned ${ELIZA_CORE} has "${elizaVersion ?? "missing"}", @thenetwork/core has "${localVersion ?? "missing"}", @elizaos/plugin-network has "${pluginVersion ?? "missing"}".`,
       );
     }
   }
@@ -401,19 +395,8 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
       inherit: true,
     });
   }
-  if (!existsSync(path.join(at.root, "packages", "plugin-network", "gen", "network.effect.vibe"))) {
-    mustRun(process.execPath, ["vibestack/spec.ts", "gen", "--owner", "network"], {
-      cwd: at.root,
-      env,
-      inherit: true,
-    });
-  }
 
-  mustRun(
-    pnpmCommand(),
-    ["--filter", "@elizaos/core", "--filter", "@elizaos/plugin-network", "build"],
-    { cwd: at.root, env, inherit: true },
-  );
+  mustRun(pnpmCommand(), ["--filter", ELIZA_CORE, "build"], { cwd: at.root, env, inherit: true });
 
   if (!artifactsPresent(at.root)) {
     throw new Error(`Pinned Eliza build finished without expected dist outputs in ${at.root}`);
@@ -421,7 +404,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
 
   const stampDir = path.join(at.root, STAMP_DIR);
   mkdirSync(stampDir, { recursive: true });
-  const stamp: ReadyStamp = { commit: at.commit, packages: [...PREPARED_PACKAGES] };
+  const stamp: ReadyStamp = { commit: at.commit, packages: [ELIZA_CORE] };
   const tmpStamp = path.join(stampDir, `ready.tmp.${process.pid}.json`);
   writeFileSync(tmpStamp, `${JSON.stringify(stamp, null, 2)}\n`, "utf8");
   renameSync(tmpStamp, stampPath(at.root));

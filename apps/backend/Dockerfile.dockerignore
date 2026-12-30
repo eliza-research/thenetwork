@@ -28,4 +28,5 @@ packages/scripts/**
 packages/deploy/**
 packages/claude-plugin/**
 packages/openai-plugin/**
+packages/plugin-network/**
 !packages/*/package.json

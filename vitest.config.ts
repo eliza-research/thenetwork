@@ -35,7 +35,7 @@ export default defineConfig({
         test: {
           name: "integration",
           include: ["{apps,packages}/**/*.test.{ts,tsx}"],
-          exclude: [...configDefaults.exclude, "{apps,packages}/*/{e2e,qa}/**", "packages/ui/generated/stories/**", "apps/site/deploy/worker.test.ts"],
+          exclude: [...configDefaults.exclude, "{apps,packages}/*/{e2e,qa}/**", "packages/ui/generated/stories/**", "packages/plugin-network/.cache/**", "apps/site/deploy/worker.test.ts"],
           testTimeout: 120_000,
           hookTimeout: 120_000,
         },
