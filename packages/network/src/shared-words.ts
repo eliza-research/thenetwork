@@ -18,6 +18,7 @@ const WITHHELD = new RegExp([
 
 const DATING = new RegExp([
   String.raw`\b(?:dat(?:e|es|ed|ing)|romance|romantic(?:ally)?|relationships?|situationships?|girlfriends?|boyfriends?|husbands?|wi(?:fe|ves)|spouse|fianc[eé]e?|marr(?:y|ied|iage)|engaged|divorced?|widow(?:ed|er)?|soul ?mates?|love life|love interest)\b`,
+  String.raw`\b(?:seeing someone(?! (?:about|for|at)\b)|i'?m taken|i am taken)\b`,
   String.raw`\b(?:life|romantic|long[- ]term|sexual|my|a) partners?\b(?! (?:for|to|in|at) (?:the )?(?:gym|\w+ing)\b)`,
   String.raw`\b(?:single|flirt\w*|crush(?:es)?|chemistry|attract(?:ed|ion|ive)|kiss\w*|cuddl\w*|intima(?:te|cy)|sex\w*|hook ?ups?|hooking up|fwb|monogam\w*|poly(?:amor\w*)?|enm|my ex|exes)\b`,
   String.raw`\b(?:gay|lesbian|bi(?!-)|bisexual|queer|pansexual|asexual|lgbt\w*|trans(?:gender)?|non-?binary|straight (?:man|woman|guy|girl|male|female)|i'?m straight)\b`,

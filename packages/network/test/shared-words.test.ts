@@ -20,7 +20,7 @@ describe("the words of a shared-line message and the groups they belong to", () 
     expect(read("Looking for a boyfriend. Someone kind, 28 to 35, who loves dogs. I also love board games.")).toEqual([
       ["Dating", "Looking for a boyfriend."], ["Dating", "Someone kind, 28 to 35, who loves dogs."], ["General", "I also love board games."],
     ]);
-    for (const text of ["I am gay", "I want kids", "I'm single", "My ex was a climber", "I'm a founder looking for a girlfriend", "I'd love to meet a nice guy"]) {
+    for (const text of ["I am gay", "I want kids", "I'm single", "I'm seeing someone", "I'm taken", "My ex was a climber", "I'm a founder looking for a girlfriend", "I'd love to meet a nice guy"]) {
       expect(read(text), text).toEqual([["Dating", text]]);
     }
     for (const text of ["I hire engineers", "I got laid off last month", "I'm raising a seed round", "My startup needs a designer", "I work in climate policy"]) {
