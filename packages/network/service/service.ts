@@ -154,6 +154,9 @@ import { cloudJson, parseCloudJson, type TurnRequest, type TurnResponse } from "
 import { SVC_MIN_SECRET, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { readCapped, readCappedText } from "@thenetwork/core/body";
 import { ADULT_AGE, canBeMatched, canJoin } from "../../core/src/policy.ts";
+
+const failClosedAge = (age: number | null | undefined, minorSignal = false): number =>
+  !minorSignal && typeof age === "number" && Number.isFinite(age) && age > 0 ? age : 0;
 import { CostLedger, costRatesFromEnv, dayOf, PgCostSink } from "./cost.ts";
 import { BlooioAdapter, collectedReplyGuard, isStaticComplianceCopy, originalBookingNoticeStale, type ChannelAdapter, type DirectKind, type Outbound } from "./channel.ts";
 import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
@@ -1328,9 +1331,12 @@ export class NetworkService implements RuntimeHost {
       now: () => this.clock.now(),
       fetchImpl: o.connectedSourcesFetch,
       onFactsAccepted: async (personId, sourceApp) => {
+        const standing = await this.people.ageStanding(personId, null);
+        const person = standing.person;
+        if (!person || person.deletedAt !== null) return;
+        const minorSignal = await this.people.minorSignalOpen(personId);
         const memberships = await this.people.memberships(personId);
-        const person = await this.people.getPerson(personId);
-        const age = person?.lowestAge ?? ADULT_AGE;
+        const age = failClosedAge(effectiveAgeAt(standing, this.clock.now()), minorSignal);
         for (const m of memberships) {
           if (m.app === sourceApp || m.state !== "active") continue;
           const rt = (await this.runtimeOfMember(m.app, m.memberId)) ?? this.runtimeFor(m.app);
@@ -5375,7 +5381,8 @@ export class NetworkService implements RuntimeHost {
     await this.memberMessage(rt, m.memberId as MemberId, ev, rowId, undefined, undefined, false, undefined, options?.allowOnboardingReply);
     await rt.projectRecordedAges(m.memberId as MemberId);
     const personForSync = await this.people.getPerson(personId);
-    const syncAge = (await this.accounts.lowestAge(e164, personForSync)) ?? ADULT_AGE;
+    const minorSignalForSync = await this.people.minorSignalOpen(personId);
+    const syncAge = failClosedAge(await this.accounts.lowestAge(e164, personForSync), minorSignalForSync);
     const addedTagIds = (extras?.tags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId).filter((x): x is string => Boolean(x));
     const removedTagIds = (extras?.removeTags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase()).filter(Boolean);
     await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, syncAge, {
@@ -5465,7 +5472,7 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do update set value=excluded.value, tags=excluded.tags, privacy_scope='agent_private', provenance='said', source='ai_memory', status='confirmed', valid_to=null, observed_at=${new Date(now)}`;
       }
     });
-    const availAge = (await this.accounts.lowestAge(who.e164, who.person)) ?? ADULT_AGE;
+    const availAge = failClosedAge(await this.accounts.lowestAge(who.e164, who.person), await this.people.minorSignalOpen(personId));
     await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, availAge, {
       ...(res.quietHours ? { quietHours: res.quietHours } : {}),
       ...(res.tags?.length ? { availability: { value: res.summary ?? res.tags.join(", "), tags: res.tags } } : {}),
@@ -5507,7 +5514,7 @@ export class NetworkService implements RuntimeHost {
       ? [...finalRedLines]
       : [...new Set([...prior, ...finalRedLines])].sort();
     await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: nextProfileRedLines } });
-    const redLineAge = (await this.accounts.lowestAge(who.e164, who.person)) ?? ADULT_AGE;
+    const redLineAge = failClosedAge(await this.accounts.lowestAge(who.e164, who.person), await this.people.minorSignalOpen(personId));
     await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, redLineAge, {
       redLines: { values: finalRedLines, mode },
     });
@@ -6114,7 +6121,9 @@ export class NetworkService implements RuntimeHost {
           const binding = await memberCommandOwner(tx, accounts, owner);
           if (!binding?.member) return;
           const age = await accounts.lowestAge(tagSender, binding.person);
-          const minor = age === undefined || !canBeMatched(age);
+          const minorSignal = await accounts.store.minorSignalOpen(binding.person.id);
+          const effectiveAge = failClosedAge(age, minorSignal);
+          const minor = !canBeMatched(effectiveAge);
           const lane: TagLaneContext = rt.app.id === "love" ? "Love" : rt.app.id === "career" ? "Hire" : "Friend";
           const nowDate = new Date(this.clock.now());
           const capReply = `You already have ${maxActiveTagsPerMember} saved tags, the most you can keep. Remove one first, e.g. "remove tag <name>".`;
@@ -6153,7 +6162,7 @@ export class NetworkService implements RuntimeHost {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               await rt.clearMemberTagProjections(tx, memberId, node.id);
-              tagSyncJob = { personId: binding.person.id, addedTagIds: [], removedTagIds: [node.id], age };
+              tagSyncJob = { personId: binding.person.id, addedTagIds: [], removedTagIds: [node.id], age: effectiveAge };
               body = `Removed tag: ${node.label}.`;
             } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
               body = minor
@@ -6161,7 +6170,7 @@ export class NetworkService implements RuntimeHost {
                 : "That tag isn't available in this lane.";
             } else {
               const saved = await saveChatTag(node);
-              if (saved) tagSyncJob = { personId: binding.person.id, addedTagIds: [node.id], removedTagIds: [], age };
+              if (saved) tagSyncJob = { personId: binding.person.id, addedTagIds: [node.id], removedTagIds: [], age: effectiveAge };
               body = saved ? `Added tag: ${node.label}.` : capReply;
             }
           } else {
@@ -6197,7 +6206,7 @@ export class NetworkService implements RuntimeHost {
               else blockedMsg = capReply;
             }
             if (addedIds.length || removedIds.length) {
-              tagSyncJob = { personId: binding.person.id, addedTagIds: addedIds, removedTagIds: removedIds, age };
+              tagSyncJob = { personId: binding.person.id, addedTagIds: addedIds, removedTagIds: removedIds, age: effectiveAge };
             }
             const parts: string[] = [];
             if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
@@ -6893,7 +6902,7 @@ export class NetworkService implements RuntimeHost {
         this.unifiedProfileDeps(),
         tagSyncJob.personId,
         rt.app.id,
-        tagSyncJob.age ?? ADULT_AGE,
+        failClosedAge(tagSyncJob.age),
         { addTags: tagSyncJob.addedTagIds, removeTags: tagSyncJob.removedTagIds },
       ).catch(() => {});
       await dropSharedTags(this.sharedGroupDeps(), tagSyncJob.personId, tagSyncJob.removedTagIds);
@@ -8061,6 +8070,9 @@ export class NetworkService implements RuntimeHost {
           held,
           suppressed,
           onProvisionMembership: async membership => {
+            const knownAge = failClosedAge(lowest);
+            if (knownAge <= 0) return;
+            const safeAge = failClosedAge(knownAge, minorSignal);
             await this.provisionBackingMembership({
               membership,
               personId,
@@ -8068,7 +8080,7 @@ export class NetworkService implements RuntimeHost {
               consentSource: source === "sms_command" ? "sms_domain_enable" : `${source}_domain_enable`,
               consentAt: params.consentAt ?? t,
               consentRef: params.consentRef,
-              age: lowest ?? ADULT_AGE,
+              age: safeAge,
               recordedAge: independent ?? null,
               firstName,
               homeCity,
