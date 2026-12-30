@@ -260,7 +260,7 @@ export const SHARED_POSITIVE_RE = new RegExp(
   `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))`,
 );
 export const SHARED_NEGATIVE_RE = new RegExp(
-  `${SHARED_STRONG_NO_SRC}|\\b(?:absolutely|definitely|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b|\\b(?:claro|por supuesto|obvio|desde luego) que no\\b|\\bregrettably\\b|\\b(?:nope|nop|nah|naw|nay|nel|negative)\\b`,
+  `${SHARED_STRONG_NO_SRC}|\\b(?:absolutely|definitely|certainly|totally|hell|heck|of\\s+course|obviously|surely|sure|honestly|really|seriously|unfortunately|sadly|regrettably)(?:\\s+|-)(?:not|no)\\b|\\b(?:claro|por supuesto|obvio|desde luego) que no\\b|\\bregrettably\\b|\\b(?:nope|nop|nah|naw|nay|nel|negative)\\b`,
 );
 export const SHARED_HEDGE_RE = new RegExp(SHARED_HEDGE_SRC);
 export const SHARED_COUNTER_RE = new RegExp(SHARED_COUNTER_SRC);
@@ -283,7 +283,7 @@ const RULES: Rule[] = [
   // Time refusals: "not thursday", "can't do tonight", "except fridays", "pero no el jueves".
   r("timeNeg", `(?:\\b(?:not(?: around| in town| free)?|no|except|excepto|menos|never|nunca)|\\b(?:can't|cannot|can not|won't|don't|no puedo)(?: do| make| make it)?)(?: on| the| el| los| la| this)?\\s+${DAY}\\b`),
   // Strong refusals (multi-word first).
-  r("no", "\\b(?:absolutely|definitely|def|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b", true),
+  r("no", "\\b(?:absolutely|definitely|def|certainly|totally|hell|heck|of\\s+course|obviously|surely|sure|honestly|really|seriously|unfortunately|sadly|regrettably)(?:\\s+|-)(?:not|no)\\b", true),
   r("no", "\\b(?:claro|por supuesto|obvio|desde luego) que no\\b", true),
   r("no", `\\bregrettably\\b(?!,?\\s+(?:not|can't|cannot|no puedo)\\b[^.!?]*\\b(?:${DAY})\\b)`, true),
   r("no", SHARED_STRONG_NO_SRC, true),
