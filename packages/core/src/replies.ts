@@ -268,6 +268,18 @@ export const SHARED_COUNTER_RE = new RegExp(SHARED_COUNTER_SRC);
 const RULES: Rule[] = [
   // Positive idioms that contain a negation word (incl. colloquial "no yeah" / "nah yeah").
   r("yes", "\\b(?:no problem|no prob(?:lem)?s?|not a problem|no doubt|no question|why not|why the hell not|por que no|can't wait|cannot wait|can not wait|wouldn't miss it|would not miss it|don't see why not|i don't mind|don't mind|no reason not to|how could i say no|never say no|not gonna say no|(?:no|nah),?\\s+yeah(?!\\s*,?\\s*(?:no|nah|nope)\\b)|" + NO_WAY_MISS_SRC + ")\\b", true),
+  // "Can't miss it" / "no puedo esperar" / "no voy a faltar": the negation refuses the missing
+  // (or the waiting), not the invitation, so these accept like "wouldn't miss it" / "can't wait".
+  // The object stays it/this/that (or the Spanish attendance verbs), so "can't miss work",
+  // "no quiero perder tiempo" and "imposible que pueda" remain refusals. "Miss out" needs its
+  // it/this/that object or no "on" phrase at all ("can't miss out on work" refuses the
+  // skipping of work), and the esperar/faltar forms must end the clause or name the meeting
+  // ("para verte", "a la cita"): "no puedo esperar mas de diez minutos" states a limit and
+  // "no voy a faltar al trabajo" names a different commitment, so neither accepts.
+  r("yes", "\\b(?:(?:can't|cannot|can not|won't|will not|never) (?:miss (?:it|this|that)|miss out(?: on (?:it|this|that)\\b|(?!\\s+on\\b)))|(?:don't|do not) (?:want to|wanna) miss (?:it|this|that)|not (?:gonna|going to) miss (?:it|this|that)|no puedo esperar(?=\\s*(?:$|[.!?;:,])|\\s+(?:para (?:verte|vernos|verlo|verla)|a (?:verte|vernos)|verte|vernos|mas(?=\\s*(?:$|[.!?;:])|\\s+(?:para (?:verte|vernos|verlo|verla)|a (?:verte|vernos))\\b))\\b)|no voy a faltar(?=\\s*(?:$|[.!?;:,])|\\s+(?:a la cita|a verte|a vernos|a eso|a esto)\\b)|no me lo pierdo|no me lo perderia|no me lo voy a perder|no quiero perder(?:melo|me esto|me eso)|(?:imposible que falte(?=\\s*(?:$|[.!?;:,])|\\s+(?:a la cita|a verte|a vernos|a eso|a esto)\\b)|imposible que me lo pierda)|ni loc[oa] me lo pierdo)\\b", true),
+  // "Can't believe it" / "can't complain" / "no puedo creerlo": excitement, not a refusal. Masked
+  // as neutral so the bare can't/no puedo below cannot refuse them; a yes beside them still decides.
+  r("neutral", "\\b(?:can't|cannot|can not|won't|will not) (?:believe|complain|resist|beat|go wrong|say no)\\b|\\bno puedo creer(?:lo)?\\b"),
   // Double negatives ("not not interested", "I wouldn't say no"): hedge/clarify, NEVER hard no.
   r("unsure", DOUBLE_NEGATIVE_HEDGE_SRC),
   // Reversals: what follows replaces what came before.
