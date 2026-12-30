@@ -112,7 +112,12 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
   if (explicitStartYear === undefined && explicitEndYear === undefined && now !== undefined) {
     const current = endMonth < startMonth && endMonth + 12 - startMonth <= 6 ? resolveForYear(baseYear - 1) : undefined;
     if (current && current.window.to > now) resolved = current;
-    else if (resolved && resolved.window.to <= now) resolved = resolveForYear(baseYear + 1);
+    else if (!resolved || resolved.window.to <= now) {
+      for (let year = baseYear + 1; year <= baseYear + 8; year++) {
+        const candidate = resolveForYear(year);
+        if (candidate && candidate.window.to > now) { resolved = candidate; break; }
+      }
+    }
   }
   return resolved;
 }
