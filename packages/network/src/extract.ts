@@ -294,9 +294,13 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
     if (typeof stage !== "string" || !WORK_STAGES.has(stage)) throw new Error("bad_work_stage");
     out.stage = stage as UnderstoodWork["stage"];
   }
-  if (w.remoteOk !== undefined && w.remoteOk !== null) {
-    if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
-    out.remoteOk = w.remoteOk;
+  // The model may emit the boolean as a string ("true"); that is the same answer,
+  // not a reason to discard the whole reply.
+  const remoteOk = typeof w.remoteOk === "string" ? w.remoteOk.trim().toLowerCase() : w.remoteOk;
+  const remote = remoteOk === "true" ? true : remoteOk === "false" ? false : remoteOk;
+  if (remote !== undefined && remote !== null) {
+    if (typeof remote !== "boolean") throw new Error("bad_work_remote");
+    out.remoteOk = remote;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
