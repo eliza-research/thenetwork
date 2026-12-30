@@ -71,7 +71,7 @@ function scorePoolPairs(profiles: readonly MatchProfile[], score: PoolPairScore)
       const [a, b] = compareText(first.id, second.id) < 0 ? [first, second] : [second, first];
       const key = pairKey(a.id, b.id);
       const value = score(a, b, key);
-      if (value !== undefined) edges.push({ a: a.id, b: b.id, key, value });
+      if (value !== undefined && Number.isFinite(value)) edges.push({ a: a.id, b: b.id, key, value });
     }
   }
   return edges.sort((x, y) => y.value - x.value || compareText(x.key, y.key));
@@ -113,13 +113,17 @@ export interface GroupCircle { readonly members: readonly MemberId[]; readonly e
 
 function circleLimits(lane: MatchLane, minimum: number, maximum: number): CircleLimits {
   const limits = laneLimits(lane);
-  return { minimum, maximum: Math.min(maximum, limits.circleMaximum), pairFloor: limits.circlePairFloor, parityBand: limits.rules.parityBand };
+  const min = Number.isFinite(minimum) ? Math.max(0, Math.trunc(minimum)) : 0;
+  const max = Number.isFinite(maximum) ? Math.min(Math.max(0, Math.trunc(maximum)), limits.circleMaximum) : 0;
+  return { minimum: min, maximum: max, pairFloor: limits.circlePairFloor, parityBand: limits.rules.parityBand };
 }
 
 export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minimum: number, maximum: number,
   rankCircle?: (circle: GroupCircle) => number | undefined): GroupCircle[] {
   if (!formsGroups(graph.lane)) return [];
+  if (!Number.isFinite(minimum) || !Number.isFinite(maximum)) return [];
   const limits = circleLimits(graph.lane, minimum, maximum);
+  if (limits.minimum < 2 || limits.maximum < limits.minimum) return [];
   const forcedProfiles = forced.flatMap(id => { const p = graph.profiles.get(id); return p ? [p] : []; });
   if (forcedProfiles.length !== forced.length) return [];
   const open = [...graph.profiles].filter(([id]) => forced.includes(id) || forced.every(f => graph.value(f, id) !== undefined));
@@ -253,7 +257,7 @@ export function composeGroup(w: World, opts: ComposeOptions): ComposedGroup | nu
           return [{ id, compatible, sameCityOverlap, low: Math.min(...known), fit: affinity.get(id) ?? 0 }];
         })
         .sort((x, y) => y.low - x.low || y.fit - x.fit || compareText(x.id, y.id));
-      const wanted = Math.max(0, Math.trunc(opts.alternates));
+      const wanted = Number.isFinite(opts.alternates) && opts.alternates > 0 ? Math.trunc(opts.alternates) : 0;
       formation = step(formation, { type: "openAlternates", alternateLimit: wanted });
       for (const alt of alternates) {
         if (formation.alternates.length >= wanted) break;
@@ -266,11 +270,13 @@ export function composeGroup(w: World, opts: ComposeOptions): ComposedGroup | nu
       const roles: Record<MemberId, Role> = {};
       let hostAssigned = opts.forcedRole === "host" && forced.length > 0;
       for (const id of primary) {
-        if (opts.forcedRole && forced.includes(id)) roles[id] = opts.forcedRole;
+        let assigned: Role;
+        if (opts.forcedRole && forced.includes(id)) assigned = opts.forcedRole;
         else if (!hostAssigned && hosts.has(id)) {
-          roles[id] = "host"; hostAssigned = true;
+          assigned = "host"; hostAssigned = true;
         }
-        else roles[id] = "guest";
+        else assigned = "guest";
+        Object.defineProperty(roles, id, { value: assigned, enumerable: true, writable: true, configurable: true });
       }
       let warm = 0;
       for (let i = 0; i < primary.length; i++) for (let j = i + 1; j < primary.length; j++) if (w.isWarm(primary[i]!, primary[j]!)) warm++;
