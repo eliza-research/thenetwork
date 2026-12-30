@@ -70,6 +70,54 @@ class StubHttpTransport implements OutboundTransport {
   }
 }
 
+async function optedInRouter(
+  clock: SimClock,
+  people: readonly { personId: string; phone: string }[],
+  sms: OutboundTransport,
+  costLedger?: CostLedger,
+) {
+  const consent = new MemoryTcpaConsentStore(clock);
+  for (const { personId, phone } of people) {
+    await consent.recordOptIn({
+      personId,
+      phone,
+      channelType: "twilio_sms",
+      brandFamily: "ntwrk",
+      source: "web_double_opt_in",
+      ipAddress: "203.0.113.42",
+      sessionId: `sess_${personId}`,
+      optInText: "Express written consent for twilio_sms on ntwrk.party",
+      wordingVersion: "v2026-12",
+    });
+  }
+  return new MultiChannelTransportRouter({
+    clock,
+    consentStore: consent,
+    leakGuard: new LeakGuard({ canaryShapes: true, contacts: true }),
+    adapters: [sms],
+    costLedger,
+    env: {},
+  });
+}
+
+function countingSms(onSend?: () => Promise<void>) {
+  let sends = 0;
+  const sms: OutboundTransport = {
+    channel: "twilio_sms",
+    provider: "twilio_10dlc_sms",
+    costChannelTag: "sms",
+    defaultUnitCostUsd: 0.0083,
+    isAvailable: () => true,
+    async send() {
+      sends += 1;
+      const providerMessageId = `sms_msg_${sends}`;
+      await onSend?.();
+      return { ok: true, providerMessageId, costUsd: 0.0083 };
+    },
+  };
+  return { sms, sends: () => sends };
+}
+
 describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", () => {
   test("Brand Sender Firewall enforces strict BrandLove != BrandCareer isolation at construction and send time", async () => {
     expect(() => assertBrandSenderFirewall(DEFAULT_BRAND_SENDER_POOLS)).not.toThrow();
@@ -239,6 +287,245 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(cogs.blackoutDeltaPerMauUsd).toBeLessThanOrEqual(0.14);
     expect(cogs.totalBlackoutTechCogsPerMauUsd).toBeLessThanOrEqual(1.06);
     expect(cogs.withinTargetBudget).toBe(true);
+  });
+
+  test("concurrent sends with one idempotencyKey deliver at most once", async () => {
+    const clock = new SimClock(START_MS);
+    const consent = new MemoryTcpaConsentStore(clock);
+    const phone = "+12125550194";
+    await consent.recordOptIn({
+      personId: "p_concurrent",
+      phone,
+      channelType: "twilio_sms",
+      brandFamily: "ntwrk",
+      source: "web_double_opt_in",
+      ipAddress: "203.0.113.42",
+      sessionId: "sess_concurrent_1",
+      optInText: "Express written consent for twilio_sms on ntwrk.party",
+      wordingVersion: "v2026-12",
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let sends = 0;
+    const sms: OutboundTransport = {
+      channel: "twilio_sms",
+      provider: "twilio_10dlc_sms",
+      costChannelTag: "sms",
+      defaultUnitCostUsd: 0.0083,
+      isAvailable: () => true,
+      async send() {
+        sends += 1;
+        await gate;
+        return { ok: true, providerMessageId: `sms_msg_${sends}`, costUsd: 0.0083 };
+      },
+    };
+    const router = new MultiChannelTransportRouter({
+      clock,
+      consentStore: consent,
+      leakGuard: new LeakGuard({ canaryShapes: true, contacts: true }),
+      adapters: [sms],
+      env: {},
+    });
+    const msg = {
+      idempotencyKey: "concurrent-001",
+      personId: "p_concurrent",
+      brand: "ntwrk" as const,
+      recipient: phone,
+      text: "You have a confirmed coffee introduction on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const both = Promise.all([router.send(msg), router.send(msg)]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    const [a, b] = await both;
+    expect(sends).toBe(1);
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+    expect([a, b].filter((r) => r.duplicateSuppressed)).toHaveLength(1);
+    expect(a.providerMessageId).toBe(b.providerMessageId);
+  });
+
+  test("retries during pending cost ledger write deliver and record cost once, distinct keys are not suppressed", async () => {
+    const clock = new SimClock(START_MS);
+    const consent = new MemoryTcpaConsentStore(clock);
+    const phone = "+12125550195";
+    await consent.recordOptIn({
+      personId: "p_cost_pending",
+      phone,
+      channelType: "twilio_sms",
+      brandFamily: "ntwrk",
+      source: "web_double_opt_in",
+      ipAddress: "203.0.113.42",
+      sessionId: "sess_cost_pending_1",
+      optInText: "Express written consent for twilio_sms on ntwrk.party",
+      wordingVersion: "v2026-12",
+    });
+
+    let releaseFirstWrite!: () => void;
+    const firstWriteGate = new Promise<void>((resolve) => { releaseFirstWrite = resolve; });
+    let firstWriteStarted!: () => void;
+    const firstWrite = new Promise<void>((resolve) => { firstWriteStarted = resolve; });
+    const costSink = new MemoryCostSink();
+    const write = costSink.write.bind(costSink);
+    let writeCalls = 0;
+    costSink.write = async (rows) => {
+      writeCalls += 1;
+      if (writeCalls === 1) {
+        firstWriteStarted();
+        await firstWriteGate;
+      }
+      await write(rows);
+    };
+    const costLedger = new CostLedger({ sink: costSink, clock });
+
+    let sends = 0;
+    const sms: OutboundTransport = {
+      channel: "twilio_sms",
+      provider: "twilio_10dlc_sms",
+      costChannelTag: "sms",
+      defaultUnitCostUsd: 0.0083,
+      isAvailable: () => true,
+      async send() {
+        sends += 1;
+        return { ok: true, providerMessageId: `sms_msg_${sends}`, costUsd: 0.0083 };
+      },
+    };
+    const router = new MultiChannelTransportRouter({
+      clock,
+      consentStore: consent,
+      leakGuard: new LeakGuard({ canaryShapes: true, contacts: true }),
+      adapters: [sms],
+      costLedger,
+      env: {},
+    });
+    const msg = {
+      idempotencyKey: "cost-pending-001",
+      personId: "p_cost_pending",
+      brand: "ntwrk" as const,
+      recipient: phone,
+      text: "You have a confirmed coffee introduction on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+
+    const first = router.send(msg);
+    await firstWrite;
+    expect(sends).toBe(1);
+    expect(costSink.rows.size).toBe(0);
+
+    const retries = Array.from({ length: 31 }, () => router.send(msg));
+    const distinct = Array.from({ length: 32 }, (_, i) =>
+      router.send({ ...msg, idempotencyKey: `cost-pending-distinct-${i}` }),
+    );
+    const distinctResults = await Promise.all(distinct);
+    expect(sends).toBe(33);
+    expect(distinctResults.every((r) => r.ok && !r.duplicateSuppressed)).toBe(true);
+    expect(new Set(distinctResults.map((r) => r.providerMessageId)).size).toBe(32);
+    expect(costSink.rows.size).toBe(32);
+
+    releaseFirstWrite();
+    const [firstResult, ...retryResults] = await Promise.all([first, ...retries]);
+    expect(firstResult.ok).toBe(true);
+    expect(firstResult.duplicateSuppressed).toBeUndefined();
+    expect(retryResults).toHaveLength(31);
+    expect(retryResults.every((r) => r.ok && r.duplicateSuppressed)).toBe(true);
+    expect(new Set([firstResult, ...retryResults].map((r) => r.providerMessageId)).size).toBe(1);
+    expect(sends).toBe(33);
+    expect(writeCalls).toBe(33);
+    expect(costSink.rows.size).toBe(33);
+  });
+
+  test("one idempotencyKey reused for a different message does not suppress it", async () => {
+    const clock = new SimClock(START_MS);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sms, sends } = countingSms(() => gate);
+    const router = await optedInRouter(clock, [
+      { personId: "p_key_a", phone: "+12125550196" },
+      { personId: "p_key_b", phone: "+12125550197" },
+    ], sms);
+    const base = {
+      idempotencyKey: "shared-key-001",
+      brand: "ntwrk" as const,
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const first = router.send({ ...base, personId: "p_key_a", recipient: "+12125550196", text: "Your coffee introduction is on Thursday at 3 pm." });
+    const other = router.send({ ...base, personId: "p_key_b", recipient: "+12125550197", text: "Your coffee introduction is on Friday at 4 pm." });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    const [a, b] = await Promise.all([first, other]);
+    expect(sends()).toBe(2);
+    expect(a.ok && b.ok).toBe(true);
+    expect(a.duplicateSuppressed).toBeUndefined();
+    expect(b.duplicateSuppressed).toBeUndefined();
+    expect(a.providerMessageId).not.toBe(b.providerMessageId);
+    const later = await router.send({ ...base, personId: "p_key_a", recipient: "+12125550196", text: "Your coffee introduction moved to Saturday at 5 pm." });
+    expect(sends()).toBe(3);
+    expect(later.ok).toBe(true);
+    expect(later.duplicateSuppressed).toBeUndefined();
+    const retry = await router.send({ ...base, personId: "p_key_a", recipient: "+12125550196", text: "Your coffee introduction is on Thursday at 3 pm." });
+    expect(sends()).toBe(3);
+    expect(retry.duplicateSuppressed).toBe(true);
+    expect(retry.providerMessageId).toBe(a.providerMessageId);
+  });
+
+  test("an empty idempotencyKey is no idempotency key at all", async () => {
+    const clock = new SimClock(START_MS);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sms, sends } = countingSms(() => gate);
+    const router = await optedInRouter(clock, [{ personId: "p_empty_key", phone: "+12125550198" }], sms);
+    const msg = {
+      idempotencyKey: "",
+      personId: "p_empty_key",
+      brand: "ntwrk" as const,
+      recipient: "+12125550198",
+      text: "Your coffee introduction is on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const both = Promise.all([router.send(msg), router.send(msg)]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    const [a, b] = await both;
+    expect(sends()).toBe(2);
+    expect(a.duplicateSuppressed).toBeUndefined();
+    expect(b.duplicateSuppressed).toBeUndefined();
+    const later = await router.send({ ...msg, idempotencyKey: "   " });
+    expect(sends()).toBe(3);
+    expect(later.duplicateSuppressed).toBeUndefined();
+  });
+
+  test("a waiter retries when the first attempt throws instead of rejecting with it", async () => {
+    const clock = new SimClock(START_MS);
+    let attempts = 0;
+    const { sms, sends } = countingSms(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("adapter exploded");
+    });
+    const router = await optedInRouter(clock, [{ personId: "p_throw_path", phone: "+12125550199" }], sms);
+    const msg = {
+      idempotencyKey: "throw-path-001",
+      personId: "p_throw_path",
+      brand: "ntwrk" as const,
+      recipient: "+12125550199",
+      text: "Your coffee introduction is on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const first = router.send(msg);
+    const waiter = router.send(msg);
+    await expect(first).rejects.toThrow("adapter exploded");
+    const waited = await waiter;
+    expect(sends()).toBe(2);
+    expect(waited.ok).toBe(true);
+    expect(waited.duplicateSuppressed).toBeUndefined();
+    const retry = await router.send(msg);
+    expect(sends()).toBe(2);
+    expect(retry.duplicateSuppressed).toBe(true);
+    expect(retry.providerMessageId).toBe(waited.providerMessageId);
   });
 
   test("Universal STOP and non-standard FCC revocation phrases halt ALL channels within 1 tick", async () => {
