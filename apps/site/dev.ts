@@ -12,7 +12,7 @@ import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 // pages show an inline error. Nothing here sends a text message or calls a paid service.
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { existsSync, statSync, watch } from "node:fs";
-import { join, normalize, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { handle as routerHandle, isBackendPath, isProxyHeader, retiredSitePage, updateHandoffPage } from "./deploy/router.ts";
 import { devShortcutsAllowed, type Env } from "../../packages/platform/src/env.ts";
 import { devTurnstileBypassFromEnv } from "../../packages/platform/src/turnstile.ts";
@@ -90,7 +90,7 @@ async function proxy(
     if (k !== "set-cookie" && !HOP.includes(k) && k !== "content-encoding") out.set(k, v);
   });
   // Cookies bind to the dev host: drop any Domain= the backend set for the real domain.
-  for (const c of upstream.headers.getSetCookie()) out.append("set-cookie", c.replace(/;\s*domain=[^;]*/i, ""));
+  for (const c of upstream.headers.getSetCookie()) out.append("set-cookie", c.replace(/;\s*domain=[^;]*/gi, ""));
   if (upstream.status === 204 || upstream.status === 304) return new Response(null, { status: upstream.status, headers: out });
   return new Response(await upstream.arrayBuffer(), { status: upstream.status, headers: out });
 }
@@ -102,16 +102,20 @@ function file(outdir: string, pathname: string): { path: string; status: number 
   } catch {
     return null;
   }
+  if (p.includes("\0")) return null;
+  const root = resolve(outdir);
+  const rootPrefix = root.endsWith(sep) ? root : root + sep;
+  const handoffPath = resolve(root, PAGE_FILES.UpdateHandoffPage);
   const candidates = p === "/" ? ["index.html"] : [p.slice(1) + ".html", p.slice(1)];
   for (const c of candidates) {
     // Cloudflare reads these files; it never serves them.
     if (c === "_headers" || c === "_redirects") return null;
-    const full = normalize(join(outdir, c));
-    if (!full.startsWith(outdir + sep)) return null;
-    if (full === join(outdir, PAGE_FILES.UpdateHandoffPage)) return null;
+    const full = resolve(root, c);
+    if (!full.startsWith(rootPrefix)) return null;
+    if (full === handoffPath) return null;
     if (existsSync(full) && statSync(full).isFile()) return { path: full, status: 200 };
   }
-  const nf = join(outdir, "404.html");
+  const nf = resolve(root, "404.html");
   return existsSync(nf) ? { path: nf, status: 404 } : null;
 }
 
@@ -154,15 +158,15 @@ export async function serveSite(s: Site, opts: DevOptions) {
       if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now, { env: opts.env });
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
       if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
-        // Same-origin only: "//evil.example/" must not become a protocol-relative redirect.
-        const to = "/" + url.pathname.replace(/^\/+/, "").replace(/\/+$/, "");
+        // Same-origin only: "//evil.example/" and "/\evil.example/" must not become protocol-relative redirects.
+        const to = "/" + url.pathname.replace(/^[\\/]+/, "").replace(/\/+$/, "");
         return new Response(null, { status: 308, headers: { location: to + url.search } });
       }
       const f = file(opts.outdir, url.pathname);
       if (!f) return new Response("Not found", { status: 404 });
       const headers: Record<string, string> = { "cache-control": "no-store", ...securityHeaders(s.key, opts.env) };
       if (f.path.endsWith(".md")) headers["content-type"] = "text/plain; charset=utf-8";
-      return new Response(await fileAt(f.path).blob(), { status: f.status, headers });
+      return new Response(req.method === "HEAD" ? null : await fileAt(f.path).blob(), { status: f.status, headers });
     },
   });
 }
