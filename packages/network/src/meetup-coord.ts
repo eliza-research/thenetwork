@@ -214,7 +214,7 @@ const LANDMARK_RX =
 const FIRST_PERSON_ARRIVAL_RX =
   /\b(?:(?:i'?m|i\s+am|we're|we\s+are)\s+inside(?=\s*(?:$|[,!.]|(?:by|near|at|now)\b))|we're\s+(?:here|outside|out\s+front)|we\s+(?:are\s+(?:here|outside|out\s+front)|arrived)|(?:i|we)\s+(?:got\s+here|walked\s+in|pulled\s+up))\b/g;
 const DEPENDENT_ARRIVAL_LEAD = /\b(?:if|unless|when|whether|in\s+case)\b[^,]*$/;
-const PAST_ARRIVAL_TIME = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
+const PAST_ARRIVAL_TIME = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:\d+|a\s+few|few|several|a|an|one|two|three|four|five|six|seven)\s+(?:days?|weeks?|months?|years?)\s+ago)\b`;
 const PAST_ARRIVAL_LEAD = new RegExp(String.raw`\b${PAST_ARRIVAL_TIME}\s*,?\s*$`);
 const PAST_ARRIVAL_TAIL = new RegExp(String.raw`^\s+${PAST_ARRIVAL_TIME}`);
 
@@ -318,7 +318,7 @@ export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = 
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
-const historicalVenueTime = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
+const historicalVenueTime = PAST_ARRIVAL_TIME;
 const historicalVenueLead = new RegExp(`^\\s*${historicalVenueTime}\\s*,?\\s*$`);
 const historicalVenueTail = new RegExp(`^\\s+${historicalVenueTime}`);
 
