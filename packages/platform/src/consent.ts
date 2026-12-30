@@ -1,5 +1,5 @@
 import { appMayText } from "@thenetwork/core/rules/carrierConsent";
-import { appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
+import { appLeaveNamesDomain, isNotStopRequestStatement, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
 import { type AppId, type AppInfo, APPS } from "./apps.ts";
 
 export type ConsentState = "opted_in" | "opted_out";
@@ -105,6 +105,8 @@ export function detectKeyword(text: string): Keyword | undefined {
 export function optOutPhrase(text: string): boolean {
   return coreOptOutPhrase(text, t => leaveTarget(t) !== undefined);
 }
+
+export { isNotStopRequestStatement };
 
 const EXPLICIT_LEAVE_VERB_RE = /^\s*(?:(?:ok|okay|hey|yes|yeah)\s+)?(?:please\s+|pls\s+|plz\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?|(?:i\s+(?:want|need)\s+to|i\s+wanna|i'?d\s+like\s+to)\s+)?(?:leave|quit|exit|unsubscribe(?:\s+from|\s+me\s+from)?)\s+/i;
 
