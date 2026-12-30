@@ -350,9 +350,20 @@ export class OutboundQueue {
         if (status !== "pending") this.o.onAlert?.(i.id, status === "parked_leak_review" ? "leak_blocked" : "invalid_timezone");
         continue;
       }
-      const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id = ${i.id}`;
+      const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone, line, network_id, admission_context_hash from platform.outbound where id = ${i.id}`;
+      // The fingerprint does not cover the line, the network or the admission hash, but each decides
+      // whether and how the stored row is ever sent: drain() filters by line and network_id, and
+      // admission checks the hash. A replay that differs in any of them is other content, not a
+      // no-op: accepting it would silently drop this enqueue and keep the old row's scope. A stored
+      // network_id of null is a pre-network row, which drain() backfills to '<app>:nyc', so only the
+      // nyc queue (or a queue with no network) replays it as the same row.
+      const sameNetwork = old?.network_id == null
+        ? !this.o.network || this.o.network === `${this.app}:nyc`
+        : old.network_id === this.o.network;
       const sameScope = old?.app_id === this.app && (old.member_id ?? null) === (i.memberId ?? null)
-        && (old.opportunity_id ?? null) === (i.oppId ?? null) && old.time_zone === (zone ?? "UTC");
+        && (old.opportunity_id ?? null) === (i.oppId ?? null) && old.time_zone === (zone ?? "UTC")
+        && old.line === this.line && sameNetwork
+        && (old.admission_context_hash ?? null) === (i.admissionContextHash ?? null);
       if (!sameScope || !matchingFingerprints({ ...i, app: this.app, to, mediaUrls: media, timeZone: zone ?? "UTC" }).includes(old.fingerprint)) {
         throw new IdempotencyConflictError(i.id);
       }
