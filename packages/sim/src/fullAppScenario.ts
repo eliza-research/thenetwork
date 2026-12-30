@@ -70,12 +70,65 @@ function makeProposal(input: {
   };
 }
 
+export function normalizeLifecycleDays(days: number | undefined): number {
+  if (days === undefined) return 21;
+  if (!Number.isSafeInteger(days) || days < 1) {
+    throw new RangeError(`runFullAppLifecycle days must be a positive integer, got ${String(days)}`);
+  }
+  return Math.max(7, days);
+}
+
+export function isValidProspectScore(scored: { admissible: boolean; score: number }): boolean {
+  return scored.admissible && Number.isFinite(scored.score) && scored.score >= 500;
+}
+
+export function isTeenExternalRecsAllAgesOnly(
+  recs: ReadonlyArray<{ vettedAllAges?: boolean; kind: string; domain: string }>,
+  feedbackRows: ReadonlyArray<{ provider: string; domain: string }>,
+): boolean {
+  return (
+    recs.length > 0 &&
+    recs.every(r => r.vettedAllAges === true && r.kind === "ExtPublicMunicipalEvent" && r.domain === "friendship") &&
+    feedbackRows.every(r => r.provider === "municipal_opendata" && r.domain === "friendship")
+  );
+}
+
+export function collectContactedOrganicProbedIds(
+  opps: Iterable<{ id: string; participants: readonly string[]; contacted: ReadonlySet<string> }>,
+): string[] {
+  const probed = new Set<string>();
+  for (const opp of opps) {
+    if (opp.id.startsWith("sim-opp-")) continue;
+    for (const pid of opp.participants) {
+      if (opp.contacted.has(pid)) {
+        probed.add(pid);
+      }
+    }
+  }
+  return [...probed];
+}
+
+export function computeRemainingAdvanceSteps(startMs: number, currentMs: number, days: number): number[] {
+  const remainingMs = Math.max(0, startMs + days * DAY - currentMs);
+  if (remainingMs <= 0) return [];
+  const stepCount = Math.min(4, Math.max(1, Math.ceil(remainingMs / DAY)));
+  const baseStep = Math.floor(remainingMs / stepCount);
+  const steps: number[] = [];
+  let allocated = 0;
+  for (let i = 0; i < stepCount; i++) {
+    const ms = i === stepCount - 1 ? remainingMs - allocated : baseStep;
+    allocated += ms;
+    if (ms > 0) steps.push(ms);
+  }
+  return steps;
+}
+
 export async function runFullAppLifecycle(
   stack: FullAppSimStack,
   opts: RunFullAppLifecycleOptions = {},
 ): Promise<FullAppLifecycleSummary> {
   const startMs = stack.clock.now();
-  const days = Math.max(7, opts.days ?? 21);
+  const days = normalizeLifecycleDays(opts.days);
   const seed = opts.seed ?? 1;
   let phoneIndex = 0;
   const nextPhone = () => simPhone(++phoneIndex);
@@ -321,10 +374,7 @@ export async function runFullAppLifecycle(
     select provider, domain from network.external_rec_feedback
     where app_id = 'friendship' and member_id = ${leoTeenJoin.memberId}
   `;
-  const teenExternalRecsAllAgesOnly =
-    (teenExt.recs.length > 0 || teenFeedbackRows.length > 0) &&
-    teenExt.recs.every(r => r.vettedAllAges === true && r.kind === "ExtPublicMunicipalEvent" && r.domain === "friendship") &&
-    teenFeedbackRows.every(r => r.provider === "municipal_opendata" && r.domain === "friendship");
+  const teenExternalRecsAllAgesOnly = isTeenExternalRecsAllAgesOnly(teenExt.recs, teenFeedbackRows);
 
   const mayaPhone = nextPhone();
   const mayaJoin = await stack.joinViaWeb({
@@ -529,7 +579,7 @@ export async function runFullAppLifecycle(
     },
     stack.clock.now(),
   );
-  if (!scoredProspect.admissible || scoredProspect.score < 500) {
+  if (!isValidProspectScore(scoredProspect)) {
     throw new Error(`External prospect failed quality gate: ${JSON.stringify(scoredProspect)}`);
   }
 
@@ -1021,18 +1071,7 @@ export async function runFullAppLifecycle(
   await stack.svc.reviewJudgeTick();
   await stack.advance(2 * HOUR);
 
-  const organicProbedIds = await friendshipNycRt.readState(n => {
-    const probed = new Set<string>();
-    for (const opp of n.opps.values()) {
-      if (opp.id.startsWith("sim-opp-")) continue;
-      for (const pid of opp.participants) {
-        if (opp.contacted.has(pid) || opp.stage === "probing") {
-          probed.add(pid);
-        }
-      }
-    }
-    return [...probed];
-  });
+  const organicProbedIds = await friendshipNycRt.readState(n => collectContactedOrganicProbedIds(n.opps.values()));
   let realInboundProbesAccepted = 0;
   for (const member of realFlowCohort) {
     if (organicProbedIds.includes(member.id)) {
@@ -1223,11 +1262,7 @@ export async function runFullAppLifecycle(
 
   await stack.sendBlooioInbound(mayaPhone, "Sounds great, looking forward to coffee!", { app: "friendship" });
 
-  const elapsedDays = Math.floor((stack.clock.now() - startMs) / DAY);
-  const remainingDays = Math.max(1, days - elapsedDays);
-  const stepCount = Math.min(4, remainingDays);
-  const stepMs = Math.floor((remainingDays * DAY) / stepCount);
-  for (let i = 0; i < stepCount; i++) {
+  for (const stepMs of computeRemainingAdvanceSteps(startMs, stack.clock.now(), days)) {
     await stack.advance(stepMs);
   }
 
