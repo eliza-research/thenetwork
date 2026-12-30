@@ -362,7 +362,7 @@ Models: [opportunity](../models/opportunity.md), [plan run](../models/plan_run.m
 
 ### Routing and authorization are app-bound
 
-A named app or domain selects that app. A no-keyword text join starts at The Network. Explain each additional service and its text messages before asking for an explicit selection. Questions, uncertain wording, and requests for an activity partner do not permit another membership or grant. Keep the invite boundary on app-bound Network signup. Check consent version and approved profile before submitting, then read back the app and the profile. Join mode, matching activation and send approval are separate states. A different app cannot see that the person already has another membership.
+A named app or domain selects that app. A no-keyword text join starts at The Network. Explain each additional service and its text messages before asking for an explicit selection. Questions, uncertain wording, and requests for an activity partner do not permit another membership or grant. Keep the invite boundary on app-bound Network signup. Check consent version and approved profile before submitting, then read back the app and the profile. Join mode, matching activation and send approval are separate states. A different app cannot see that the person already has another membership. What a person says in the conversation of The Network reaches the groups that they picked there and no other group ([shared-line rules](../lineRouting.md)).
 
 Models: [generated site enrollment](../siteEnrollment.md), [agent-assisted signup draft](../mcpSignupDraft.md), [Cloud authentication](../models/cloud_auth.md), [OAuth and MCP](../models/oauth_mcp.md), [turn consent](../models/turn_consent.md), [profile read](../models/profile_read.md).
 
@@ -469,7 +469,7 @@ Spec: [landing entry](../landingEntry.md).
 
 Acceptance:
 
-- For ntwrk, withhold the link while routing is unavailable. New members see the invite requirement before sharing details. The available entry says "Use in iMessage" and is not in the agent row. Its link opens the shared line with the body `join <keyword>`, and the keyword routes the text to this app.
+- For ntwrk, withhold the link while routing is unavailable. New members see the invite requirement before sharing details. The available entry says "or try in SMS" and is not in the agent row. Its link opens the shared line with the body `join <keyword>`, and the keyword routes the text to this app.
 - On a phone or a Mac, the page copies the join message and waits 1.5 seconds for Messages. When the page stays visible, the status line shows the number and the message. While the page waits, a new press does nothing.
 - On another desktop, the page does not follow the link. The status line at once shows "Message copied. Text it to <number> if iMessage did not open.", or `Text "join <keyword>" to <number>.` when the copy fails.
 - Without the page script, the browser follows the link each time and the status line stays empty.

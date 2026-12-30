@@ -355,7 +355,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const contacts = [["love", ben, 32, otherNames?.[0]], ["career", careerContact, 31, otherNames?.[1]]] as const;
     for (const [app, contact, age, name] of contacts) {
       expect(await text(s, clock, ari, app)).toBe("join_asked");
-      expect(await text(s, clock, ari, "Ari, 30")).toBe("joined");
+      expect(await text(s, clock, ari, app === "love" ? "Ari, 30" : "yes")).toBe("joined");
       if (name) {
         const web = site(s, clock, otp);
         await web.login(app, contact);
@@ -1008,7 +1008,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
 
     // A member whose own age is 16 stays a minor: the clear is refused.
     const ivy = newPhone();
-    await text(s, clock, ivy, "love"); await text(s, clock, ivy, "Ivy, 16");
+    await text(s, clock, ivy, "love"); await text(s, clock, ivy, "Ivy, 25");
+    expect(await text(s, clock, ivy, "I am 16 years old")).toBe("handled");
     const i = (await memberOf("love", ivy))!.id;
     const refused = await (await staff(s, "saf-tok", "POST", "/apps/love/safety/clear-minor", { memberId: i, note: "trying to clear a minor" })).json() as any;
     expect(refused.ok).toBe(false);
@@ -1144,7 +1145,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     await fresh();
     const dir = mkdtempSync(join(tmpdir(), "svc-photos-")); dirs.push(dir);
     const clock = new SimClock(START);
-    const { s, otp } = service(clock, { photoStorage: new LocalDiskPhotoStorage(dir), photoBaseUrl: "https://slop.date" });
+    const { s, otp } = service(clock, { env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" }, photoStorage: new LocalDiskPhotoStorage(dir), photoBaseUrl: "https://slop.date" });
     const web = site(s, clock, otp);
     const ana = newPhone(), kid = newPhone();
     await web.login("love", ana);
@@ -1341,9 +1342,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect((await staff(s, "saf-tok", "POST", `/apps/love/members/${a}/verify`, { check: "age", result: "pass", note: "staff review" })).status).toBe(200);
     expect((await upload()).ok).toBe(true);
     expect(await ratings()).toBe(1);
-    // The same person says they are 15 on another app: every photo and every rating goes, on every app.
+    // The same person says they are 15 on another app: rejected under 18+ launch policy, and every photo and every rating goes, on every app.
     await web.login("friendship", ana);
-    expect((await web.join("friendship", 15, "Ana")).status).toBe(200);
+    expect(await web.join("friendship", 15, "Ana")).toMatchObject({ status: 400, body: { ok: false, error: "under_age" } });
     expect(await ratings()).toBe(0);
     expect(readdirSync(dir)).toHaveLength(0);
     const calls = ratedPhotoCounts.length;
@@ -1394,6 +1395,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const clock = new SimClock(START);
     const delivered: SendRequest[] = [];
     const { s, otp } = service(clock, {
+      ...(fixture.teen ? { env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" } } : {}),
       adapter: (_net, runtime) => runtime.app.id !== app ? new DryRunAdapter(() => {}) : new BlooioAdapter({
         app, city: "nyc", from: "+12125550199", clock, log: () => {},
         provider: { kind: "sim", send: async request => {

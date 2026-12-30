@@ -103,7 +103,7 @@ describe("five-city engine and network support", () => {
       free: ["thu_eve", "sat_day"],
       wantsBody: [],
       safety: [],
-      verification: ["liveness"],
+      verification: ["verify:age:pass", "verify:liveness:pass"],
       silentAsks: [],
       openAsks: [],
       askCounts: {},

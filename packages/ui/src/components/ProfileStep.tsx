@@ -9,7 +9,7 @@ import { Field } from "./Field.tsx";
 import { FieldError } from "./FieldError.tsx";
 import { Input } from "./Input.tsx";
 import { Label } from "./Label.tsx";
-import { defaultLanesForApp, LanePicker, primaryLaneLabel } from "./LanePicker.tsx";
+import { LanePicker, primaryLaneLabel, signupDefaultLanesForApp } from "./LanePicker.tsx";
 import { Link } from "./Link.tsx";
 import { StepFrame } from "./StepFrame.tsx";
 
@@ -76,8 +76,8 @@ export function ProfileStep({
   const consentId = useId();
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
-  const minorOnly = minorAgeFromBirthdate(values.birthdate, clockToday);
-  const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
+  const minorOnly = minJoinAge < 18 && minorAgeFromBirthdate(values.birthdate, clockToday);
+  const selectedDomains = values.domains ?? signupDefaultLanesForApp(app, availableLanes);
   const startingLane = primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -90,9 +90,20 @@ export function ProfileStep({
         <Field label="First name">
           <Input name="firstName" type="text" autoComplete="given-name" required data-focus readOnly={loading} value={values.firstName} onChange={(event) => onValuesChange({ firstName: event.target.value })} />
         </Field>
-        <Field label="Birthday" description={`Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`} error={birthdateError}>
+        <Field
+          label="Birthday"
+          description={minJoinAge >= 18
+            ? `Join at ${minJoinAge}+. Matching is for adults 18 and older.`
+            : `Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`}
+          error={birthdateError}
+        >
           <Input name="birthdate" type="date" autoComplete="off" required readOnly={loading} value={values.birthdate} onChange={(event) => onValuesChange({ birthdate: event.target.value })} />
         </Field>
+        {app === "Ntwrk" ? (
+          <p className="text-sm text-muted-foreground">
+            Choose what you want introductions for. Leave all unchecked to pause introductions for now; you can change this later.
+          </p>
+        ) : null}
         <LanePicker
           app={app}
           availableLanes={availableLanes}

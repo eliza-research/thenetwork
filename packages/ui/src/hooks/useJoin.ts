@@ -26,7 +26,7 @@ import { publicAppId } from "../../../core/src/types.ts";
 import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import type { ApiError } from "../api/client.ts";
 import { type JoinAttribution, joinApp, maskPhone, readApp, readAuthLookup, readSession, type SessionAnswer, startCloud, startCode, toE164, verifyCode } from "../api/join.ts";
-import { defaultLanesForApp, filterLanesForAge } from "../components/LanePicker.tsx";
+import { filterLanesForAge, signupDefaultLanesForApp } from "../components/LanePicker.tsx";
 import type { ProfileValues } from "../components/ProfileStep.tsx";
 
 /** What the page knows before it reads the app. The hook reads these once. */
@@ -171,7 +171,7 @@ const calendarDateOf = (text: string): CalendarDate => {
 
 /** Runs the browser join flow: each API answer becomes one event of the generated machine, and nothing here decides what the machine decides. */
 export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now, today: serverToday }: JoinOptions): JoinController {
-  const defaultDomains = defaultLanesForApp(app);
+  const defaultDomains = signupDefaultLanesForApp(app);
   const blankValues: ProfileValues = { firstName: "", birthdate: "", about: "", domains: defaultDomains, consent: false };
   const start: JoinData = {
     page: initial,

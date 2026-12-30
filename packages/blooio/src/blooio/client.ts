@@ -29,6 +29,7 @@ export interface BlooioLine {
   phone_number: string;
   is_active: boolean;
   suspended: boolean;
+  banned?: boolean;
   status: string;
   last_active?: number;
   plan_kind?: "shared" | "dedicated" | "inbound" | "trial" | "2fa" | string;
@@ -49,6 +50,7 @@ export interface BlooioChannel {
   type: string;
   address: string | null;
   status: string;
+  banned?: boolean;
   capabilities?: { protocols?: string[]; content?: string[]; actions?: string[]; interactive?: string[]; gates?: string[] };
   settings?: Record<string, unknown>;
   created_at?: number;
@@ -153,13 +155,30 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   return Math.max(0, at - clock.now());
 }
 
-const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
+const TRANSPORTS = new Set([
+  "imessage",
+  "sms",
+  "rcs",
+  "amb",
+  "whatsapp",
+  "whatsapp_business",
+  "rcs_business",
+  "pending",
+  "unknown",
+]);
 export function toTransport(p: unknown): Transport | undefined {
   return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
 }
-const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
+const STATUSES = new Set(["queued", "pending", "sent", "delivered", "read", "failed", "superseded"]);
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
   return typeof s === "string" && STATUSES.has(s) ? (s as DeliveryStatus) : fallback;
+}
+
+function parseOptionalBanned<T extends { banned?: unknown }>(item: T): T & { banned?: boolean } {
+  if (!item || typeof item !== "object" || !("banned" in item)) return item as T & { banned?: boolean };
+  if (typeof item.banned === "boolean") return item as T & { banned?: boolean };
+  const { banned: _ignored, ...rest } = item;
+  return rest as T & { banned?: boolean };
 }
 
 export class BlooioClient {
@@ -208,9 +227,18 @@ export class BlooioClient {
   }
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
-  async getMe(): Promise<BlooioMe> { return (await this.#get<{ data: BlooioMe }>("/me")).data; }
-  async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
-  async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
+  async getMe(): Promise<BlooioMe> {
+    const me = (await this.#get<{ data: BlooioMe }>("/me")).data;
+    return me && Array.isArray(me.devices) ? { ...me, devices: me.devices.map(parseOptionalBanned) } : me;
+  }
+  async listNumbers(): Promise<BlooioLine[]> {
+    const data = (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data;
+    return Array.isArray(data) ? data.map(parseOptionalBanned) : data;
+  }
+  async listChannels(): Promise<Page<BlooioChannel>> {
+    const page = await this.#get<Page<BlooioChannel>>("/channels?limit=200");
+    return Array.isArray(page?.data) ? { ...page, data: page.data.map(parseOptionalBanned) } : page;
+  }
   async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
   async getChannelSettings(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/settings`); }
   async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }

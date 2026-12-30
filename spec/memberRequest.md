@@ -145,3 +145,20 @@ pure def sometimesReviewsMemberRequest(flow: MemberRequestFlow): bool = flow.pha
 pure def sometimesFindsNoRequestCandidate(flow: MemberRequestFlow): bool = flow.phase == RequestWithoutCandidate
 pure def sometimesWithdrawsMemberRequest(flow: MemberRequestFlow): bool = flow.phase == RequestWithdrawn
 ```
+
+### A member who lacks their own identity check hears about it once
+
+New rule on 2026-12-29: a friendship introduction needs an identity check of each adult ([friend introduction age](friendIntroAge.md)). Before, a request that stopped only at that check ended with "I couldn't find someone", and no text named the check.
+
+When a search finds a candidate and the member's own check is missing, the reply names the check and gives the link that starts it. The member hears this one time, only as the reply to their own message, and only when the service can start the check. The request stays open for its usual week, and its scheduled retries say nothing more. A check that failed is not missing. A missing check of another person is never named. A search for a member who has the check considers only members who have it too, so that the missing check of one other member does not end the request. The check itself does not change.
+
+```quint
+pure def identityCheckTold(candidateFound: bool, ownCheckMissing: bool, ownMessage: bool, canStart: bool, toldBefore: bool): bool =
+  candidateFound and ownCheckMissing and ownMessage and canStart and not(toldBefore)
+
+pure def lawIdentityCheckIsToldOnce(candidateFound: bool, ownCheckMissing: bool, ownMessage: bool, canStart: bool): bool =
+  not(identityCheckTold(candidateFound, ownCheckMissing, ownMessage, canStart, true))
+
+pure def lawIdentityCheckNeedsTheMembersMessage(candidateFound: bool, ownCheckMissing: bool, canStart: bool, toldBefore: bool): bool =
+  not(identityCheckTold(candidateFound, ownCheckMissing, false, canStart, toldBefore))
+```

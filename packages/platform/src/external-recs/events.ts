@@ -315,6 +315,8 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Meetup event in ${spec?.name ?? query.city}`;
         const idPart = typeof ev.id === "string" ? ev.id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
         const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
+        const tags = extractEventTags([title, summary, category, venue, neighborhood], kind, "meetup");
+        if (kind !== "ExtLoveSingles" && isSinglesEventCandidate({ title, summary, tags })) continue;
         candidates.push({
           id: `meetup_${query.city}_${idPart}`,
           provider: this.id,
@@ -325,7 +327,7 @@ export class MeetupEventsProvider implements ExternalRecProvider {
           url,
           ...(venue ? { venue } : {}),
           ...(startsAt !== undefined ? { startsAt } : {}),
-          tags: extractEventTags([title, summary, category, venue, neighborhood], kind, "meetup"),
+          tags,
           vettedAllAges: false,
           ttlMs: this.pacing.cacheTtlMs,
         });
@@ -367,6 +369,8 @@ export function parseLumaPublicCityHtml(
       `Public Luma event in ${spec?.name ?? city}`;
     const slugTail = canonical.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
     const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
+    const tags = extractEventTags([title, summary, category, venue], kind, "luma");
+    if (kind !== "ExtLoveSingles" && isSinglesEventCandidate({ title, summary, tags })) continue;
     candidates.push({
       id: `luma_pub_${city}_${slugTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}`,
       provider: "luma",
@@ -378,7 +382,7 @@ export function parseLumaPublicCityHtml(
       ...(venue ? { venue } : {}),
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
-      tags: extractEventTags([title, summary, category, venue], kind, "luma"),
+      tags,
       vettedAllAges: false,
       ttlMs,
     });
@@ -499,6 +503,8 @@ export class LumaEventsProvider implements ExternalRecProvider {
           const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Luma calendar event in ${spec?.name ?? query.city}`;
           const idPart = typeof ev.api_id === "string" ? ev.api_id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
           const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
+          const tags = extractEventTags([title, summary, category, venue, neighborhood], kind, "luma");
+          if (kind !== "ExtLoveSingles" && isSinglesEventCandidate({ title, summary, tags })) continue;
           candidates.push({
             id: `luma_${query.city}_${idPart}`,
             provider: this.id,
@@ -510,7 +516,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
             ...(venue ? { venue } : {}),
             ...(startsAt !== undefined ? { startsAt } : {}),
             ...(endsAt !== undefined ? { endsAt } : {}),
-            tags: extractEventTags([title, summary, category, venue, neighborhood], kind, "luma"),
+            tags,
             vettedAllAges: false,
             ttlMs: this.pacing.cacheTtlMs,
           });
@@ -636,6 +642,8 @@ export function parseEventbriteCityJsonLd(
       `Eventbrite listing in ${spec?.name ?? city}`;
     const idTail = evUrl.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
     const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
+    const tags = extractEventTags([title, summary, category, venue], kind, "eventbrite");
+    if (kind !== "ExtLoveSingles" && isSinglesEventCandidate({ title, summary, tags })) continue;
     candidates.push({
       id: `eb_${city}_${idTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`,
       provider: "eventbrite",
@@ -648,7 +656,7 @@ export function parseEventbriteCityJsonLd(
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(startsBefore !== undefined ? { startsBefore } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
-      tags: extractEventTags([title, summary, category, venue], kind, "eventbrite"),
+      tags,
       vettedAllAges: false,
       ttlMs,
     });
@@ -757,6 +765,8 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
       const summary = stripInlineContacts(cleanExternalSnippet(ev.summary ?? descObj?.text ?? "", 220)) || `Eventbrite listing in ${spec?.name ?? query.city}`;
       const idPart = typeof ev.id === "string" ? ev.id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
       const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
+      const tags = extractEventTags([title, summary, venue, neighborhood], kind, "eventbrite");
+      if (kind !== "ExtLoveSingles" && isSinglesEventCandidate({ title, summary, tags })) continue;
       candidates.push({
         id: `eb_org_${query.city}_${idPart}`,
         provider: this.id,
@@ -768,7 +778,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
         ...(venue ? { venue } : {}),
         ...(startsAt !== undefined ? { startsAt } : {}),
         ...(endsAt !== undefined ? { endsAt } : {}),
-        tags: extractEventTags([title, summary, venue, neighborhood], kind, "eventbrite"),
+        tags,
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -970,6 +980,8 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ),
         ) || `Member-submitted public Partiful event in ${getCity(query.city)?.shortName ?? query.city}`;
         const slugId = url.split("/e/")[1] ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
+        const tags = extractEventTags([title, summary, venue], "ExtPublicEvent", "partiful");
+        if (isSinglesEventCandidate({ title, summary, tags })) continue;
         candidates.push({
           id: `partiful_${query.city}_${slugId}`,
           provider: this.id,
@@ -980,7 +992,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           url,
           ...(venue ? { venue } : {}),
           ...(startsAt !== undefined ? { startsAt } : {}),
-          tags: extractEventTags([title, summary, venue], "ExtPublicEvent", "partiful"),
+          tags,
           vettedAllAges: false,
           ttlMs: this.pacing.cacheTtlMs,
         });
@@ -1059,13 +1071,14 @@ export function singlesEventPassesRedLines(
   return eventPassesRedLines(candidate, redLines, city);
 }
 
-const SINGLES_EVENT_RE = /\b(?:singles?|speed[- ]?dat(?:ing|e)|dating\s+(?:mixer|event|night|party|social|walk|run)|matchmaking|pitch[- ]?a[- ]?friend|lock\s+and\s+key|looking\s+for\s+love|single\s+(?:professionals|mixer|night|social|walk|run|dinner|happy\s+hour))\b/i;
+const SINGLES_EVENT_RE = /\b(?:singles|speed[- ]?dat(?:ing|e)|blind[- ]?dat(?:ing|e)|dating\s+(?:mixer|event|night|party|social|walk|run)|matchmaking|pitch[- ]?a[- ]?friend|lock\s+and\s+key|looking\s+for\s+love|single\s+(?:professionals|mixer|night|social|walk|run|dinner|happy\s+hour|mingle|adults?))\b/i;
+const SINGLES_TAG_RE = /(?:^|:)(?:singles|dating|romance)$/i;
 
 export function isSinglesEventCandidate(
   candidate: Pick<RawExternalCandidate, "title" | "summary" | "tags">,
 ): boolean {
   const haystack = `${candidate.title} ${candidate.summary} ${(candidate.tags ?? []).join(" ")}`;
-  return SINGLES_EVENT_RE.test(haystack);
+  return SINGLES_EVENT_RE.test(haystack) || (candidate.tags ?? []).some(tag => SINGLES_TAG_RE.test(tag.trim()));
 }
 
 export class SinglesCuratedEventsProvider implements ExternalRecProvider {

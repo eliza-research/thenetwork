@@ -94,6 +94,15 @@ export async function startGoogleSourceConnect(input?: {
   return { ok: true, url };
 }
 
+/** Starts the ID check of the signed-in member. The answer is the page of the check itself. */
+export async function startIdentityCheck(returnUrl: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const answer = await call("POST", "/api/verify/identity/start", { returnUrl });
+  if (!answer.ok) return { ok: false, error: answer.error };
+  const url = answer.data.url;
+  if (typeof url !== "string" || !URL.canParse(url)) return { ok: false, error: "unknown" };
+  return { ok: true, url };
+}
+
 function parseGoogleSyncResponse(data: Record<string, unknown>): Extract<GoogleSyncAnswer, { ok: true }> {
   return {
     ok: true,

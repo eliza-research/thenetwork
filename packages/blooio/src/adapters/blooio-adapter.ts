@@ -17,7 +17,20 @@ function normalizeReceiptStatus(raw: unknown): DeliveryStatus | undefined {
 
 function normalizeReceiptTransport(raw: unknown): Transport | undefined {
   const p = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (p === "imessage" || p === "sms" || p === "rcs" || p === "whatsapp" || p === "telegram" || p === "mcp" || p === "pending" || p === "unknown" || p === "sim") {
+  if (
+    p === "imessage" ||
+    p === "sms" ||
+    p === "rcs" ||
+    p === "amb" ||
+    p === "whatsapp" ||
+    p === "whatsapp_business" ||
+    p === "rcs_business" ||
+    p === "telegram" ||
+    p === "mcp" ||
+    p === "pending" ||
+    p === "unknown" ||
+    p === "sim"
+  ) {
     return p;
   }
   return undefined;
