@@ -6,7 +6,7 @@
 // db.dump.enc and roles.sql.enc; the manifest holds counts and names only and stays plain.
 import { findExecutable, spawnProcess } from "../../packages/core/src/runtime/process.ts";
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { open, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -133,11 +133,22 @@ export function backupKeyFromEnv(env: Record<string, string | undefined> = proce
   throw new Error(`BACKUP_ENCRYPTION_KEY is not set: a backup for PLATFORM_ENV=${env.PLATFORM_ENV ?? "(unset)"} is never uploaded unencrypted`);
 }
 
+/**
+ * Open `dst` for writing, owner-only. A write stream's `mode` applies only when the file is
+ * created, so a destination left over from an earlier run would keep its wider permissions;
+ * chmod the open file before anything is written to it.
+ */
+async function ownerOnlyWriteStream(dst: string) {
+  const fh = await open(dst, "w", 0o600);
+  try { await fh.chmod(0o600); } catch (e) { await fh.close(); throw e; }
+  return fh.createWriteStream();
+}
+
 /** Encrypt the file `src` into `dst` (streamed: a dump can be larger than memory). */
 export async function encryptFile(src: string, dst: string, k: BackupKey): Promise<void> {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", k.key, iv);
-  const out = createWriteStream(dst, { mode: 0o600 });
+  const out = await ownerOnlyWriteStream(dst);
   out.write(Buffer.concat([MAGIC, iv]));
   // The tag is known only after the last block: append it when the cipher ends.
   const withTag = new Transform({
@@ -164,7 +175,7 @@ export async function decryptFile(src: string, dst: string, k: BackupKey): Promi
   try {
     // An empty plaintext has no ciphertext bytes: the range is empty.
     const input = end >= head.length ? createReadStream(src, { start: head.length, end }) : Readable.from([]);
-    await pipeline(input, decipher, createWriteStream(dst, { mode: 0o600 }));
+    await pipeline(input, decipher, await ownerOnlyWriteStream(dst));
   } catch (e) {
     await rm(dst, { force: true });
     throw new Error(`could not decrypt the backup (wrong BACKUP_ENCRYPTION_KEY, or the file changed): ${(e as Error).message}`);
