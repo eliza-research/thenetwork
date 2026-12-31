@@ -346,6 +346,18 @@ function danglingYearEnd(text: string, m: RegExpExecArray): number | null {
 }
 
 /**
+ * Where to resume scanning when a phone-pattern match is a list of years rather than a phone: the
+ * end of the match, or of the year its final digits dangle into. Null when the match is a phone.
+ * Masking (pii.ts) applies the same exemption as detection, so a year list is neither flagged as
+ * a phone nor masked as one.
+ */
+export function yearListResume(text: string, m: RegExpExecArray): number | null {
+  const groups = m[0].split(/[^\d]+/).filter(Boolean);
+  if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return m.index + m[0].length;
+  return danglingYearEnd(text, m);
+}
+
+/**
  * A phone-pattern match that is not an order number, a booking reference or a list of years. A label
  * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
  * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890" and "ref 555-0102" stay clean.
@@ -355,9 +367,7 @@ function isPhone(text: string, m: RegExpExecArray): boolean {
   const digits = m[0].replace(/\D/g, "");
   if (/#\s*$|\b(?:order|conf|confirmation|ref|reference|booking|ticket|tracking|invoice|receipt|account|acct|case|id)\b[\s:#.no]*$/.test(before)
     && !m[0].startsWith("+") && !NANP.test(digits)) return false;
-  const groups = m[0].split(/[^\d]+/).filter(Boolean);
-  if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;
-  if (danglingYearEnd(text, m) !== null) return false;
+  if (yearListResume(text, m) !== null) return false;
   return true;
 }
 
