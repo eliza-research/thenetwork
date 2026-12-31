@@ -45,7 +45,8 @@ const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|for
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
 
 function normalizeLateArrivalWords(body: string): string {
-  return body.replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
+  return body.replace(/^(?:my\s+)?apologies[,!\s]+/i, "sorry, ")
+    .replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
     .replace(/\bwe(?:['’]re| are)\b/gi, "I'm")
     .replace(/\b(?:very\s+)?(?:slightly|somewhat|kind of|kinda|pretty|quite|rather|a tad)\s+(late|behind schedule)\b/gi, "a little $1")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
@@ -63,6 +64,7 @@ function normalizeLateArrivalWords(body: string): string {
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
       (_match, arrivingSorry: string | undefined, arriveSorry: string | undefined) => `${arrivingSorry ?? arriveSorry ?? ""}I'll be `)
+    .replace(/([,(-]\s*)eta:?\s+(?=\d|half\b|an?\b|a few\b)/gi, "$1by ")
     .replace(/^late\s+by\s+/i, "running late by ");
 }
 
