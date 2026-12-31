@@ -234,7 +234,7 @@ function sanitizeLogValue(v: unknown, seen = new WeakSet<object>()): unknown {
   seen.add(v);
   try {
     if (Array.isArray(v)) return v.map(x => sanitizeLogValue(x, seen));
-    if (v instanceof Date) return v.toISOString();
+    if (v instanceof Date) return Number.isNaN(v.getTime()) ? "[invalid date]" : v.toISOString();
     const out: LogFields = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
       if (DROP_KEYS.has(k.toLowerCase())) continue;
