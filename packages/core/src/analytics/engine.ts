@@ -808,17 +808,23 @@ export class AnalyticsEngine {
     let totalSent = 0;
 
     for (const r of filtered) {
-      const dow = Math.max(0, Math.min(6, Math.trunc(r.localDayOfWeek)));
-      const hour = Math.max(0, Math.min(23, Math.trunc(r.localHour)));
-      const cell = grid.get(`${dow}:${hour}`)!;
-      cell.sent += r.sent;
-      cell.delivered += r.delivered;
-      cell.clicked += r.clicked;
-      cell.replied += r.replied;
-      cell.converted += r.converted;
-      cell.stopped += r.stopped;
-      cell.bounced += r.bounced;
-      cell.rateLimited429 += r.rateLimited429;
+      // A record whose local day/hour cannot hold (NaN, or outside 0-6 / 0-23)
+      // has no heatmap cell: clamping invented Sunday/Saturday sends, and NaN
+      // clamped to NaN and crashed on the missing cell. It still counts toward
+      // the totals and template lift below, which do not bucket by local time.
+      const dow = Math.trunc(r.localDayOfWeek);
+      const hour = Math.trunc(r.localHour);
+      const cell = dow >= 0 && dow <= 6 && hour >= 0 && hour <= 23 ? grid.get(`${dow}:${hour}`) : undefined;
+      if (cell) {
+        cell.sent += r.sent;
+        cell.delivered += r.delivered;
+        cell.clicked += r.clicked;
+        cell.replied += r.replied;
+        cell.converted += r.converted;
+        cell.stopped += r.stopped;
+        cell.bounced += r.bounced;
+        cell.rateLimited429 += r.rateLimited429;
+      }
       totalSent += r.sent;
 
       const tId = r.templateId ?? "default";
