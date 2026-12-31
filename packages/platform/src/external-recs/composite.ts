@@ -554,7 +554,7 @@ export class CompositeExternalRecProvider {
       maxStaleMs = Math.max(maxStaleMs, provider.pacing.staleWhileRevalidateMs);
 
       for (const candidate of result.candidates) {
-        if (candidate.kind !== query.kind) {
+        if (candidate.kind !== query.kind || candidate.domain !== query.domain) {
           rejectedCount += 1;
           continue;
         }
