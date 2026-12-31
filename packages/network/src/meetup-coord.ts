@@ -1045,7 +1045,7 @@ export class MeetupCoordinator {
     if (meetup.mode === "group" && parsed.state !== "cannot_find") {
       meetup.pendingDigest.push(update);
       if (meetup.lastDigestAt === undefined) meetup.lastDigestAt = nowMs;
-      if (nowMs - meetup.lastDigestAt >= this.digestDebounceMs) {
+      if (phase === "active_arrival" && nowMs - meetup.lastDigestAt >= this.digestDebounceMs) {
         const flushed = this.flushGroupDigest(meetup, nowMs);
         const held = (meetup.heldDigest ?? []).some(h => h.updates.includes(update));
         if (!sender.optedOut && (flushed.length > 0 || held)) {

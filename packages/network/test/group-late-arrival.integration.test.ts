@@ -523,6 +523,7 @@ test.skipIf(!pgAvailable).each([
   { size: 2, finish: "onsite-panic-unreceipted" },
   { size: 2, finish: "onsite-stale" },
   { size: 3, finish: "onsite-looking" },
+  { size: 3, finish: "onsite-digest-pre-brief" },
   { size: 3, finish: "onsite-digest-ack" },
   { size: 3, finish: "onsite-digest-retry" },
   { size: 4, finish: "group-met-partial" },
@@ -583,7 +584,9 @@ test.skipIf(!pgAvailable).each([
     const meetingAt = opp.meetingAt!;
     expect(opp).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
     const rt = service.runtimes.get("friendship:nyc")!;
-    clock.set(meetingAt - (finish === "onsite-looking" || finish.startsWith("onsite-digest") ? 21 : 1) * MINUTE);
+    const initialLeadMinutes = finish === "onsite-digest-pre-brief" ? 51
+      : finish === "onsite-looking" || finish.startsWith("onsite-digest") ? 21 : 1;
+    clock.set(meetingAt - initialLeadMinutes * MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
     const bookingNotice = (index: number, bookedId = oppId) => {
@@ -767,6 +770,44 @@ test.skipIf(!pgAvailable).each([
         expect({ outcome: mixed.outcome, replies: mixed.replies, recipients: mixed.notices.map(call => call.to) }).toEqual({
           outcome: "handled", replies: [copy.arrivalUpdateQueued], recipients: [phones[1]],
         });
+        return;
+      }
+      if (finish === "onsite-digest-pre-brief") {
+        clock.set(meetingAt - 50 * MINUTE);
+        for (const [index, phone] of phones.entries()) {
+          const engagement = await turnAt(`synthetic-early-digest-engaged-${index}`, "Thanks!", phone);
+          expect(engagement.status).toBe(200);
+          await engagement.body?.cancel();
+        }
+        const mark = calls.length;
+        const digests = () => calls.slice(mark).filter(call => call.text.startsWith("Arrival update:"))
+          .map(({ to, text }) => ({ to, text })).sort((a, b) => a.to.localeCompare(b.to));
+        const first = await turnAt("synthetic-early-digest-first", "Traffic is bad.", phones[0]!);
+        expect(first.status).toBe(200);
+        const firstReply = await first.json();
+        clock.advance(75_000);
+        const second = await turnAt("synthetic-early-digest-second", "My bus is stuck.", phones[1]!);
+        expect(second.status).toBe(200);
+        const secondReply = await second.json();
+
+        clock.set(meetingAt - 30 * MINUTE - 1);
+        await rt.tick();
+        expect(digests()).toEqual([]);
+
+        clock.advance(1);
+        await rt.tick();
+        const expectedDigests = [
+          { to: phones[0], text: "Arrival update: Ben is running a few min late." },
+          { to: phones[1], text: "Arrival update: Ana is running a few min late." },
+          { to: phones[2], text: "Arrival update: Ana is running a few min late. Ben is running a few min late." },
+        ];
+        expect(digests()).toEqual(expectedDigests);
+        clock.advance(75_000);
+        await rt.tick();
+        expect(digests()).toEqual(expectedDigests);
+        for (const reply of [firstReply, secondReply]) {
+          expect(reply).toMatchObject({ outcome: "handled", replies: [copy.arrivalUpdateQueued] });
+        }
         return;
       }
       if (finish.startsWith("onsite-digest")) {
