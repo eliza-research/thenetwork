@@ -29,7 +29,7 @@ export type MatchedFields = Omit<CandidateFields, "participants" | "lane" | "ent
 export function makeCandidate(p: CandidateFields): Candidate {
   const parts = [...p.participants];
   return {
-    key: `${p.generator}:${p.kind}:${p.anchor?.id ?? "-"}:${[...parts].sort().join(",")}`,
+    key: `${encodeURIComponent(p.generator)}:${encodeURIComponent(p.kind)}:${p.anchor ? (p.anchor.id === "-" ? "%2D" : encodeURIComponent(p.anchor.id)) : "-"}:${[...parts].sort().map(id => encodeURIComponent(id)).join(",")}`,
     alternates: [], exploration: false, safetyClass: "low", timeSensitive: false, riskText: p.objective,
     warm: 0, channels: new Set(), ...p,
   } as Candidate;
