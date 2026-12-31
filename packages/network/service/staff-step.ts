@@ -36,5 +36,5 @@ const SERVICE_STEPS: readonly [RegExp, StaffStep, StaffStep][] = [
 
 export function serviceStaffStep(method: string, path: string): StaffStep | undefined {
   const row = SERVICE_STEPS.find(([pattern]) => pattern.test(path));
-  return row ? (method === "GET" ? row[1] : row[2]) : undefined;
+  return row ? (method === "GET" || method === "HEAD" ? row[1] : row[2]) : undefined;
 }
