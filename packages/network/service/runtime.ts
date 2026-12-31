@@ -150,14 +150,14 @@ function sendOutcome(row: SendOutcomeRow): "sent" | "not_sent" | undefined {
  * may precede the reset, so it stays counted); `unsolStreak` counts the latest `unsolStreak` unsolicited send
  * times, and a send at one of those times is credited only when every other send at that time cannot be the one.
  */
-function legacyStreakCredits(member: NetworkState["members"][number], sends: { at: number; unsent: boolean }[]): { outbound: number; unsol: number } {
+export function legacyStreakCredits(member: NetworkState["members"][number], sends: { at: number; unsent: boolean }[]): { outbound: number; unsol: number } {
   const outbound = Math.min(member.outbound ?? 0, sends.filter(send => send.at > member.lastInbound && send.unsent).length);
   const times = Object.values(member.unsol ?? {}).flat().sort((a, b) => b - a).slice(0, member.unsolStreak ?? 0);
   let unsol = 0;
   for (const at of new Set(times)) {
     const k = times.filter(t => t === at).length;
     const same = sends.filter(send => send.at === at);
-    unsol += Math.min(k, Math.max(0, same.filter(send => send.unsent).length - (same.length - k)));
+    unsol += Math.min(k, Math.max(0, same.filter(send => send.unsent).length - Math.max(0, same.length - k)));
   }
   return { outbound, unsol: Math.min(member.unsolStreak ?? 0, unsol) };
 }
