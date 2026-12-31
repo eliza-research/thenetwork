@@ -192,7 +192,10 @@ function tokenBits(raw: string): number {
   if (!low) return 0;
   let bits = RED_LINE_TOKEN_BITS.get(low) ?? 0;
   const colon = low.lastIndexOf(":");
-  if (colon >= 0 && !/^(?:not|no|never|non|false|anti)$/.test(low.slice(0, colon).split(":").at(-1) ?? "")) {
+  // A negation anywhere in the namespace negates the token ("not:diet:halal"),
+  // not only the segment right before the named red line ("diet:not:halal").
+  const negated = colon >= 0 && low.slice(0, colon).split(":").some(part => /^(?:not|no|never|non|false|anti)$/.test(part));
+  if (colon >= 0 && !negated) {
     const suffix = RED_LINE_TOKEN_BITS.get(low.slice(colon + 1));
     if (suffix !== undefined) bits |= suffix;
   }
