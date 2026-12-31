@@ -252,6 +252,9 @@ export const COMPLEMENTARY_ROLE_PAIRS: readonly ComplementaryRolePair[] = [
   { domain: "language", roleA: "mandarin_native", roleB: "english_native", connectionType: "language_tandem" },
   { domain: "language", roleA: "french_native", roleB: "english_native", connectionType: "language_tandem" },
   { domain: "language", roleA: "japanese_native", roleB: "english_native", connectionType: "language_tandem" },
+  { domain: "language", roleA: "korean_native", roleB: "english_native", connectionType: "language_tandem" },
+  { domain: "language", roleA: "portuguese_native", roleB: "english_native", connectionType: "language_tandem" },
+  { domain: "language", roleA: "german_native", roleB: "english_native", connectionType: "language_tandem" },
 ];
 
 export interface InterestDef { tag: string; label: string; cluster: string }
@@ -364,6 +367,9 @@ export const EXTENDED_SKILLS: readonly SkillDef[] = [
   { tag: "mandarin_native", label: "native Mandarin speaker", teaches: "language_exchange" },
   { tag: "french_native", label: "native French speaker", teaches: "language_exchange" },
   { tag: "japanese_native", label: "native Japanese speaker", teaches: "language_exchange" },
+  { tag: "korean_native", label: "native Korean speaker", teaches: "language_exchange" },
+  { tag: "portuguese_native", label: "native Portuguese speaker", teaches: "language_exchange" },
+  { tag: "german_native", label: "native German speaker", teaches: "language_exchange" },
 ];
 
 export const ALL_SKILLS: readonly SkillDef[] = [...SKILLS, ...EXTENDED_SKILLS];
@@ -414,7 +420,7 @@ export const EXTENDED_DESIRES: readonly DesireDef[] = [
   { id: "craft_maker_guild", text: "join a community woodshop, synth or maker guild", category: "hobby", needsSkills: ["woodworker", "pottery_wheel", "hardware_eng"], pool: "maker_guild", needsInterests: ["woodworking", "ceramics", "modular_synths", "robotics"], format: "small_group" },
   { id: "executive_peer_council", text: "join a confidential post-exit or senior founder council", category: "professional", needsSkills: ["fundraising", "gtm_operator"], pool: "exec_council", needsInterests: ["startups"], format: "small_group" },
   { id: "civic_action_coalition", text: "organize local urbanism, housing or park improvements", category: "social", needsSkills: ["civic_organizer", "climate_policy"], pool: "civic_coalition", needsInterests: ["urbanism", "volunteering", "gardening"], format: "small_group" },
-  { id: "language_tandem", text: "practice weekly language exchange with a native speaker", category: "hobby", needsSkills: ["spanish_native", "english_native", "mandarin_native", "french_native", "japanese_native"], pool: "language_tandem", needsInterests: ["language_exchange"], format: "one_to_one" },
+  { id: "language_tandem", text: "practice weekly language exchange with a native speaker", category: "hobby", needsSkills: ["spanish_native", "english_native", "mandarin_native", "french_native", "japanese_native", "korean_native", "portuguese_native", "german_native"], pool: "language_tandem", needsInterests: ["language_exchange"], format: "one_to_one" },
   { id: "earn_gig_income", text: "find paid local gigs or freelance work to earn income", category: "professional", needsSkills: [], pool: "gig_workers", needsInterests: [], format: "one_to_one" },
   { id: "offer_local_service", text: "offer a paid local skill or service to neighbors", category: "help", needsSkills: [], pool: "local_services", needsInterests: [], format: "one_to_one" },
   { id: "hire_talent", text: "hire an engineer, designer or specialist for a team", category: "professional", needsSkills: ["ml_engineering", "systems_engineer", "design", "gtm_operator"], pool: "hiring", needsInterests: ["startups"], format: "one_to_one" },
