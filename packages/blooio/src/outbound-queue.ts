@@ -323,6 +323,8 @@ export class OutboundQueue {
   get sql() { return this.o.sql; }
   private get now() { return this.o.clock.now(); }
   private opt<K extends keyof QueueOptions>(k: K, d: NonNullable<QueueOptions[K]>): NonNullable<QueueOptions[K]> { return (this.o[k] ?? d) as NonNullable<QueueOptions[K]>; }
+  /** Rows this queue may decide: its network's rows, or every row of its app without a network. */
+  private networkScope() { return this.o.network ? this.sql`and network_id = ${this.o.network}` : this.sql``; }
 
   /** Write rows in the caller's transaction. A replay of the same id and content is a no-op. */
   async enqueue(tx: SQL, items: EnqueueInput[]): Promise<void> {
@@ -381,7 +383,7 @@ export class OutboundQueue {
     const recoveredStatus = this.o.provider.receipt ? 'unknown_acceptance' : 'retry_scheduled';
     const rows = await this.sql`update platform.outbound set status = ${recoveredStatus}, in_doubt = true, lease_owner = null, lease_until = null,
       next_attempt_at = ${new Date(this.now)}, updated_at = ${new Date(this.now)}, note = 'recovered after the worker stopped'
-      where app_id = ${this.app} and line = ${this.line} and status = 'sending' and lease_until < ${new Date(this.now)} returning id`;
+      where app_id = ${this.app} and line = ${this.line} ${this.networkScope()} and status = 'sending' and lease_until < ${new Date(this.now)} returning id`;
     if (rows.length) for (const r of rows as any[]) this.o.onAlert?.(r.id, "recovered_in_doubt");
     return rows.length;
   }
@@ -448,7 +450,7 @@ export class OutboundQueue {
   /** Held rows past their time are expired (they are not due, so drain() would never see them). */
   private async expireHeld(): Promise<StatusChange[]> {
     const now = this.now;
-    const rows = await this.sql`select * from platform.outbound where app_id = ${this.app} and line = ${this.line} and status = 'held_awaiting_reply'
+    const rows = await this.sql`select * from platform.outbound where app_id = ${this.app} and line = ${this.line} ${this.networkScope()} and status = 'held_awaiting_reply'
       and created_at < ${new Date(now - Math.min(this.opt("ttlProactiveMs", DAY), this.opt("ttlMs", 3 * DAY)))}`;
     const out: StatusChange[] = [];
     for (const r of rows as any[]) {
@@ -940,7 +942,7 @@ export class OutboundQueue {
   private async reconcileUnknown(): Promise<StatusChange[]> {
     const changes:StatusChange[]=[];
     const ttl=this.opt("unknownTtlMs",6*HOUR);
-    for (const stored of await this.sql`select * from platform.outbound where app_id=${this.app} and line=${this.line}
+    for (const stored of await this.sql`select * from platform.outbound where app_id=${this.app} and line=${this.line} ${this.networkScope()}
       and status='unknown_acceptance' and next_attempt_at<${new Date(this.now-ttl)} order by next_attempt_at,id limit 50`) {
       const row=this.rowOf(stored);
       const expiry = stepReceipt({ phase: receiptPhase(row.status) }, { type: "expireUnknown", pastLimit: true });
@@ -956,7 +958,7 @@ export class OutboundQueue {
       changes.push({ id: row.id, app: row.app, memberId: row.memberId, status: "failed_unknown" });
     }
     const collectedTtl = this.opt("collectedUnknownTtlMs", this.o.unknownTtlMs ?? 7 * DAY);
-    for (const stored of await this.sql`select * from platform.outbound where app_id=${this.app} and line=${this.line}
+    for (const stored of await this.sql`select * from platform.outbound where app_id=${this.app} and line=${this.line} ${this.networkScope()}
       and status = any(${this.sql.array([...GATEWAY_WAITING], "TEXT")}) order by created_at,id limit 50`) {
       const row=this.rowOf(stored);
       if (gatewayReplyPhase(this.now-row.createdAt>collectedTtl) !== "AcceptanceExpired") continue;
@@ -969,7 +971,7 @@ export class OutboundQueue {
       changes.push({ id: row.id, app: row.app, memberId: row.memberId, status: "failed_unknown" });
     }
     if (!this.o.provider.receipt) return changes;
-    const rows=await this.sql`select * from platform.outbound where app_id=${this.app} and line=${this.line}
+    const rows=await this.sql`select * from platform.outbound where app_id=${this.app} and line=${this.line} ${this.networkScope()}
       and status='unknown_acceptance' and body is not null and to_address is not null order by updated_at,id limit 4`;
     for (const stored of rows) {
       const row=this.rowOf(stored);
