@@ -29,7 +29,7 @@ function connection(handle: Driver): SQL {
       if (property === "reserve" && "reserve" in target) {
         return async () => connection(await target.reserve());
       }
-      if (property === "close" && "end" in target) return () => target.end();
+      if (property === "close" && "end" in target) return (...args: Parameters<postgres.Sql["end"]>) => (target as postgres.Sql).end(...args);
       return Reflect.get(target, property, receiver);
     },
   }) as unknown as SQL;
