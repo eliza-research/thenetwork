@@ -4,6 +4,10 @@ const LISTING_COUNT = /\b(\d{1,3})(?:\+|[ -]+plus\b)(?=[^\S\r\n]*(?:tickets[ \t]
 const ADVERTISED_COUNT = /\b((?:with|featuring|expecting|and|,)[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:stalls|food[ \t]+trucks|(?:raffle[ \t]+)?prizes|pages)\b)/gi;
 const ATTENDANCE_FORECAST = /\b((?:with|featuring|expecting)[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people)[ \t]+expected[ \t]*[.!]?[ \t]*$)/gi;
 const EXPECTED_ATTENDANCE = /\b(expecting[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people)(?:[ \t]+(?:today|tonight|tomorrow|this[ \t]+weekend))?[ \t]*[.!]?[ \t]*$)/gi;
+// A three-digit count of people ("100+ attendees") is an attendance figure, not a minimum age:
+// no public listing gates entry at 100, and reading it as one blocks every member. The age-context
+// guard in ignoreListingCounts still keeps it when the listing states an age ("ages 100+ guests").
+const LARGE_ATTENDANCE_COUNT = /\b(\d{3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people|members|visitors|spectators)\b)/gi;
 const AGE_CONTEXT = /\b(?:ages?|aged|admission|entry|participants?|attendees?|guests?|must be|restricted to)\b[^\d.!?\r\n]*$/i;
 
 function ignoreListingCounts(field: string): string {
@@ -15,7 +19,8 @@ function ignoreListingCounts(field: string): string {
     .replace(LISTING_COUNT, keepAge)
     .replace(ADVERTISED_COUNT, keepAge)
     .replace(ATTENDANCE_FORECAST, keepAge)
-    .replace(EXPECTED_ATTENDANCE, keepAge);
+    .replace(EXPECTED_ATTENDANCE, keepAge)
+    .replace(LARGE_ATTENDANCE_COUNT, keepAge);
 }
 
 const EXPLICIT_EVENT_MIN_AGES = [
