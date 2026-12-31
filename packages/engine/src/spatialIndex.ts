@@ -169,6 +169,66 @@ function setAvailWindow(mask: Uint32Array, days: readonly number[], ranges: read
   }
 }
 
+/**
+ * Set the windows one availability text states, pairing each day mention with the
+ * hour mention stated for it. Collecting every day and every hour range in the text
+ * and cross-multiplying them invents windows nobody stated: "free Monday morning
+ * and Tuesday evening" also read as Monday evening and Tuesday morning. Mentions
+ * are read in order instead: an hour range applies to the days pending before it
+ * (or, with none pending, to the days it leads, as in "evenings Tuesday"), days
+ * with no hour range take `defaultRanges`, and an hour range with no day at all
+ * takes `fallbackDays`. Returns the days the text named, for clause inheritance.
+ */
+function setAvailText(
+  mask: Uint32Array,
+  text: string,
+  fallbackDays: readonly number[],
+  defaultRanges: readonly (readonly [number, number])[],
+): { matched: boolean; days: number[] } {
+  const mentions: { index: number; days?: readonly number[]; range?: readonly [number, number] }[] = [];
+  for (const pattern of DAY_PATTERNS) {
+    for (const m of text.matchAll(new RegExp(pattern.re.source, "gi"))) mentions.push({ index: m.index, days: pattern.days });
+  }
+  for (const pattern of HOUR_PATTERNS) {
+    for (const m of text.matchAll(new RegExp(pattern.re.source, "gi"))) mentions.push({ index: m.index, range: pattern.hours });
+  }
+  if (!mentions.length) return { matched: false, days: [] };
+  mentions.sort((a, b) => a.index - b.index);
+  const namedDays = new Set<number>();
+  let pendingDays: number[] = [];
+  let pendingRanges: (readonly [number, number])[] = [];
+  let leadingRanges: (readonly [number, number])[] = [];
+  let lastDays: number[] = [];
+  for (const mention of mentions) {
+    if (mention.days) {
+      for (const d of mention.days) namedDays.add(d);
+      if (pendingRanges.length) {
+        setAvailWindow(mask, mention.days, pendingRanges);
+        leadingRanges = pendingRanges;
+        pendingRanges = [];
+        lastDays = [...mention.days];
+      } else if (leadingRanges.length) {
+        setAvailWindow(mask, mention.days, leadingRanges);
+        lastDays = [...mention.days];
+      } else {
+        for (const d of mention.days) if (!pendingDays.includes(d)) pendingDays.push(d);
+      }
+    } else if (mention.range) {
+      leadingRanges = [];
+      if (pendingDays.length) {
+        setAvailWindow(mask, pendingDays, [mention.range]);
+        lastDays = pendingDays;
+        pendingDays = [];
+      } else {
+        pendingRanges.push(mention.range);
+      }
+    }
+  }
+  if (pendingDays.length) setAvailWindow(mask, pendingDays, defaultRanges);
+  if (pendingRanges.length) setAvailWindow(mask, lastDays.length ? lastDays : fallbackDays, pendingRanges);
+  return { matched: true, days: [...namedDays] };
+}
+
 export function buildWeeklyAvailabilityMask(
   quietHours: [number, number] | undefined,
   availabilityTexts: readonly string[] = [],
@@ -190,28 +250,21 @@ export function buildWeeklyAvailabilityMask(
   for (let t = 0; t < availabilityTexts.length; t++) {
     const raw = availabilityTexts[t]!;
     if (!AVAIL_NEGATION.test(raw) && !AVAIL_EXCEPTION.test(raw)) {
-      const days = availDays(raw);
-      const hourRanges = availHours(raw);
-      if (!days.size && !hourRanges.length) continue;
+      if (!setAvailText(stated, raw, [0, 1, 2, 3, 4, 5, 6], [[8, 22]]).matched) continue;
       matchedAny = true;
-      setAvailWindow(stated, days.size ? [...days] : [0, 1, 2, 3, 4, 5, 6], hourRanges.length ? hourRanges : [[8, 22]]);
       continue;
     }
     let inheritedDays: number[] = [];
     let nextRefused = false;
     const addClause = (text: string, refusedClause: boolean): void => {
-      const days = availDays(text);
-      const hourRanges = availHours(text);
-      if (!days.size && !hourRanges.length) return;
-      const activeDays = days.size ? [...days] : inheritedDays.length ? inheritedDays : [0, 1, 2, 3, 4, 5, 6];
-      if (days.size) inheritedDays = [...days];
-      if (refusedClause) {
-        refusedAny = true;
-        setAvailWindow(refused, activeDays, hourRanges.length ? hourRanges : [[0, 24]]);
-      } else {
-        matchedAny = true;
-        setAvailWindow(stated, activeDays, hourRanges.length ? hourRanges : [[8, 22]]);
-      }
+      const fallbackDays = inheritedDays.length ? inheritedDays : [0, 1, 2, 3, 4, 5, 6];
+      const result = refusedClause
+        ? setAvailText(refused, text, fallbackDays, [[0, 24]])
+        : setAvailText(stated, text, fallbackDays, [[8, 22]]);
+      if (!result.matched) return;
+      if (result.days.length) inheritedDays = result.days;
+      if (refusedClause) refusedAny = true;
+      else matchedAny = true;
     };
     for (const part of raw.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
       if (/^(?:except|other than|apart from|instead of)$/i.test(part.trim())) {
