@@ -71,7 +71,16 @@ export function cofounderFactsOf(w: World, id: MemberId, app: AppId): CofounderF
   const importance = (field: string): CofounderImportance =>
     tags.includes(`cofounder:must:${field}`) ? "MustHave" : tags.includes(`cofounder:prefer:${field}`) ? "Preference" : "DoNotMind";
   const remoteFromFacet = tags.includes("cofounder:remote:ok") || tags.includes("cofounder:remote:yes") || tags.includes("cofounder:remote_ok") || tags.includes("work_mode:remote") || tags.includes("work_mode:remote_only");
-  const remoteFromEntity = entityTags.some(t => (t.tagId === "work_mode:remote" || t.tagId === "work_mode:remote_only") && (t.polarity === "has" || t.polarity === "wants" || t.polarity === "offers"));
+  const remoteFromEntity = entityTags.some(t => t.privacyScope !== "agent_private"
+    && (t.tagId === "work_mode:remote" || t.tagId === "work_mode:remote_only") && (t.polarity === "has" || t.polarity === "wants" || t.polarity === "offers"));
+  // An explicit refusal wins over generic remote-work signals: the intake writes
+  // cofounder:remote:no for "not remote", and a work_mode:remote tag from a job
+  // context must not reopen cross-city cofounder matching against that answer.
+  const remoteRefused = tags.includes("cofounder:remote:no") || tags.includes("cofounder:remote:false")
+    || tags.includes("work_mode:in_person_only")
+    || entityTags.some(t => t.privacyScope !== "agent_private" && (
+      (t.tagId === "work_mode:in_person_only" && (t.polarity === "has" || t.polarity === "wants" || t.polarity === "offers"))
+      || ((t.tagId === "work_mode:remote" || t.tagId === "work_mode:remote_only") && t.polarity === "avoids")));
   return {
     ...unstatedCofounderFacts,
     role: ROLE[value("cofounder:role:")] ?? "RoleUnstated", roleImportance: importance("role"),
@@ -79,7 +88,7 @@ export function cofounderFactsOf(w: World, id: MemberId, app: AppId): CofounderF
     idea: IDEA[value("cofounder:idea:")] ?? "IdeaUnstated", ideaImportance: importance("idea"),
     stage: STAGE[value("cofounder:stage:")] ?? "StageUnstated", stageImportance: importance("stage"),
     risk: RISK[value("cofounder:risk:")] ?? "RiskUnstated", riskImportance: importance("risk"),
-    remoteOk: remoteFromFacet || remoteFromEntity,
+    remoteOk: !remoteRefused && (remoteFromFacet || remoteFromEntity),
   };
 }
 
