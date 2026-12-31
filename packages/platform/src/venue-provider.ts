@@ -4,6 +4,7 @@ import {
   DAY,
   HOUR,
   MINUTE,
+  chooseFairMidpoint,
   defaultLocalSufficiencyThreshold,
   devLoopbackUrl,
   findNeighborhood,
@@ -714,6 +715,46 @@ export interface VerifiedRecommendationResult {
   quarantinedIds: string[];
 }
 
+/**
+ * Center for the external venue search. The search cache key sorts
+ * memberAreas, so the same areas in a different roster order share one
+ * cache entry; the search itself must therefore not depend on that order
+ * (it previously centered on memberAreas[0], so whichever order searched
+ * first silently decided the center for the whole cache TTL). With two or
+ * more distinct areas, center on the same fair midpoint local ranking
+ * uses; otherwise fall back to the canonically-first area, then the city
+ * center.
+ */
+export function resolveExternalVenueSearchCenter(
+  city: CityId,
+  memberAreas: readonly string[],
+  mode: VenueRankRequest["mode"],
+): { neighborhood?: string; lat: number; lng: number } {
+  const canonicalAreas = memberAreas
+    .map(area => area.trim())
+    .filter(area => area.length > 0)
+    .sort((a, b) => {
+      const x = a.toLowerCase();
+      const y = b.toLowerCase();
+      return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
+    });
+  const distinctAreas = new Set(canonicalAreas.map(area => area.toLowerCase()));
+  if (distinctAreas.size > 1) {
+    const midpoint = chooseFairMidpoint(city, canonicalAreas, mode === "group" ? "group" : "date");
+    if (midpoint) {
+      return {
+        neighborhood: midpoint.neighborhood.name,
+        lat: midpoint.neighborhood.lat,
+        lng: midpoint.neighborhood.lng,
+      };
+    }
+  }
+  const area = canonicalAreas[0];
+  const neighborhood = area ? findNeighborhood(city, area) : undefined;
+  const center = neighborhood ?? getCity(city)?.center ?? { lat: 40.7359, lng: -73.9911 };
+  return { neighborhood: neighborhood?.name ?? area, lat: center.lat, lng: center.lng };
+}
+
 export class CompositeVenueProvider {
   private readonly pool: SQL;
   private readonly providers: VenueExternalProvider[];
@@ -803,16 +844,13 @@ export class CompositeVenueProvider {
       };
     }
 
-    const citySpec = getCity(request.city);
-    const area = request.memberAreas[0];
-    const neighborhood = area ? findNeighborhood(request.city, area) : undefined;
-    const center = neighborhood ?? citySpec?.center ?? { lat: 40.7359, lng: -73.9911 };
+    const center = resolveExternalVenueSearchCenter(request.city, request.memberAreas, request.mode);
     const maxBudgetTier = (
       request.members.length > 0 ? Math.min(...request.members.map(m => m.maxBudgetTier)) : 2
     ) as VenuePriceTier;
     const query: VenueSearchQuery = {
       city: request.city,
-      neighborhood: request.memberAreas[0],
+      neighborhood: center.neighborhood,
       lat: center.lat,
       lng: center.lng,
       maxPriceTier: maxBudgetTier,
