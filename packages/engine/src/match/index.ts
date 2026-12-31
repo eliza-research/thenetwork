@@ -21,7 +21,7 @@ export interface CandidateIndex { readonly blocks: ReadonlyMap<string, Candidate
 function postingsOf(profiles: readonly MatchProfile[], tags: (p: MatchProfile) => readonly number[]): Postings {
   const postings = new Map<number, number[]>();
   profiles.forEach((p, position) => {
-    for (const tag of tags(p)) {
+    for (const tag of new Set(tags(p))) {
       const posting = postings.get(tag);
       if (posting) posting.push(position); else postings.set(tag, [position]);
     }
