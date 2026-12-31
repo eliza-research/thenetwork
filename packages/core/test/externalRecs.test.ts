@@ -334,6 +334,31 @@ describe("5-stage deterministic external recommendation safety screener", () => 
       summary: "Verified NYC rental search on StreetEasy with broker-fee disclosures.",
     }, "nyc", clock);
     expect(deepLink.ok).toBe(true);
+
+    // Shared-room and roommate offerings are monthly housing too: the same
+    // anti-scam floor and unpriced check apply as for an apartment or sublet.
+    for (const category of ["housing_roommate_search", "housing_room_shared"]) {
+      const room = {
+        ...baseCandidate,
+        provider: "craigslist",
+        kind: "ExtClassifiedExchange",
+        domain: "exchange",
+        url: "https://newyork.craigslist.org/mnh/roo/77781.html",
+        category,
+        title: "Sunny room in shared 2BR",
+        summary: "Private room, shared kitchen, near subway.",
+      } as const;
+      expect(screenExternalRecommendation({ ...room, priceCents: 20_000 }, "nyc", clock))
+        .toMatchObject({ ok: false, stage: 4, reason: "price_outlier_scam" });
+      expect(screenExternalRecommendation(room, "nyc", clock))
+        .toMatchObject({ ok: false, stage: 4, reason: "unpriced_housing" });
+      expect(screenExternalRecommendation({ ...room, priceCents: 90_000 }, "nyc", clock).ok).toBe(true);
+      expect(screenExternalRecommendation(
+        { ...room, priceCents: 90_000, summary: "Private room. No kids or families." },
+        "nyc",
+        clock,
+      )).toMatchObject({ ok: false, stage: 3, reason: "fha_violation:fha_familial_status" });
+    }
   });
 
   test("Stage 5: computes audience ceiling, prevents near-duplicates via SimHash64, and stamps Clock timestamps", () => {
