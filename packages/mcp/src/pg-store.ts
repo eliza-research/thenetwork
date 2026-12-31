@@ -16,7 +16,28 @@ export const OAUTH_SQL = join(import.meta.dirname, "..", "db", "oauth.sql");
 type Row = Record<string, any>;
 const ms = (v: unknown): number | null => (v === null || v === undefined ? null : new Date(v as string | Date).getTime());
 const ts = (v: number | null | undefined) => (v === null || v === undefined ? null : new Date(v));
-const arr = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.replace(/^\{|\}$/g, "").split(",").filter(Boolean).map(s => s.replace(/^"|"$/g, "")) : []);
+export const arr = (v: unknown): string[] => {
+  if (Array.isArray(v)) return v;
+  if (typeof v !== "string" || !v.startsWith("{") || !v.endsWith("}")) return [];
+  const out: string[] = [];
+  let i = 1;
+  while (i < v.length - 1) {
+    let value = "";
+    if (v[i] === '"') {
+      i++;
+      while (i < v.length && v[i] !== '"') {
+        if (v[i] === "\\" && i + 1 < v.length) i++;
+        value += v[i++];
+      }
+      i++;
+    } else {
+      while (i < v.length - 1 && v[i] !== ",") value += v[i++];
+    }
+    out.push(value);
+    if (v[i] === ",") i++;
+  }
+  return out;
+};
 
 const client = (r: Row): OAuthClient => ({
   id: r.id, secretHash: r.secret_hash ?? null, name: r.name ?? null, redirectUris: arr(r.redirect_uris), authMethod: r.auth_method,
