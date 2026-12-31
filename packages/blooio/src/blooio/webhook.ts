@@ -227,11 +227,15 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
  * or through a legacy v2 body without an envelope id. An event is a duplicate if ANY key was seen.
  */
 export function dedupeKeysFor(ev: ChannelEvent): string[] {
+  // Escape the separator (and the escape itself) inside each part, so a colon in one id
+  // cannot shift the fields and forge another event's key. Parts without % or : keep
+  // their old spelling, so existing keys for ordinary ids are unchanged.
+  const part = (s: string) => s.replace(/%/g, "%25").replace(/:/g, "%3A");
   const keys: string[] = [];
-  if (ev.eventId) keys.push(`evt:${ev.eventId}`);
-  if (ev.kind === "message") keys.push(`msg:${ev.channel}:${ev.messageId}`);
-  if (ev.kind === "status") keys.push(`st:${ev.channel}:${ev.providerMessageId}:${ev.status}`);
-  if (ev.kind === "reaction") keys.push(`rx:${ev.chatId}:${ev.from}:${ev.targetMessageId ?? ""}:${ev.reaction}:${ev.at}`);
-  if (ev.kind === "typing") keys.push(`ty:${ev.chatId}:${ev.from}:${ev.state}:${ev.at}`);
+  if (ev.eventId) keys.push(`evt:${part(ev.eventId)}`);
+  if (ev.kind === "message") keys.push(`msg:${ev.channel}:${part(ev.messageId)}`);
+  if (ev.kind === "status") keys.push(`st:${ev.channel}:${part(ev.providerMessageId)}:${ev.status}`);
+  if (ev.kind === "reaction") keys.push(`rx:${part(ev.chatId)}:${part(ev.from)}:${part(ev.targetMessageId ?? "")}:${part(ev.reaction)}:${ev.at}`);
+  if (ev.kind === "typing") keys.push(`ty:${part(ev.chatId)}:${part(ev.from)}:${ev.state}:${ev.at}`);
   return keys;
 }
