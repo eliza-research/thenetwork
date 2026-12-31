@@ -49,7 +49,7 @@ function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolea
 
 export function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const re = /<script[^>]*\stype\s*=\s*(?:"\s*application\/ld\+json\s*"|'\s*application\/ld\+json\s*'|application\/ld\+json(?=[\s>]))[^>]*>([\s\S]*?)<\/script\s*>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html)) !== null) {
     const raw = (match[1] ?? "").trim();
