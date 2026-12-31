@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isLoopbackHost, pkceS256, readForm, validChallenge } from "../src/util.ts";
+import { isLoopbackHost, pkceS256, readForm, readJson, validChallenge } from "../src/util.ts";
 
 describe("mcp util security guards", () => {
   test("readForm requires exact application/x-www-form-urlencoded media type", async () => {
@@ -16,6 +16,27 @@ describe("mcp util security guards", () => {
       body: "grant_type=authorization_code",
     });
     expect(await readForm(spoofed)).toBeUndefined();
+  });
+
+  test("readJson requires exact application/json media type", async () => {
+    const body = JSON.stringify({ redirect_uris: ["https://example.com/cb"] });
+    const valid = new Request("https://example.com/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=utf-8" },
+      body,
+    });
+    expect(await readJson(valid)).toEqual({ redirect_uris: ["https://example.com/cb"] });
+
+    // A cross-site simple request can only send text/plain (or form) bodies without a
+    // CORS preflight; a JSON object under such a media type is not a registration request.
+    for (const contentType of ["text/plain", "application/x-www-form-urlencoded", "application/json-evil"]) {
+      const spoofed = new Request("https://example.com/oauth/register", {
+        method: "POST",
+        headers: { "content-type": contentType },
+        body,
+      });
+      expect(await readJson(spoofed)).toBeUndefined();
+    }
   });
 
   test("validChallenge enforces canonical 32-byte base64url trailing zero bits", () => {
