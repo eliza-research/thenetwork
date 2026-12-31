@@ -1600,19 +1600,19 @@ function extractYelpAgentTextSignals(text: string): YelpMcpRawPayload | undefine
     out.noiseLevel = "conversational";
     found = true;
   }
-  if (/\b(?:vegetarian(?:\s+options?|\s+friendly|\s+menu)?|serves\s+vegetarian)\b/.test(lower) && !/\bno\s+vegetarian\b/.test(lower)) {
+  if (/\b(?:vegetarian(?:\s+options?|\s+friendly|\s+menu)?|serves\s+vegetarian)\b/.test(lower) && !/\b(?:no|not|never)(?:\s+longer)?\s+vegetarian\b|\bnon[-\s]?vegetarian\b/.test(lower)) {
     out.servesVegetarian = true;
     found = true;
   }
-  if (/\b(?:vegan(?:\s+options?|\s+friendly|\s+menu)?|serves\s+vegan)\b/.test(lower) && !/\bno\s+vegan\b/.test(lower)) {
+  if (/\b(?:vegan(?:\s+options?|\s+friendly|\s+menu)?|serves\s+vegan)\b/.test(lower) && !/\b(?:no|not|never)(?:\s+longer)?\s+vegan\b|\bnon[-\s]?vegan\b/.test(lower)) {
     out.servesVegan = true;
     found = true;
   }
-  if (/\bhalal\b/.test(lower) && !/\b(?:not|no)\s+halal\b/.test(lower)) {
+  if (/\bhalal\b/.test(lower) && !/\b(?:no|not|never)(?:\s+longer)?\s+halal\b|\bnon[-\s]?halal\b/.test(lower)) {
     out.halalFriendly = true;
     found = true;
   }
-  if (/\bgluten[- ]free\b/.test(lower) && !/\bno\s+gluten[- ]free\b/.test(lower)) {
+  if (/\bgluten[- ]free\b/.test(lower) && !/\b(?:no|not|never)(?:\s+longer)?\s+gluten[- ]free\b|\bnon[-\s]?gluten[- ]free\b/.test(lower)) {
     out.glutenFreeFriendly = true;
     found = true;
   }
