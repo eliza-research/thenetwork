@@ -16,7 +16,7 @@ const REFERENCE = /^mit_[a-p]{32}$/;
 
 /** Decode a direct signed turn. The service binds the link, pending code and phone to current authority. */
 export function memberInviteDeliveryCommand(text: string): MemberInviteDeliveryCommand | undefined {
-  const line = text.trim();
+  const line = text.trim().replace(/[ \t]+please[.!]?$/i, "");
   if (REQUEST_PREFIX.test(line)) {
     const [, link, phone] = REQUEST.exec(line) ?? [];
     const e164 = normalizePhone(phone);
