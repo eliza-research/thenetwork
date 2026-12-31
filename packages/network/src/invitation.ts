@@ -125,7 +125,12 @@ const individualDepths = [
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
-  const duration = inviteDuration.exec(text);
+  // A meeting frequency ("we meet once a week") is not how long they have known
+  // each other, so skip it and read a later stated duration as the evidence.
+  const durationPattern = new RegExp(inviteDuration.source, "gi");
+  let duration: RegExpExecArray | null;
+  while ((duration = durationPattern.exec(text)) !== null
+    && /\b(?:once|twice|thrice|times?)\s*$/i.test(text.slice(0, duration.index))) { /* frequency, not duration */ }
   const depthText = text.replace(discourseFillerWell, "$1");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
