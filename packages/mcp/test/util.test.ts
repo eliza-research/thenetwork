@@ -36,5 +36,14 @@ describe("mcp util security guards", () => {
     expect(isLoopbackHost("evil-localhost.example")).toBe(false);
     expect(isLoopbackHost(".localhost")).toBe(false);
     expect(isLoopbackHost("example.com")).toBe(false);
+    // IPv4-mapped loopback literals, including the canonical hostname a URL
+    // parser produces for [::ffff:127.0.0.1].
+    expect(isLoopbackHost(new URL("http://[::ffff:127.0.0.1]:8080/cb").hostname)).toBe(true);
+    expect(isLoopbackHost("[::ffff:7f05:9]")).toBe(true);
+    expect(isLoopbackHost("::ffff:127.0.0.1")).toBe(true);
+    expect(isLoopbackHost("[0:0:0:0:0:ffff:7f00:1]")).toBe(true);
+    expect(isLoopbackHost("[::ffff:7e00:1]")).toBe(false);
+    expect(isLoopbackHost("[::ffff:8080:1]")).toBe(false);
+    expect(isLoopbackHost("::ffff:127.999.0.1")).toBe(false);
   });
 });
