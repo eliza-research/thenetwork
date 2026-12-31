@@ -36,14 +36,27 @@ const CITY_CANONICAL_FALLBACK_URL: Readonly<Record<City, string>> = {
 };
 
 function resolveMunicipalLink(rawLink: unknown, city: City): string {
-  if (typeof rawLink === "string" && rawLink.trim().startsWith("https://")) {
-    return rawLink.trim();
-  }
-  if (rawLink && typeof rawLink === "object" && "url" in rawLink && typeof rawLink.url === "string") {
-    const trimmed = rawLink.url.trim();
-    if (trimmed.startsWith("https://")) return trimmed;
-    if (trimmed.startsWith("http://www.nycgovparks.org/") || trimmed.startsWith("http://nycgovparks.org/")) {
-      return `https://www.nycgovparks.org${new URL(trimmed).pathname}`;
+  const raw = typeof rawLink === "string"
+    ? rawLink
+    : rawLink && typeof rawLink === "object" && "url" in rawLink && typeof rawLink.url === "string"
+      ? rawLink.url
+      : "";
+  const trimmed = raw.trim();
+  // A row link is shown to members: only a well-formed https URL without
+  // embedded credentials may pass. A bare "https://" prefix used to accept
+  // credentialed or space-bearing strings verbatim.
+  if (trimmed && !/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" && parsed.hostname && !parsed.username && !parsed.password) {
+        return parsed.href;
+      }
+      if (parsed.protocol === "http:" && (parsed.hostname === "www.nycgovparks.org" || parsed.hostname === "nycgovparks.org")
+        && !parsed.username && !parsed.password) {
+        return `https://www.nycgovparks.org${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch {
+      // fall through to the canonical city page
     }
   }
   return CITY_CANONICAL_FALLBACK_URL[city];
