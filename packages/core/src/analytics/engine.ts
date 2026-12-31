@@ -738,8 +738,10 @@ export class AnalyticsEngine {
       }
 
       const hasVerifiedAdultSignup = verifiedSignupAt !== undefined;
-      const hasAdultMeeting = hasVerifiedAdultSignup && events.some(e => e.stage === "first_irl_meeting");
-      const hasAdultRetained = hasVerifiedAdultSignup && events.some(e => e.stage === "retained_d30");
+      // Likewise a meeting or D30 retention timestamped before the verified signup cannot be
+      // an outcome of that signup, so it is not credited to the signup's touch either.
+      const hasAdultMeeting = hasVerifiedAdultSignup && events.some(e => e.stage === "first_irl_meeting" && e.occurredAt >= verifiedSignupAt);
+      const hasAdultRetained = hasVerifiedAdultSignup && events.some(e => e.stage === "retained_d30" && e.occurredAt >= verifiedSignupAt);
 
       for (const w of weights.values()) {
         const acc = ensure(w.channel, w.campaignId, w.desireLane);
