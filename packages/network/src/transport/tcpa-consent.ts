@@ -104,6 +104,13 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b.*\b(?:stop|do\s+not|don't|dont|remove)\b/i },
 ];
 
+// A negated revocation ("don't stop texting me", "never opt me out", "please don't take me off
+// this list") asks to KEEP the messages, so the negated span is removed before matching; any
+// separate unnegated revocation in the same message still counts. Genuine refusals are not
+// negated revocations: "don't text me" / "never contact me" have no revocation verb to negate.
+const NEGATED_REVOCATION_RE =
+  /\b(?:don't|dont|do\s+not|won't|can't|cannot|can\s+not|never|not)\s+(?:you\s+dare\s+)?(?:ever\s+)?(?:(?:want|need|have)\s+(?:you\s+)?to\s+|to\s+)?(?:ever\s+)?(?:please\s+)?(?:(?:stop|quit|cease)(?:\s+(?:contacting|messaging|texting|reaching\s+out\s+to))?(?:\s+me)?|leave\s+me\s+alone|(?:take|get|pull)\s+me\s+off(?:\s+(?:this|your|the)\s+(?:list|texts?|messages?|alerts?|system))?|remove\s+(?:me|my\s+number)(?:\s+from\s+(?:this|your|the)?\s*(?:list|texts?|messages?|alerts?|system|all))?|(?:lose|delete|erase)\s+my\s+(?:number|contact)|opt\s+me\s+out(?:\s+of\s+(?:everything|all|texts?|messages?))?|(?:revoke|withdraw|rescind)\s+(?:my\s+)?(?:sms|text|messaging|communication|all)?\s*consent|unsubscribe(?:\s+me)?|be\s+(?:removed|taken\s+off|opted\s+out|unsubscribed)(?:\s+(?:from|off)\s+(?:this|your|the)\s+(?:list|texts?|messages?|alerts?|system))?)\b/gi;
+
 /**
  * Deterministic FCC TCPA consent-revocation detector covering standard carrier keywords
  * (`STOP`, `STOPALL`, `UNSUBSCRIBE`, `QUIT`, `END`, Spanish `PARA`/`NO MAS`) and non-standard
@@ -111,8 +118,12 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
  * ("don't text me after 10 pm") are excluded via `refusalStopsLine`.
  */
 export function detectFccRevocation(text: string): FccRevocationMatch {
-  const trimmed = text.trim();
-  if (!trimmed) return { revoked: false, kind: "none", reason: "empty" };
+  const folded = text.trim().replace(/[‘’ʼ]/g, "'");
+  const trimmed = folded.replace(NEGATED_REVOCATION_RE, " ").replace(/\s+/g, " ").trim();
+  const negated = trimmed !== folded;
+  if (!trimmed) {
+    return { revoked: false, kind: "none", reason: negated ? "negated_revocation" : "empty" };
+  }
   const kw = detectKeyword(trimmed);
   if (kw === "stop" || kw === "stop_all") {
     return { revoked: true, kind: "standard_keyword", reason: `keyword:${kw}` };
@@ -129,7 +140,7 @@ export function detectFccRevocation(text: string): FccRevocationMatch {
       return { revoked: false, kind: "none", reason: "time_bounded_quiet_hours" };
     }
   }
-  return { revoked: false, kind: "none", reason: "no_revocation" };
+  return { revoked: false, kind: "none", reason: negated ? "negated_revocation" : "no_revocation" };
 }
 
 export function hashConsentField(raw: string): string {
