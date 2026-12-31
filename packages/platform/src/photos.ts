@@ -266,7 +266,12 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
 
 function stripWebp(b: Uint8Array): Uint8Array {
   const seen = { image: false };
-  const chunks = riffChunks(b, 12, b.length, WEBP_KEEP, seen);
+  // The RIFF size field bounds the image: bytes past it are a trailer (a second
+  // image, appended data), dropped like a JPEG's post-EOI or a PNG's post-IEND tail.
+  const riffSize = (b[4]! | (b[5]! << 8) | (b[6]! << 16) | (b[7]! << 24)) >>> 0;
+  const end = Math.min(b.length, 8 + riffSize);
+  if (end < 12) throw new BadImage("webp: bad RIFF size");
+  const chunks = riffChunks(b, 12, end, WEBP_KEEP, seen);
   if (!seen.image) throw new BadImage("webp: no image data");
   const body = concat(chunks);
   const head = new Uint8Array(12);
