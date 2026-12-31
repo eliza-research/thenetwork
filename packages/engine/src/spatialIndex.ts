@@ -123,9 +123,11 @@ function clearHourBit(mask: Uint32Array, offset: number, day: number, hour: numb
   mask[offset + (bit >>> 5)]! &= ~(1 << (bit & 31)) >>> 0;
 }
 
+const WEEKNIGHT_RE = /\b(weeknight|weeknights)\b/i;
+
 const DAY_PATTERNS: readonly { re: RegExp; days: readonly number[] }[] = [
   { re: /\b(weekend|weekends)\b/i, days: [0, 6] },
-  { re: /\b(weekday|weekdays|weeknight|weeknights)\b/i, days: [1, 2, 3, 4, 5] },
+  { re: /\b(weekday|weekdays)\b/i, days: [1, 2, 3, 4, 5] },
   { re: /\b(sun|sunday|sundays)\b/i, days: [0] },
   { re: /\b(mon|monday|mondays)\b/i, days: [1] },
   { re: /\b(tue|tues|tuesday|tuesdays)\b/i, days: [2] },
@@ -189,19 +191,30 @@ export function buildWeeklyAvailabilityMask(
   let refusedAny = false;
   for (let t = 0; t < availabilityTexts.length; t++) {
     const raw = availabilityTexts[t]!;
+    const weeknight = WEEKNIGHT_RE.test(raw);
+    const generic = weeknight ? raw.replace(/\b(weeknight|weeknights)\b/gi, " ") : raw;
     if (!AVAIL_NEGATION.test(raw) && !AVAIL_EXCEPTION.test(raw)) {
-      const days = availDays(raw);
-      const hourRanges = availHours(raw);
-      if (!days.size && !hourRanges.length) continue;
+      const days = availDays(generic);
+      const hourRanges = availHours(generic);
+      if (!days.size && !hourRanges.length && !weeknight) continue;
       matchedAny = true;
-      setAvailWindow(stated, days.size ? [...days] : [0, 1, 2, 3, 4, 5, 6], hourRanges.length ? hourRanges : [[8, 22]]);
+      if (weeknight) setAvailWindow(stated, [1, 2, 3, 4, 5], [[17, 23]]);
+      if (days.size || hourRanges.length) {
+        setAvailWindow(stated, days.size ? [...days] : [0, 1, 2, 3, 4, 5, 6], hourRanges.length ? hourRanges : [[8, 22]]);
+      }
       continue;
     }
     let inheritedDays: number[] = [];
     let nextRefused = false;
     const addClause = (text: string, refusedClause: boolean): void => {
-      const days = availDays(text);
-      const hourRanges = availHours(text);
+      const clauseWeeknight = WEEKNIGHT_RE.test(text);
+      const genericText = clauseWeeknight ? text.replace(/\b(weeknight|weeknights)\b/gi, " ") : text;
+      const days = availDays(genericText);
+      const hourRanges = availHours(genericText);
+      if (clauseWeeknight) {
+        if (refusedClause) { refusedAny = true; setAvailWindow(refused, [1, 2, 3, 4, 5], [[17, 23]]); }
+        else { matchedAny = true; setAvailWindow(stated, [1, 2, 3, 4, 5], [[17, 23]]); }
+      }
       if (!days.size && !hourRanges.length) return;
       const activeDays = days.size ? [...days] : inheritedDays.length ? inheritedDays : [0, 1, 2, 3, 4, 5, 6];
       if (days.size) inheritedDays = [...days];
@@ -233,8 +246,8 @@ export function buildWeeklyAvailabilityMask(
       nextRefused = true;
       const before = clause.slice(0, cue.index);
       const after = clause.slice(cue.index + cue[0].length);
-      const beforeHas = availDays(before).size > 0 || availHours(before).length > 0;
-      const afterHas = availDays(after).size > 0 || availHours(after).length > 0;
+      const beforeHas = WEEKNIGHT_RE.test(before) || availDays(before).size > 0 || availHours(before).length > 0;
+      const afterHas = WEEKNIGHT_RE.test(after) || availDays(after).size > 0 || availHours(after).length > 0;
       if (beforeHas && afterHas) {
         addClause(before, false);
         addClause(after, true);
