@@ -106,7 +106,10 @@ export function resolveTimeZone(tz: string | undefined, city?: string): string |
   const trimmed = tz?.trim();
   if (isValidTimeZone(trimmed)) return trimmed;
   if (!city) return null;
-  const normalized = city.trim().toLowerCase();
+  // The member's city may arrive as its display name ("New York", "San Francisco",
+  // "Los Angeles") rather than its registry id (nyc, sf, la); both name the same zone.
+  const spelled = city.trim().toLowerCase().replace(/\s+/g, " ");
+  const normalized = ({ "new york": "nyc", "new york city": "nyc", "san francisco": "sf", "los angeles": "la" } as Record<string, string>)[spelled] ?? spelled;
   const byCity = cityTimezone(normalized) ?? getCity(normalized)?.tz ?? CITY_TZ[normalized];
   return isValidTimeZone(byCity) ? byCity : null;
 }
