@@ -48,3 +48,25 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("love onboarding decade ranges that count down", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("does not pin one age for a decade range whose named parts count down", () => {
+    expect(extractLoveProfile([base + "late 30s to mid 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "mid 30s to early 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "late thirties to mid thirties" + tail]).ageRange?.value).toBeUndefined();
+  });
+
+  it("does not let a counting-down decade range replace a wanted range", () => {
+    expect(extractLoveProfile([base + "in their 40s, late 30s to mid 30s" + tail]).ageRange?.value).toEqual([40, 49]);
+  });
+
+  it("leaves decade ranges that count up or narrow as they were", () => {
+    expect(extractLoveProfile([base + "early 30s to mid 30s" + tail]).ageRange?.value).toEqual([30, 36]);
+    expect(extractLoveProfile([base + "late 20s to mid 30s" + tail]).ageRange?.value).toEqual([26, 36]);
+    expect(extractLoveProfile([base + "30s to early 30s" + tail]).ageRange?.value).toEqual([30, 33]);
+    expect(extractLoveProfile([base + "mid 30s to 30s" + tail]).ageRange?.value).toEqual([33, 39]);
+  });
+});
