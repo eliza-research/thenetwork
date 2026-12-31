@@ -1899,8 +1899,8 @@ export function buildAutonomousMatchmakerOpenerScript(params: {
   if (params.appId === "love") {
     const detail = sanitizeUntrustedOpenerDetail(params.detail, "your profile");
     return clampSms(
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not love myself). Loved your note about ${detail} — open to me setting up a real intro?`,
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not love myself). Open to a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Loved your note about ${detail} — open to me setting up a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Open to a real intro?`,
     );
   }
   if (params.appId === "career") {
