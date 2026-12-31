@@ -164,6 +164,16 @@ export class CostLedger {
 
   /** One costed event. Never throws: a failed write is logged. */
   async record(e: CostEvent): Promise<void> {
+    try {
+      await this.recordRow(e);
+    } catch (err) {
+      // Even building the row can fail (a clock reading that is not a date): measuring a
+      // call must never fail the call it measures.
+      try { this.log(`[cost] a ${e.kind} row was not written: ${(err as Error).message}`); } catch { /* the log itself failed */ }
+    }
+  }
+
+  private async recordRow(e: CostEvent): Promise<void> {
     const at = this.o.clock.now();
     const row: CostRow = {
       id: `cost_${randomUUID()}`, app: e.app, day: dayOf(at), at, kind: e.kind, provider: e.provider,
