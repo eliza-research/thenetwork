@@ -150,7 +150,12 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
     const r = await this.addItem(input, d.sentAt);
-    if (r.item.notifiedAt === undefined && !this.deliveries.has(d.deliveryId)) this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
+    if (r.item.notifiedAt === undefined && !this.deliveries.has(d.deliveryId)) {
+      this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
+      // `r.item` is the copy taken before insertDelivery marked the stored item
+      // notified; return the item as delivered, not as inserted.
+      return { item: { ...r.item, notifiedAt: d.sentAt, deliveryId: d.deliveryId }, created: r.created };
+    }
     return r;
   }
 
