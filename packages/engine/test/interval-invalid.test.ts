@@ -14,4 +14,11 @@ describe("interval helpers with invalid intervals", () => {
     expect(subtract([[0, 10]], [3, 5])).toEqual([[0, 3], [5, 10]]);
     expect(intersect([[0, Infinity]], [[0, 5]])).toEqual([[0, 5]]);
   });
+
+  test("an unbounded intersection keeps its unbounded end", () => {
+    expect(intersect([[0, Infinity]], [[5, Infinity]])).toEqual([[5, Infinity]]);
+    expect(intersect([[-Infinity, 0]], [[-Infinity, -5]])).toEqual([[-Infinity, -5]]);
+    expect(intersect([[0, Infinity], [10, 20]], [[5, 15]])).toEqual([[5, 15]]);
+    expect(intersect([[0, 10]], [[20, 30]])).toEqual([]);
+  });
 });
