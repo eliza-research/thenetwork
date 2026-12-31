@@ -48,3 +48,55 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("love onboarding Portuguese own ages", () => {
+  it("reads a Portuguese tenho age like its digit twin", () => {
+    expect(extractLoveProfile(["tenho 25 anos"]).age?.value).toBe(25);
+    expect(extractLoveProfile(["tenho vinte e cinco anos"]).age?.value).toBe(25);
+    expect(extractLoveProfile(["tenho sessenta e oito anos"]).age?.value).toBe(68);
+    expect(extractLoveProfile(["tenho noventa e nove anos"]).age?.value).toBe(99);
+    expect(extractLoveProfile(["tenho dezessete anos"]).age?.value).toBe(17);
+    expect(extractLoveProfile(["tenho dezassete anos"]).age?.value).toBe(17);
+    expect(extractLoveProfile(["tenho 25 anos de idade"]).age?.value).toBe(25);
+  });
+
+  it("reads a spelled one-nine tenho age like its digit twin", () => {
+    expect(extractLoveProfile(["tenho nove anos"]).age?.value).toBe(9);
+    expect(extractLoveProfile(["tenho nove anos"]).declined).toBe(true);
+    expect(extractLoveProfile(["tenho nove anos de idade"]).age?.value).toBe(9);
+    expect(extractLoveProfile(["tenho um ano"]).age?.value).toBe(1);
+    expect(extractLoveProfile(["olá, tenho oito anos"]).age?.value).toBe(8);
+  });
+
+  it("keeps Portuguese duration idioms and third-party ages unread", () => {
+    expect(extractLoveProfile(["tenho 5 anos de experiência"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho 25 anos de casado"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho vinte e cinco anos de experiência"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho dois anos de experiência"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho cinco anos de casado"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho nove gatos"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho vinte e cinco meses"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["meu irmão tem 25 anos"]).age?.value).toBeUndefined();
+  });
+
+  it("reads past and upcoming Portuguese birthdays like their English twins", () => {
+    expect(extractLoveProfile(["fiz 18 anos"]).age?.value).toBe(18);
+    expect(extractLoveProfile(["fiz vinte e cinco anos"]).age?.value).toBe(25);
+    expect(extractLoveProfile(["completei 30 anos"]).age?.value).toBe(30);
+    expect(extractLoveProfile(["fiz 25 anos ontem"]).age?.value).toBe(25);
+    expect(extractLoveProfile(["fiz 5 anos de casado"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["faço 18 em maio"]).age?.value).toBe(17);
+    expect(extractLoveProfile(["faço 18 anos amanhã"]).age?.value).toBe(17);
+    expect(extractLoveProfile(["vou fazer vinte e cinco em maio"]).age?.value).toBe(24);
+    expect(extractLoveProfile(["estou para fazer 40"]).age?.value).toBe(39);
+    expect(extractLoveProfile(["vou fazer 3 anos de serviço"]).age?.value).toBeUndefined();
+  });
+
+  it("reads explicit Portuguese age labels", () => {
+    expect(extractLoveProfile(["minha idade é 25"]).age?.value).toBe(25);
+    expect(extractLoveProfile(["minha idade é vinte e cinco anos"]).age?.value).toBe(25);
+    expect(extractLoveProfile(["idade: 31"]).age?.value).toBe(31);
+    expect(extractLoveProfile(["idade mínima 18 para entrar"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["a idade do meu irmão é 25"]).age?.value).toBeUndefined();
+  });
+});
