@@ -133,6 +133,9 @@ export const VOIP_LINE_TYPES: ReadonlySet<string> = new Set([
 export function isVoipLineType(lineType: string | null | undefined): boolean {
   if (!lineType) return false;
   const norm = lineType.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (/(?:^|_)(?:not|no|never)(?:_a)?_voip(?:_|$)/.test(norm)
+    || /^(?:not|non)_?voip(?:_|$)/.test(norm)
+    || norm === "voip_free" || norm.endsWith("_voip_free")) return false;
   return VOIP_LINE_TYPES.has(norm) || norm.includes("voip");
 }
 
