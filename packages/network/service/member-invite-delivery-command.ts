@@ -22,7 +22,7 @@ export function memberInviteDeliveryCommand(text: string): MemberInviteDeliveryC
     const e164 = normalizePhone(phone);
     return link && e164 ? { kind: "stage", link, e164 } : { kind: "invalid" };
   }
-  const command = line.replace(/[.!]$/, "");
+  const command = line.replace(/[.!?]+$/, "");
   if (CONFIRM_PREFIX.test(line)) {
     const reference = CONFIRM.exec(command)?.[1]?.toLowerCase();
     return reference ? { kind: "confirm", reference } : { kind: "invalid" };
