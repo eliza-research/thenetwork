@@ -281,12 +281,15 @@ const RULES: Rule[] = [
   // Negated hedges ("not sure", "really not sure") before refusals.
   r("unsure", "\\b(?:not (?:sure|certain|100%|positive|definitely|decided)|no estoy segur[oa])\\b"),
   // Time refusals: "not thursday", "can't do tonight", "except fridays", "pero no el jueves".
-  r("timeNeg", `(?:\\b(?:not(?: around| in town| free)?|no|except|excepto|menos|never|nunca)|\\b(?:can't|cannot|can not|won't|don't|no puedo)(?: do| make| make it)?)(?: on| the| el| los| la| this)?\\s+${DAY}\\b`),
+  r("timeNeg", `(?:\\b(?:not(?: around| in town| free)?|no|except|excepto|menos|never|nunca|busy|ocupad[oa])|\\b(?:can't|cannot|can not|won't|don't|no puedo)(?: do| make| make it)?)(?: on| the| el| los| la| this)?\\s+${DAY}\\b`),
   // Strong refusals (multi-word first).
   r("no", "\\b(?:absolutely|definitely|def|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b", true),
   r("no", "\\b(?:claro|por supuesto|obvio|desde luego) que no\\b", true),
   r("no", `\\bregrettably\\b(?!,?\\s+(?:not|can't|cannot|no puedo)\\b[^.!?]*\\b(?:${DAY})\\b)`, true),
   r("no", SHARED_STRONG_NO_SRC, true),
+  // Bare refusals with the subject dropped ("not in", "busy", "not this time") read as a no;
+  // guarded so "not busy", "don't forget it" and "not going to lie" keep their readings.
+  r("no", "\\b(?:not (?:in|coming|going(?! to (?:lie|miss\\b))|attending|joining)|not happening|not this time|fully booked|no time(?! like)|swamped|(?<!don't )(?<!do not )forget it|(?<!\\bnot )(?:busy|ocupad[oa]))\\b", true),
   // Hedges.
   r("unsure", SHARED_HEDGE_SRC),
   // Counter-offers.
