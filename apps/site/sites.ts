@@ -55,6 +55,13 @@ export interface Site {
 
 export const APPS_DIR = join(import.meta.dirname, "..");
 
+/** Effective minimum join age baked into site HTML: 18+ at launch unless NETWORK_ALLOW_MINORS=1|true. */
+export function siteMinJoinAge(app: AppId, env: Record<string, string | undefined> = process.env): number {
+  const raw = env.NETWORK_ALLOW_MINORS?.trim().toLowerCase();
+  const allowMinors = raw === "1" || raw === "true";
+  return allowMinors ? APPS[app].minJoinAge : Math.max(APPS[app].minJoinAge, APPS[app].minMatchAge);
+}
+
 /** The only third-party origin a page may load: Cloudflare Turnstile on the phone step. */
 export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 
@@ -488,7 +495,7 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
       siteHost,
       textLine: cfg.TEXT_LINE,
       messagesReady: env.NTWRK_MESSAGES_READY !== "0",
-      minJoinAge: APPS[s.app].minJoinAge,
+      minJoinAge: siteMinJoinAge(s.app, env),
       consentText: APPS[s.app].consent.text,
       turnstileSiteKey: turnstileKey(env),
       turnstileScriptUrl: turnstileScriptUrl(env),

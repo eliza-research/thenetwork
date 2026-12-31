@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of The Network. */
 export const ntwrkPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective December 31, 2026.",
   intro: "The Network learns what you tell it so it can introduce you to people and plans that fit. This policy explains what we collect, how we use it, who can see it, and the choices you have. In short: you decide what other people see, we never sell your data, and you can export or delete it at any time.",
   sections: [
     {

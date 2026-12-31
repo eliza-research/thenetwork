@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of slop.date. */
 export const lovePrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective December 31, 2026.",
   intro: "slop.date offers dating introductions by text. Only adults 18 and older can join. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {
@@ -18,7 +18,7 @@ export const lovePrivacy: LegalText = {
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the matchmaker</strong> by text.</li>
             <li><strong>Dating preferences</strong> you tell the matchmaker: who you want to meet, age range, and deal-breakers. They are sensitive. We never show them to other members, never quote them in an introduction, and never use them outside slop.date, even if you ask us to copy details to another service.</li>
-            <li><strong>Photos, adults only</strong>: if you are an adult (18 or older by the age you gave us), you can choose to send photos. The matchmaker may form a private impression from them to help it suggest people. Any rating like this stays inside the matchmaker. It is never shown to you, to other members or to anyone else. We never ask members under 18 for photos and never rate them.</li>
+            <li><strong>Photos, adults only</strong>: you can choose to send photos. The matchmaker may form a private impression from them to help it suggest people. Any rating like this stays inside the matchmaker. It is never shown to you, to other members or to anyone else. We never ask anyone under 18 for photos and never rate them.</li>
             <li><strong>Activity</strong>: introductions or plans offered, accepted or declined, and feedback you give.</li>
             <li><strong>Your consent</strong>: the exact opt-in wording you agreed to, with the date and time.</li>
           </ul>

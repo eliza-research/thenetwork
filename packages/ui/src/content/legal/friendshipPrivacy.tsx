@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of friends.help. */
 export const friendshipPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective December 31, 2026.",
   intro: "friends.help offers friend-finding by text: small groups and plans at public places. Only adults 18 and older can join. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {

@@ -6,7 +6,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of friends.help. */
 export const friendshipTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective December 31, 2026.",
   intro: 'These terms cover your use of friends.help, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {

@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { verifyProxyHeaders } from "../../../packages/platform/src/proxy.ts";
 import { APPS, keywordApp, publicAppId } from "../../../packages/platform/src/apps.ts";
 import { TEXT_LINE } from "../skills.config.ts";
-import { SITES, APPS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, site as findSite, turnstileScriptUrl, type Site } from "../sites.ts";
+import { SITES, APPS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, site as findSite, siteMinJoinAge, turnstileScriptUrl, type Site } from "../sites.ts";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { serveSite } from "../dev.ts";
@@ -172,14 +172,18 @@ describe.each(SITES)("$domain", (s) => {
     expect(read(s, "SKILL.md")).toContain("explicit approval");
   });
 
-  test("ages on every page equal the platform registry: 13 to join, 18 to be matched", () => {
+  test("ages on every page enforce 18+ launch defaults (and support NETWORK_ALLOW_MINORS=1 override)", () => {
     const app = APPS[s.app];
     expect(app.minJoinAge).toBe(13);
     expect(app.minMatchAge).toBe(18);
-    expect(read(s, "join.html")).toContain(`data-min-age="${app.minJoinAge}"`);
+    expect(siteMinJoinAge(s.app, {})).toBe(18);
+    expect(siteMinJoinAge(s.app, { NETWORK_ALLOW_MINORS: "0" })).toBe(18);
+    expect(siteMinJoinAge(s.app, { NETWORK_ALLOW_MINORS: "1" })).toBe(13);
+    expect(read(s, "index.html")).toContain('data-min-age="18"');
+    expect(read(s, "join.html")).toContain('data-min-age="18"');
     for (const f of htmlFiles(s)) {
       for (const m of text(read(s, f)).matchAll(/\b(\d{1,2}) (?:or|and) older\b/g)) {
-        expect([app.minJoinAge, app.minMatchAge], `${f}: "${m[0]}"`).toContain(Number(m[1]));
+        expect(Number(m[1]), `${f}: "${m[0]}"`).toBe(18);
       }
     }
     // Plain words for minors on the join page (its profile step): they can join, and they are never matched.
@@ -204,6 +208,26 @@ describe.each(SITES)("$domain", (s) => {
       expect(skillTextClean).toContain("never matched for work");
     } else {
       expect(skillTextClean).toContain("Only if `/api/app` explicitly enables 13+ (`minJoinAge: 13`) do age-limited friendship introductions between people aged 13 to 18 born at most 2 years apart apply, after an automatic check approves each one");
+    }
+  });
+
+  test("public pages emit Open Graph and Twitter share cards pointing to this brand's og.png, while one-step and 404 pages omit og:*", () => {
+    const origin = `https://${s.domain}`;
+    const ogPng = join(out(s), "og.png");
+    expect(existsSync(ogPng), `${s.domain} og.png`).toBe(true);
+    expect(statSync(ogPng).size, `${s.domain} og.png size`).toBeGreaterThan(0);
+    for (const f of ["index.html", "privacy.html", "terms.html", "join.html"]) {
+      const html = read(s, f);
+      expect(html, `${s.domain} ${f}`).toContain('<meta property="og:type" content="website">');
+      expect(html, `${s.domain} ${f}`).toContain(`<meta property="og:site_name" content="${brandFor(s.key).name}">`);
+      expect(html, `${s.domain} ${f}`).toContain('<meta property="og:title" content="');
+      expect(html, `${s.domain} ${f}`).toContain('<meta property="og:description" content="');
+      expect(html, `${s.domain} ${f}`).toContain(`<meta property="og:image" content="${origin}/og.png">`);
+      expect(html, `${s.domain} ${f}`).toContain('<meta name="twitter:card" content="summary_large_image">');
+    }
+    expect(read(s, "index.html"), `${s.domain} og:url`).toContain(`<meta property="og:url" content="${origin}/">`);
+    for (const f of ["404.html", "phone.html", "lanes.html", "connect.html", ...(s.app === "ntwrk" ? ["home-help.html"] : [])]) {
+      expect(read(s, f), `${s.domain} ${f}`).not.toContain('property="og:');
     }
   });
 
@@ -576,11 +600,11 @@ test("slop.date keeps its safety information off the landing page, and photos ar
   for (const site of SITES) {
     for (const page of ["safety.html", "guidelines.html", "support.html"]) expect(walk(out(site))).not.toContain(page);
   }
-  // Members aged 13 to 17 can join slop.date but get no matching and no photos.
+  // slop.date is 18+ adults-only and never asks anyone under 18 for photos.
   for (const f of ["privacy.html"]) {
     const t = text(read(love, f));
-    expect(t, f).toMatch(/13 to 17|under 18/);
-    expect(t, f).toMatch(/never asks? (them|you) for photos/);
+    expect(t, f).toContain("under 18");
+    expect(t, f).toMatch(/never asks? (?:anyone under 18|them|you) for photos/);
   }
   expect(text(read(love, "privacy.html"))).toContain("never shown to you, to other members or to anyone else");
 });
@@ -606,7 +630,8 @@ test("SKILL.md reflects current 18+ launch policy truthfully while preserving un
       const legal = text(read(s, f)).replace(/\s+/g, " ");
       expect(legal, `${s.domain} ${f}`).not.toContain("Today, no member under 18 is introduced");
       expect(legal, `${s.domain} ${f}`).not.toContain("If introductions ever open to members under 18");
-      if (s.app === "friendship" || s.app === "ntwrk") expect(legal, `${s.domain} ${f}`).toMatch(/friendship[^.]*(13 to 18|under 18)[^.]*2 years|friendship[^.]*2 years[^.]*(13 to 18|under 18)/i);
+      expect(legal, `${s.domain} ${f}`).toMatch(/18 (?:or|and) older|at least 18/i);
+      expect(legal, `${s.domain} ${f}`).not.toMatch(/13 to 17|under 13|at least 13|13 or older/i);
     }
   }
   expect(read(SITES.find((s) => s.app === "love")!, "SKILL.md").replace(/\s+/g, " ")).toContain("slop.date will not match them on dates");
@@ -622,7 +647,7 @@ test("peon.biz says an automatic check approves every introduction and the hirin
   }
 });
 
-test("legal pages align with 2026-11-22 birth-date retention, automated review (D15-D17), and friendship/career launch rules", () => {
+test("legal pages align with 2026-12-31 18+ launch policy, birth-date retention, and automated review (D15-D17)", () => {
   const bannedAll = [
     "keep the age, not the birth date",
     "A person reviews every introduction",
@@ -635,8 +660,8 @@ test("legal pages align with 2026-11-22 birth-date retention, automated review (
   for (const s of SITES) {
     const privacy = text(read(s, "privacy.html"));
     const terms = text(read(s, "terms.html"));
-    expect(privacy, `${s.domain} privacy effective date`).toContain("Effective November 22, 2026.");
-    expect(terms, `${s.domain} terms effective date`).toContain("Effective November 22, 2026.");
+    expect(privacy, `${s.domain} privacy effective date`).toContain("Effective December 31, 2026.");
+    expect(terms, `${s.domain} terms effective date`).toContain("Effective December 31, 2026.");
     expect(privacy, `${s.domain} privacy age authority`).toContain("age authority");
     expect(privacy, `${s.domain} privacy automated review`).toContain("gpt-6-luna");
     expect(terms, `${s.domain} terms automated review`).toContain("automated review judge");
