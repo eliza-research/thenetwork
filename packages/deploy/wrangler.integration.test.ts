@@ -61,6 +61,9 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
           expect(mutation.stdout.toString()).toBe("");
         }
       }
+      expect(invoke(choice, ["deploy", "--", "--dry-run"]).exitCode).toBe(3);
+      expect(invoke(choice, ["versions", "upload", "--", "--dry-run"]).exitCode).toBe(3);
+      expect(invoke(choice, ["deploy", "--dry-run", "--"]).exitCode).toBe(0);
       expect(invoke(choice, ["deploy", "--dry-run", "--no-dry-run"]).exitCode).toBe(3);
       expect(invoke(choice, ["deploy", "--dry-run", "--dryRun=false"]).exitCode).toBe(3);
       expect(invoke(choice, ["deploy", "--dry-run", "--no-dryRun"]).exitCode).toBe(3);

@@ -57,7 +57,7 @@ is_read_verb() { case "$1" in list|view|get|info|status) return 0 ;; *) return 1
 # switches; mode "value" reads them as taking the next word.
 decide() {
   local mode="$1"; shift
-  local words=() dry_run=0 remote=0 tunnel=0 help=0 skip_next=0 last="" a
+  local words=() dry_run=0 remote=0 tunnel=0 help=0 skip_next=0 end_opts=0 last="" a
   for a in "$@"; do
     if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
     if [ -n "$last" ] && { [ "$a" = true ] || [ "$a" = false ]; }; then
@@ -66,6 +66,13 @@ decide() {
       last=""; continue
     fi
     last=""
+    # After "--" wrangler reads the rest as positionals, not flags: a "--dry-run" there
+    # is a script path argument, so it must not make a deploy read-only.
+    if [ "$end_opts" = 1 ]; then
+      words+=("$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')")
+      continue
+    fi
+    if [ "$a" = "--" ]; then end_opts=1; continue; fi
     local flag=""
     case "$a" in -*) flag="$(printf '%s' "${a%%=*}" | tr -d '_-' | tr '[:upper:]' '[:lower:]')" ;; esac
     case "$flag" in
