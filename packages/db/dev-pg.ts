@@ -23,6 +23,18 @@ export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";
 export const DEV_PG_SERVER = `postgres://${encodeURIComponent(DEV_PG_USER)}@localhost:${DEV_PG_PORT}`;
 export const DEV_PG_URL = `${DEV_PG_SERVER}/network`;
+
+/** True only for a URL whose host is loopback and whose port is the dev cluster's. Parse the URL: a
+ * remote URL can carry "@localhost:<port>/" in its path or query and pass a substring check. */
+export function isLocalDevDatabaseUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]") && Number(u.port) === DEV_PG_PORT;
+  } catch {
+    return false;
+  }
+}
+
 const TEST_TEMPLATE_DB = "thenetwork_test_template";
 
 let cachedMigrationFingerprint: string | undefined;
