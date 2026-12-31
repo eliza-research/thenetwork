@@ -1019,9 +1019,19 @@ export async function upsertExternalEvent(
       review_item_id = coalesce(excluded.review_item_id, platform.external_events.review_item_id),
       status = excluded.status,
       updated_at = now()
+    where platform.external_events.app_id = excluded.app_id
+      and platform.external_events.status in ('draft', 'pending_review')
     returning *
   `;
-  return mapExternalEventRow(row!);
+  if (row) return mapExternalEventRow(row);
+  const [existing] = await sql`
+    select * from platform.external_events where id = ${event.id}
+  `;
+  if (!existing) throw new Error(`External event upsert lost row: ${event.id}`);
+  if (existing.app_id !== (event.appId ?? "friends")) {
+    throw new Error(`External event id belongs to another app: ${event.id}`);
+  }
+  return mapExternalEventRow(existing);
 }
 
 function externalEventAlreadyPublished(status: ExternalEventStatus): boolean {
