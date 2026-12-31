@@ -37,7 +37,7 @@ import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
-import { approvedVenueBookingLink, bookingNoticeRevision, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
+import { approvedVenueBookingLink, bookingNoticePrefix, bookingNoticeRevision, venueBookingNoticeBase, venueBookingNoticeKey, venueBookingNoticePrefix } from "../src/venue-booking-link.ts";
 import { friendshipPlanOfferedWindows, friendshipPlanProbeDeliveryKey, friendshipPlanTimeOptions } from "../src/friendship-plan-time-choice.ts";
 import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
@@ -506,17 +506,27 @@ type BookingReceiptRequest = { oppId: string; memberId: MemberId; revision: numb
 export async function currentBookingReceipts(tx: SQL, app: string, bookings: readonly BookingReceiptRequest[]): Promise<Map<number, BookingReceipt | undefined>> {
   const expected = bookings.map(({ oppId, memberId, revision, lane }, idx) => {
     const lanePrefix = lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:` : "";
+    const seat = [oppId, memberId].map(encodeURIComponent).join(":");
     return { idx, opp_id: oppId, member_id: memberId, kind: revision === 0 ? "proposal" : "scheduling",
       notice_id: revision === 0 ? null : `${lanePrefix}${rescheduleUpdateKey(oppId, revision, memberId)}`,
-      swap_id: revision === 0 ? null : `${lanePrefix}${venueSwapUpdateKey(oppId, revision, memberId)}` };
+      swap_id: revision === 0 ? null : `${lanePrefix}${venueSwapUpdateKey(oppId, revision, memberId)}`,
+      // spec/meetingReschedule.md: a booking notice first created at this revision (bookingNoticeKey, venueBookingNoticeKey).
+      reveal_prefix: revision === 0 ? null : `${lanePrefix}${bookingNoticePrefix}${seat}:r${revision}:`,
+      venue_prefix: revision === 0 ? null : `${lanePrefix}${venueBookingNoticePrefix}${seat}:`,
+      venue_suffix: revision === 0 ? null : `:r${revision}` };
   });
   const notices = await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
-    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text,swap_id text)
+    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text,swap_id text,
+      reveal_prefix text,venue_prefix text,venue_suffix text)
     cross join lateral (
       select receipt.status,receipt.sent_at,notice.inbound_id is not null as gateway_reply from network.messages notice
       join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
       where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
-        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id in (expected.notice_id,expected.swap_id))
+        and notice.direction='outbound' and (
+          (notice.type=expected.kind and (expected.notice_id is null or notice.id in (expected.notice_id,expected.swap_id)))
+          or (notice.type='proposal' and expected.reveal_prefix is not null and (starts_with(notice.id,expected.reveal_prefix)
+            or (starts_with(notice.id,expected.venue_prefix) and right(notice.id,length(expected.venue_suffix))=expected.venue_suffix
+              and length(notice.id)>length(expected.venue_prefix)+length(expected.venue_suffix)))))
       order by notice.id limit 2 for share of receipt
     ) as exact`;
   const receipts = new Map<number, BookingReceipt | undefined>();
