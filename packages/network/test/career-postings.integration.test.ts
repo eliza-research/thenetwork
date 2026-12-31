@@ -21,6 +21,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { careerHooks } from "../service/packs.ts";
+import { loadPostings } from "../service/postings.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { POSTING_COPY, isPostingCommand, parsePosting, readPostingText, type JobPosting } from "../src/jobs.ts";
@@ -120,6 +121,36 @@ describe.skipIf(!pgAvailable)("career postings: text intake, restart, staff API 
       await text(s, clock, manager, "yes");
       expect(await tags()).toContain("career:mode:remote");
       expect(await tags()).not.toContain("career:area:williamsburg");
+    } finally { await s.close(); }
+  }, T);
+
+  test("a hybrid job with recurring remote days needs a worksite", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const manager = "+12125550177";
+      await text(s, clock, manager, "career");
+      await text(s, clock, manager, "Sam, 32");
+      const id = (await memberId(manager))!;
+      expect(id).toEqual(expect.any(String));
+
+      await text(s, clock, manager, "We're hiring a data analyst, 2 openings, $90k-$120k, hybrid, 2 days remote per week");
+      expect(await last(id)).toBe(POSTING_COPY.askArea);
+      expect(await loadPostings(sql, "career", id)).toHaveLength(0);
+
+      await text(s, clock, manager, "Williamsburg");
+      expect(await last(id)).toContain("hybrid in Williamsburg");
+      expect(await loadPostings(sql, "career", id)).toHaveLength(0);
+
+      await text(s, clock, manager, "Yes, make it hybrid in Brooklyn, remote on Mondays and Wednesdays");
+      expect(await last(id)).toContain("hybrid in Brooklyn");
+      expect(await loadPostings(sql, "career", id)).toHaveLength(0);
+
+      await text(s, clock, manager, "yes");
+      expect(await loadPostings(sql, "career", id)).toMatchObject([
+        { title: "data analyst", status: "active", mode: "hybrid", area: "brooklyn" },
+      ]);
     } finally { await s.close(); }
   }, T);
 
