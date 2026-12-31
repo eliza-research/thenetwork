@@ -48,3 +48,27 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+// Append to packages/engine/test/readback-age-range-correction.integration.test.ts
+describe("love onboarding btween typo age ranges", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads embedded btween and ranges like their between twins", () => {
+    expect(extractLoveProfile([base + "btween 25 and 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([base + "between 25 and 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "someone btween 25 and 35 please" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "someone between 25 and 35 please" }]).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("keeps whole-string and hyphen btween forms reading as before", () => {
+    expect(extractLoveProfile([{ text: "btween 25 and 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "btween 25-35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "btween 25 to 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("leaves non-age btween pairs unread", () => {
+    expect(extractLoveProfile([{ text: "i have btween 25 and 35 dollars", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "btween 25 and 35 minutes" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
