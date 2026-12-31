@@ -27,7 +27,10 @@ import {
   type ExternalRecProviderResult,
 } from "./types.ts";
 
-const PARTIFUL_MEMBER_URL_RE = /^https:\/\/(?:www\.)?partiful\.com\/e\/([A-Za-z0-9_-]{4,64})\/?$/;
+// A shared Partiful link often carries tracking query/fragment parameters
+// (and hosts are case-insensitive): they name the same event, so they are
+// stripped by the normalization below instead of rejecting the link.
+const PARTIFUL_MEMBER_URL_RE = /^https:\/\/(?:www\.)?partiful\.com\/e\/([A-Za-z0-9_-]{4,64})\/?(?:[?#][^\s]*)?$/i;
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
   return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
