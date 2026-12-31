@@ -201,7 +201,11 @@ export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv
   if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password || !isLoopbackHostname(parsed.hostname)) {
     return undefined;
   }
-  return parsed.pathname === "/" && !parsed.search && !parsed.hash ? parsed.origin : parsed.href.replace(/\/+$/, "");
+  if (parsed.pathname === "/" && !parsed.search && !parsed.hash) return parsed.origin;
+  // Trim trailing slashes from the path only: a slash at the end of the query
+  // or fragment ("?next=/") is part of that value, not of the base path.
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+  return parsed.href;
 }
 
 export function devMockServicesBaseUrl(env: DevLoopbackEnv = process.env): string | undefined {
