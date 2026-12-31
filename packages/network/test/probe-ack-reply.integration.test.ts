@@ -106,6 +106,16 @@ test.each([
   ["Don't deal me out.", "unsure"],
   ["Yes, please don’t go ahead without me.", "unsure"],
   ["She said, “Go ahead without me.” I can make it.", "yes"],
+  ["see you there", "yes"],
+  ["I'll see you there", "yes"],
+  ["hope to see you there", "unsure"],
+  ["I'll see you", "unsure"],
+  ["can make it", "yes"],
+  ["can make it at seven", "yes"],
+  ["I'll go Friday", "yes"],
+  ["Sam can make it", "unsure"],
+  ["I'll come back to you tomorrow", "unsure"],
+  ["I'll go check my calendar", "unsure"],
 ] as const)("reads %s as %s on both the shared reader and an actual delivered probe", async (reply, answer) => {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
   await w.onboard("a", "b");
