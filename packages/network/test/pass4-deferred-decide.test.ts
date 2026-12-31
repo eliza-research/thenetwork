@@ -59,11 +59,14 @@ describe("Pass 4 [DECIDE-4]: 1-slot friendship partner plan bare yes", () => {
         "neither of those days works", "neither of those slots works", "those days don't work",
         "these days don't work", "those dates don't work", "both don't work", "all don't work",
         "all of them don't work", "all three don't work", "sorry, both don't work",
-        "yes but those days don't work"]) {
+        "yes but those days don't work", "both of the days don't work",
+        "all of the options don't work", "both of the times don't work for me",
+        "sorry, all of the dates don't work", "all of the slots don't work"]) {
         expect(parseFriendshipPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "no", picks: [] });
       }
       for (const reply of ["any other times", "neither, how about Sunday?", "he said neither works",
-        "he said neither day works", "neither day works, how about Sunday?", "both don't work for him"]) {
+        "he said neither day works", "neither day works, how about Sunday?", "both don't work for him",
+        "both of the days don't work for him"]) {
         expect(parseFriendshipPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
       }
     }
