@@ -194,6 +194,7 @@ export function postingBuckets(w: World, block: CandidateBlock, p: MatchProfile)
 }
 
 export function* ordinals(bits: Bits): Generator<number> {
+  if (bits <= 0n) return;
   const hex = bits.toString(16);
   for (let end = hex.length, start = end - 8; end > 0; end = start, start -= 8) {
     let word = Number.parseInt(hex.slice(Math.max(0, start), end), 16);
