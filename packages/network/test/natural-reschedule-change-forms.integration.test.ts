@@ -47,6 +47,16 @@ test("a change-form reschedule text starts an offer for the named day and time",
   expect(w.to("a").some(message => message.body.includes("I've asked the others about moving to"))).toBe(true);
 });
 
+test("a dotted meridiem keeps the requested hour in a reschedule offer", async () => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", "move it to Sunday morning at 9 a.m.");
+  await w.run(HOUR);
+  expect(booking()).toMatchObject({
+    meetingAt: originalAt,
+    reschedule: { proposedAt: Date.UTC(2026, 9, 11, 13), accepted: ["a"], roster: ids },
+  });
+});
+
 test("change-form reschedule texts parse to the named start and refusals stay unparsed", () => {
   const nowMs = Date.UTC(2026, 9, 5, 17);
   const opts = { nowMs, tz: "America/New_York", originalAt };

@@ -301,7 +301,7 @@ const RELATIVE_SHIFT_RX = new RegExp(String.raw`\b(?:((?:a\s+)?quarter|three[ -]
 const RELATIVE_SHIFT_PREFIX_RX = new RegExp(String.raw`\b(?:(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?|(?:delay|postpone)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(?:by\s+)?)(?:((?:a\s+)?quarter|three[ -]quarters?)(?:\s+of\s+an?)?[ -](?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))?|(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))`, "i");
 const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump|delay|postpone)\b[^.!?,]*$/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
-const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)(?!\w)|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*[ap]\.m\.\w)/gi;
 const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:morning|breakfast)\b/i, 10],
   [/\b(?:noon|lunch|midday)\b/i, 12],
@@ -311,14 +311,20 @@ const DAYPART_HOUR: [RegExp, number][] = [
 const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:(?:this|next)\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
 const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
 const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
+const REFUSED_CLOCK_DAY_RX = new RegExp(String.raw`${DAY_REF_RX.source}(?:\s+(?:morning|afternoon|evening|night))?\s+$`, "i");
 const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
-const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
+const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)(?!\w)[\s\S]*$/i;
 
 function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
-  const m = CLOCK_TIME_RX.exec(text);
-  if (m) {
+  for (const m of text.matchAll(CLOCK_TIME_RX)) {
     if (m[1] !== undefined && m[4] !== undefined) {
+      if (m[4].endsWith(".")) {
+        const before = text.slice(0, m.index);
+        const day = REFUSED_CLOCK_DAY_RX.exec(before);
+        const after = text.slice(m.index + m[0].length);
+        if (REFUSED_DAY_BEFORE_RX.test(day ? before.slice(0, day.index) : before) || REFUSED_DAY_AFTER_RX.test(after)) continue;
+      }
       let hour = Number(m[1]);
       const minute = m[2] ? Number(m[2]) : 0;
       const mer = m[4].toLowerCase().startsWith("p") ? "pm" : "am";
