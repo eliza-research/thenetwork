@@ -163,3 +163,32 @@ describe("matchingBudgets cooldowns after decline, expiry, cancellation, or nega
     expect(pairReason(makeWorld(DAY, "pair_completed"), "a", "b", "social")).toBeNull();
   });
 });
+
+describe("matchingBudgets cooldown timestamps", () => {
+  test("a non-finite feedback or decline time does not erase a live cooldown", () => {
+    const cfg = resolveConfig({ seed: 1 });
+    const check = { category: "social", role: "peer", format: "one_to_one", timeSensitive: false } as const;
+
+    // One valid negative feedback inside the window, plus a corrupt-timestamp one for the
+    // same pair: Math.max(valid, NaN) is NaN, which used to clear the pair's cooldown.
+    const negInput = emptyInput();
+    negInput.members.push(baseMember("a"), baseMember("b"));
+    negInput.feedback = [
+      { id: "f1", from: "a", about: "b", opportunityId: "o1", at: negInput.now - DAY, sentiment: "negative", wouldMeetAgain: false },
+      { id: "f2", from: "b", about: "a", opportunityId: "o2", at: Number.NaN, sentiment: "negative", wouldMeetAgain: false },
+    ];
+    const negWorld = new World(negInput, cfg, localEmbed, networkPack);
+    expect(pairReason(negWorld, "a", "b", "social")).toBe("negative_feedback_cooldown");
+
+    // Same poisoning through the category-decline map: a valid decline plus a later
+    // decline record whose timestamp is not finite.
+    const declineInput = emptyInput();
+    declineInput.members.push(baseMember("a"), baseMember("b"));
+    declineInput.interactions = [
+      { id: "i1", kind: "intro", category: "social", participants: ["a", "b"], at: declineInput.now - DAY, outcome: "declined", declinedBy: ["a"], declinedAt: { a: declineInput.now - DAY } },
+      { id: "i2", kind: "intro", category: "social", participants: ["a", "b"], at: Number.NaN, outcome: "declined", declinedBy: ["a"], declinedAt: { a: Number.NaN } },
+    ];
+    const declineWorld = new World(declineInput, cfg, localEmbed, networkPack);
+    expect(memberReason(declineWorld, "a", check)).toBe("category_cooldown");
+  });
+});
