@@ -300,7 +300,7 @@ export type SafeBoundaryResult =
     };
 
 const CHILDCARE_BOUNDARY_RE = /\b(?:baby[\s-]?sit(?:ter|ting)?|nann(?:y|ies)|au\s+pair|child[\s-]?care|day[\s-]?care\s+(?:provider|share|swap)|watch(?:ing)?\s+(?:my|our)\s+(?:kids?|children|toddler|baby)|(?:pick\s+up|drop\s+off)\s+(?:my|our)\s+(?:kids?|children)\s+(?:from|at)\s+school|tutor(?:ing)?\s+(?:for\s+)?(?:my|our)\s+(?:\d{1,2}\s*(?:yo|y\/o|year\s+old)\s+)?(?:kid|child|son|daughter))\b/i;
-const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|carpool\s+(?:for\s+(?:cash|money|\$\d+)|split\s+fare)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:paid\s+)?(?:ride|lift|driver)\s+(?:to|from)\s+(?:the\s+)?(?:airport|jfk|lga|ewr|sfo|lax|ord|mia|\w+)|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
+const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|carpool(?:ing)?\s+(?:for\s+(?:cash|money|\$\d+)|split\s+(?:fare|gas|cost)|\d+\s+seats?\b|seats?\b)|carpool(?:ing)?\b[^.!?\n]{0,80}(?:\$\s?\d|\bseats?\s+available\b|\bper\s+seat\b)|(?:need|looking\s+for|offering|seeking|seek|want|wants)\s+(?:a\s+)?(?:paid\s+)?(?:rides?|lifts?|driver|carpool(?:ing)?)\b|pay(?:ing)?\b[^.!?\n]{0,50}\bfor\s+a\s+seat\b[^.!?\n]{0,40}\b(?:pickup|airport|car|ride|driv(?:e|ing))\b|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
 
 export function checkChildcareOrRideshareBoundary(text: string, city: City = "nyc"): SafeBoundaryResult {
   const variants = textVariants(text);

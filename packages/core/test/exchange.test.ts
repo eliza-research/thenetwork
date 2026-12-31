@@ -212,6 +212,23 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
       expect(new LeakGuard().check(la.message, { contacts: true, contactAllow: [la.directoryUrl] })).toEqual([]);
     }
 
+    // Carpool / paid-seat phrasings must not bypass the rideshare boundary.
+    for (const text of [
+      "Carpooling to LAX tomorrow, 2 seats available, $30 each, pickup at 6am",
+      "Offering 2 carpool seats to the airport, pickup window 6-7am, $25 per seat",
+      "Seeking a paid ride to LAX tomorrow",
+      "Want a ride to the airport tomorrow, will pay $40",
+      "Looking for a ride home from the airport tonight, will pay",
+      "Anyone driving to the airport tomorrow? Will pay $40 for a seat, pickup 6am",
+      "Need a carpool to work tomorrow morning, will split gas money",
+    ]) {
+      const r = checkChildcareOrRideshareBoundary(text, "la");
+      expect(r.blocked, text).toBe(true);
+      if (r.blocked) expect(r.subCategory).toBe("rideshare_refused");
+    }
+    expect(checkChildcareOrRideshareBoundary("Free community carpool discussion group for neighbors", "nyc")).toEqual({ blocked: false });
+    expect(checkChildcareOrRideshareBoundary("Selling two concert seats for $80, pickup downtown", "nyc")).toEqual({ blocked: false });
+
     expect(checkChildcareOrRideshareBoundary("Selling a wooden dining table for $150", "nyc")).toEqual({ blocked: false });
     expect(checkChildcareOrRideshareBoundary("Looking for a b\u0430bysitter for my toddler", "nyc").blocked).toBe(true);
     expect(checkChildcareOrRideshareBoundary("Need a paid r\u0456de to the airport", "nyc").blocked).toBe(true);
