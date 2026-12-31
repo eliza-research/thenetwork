@@ -149,9 +149,12 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     }
     const samples = calls.filter(call => call.idempotencyKey === `tn:${key}`);
     expect(samples).toHaveLength(1);
-    const reply = /WORTH NO FRIENDSHIP [a-p]{16}/.exec(samples[0]!.text)![0];
+    const answer = /WORTH NO FRIENDSHIP ([a-p]{16})/.exec(samples[0]!.text)!;
+    const reply = answer[0];
+    const code = answer[1]!;
+    const beforeSurveyDelivery = clock.now() - 1;
     expect((await rt.pg.load())?.members.find(member => member.id === invited[0])?.pendingAsks).toEqual([]);
-    expect((await turn("early-survey-answer", reply, clock.now() - 1)).status).toBe(200);
+    expect((await turn("early-survey-answer", reply, beforeSurveyDelivery)).status).toBe(200);
     expect(await sql`select 1 from network.events where app_id='friendship' and type='interruption_feedback'`).toEqual([]);
     const otherApp = APPS.career;
     const phone = recipients[0]!.e164;
@@ -163,12 +166,26 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     await otherRuntime.unitOfWork(() => otherRuntime.system(other.membership.memberId, "fixture-other-app", "Welcome to peon.biz."));
     const lastContact = (await service.memberApps(phone)).sort((a, b) => (b.lastOut ?? 0) - (a.lastOut ?? 0))[0];
     expect(lastContact?.app).toBe(otherApp.id);
-    const sharedAnswer = await turn("survey-answer", reply, clock.now(), true);
+    const replyVariants = [
+      ["joined-choice", `WORTH NOFRIENDSHIP ${code}`, otherApp.id],
+      ["joined-code", `WORTH NO FRIENDSHIP${code}`, otherApp.id],
+      ["compact-choice-comma", `WORTH NO,FRIENDSHIP, ${code}`, app.id],
+      ["compact-code-comma", `WORTH NO, FRIENDSHIP,${code}`, app.id],
+    ] as const;
+    for (const [id, body, expectedApp] of replyVariants) {
+      const response = await turn(id, body, beforeSurveyDelivery, true);
+      expect(response.status).toBe(200);
+      expect.soft(await response.json(), id).toMatchObject({ app: publicAppId(expectedApp) });
+    }
+    expect(await sql`select 1 from network.events where type='interruption_feedback'`).toEqual([]);
+
+    const compactReply = `WORTH NO,FRIENDSHIP,${code}`;
+    const sharedAnswer = await turn("survey-answer", compactReply, clock.now(), true);
     expect(sharedAnswer.status).toBe(200);
-    expect(await sharedAnswer.json()).toMatchObject({ app: publicAppId(app.id) });
-    expect((await turn("duplicate-survey-answer", reply)).status).toBe(200);
-    expect(await sql`select payload,actor_id,object_id from network.events where app_id='friendship' and type='interruption_feedback'`)
-      .toEqual([{ payload: { worthwhile: false }, actor_id: null, object_id: null }]);
+    expect.soft(await sharedAnswer.json()).toMatchObject({ app: publicAppId(app.id) });
+    expect((await turn("duplicate-survey-answer", compactReply, clock.now(), true)).status).toBe(200);
+    expect(await sql`select app_id,payload,actor_id,object_id from network.events where type='interruption_feedback'`)
+      .toEqual([{ app_id: app.id, payload: { worthwhile: false }, actor_id: null, object_id: null }]);
     expect((await sql`select distinct body from network.messages where direction='inbound' and type='interruption_feedback'`))
       .toEqual([{ body: "Private invitation feedback." }]);
     await observatory.init();
