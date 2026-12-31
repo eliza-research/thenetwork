@@ -211,7 +211,7 @@ export function itemValue(item: AttentionItem, prefs: Pick<CadencePrefs, "catego
 
 /** A(M) = 1 + Σ e_i (1 - Ê_i): the buzz in the pocket plus effort weighted by the chance it is wasted. */
 export function attentionCost(items: readonly Pick<AttentionItem, "effort" | "enjoy">[], cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - Math.max(0, Math.min(1, i.enjoy))), 0);
+  return 1 + items.reduce((s, i) => s + cfg.effortCost[i.effort] * (1 - (Number.isNaN(i.enjoy) ? 0 : Math.max(0, Math.min(1, i.enjoy)))), 0);
 }
 
 /** λ_m = λ_state x (1 + used/cap)^2 x r_m. Infinity when the cap is 0 or the state is paused. */
@@ -477,6 +477,11 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const cfg = inp.cfg ?? DEFAULT_ATTENTION;
   const P = inp.pack ?? networkPack;
   const { member: m, now, ledger } = inp;
+  // A NaN enjoyment is no enjoyment everywhere downstream (gates, value,
+  // marginal, quality bar), not just in attentionCost: left as NaN it slips
+  // past the <= 0 marginal check and poisons the bundle utility, losing the
+  // valid items packed with it.
+  const items = inp.items.map(it => Number.isNaN(it.enjoy) ? { ...it, enjoy: 0 } : it);
   const cap = capFor(m, cfg);
   const used = interruptionsUsed(ledger, m.memberId, now, cap.periodDays);
   const res: ComposeResult = { send: false, reason: "", items: [], values: [], value: 0, cost: 0, price: Infinity, utility: -Infinity, cap, used, skipped: [] };
@@ -491,7 +496,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   // Founder decision 3: the cap binds initial invites only. At cap, a message may still carry
   // items that are not invites (a profiling ask under the one-question rule).
   const atCap = used >= cap.limit;
-  if (atCap && !inp.items.some(it => !isInitialInvite(it, cfg))) return no("cap");
+  if (atCap && !items.some(it => !isInitialInvite(it, cfg))) return no("cap");
   if (inp.mode === "break_in") {
     const bl = breakInLimit(m, cfg);
     if (breakInsUsed(ledger, m.memberId, now, bl.periodDays) >= bl.limit) return no("break_in_limit");
@@ -502,7 +507,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const next = nextDigestSlot(m, now, cfg);
   const eligible: { it: AttentionItem; v: number }[] = [];
   const seenItemIds = new Set<string>();
-  for (const it of inp.items) {
+  for (const it of items) {
     if (seenItemIds.has(it.id)) { res.skipped.push({ itemId: it.id, reason: "duplicate_item" }); continue; }
     seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
