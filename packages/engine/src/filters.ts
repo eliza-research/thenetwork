@@ -472,7 +472,7 @@ const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take c
 const CHILD_TASK_RES = [
   `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`,
   `${REQUEST_FOR_OTHER}(?:pick\\s+${CHILD_PICKUP}(?!')\\s+up|drop\\s+${CHILD_PICKUP}(?!')\\s+off)\\b`,
-  `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:a\\s+)?(?:baby[\\s-]?sitters?|nann(?:y|ies)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
+  `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:(?:a|some)\\s+)?(?:baby[\\s-]?(?:sitters?|sitting)|nann(?:y|ies)|childminders?|child[\\s-]?care(?!\\s+(?:advice|policy|policies|discussion|options|resources|research|news)\\b)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
 ].map(p => new RegExp(p));
 // Fold like the leak guard (packages/core/src/guard.ts plainVariants: NFKC, lowercase, diacritics
 // removed, homoglyphs mapped to a Latin skeleton, format characters removed or read as a space),
