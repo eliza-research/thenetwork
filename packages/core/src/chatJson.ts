@@ -60,13 +60,15 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
   let run = step(initial, { type: "configure", attemptLimit, unbounded });
   while (run.phase === "Ready") {
     const attempt = run.attemptsStarted;
-    try { o.beforeAttempt?.(attempt); } catch (e) {
-      error = e;
-      run = step(run, { type: "stopBeforeAttempt" });
-      break;
-    }
     // spec/chatRetry.md, "Caller cancellation wins over a deadline"
     const cancelled = o.signal?.aborted === true;
+    if (!cancelled) {
+      try { o.beforeAttempt?.(attempt); } catch (e) {
+        error = e;
+        run = step(run, { type: "stopBeforeAttempt" });
+        break;
+      }
+    }
     let left: number | undefined;
     if (!cancelled && deadlineEnabled) {
       const now = clock.now();
