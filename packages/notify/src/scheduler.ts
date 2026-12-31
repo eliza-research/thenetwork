@@ -374,7 +374,11 @@ export class Notifier {
     if (!canRecordInboxSeen(read)) return [];
     const visible = opts.visible ? await opts.visible(items) : items;
     const kept = new Set((opts.withheld?.(items) ?? []).map(i => i.id));
-    const seen = new Set(await this.store.markSeen(callerPersonId, surface, now, items.filter(i => !kept.has(i.id)).map(i => i.id)));
+    // Only what this read actually shows is marked seen: an item the visible
+    // filter held back stays unseen for the next read, withheld or not.
+    const shown = new Set(visible.map(i => i.id));
+    const seen = new Set(await this.store.markSeen(callerPersonId, surface, now,
+      items.filter(i => shown.has(i.id) && !kept.has(i.id)).map(i => i.id)));
     return stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? visible.filter(i => seen.has(i.id)) : [];
   }
 
