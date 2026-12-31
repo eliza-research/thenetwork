@@ -125,6 +125,17 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       expect(restoreClosed?.status).toBe(409);
       expect(await restoreClosed?.json()).toEqual({ ok: false, error: "not_removed_safety" });
 
+      // 3b. Removing the closed item must also be rejected: restore always
+      // returns removed_safety items to active, so close -> remove ->
+      // restore would otherwise resurrect a listing the member closed.
+      const removeClosed = await postMod(createdA.item.id, "remove", "Attempt removing closed item");
+      expect(removeClosed?.status).toBe(409);
+      expect(await removeClosed?.json()).toEqual({ ok: false, error: "not_active" });
+      const [closedRow] = await sql<{ status: string }[]>`
+        select status from network.exchange_items where id = ${createdA.item.id}::uuid
+      `;
+      expect(closedRow?.status).toBe("closed");
+
       // 4. Safety-remove item B, then restore while unexpired -> succeeds (200)
       const removeB = await postMod(createdB.item.id, "remove", "Safety review hold");
       expect(removeB?.status).toBe(200);
