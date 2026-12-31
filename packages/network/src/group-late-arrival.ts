@@ -63,6 +63,10 @@ function normalizeLateArrivalWords(body: string): string {
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
       (_match, arrivingSorry: string | undefined, arriveSorry: string | undefined) => `${arrivingSorry ?? arriveSorry ?? ""}I'll be `)
+    // "my train is running 10 minutes late" / "my bus is 10 minutes late" state the
+    // same transport delay as "my train is delayed by 10 minutes", which the grammar reads.
+    .replace(/^((?:sorry[,!\s]+)?)(?:my\s+)?(?:train|subway|bus|flight|plane)\s+(?:is\s+)?(?:running\s+)?((?:half[-\s]+(?:an?\s+)?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(?:hours?|hrs?|mins?|minutes?)\s+)?late[.!]*$/i,
+      (_match, sorry: string, amount: string | undefined) => amount ? `${sorry}delayed by ${amount.trim()}` : `${sorry}delayed`)
     .replace(/^late\s+by\s+/i, "running late by ");
 }
 
