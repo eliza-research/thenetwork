@@ -41,14 +41,20 @@ export function cleanPhrase(text: string): string {
 }
 
 export function clampSms(text: string, fallback?: string, maxLen = SMS_MAX_CHARS): string {
+  // A cap that is not a positive whole number cannot be honoured as written:
+  // NaN comparisons are all false (the whole text plus a suffix came back)
+  // and a cap below the suffix
+  // length returned the suffix alone, longer than the cap.
+  const cap = Number.isFinite(maxLen) ? Math.floor(maxLen) : SMS_MAX_CHARS;
+  if (cap <= 0) return "";
   const normalized = text.replace(/\s+/g, " ").trim();
-  if (normalized.length <= maxLen) return normalized;
+  if (normalized.length <= cap) return normalized;
   const candidate = fallback ? fallback.replace(/\s+/g, " ").trim() : normalized;
-  if (candidate.length <= maxLen) return candidate;
+  if (candidate.length <= cap) return candidate;
   const hasQuestion = candidate.endsWith("?");
   const suffix = hasQuestion ? "...?" : "...";
-  const cut = Math.max(0, maxLen - suffix.length);
-  const head = cutAtGrapheme(candidate, cut).replace(/[\s,.;:!?]+$/, "");
+  if (cap <= suffix.length) return cutAtGrapheme(candidate, cap);
+  const head = cutAtGrapheme(candidate, cap - suffix.length).replace(/[\s,.;:!?]+$/, "");
   return `${head}${suffix}`;
 }
 
