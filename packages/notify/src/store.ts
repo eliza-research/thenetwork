@@ -52,6 +52,8 @@ export interface NotifyStore {
   markSeen(personId: string, surface: Surface, now: number, ids?: string[]): Promise<string[]>;
 
   recordDelivery(d: DeliveryRecord, weeklyCap: number): Promise<boolean>;
+  /** Undo a pending delivery whose enqueue failed: drop the record and un-notify its items, so a later dispatch retries. False when absent or already settled. */
+  rollbackDelivery(deliveryId: string): Promise<boolean>;
   addDelivered(input: InboxItemInput, d: Omit<DeliveryRecord, "itemIds" | "personId" | "outcome" | "outcomeAt" | "assistantLink">): Promise<{ item: InboxItem; created: boolean }>;
   getDelivery(deliveryId: string): Promise<DeliveryRecord | undefined>;
   /** Send times of cap-counting deliveries to a person at or after `since`. */
@@ -137,6 +139,15 @@ export class MemoryNotifyStore implements NotifyStore {
       if (!digestWithinWeeklyCap(d.countsTowardCap, (await this.capSendsSince(d.personId, d.sentAt - WEEK_MS + 1)).length, weeklyCap)) return false;
     }
     this.insertDelivery(d);
+    return true;
+  }
+
+  async rollbackDelivery(deliveryId: string) {
+    const d = this.deliveries.get(deliveryId);
+    if (!d || d.outcome !== undefined) return false;
+    this.deliveries.delete(deliveryId);
+    for (const i of this.items.values())
+      if (i.deliveryId === deliveryId) { i.notifiedAt = undefined; i.deliveryId = undefined; }
     return true;
   }
 

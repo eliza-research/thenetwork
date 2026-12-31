@@ -159,6 +159,19 @@ export class PgNotifyStore implements NotifyStore {
     return true;
   }
 
+  async rollbackDelivery(deliveryId: string) {
+    return this.sql.begin(async tx => {
+      const rows = await tx`
+        delete from notify.deliveries where delivery_id = ${deliveryId} and outcome is null
+        returning delivery_id`;
+      if (!rows.length) return false;
+      await tx`
+        update notify.inbox_items set notified_at = null, delivery_id = null
+        where delivery_id = ${deliveryId}`;
+      return true;
+    });
+  }
+
   async getDelivery(id: string, lock = false) {
     const [r] = await this.sql`select * from notify.deliveries where delivery_id = ${id} ${lock ? this.sql`for share` : this.sql``}`;
     return r ? delivery(r) : undefined;
