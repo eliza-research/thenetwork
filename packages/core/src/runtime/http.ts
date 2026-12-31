@@ -43,6 +43,32 @@ type Options<Data> = {
 };
 
 const defaultBodyLimit = 128 * 1024 * 1024;
+// A refused upgrade answers with a small error body. Cap what is buffered
+// for it: response.arrayBuffer() would hold a handler's whole (possibly
+// streamed, unbounded) body in memory before a byte reaches the socket,
+// unlike the normal path, which streams through writeResponse.
+const maxUpgradeResponseBytes = 4 * 1024 * 1024;
+async function readUpgradeBody(response: Response): Promise<Buffer | null> {
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const parts: Buffer[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const item = await reader.read();
+      if (item.done) break;
+      size += item.value.byteLength;
+      if (size > maxUpgradeResponseBytes || parts.length >= 65_536) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      parts.push(Buffer.from(item.value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(parts, size);
+}
 const literalHost = (host: string) => host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 
 async function readBody(message: IncomingMessage, limit: number) {
@@ -154,7 +180,8 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
       const response = await dispatch(request, true);
       if (upgrade.accepted) return;
       const status = response?.status ?? 400;
-      const text = response ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
+      const text = response ? await readUpgradeBody(response) : Buffer.alloc(0);
+      if (text === null) { socket.destroy(); return; }
       const headers = [...(response?.headers ?? [])].filter(([key]) => key !== "content-length" && key !== "connection");
       socket.end(Buffer.concat([Buffer.from([
         `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ""}`,
