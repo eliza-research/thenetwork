@@ -675,12 +675,22 @@ export async function verifyLumaProviderWebhookSignature(
   nowMs: number,
 ): Promise<boolean> {
   if (!webhookSecret || !Number.isFinite(nowMs)) return false;
-  const match = /^t=(\d{1,12}),\s*v1=([0-9a-fA-F]{64})$/.exec(signatureHeader.trim());
-  const timestamp = match?.[1];
-  const signature = match?.[2];
-  if (!timestamp || !signature || Math.abs(nowMs - Number(timestamp) * 1000) > 5 * 60_000) return false;
+  let timestamp: string | undefined;
+  const signatures: string[] = [];
+  for (const part of signatureHeader.split(",")) {
+    const match = /^\s*(t|v1)=([0-9a-fA-F]+)\s*$/.exec(part);
+    if (!match) return false;
+    if (match[1] === "t") {
+      if (timestamp !== undefined || !/^\d{1,12}$/.test(match[2]!)) return false;
+      timestamp = match[2];
+    } else {
+      if (!/^[0-9a-fA-F]{64}$/.test(match[2]!)) return false;
+      signatures.push(match[2]!.toLowerCase());
+    }
+  }
+  if (!timestamp || signatures.length === 0 || Math.abs(nowMs - Number(timestamp) * 1000) > 5 * 60_000) return false;
   const expected = await hmacSha256Hex(webhookSecret, `${timestamp}.${rawBody}`);
-  return constantTimeEqual(expected, signature.toLowerCase());
+  return signatures.some(signature => constantTimeEqual(expected, signature));
 }
 
 function mapLumaApprovalStatus(raw: unknown): ExternalRsvpStatus {
