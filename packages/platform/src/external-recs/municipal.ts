@@ -67,6 +67,14 @@ function parseTimestamp(value: unknown, timeZone: string): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string" || !value.trim()) return undefined;
   const trimmed = value.trim();
+  // Date.parse rolls an impossible ISO day into the next month (2026-11-31 becomes
+  // December 1), which would move the event to a day the city never listed.
+  const isoDay = /^(\d{4})-(\d{2})-(\d{2})(?=[T ]|$)/.exec(trimmed);
+  if (isoDay) {
+    const [year, month, day] = [Number(isoDay[1]), Number(isoDay[2]), Number(isoDay[3])];
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return undefined;
+  }
   const naive = NAIVE_SOCRATA_TIMESTAMP_RE.exec(trimmed);
   if (naive) {
     const normalized = `${naive[1]}T${naive[2]}`;
