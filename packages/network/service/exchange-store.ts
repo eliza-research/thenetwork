@@ -653,7 +653,7 @@ export async function purgeExpiredExchangeItems(tx: SQL, now: number): Promise<n
   const rows = await tx<{ id: string }[]>`
     update network.exchange_items
     set status = 'expired', updated_at = ${new Date(now)}
-    where app_id = 'ntwrk' and status = 'active' and expires_at <= ${new Date(now)}
+    where app_id = 'ntwrk' and status in ('active', 'paused') and expires_at <= ${new Date(now)}
     returning id::text as id
   `;
   return rows.length;
