@@ -49,7 +49,7 @@ export const OBJECTIVES: ExtendedObjectiveDef[] = [
 ];
 export const objectiveById = new Map(OBJECTIVES.map(o => [o.id, o]));
 
-const DETAIL_TAGS = /\btags:\s*([a-z0-9_,\s]+)/i;
+const DETAIL_TAGS = /\btags:\s*([a-z0-9_]+(?:\s*,\s*[a-z0-9_]+)*)/i;
 
 export function detailTags(details: string | undefined): string[] {
   const m = DETAIL_TAGS.exec(details ?? "");
