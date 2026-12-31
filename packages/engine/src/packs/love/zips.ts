@@ -439,7 +439,8 @@ export const zipCentroid = (zip: string): ZipCentroid | undefined => BY_ZIP.get(
 /** True if the zip is in the table. */
 export const isKnownZip = (zip: string | undefined): boolean => !!zip && !!zipCentroid(zip);
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) =>
+  s.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim().replace(/\bst\b/g, "saint");
 /**
  * The zip of a neighborhood a member named ("I'm in Astoria", "park slope"), optionally within one
  * market: an exact match on one part of an area label first ("Astoria", "Ditmars"), then a label
