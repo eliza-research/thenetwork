@@ -301,6 +301,7 @@ export interface PlannerInput {
   lastPlannedAt?: ReadonlyMap<MemberId, number>;
   /** Activities a member named ("into live music"), from a check-in. */
   hints?: ReadonlyMap<MemberId, string[]>;
+  venueRejectedBy?: (venueId: string, id: MemberId) => boolean;
 }
 
 export const venueOpenForSlot = (v: Venue, slot: TimeSlot, durMin: number, tz: string, att: AttentionConfig = DEFAULT_ATTENTION) => {
@@ -411,7 +412,7 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
         const reachable: MemberId[] = [];
         let cover = 0, longest = 0;
         for (const id of pool) {
-          if (venue && !ageOk(id, venue.ageMin)) continue;
+          if (venue && (!ageOk(id, venue.ageMin) || inp.venueRejectedBy?.(venue.id, id))) continue;
           const estimate = inp.travelMinutes?.(id, destination);
           const maximum = w.get(id)!.m.prefs.maxTravelMinutes;
           if (!planTravelFits(estimate !== undefined && Number.isFinite(maximum) && maximum >= 0, estimate ?? 0, maximum ?? 0)) continue;
