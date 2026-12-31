@@ -36,7 +36,7 @@ export function planExtraction(photos: readonly { id: string; bytes: number; sha
   for (const p of [...photos].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const m = manifest.get(p.id);
     if (!m) { skipped["no manifest row"].push(p.id); continue; }
-    if (!m.consent || typeof m.consent !== "string") { skipped["no consent reference"].push(p.id); continue; }
+    if (typeof m.consent !== "string" || !m.consent.trim()) { skipped["no consent reference"].push(p.id); continue; }
     const subject: RatingSubject = { age: Number(m.age), ageVerified: m.ageVerified === true };
     if (m.ageVerified !== true || !canRatePhotos(subject)) { skipped["not a verified adult"].push(p.id); continue; }
     if (o.flagged?.has(p.id)) { skipped["flagged by a rater"].push(p.id); continue; }
