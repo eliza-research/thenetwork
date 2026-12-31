@@ -46,7 +46,11 @@ export function escapeIcsText(value: string): string {
 
 function sanitizeUid(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9@._-]/g, "");
-  return cleaned.length >= 4 ? cleaned : "meetup@thenetwork.invalid";
+  if (cleaned === value && cleaned.length >= 4) return cleaned;
+  let hash = 0;
+  for (const ch of value) hash = (Math.imul(hash, 31) + ch.codePointAt(0)!) >>> 0;
+  const base = cleaned.length >= 4 ? cleaned : "meetup";
+  return `${base}-${hash.toString(16)}@thenetwork.invalid`;
 }
 
 function formatUtcIcs(ms: number): string {
