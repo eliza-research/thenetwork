@@ -536,4 +536,18 @@ describe("work-comms transports", () => {
       expect(guestRes.phone).toBe("+12125550142");
     }
   });
+    test("parseWorkEmailWebhookEvent reads the Auto-Submitted header in any case", () => {
+        const payload = (headers: Record<string, string>) => ({
+          type: "email.replied",
+          data: {
+            from: "candidate@example.com",
+            subject: "Re: intro",
+            text: "Thanks for reaching out. I will respond on Monday.",
+            headers,
+          },
+        });
+        expect(parseWorkEmailWebhookEvent(payload({ "AUTO-SUBMITTED": "auto-replied" }))?.kind).toBe("ooo");
+        expect(parseWorkEmailWebhookEvent(payload({ "aUtO-sUbMiTtEd": "auto-generated" }))?.kind).toBe("ooo");
+        expect(parseWorkEmailWebhookEvent(payload({ "Auto-Submitted": "no" }))?.kind).toBe("reply");
+      });
 });
