@@ -417,7 +417,9 @@ export function formatExternalRecsSms(
   const lines = recs.map((rec, idx) => {
     publicLinks.push(rec.url);
     const where = rec.venue ? rec.venue : rec.city.toUpperCase();
-    const title = rec.title.trim().slice(0, 80);
+    // Never end the title in half a surrogate pair: an emoji straddling the
+    // 80-char cut would reach the member's phone as invalid text.
+    const title = rec.title.trim().slice(0, 80).replace(/[\uD800-\uDBFF]$/, "");
     return `${idx + 1}. ${title} (${where}) — ${rec.url}`;
   });
   const footer = opts.includeControls === false
