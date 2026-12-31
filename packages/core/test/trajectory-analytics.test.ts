@@ -1408,6 +1408,25 @@ describe("funnel drop-off reasons", () => {
       { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
     ]);
   });
+
+  it("counts one person once when events and the member record carry the same reason", () => {
+    const start = Date.UTC(2026, 10, 1);
+    const clock = new SimClock(start + 30 * DAY);
+    const engine = new AnalyticsEngine({ clock });
+    const event = (eventId: string, occurredAt: number): FunnelEvent => ({
+      eventId, occurredAt, appId: "love", city: "nyc", stage: "site_visit",
+      actorKey: "stopped", channel: "email", campaignId: "cmp", desireLane: "soulmate_dating",
+      ageBand: "18+", churnReason: "churn_explicit_stop",
+    });
+    engine.ingestEvents([event("ev_1", start), event("ev_2", start + DAY)]);
+    engine.ingestMembers([
+      { appId: "love", city: "nyc", ageBand: "18+", onboardingComplete: true, memberKey: "stopped", joinedAt: start, activeDays: [1], optedOutAt: start + 3 * DAY },
+    ]);
+    const funnel = engine.computeFunnel({ appId: "love" });
+    expect(funnel.dropOffReasons).toEqual([
+      { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
+    ]);
+  });
 });
 
 describe("trajectory trace across flush chunks", () => {
