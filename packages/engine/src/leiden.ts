@@ -55,17 +55,27 @@ export function buildAdultCsrGraph(
     adj[v]!.set(u, next);
   };
 
+  // The warm graph is undirected, so a one-sided entry counts whichever endpoint recorded it:
+  // skipping `u >= v` dropped a b->a-only tie while keeping the same tie written a->b. Collapse
+  // both directions to the stronger strength (as World does when building `positive`) instead of
+  // summing them through addUndirected.
+  const warm = new Map<number, number>();
   for (let u = 0; u < V; u++) {
     const iu = ids[u]!;
     const nbrs = positive.get(iu);
     if (!nbrs) continue;
     for (const [iv, strength] of nbrs) {
       const v = idToIdx.get(iv);
-      if (v === undefined || u >= v) continue;
+      if (v === undefined || u === v) continue;
       if (blocked.has(canonicalPairKey(iu, iv))) continue;
       if (!isPositiveWeight(strength)) continue;
-      addUndirected(u, v, Math.max(0.1, Math.min(1, strength)));
+      const lo = Math.min(u, v), hi = Math.max(u, v);
+      const key = lo * V + hi;
+      warm.set(key, Math.max(warm.get(key) ?? 0, Math.max(0.1, Math.min(1, strength))));
     }
+  }
+  for (const [key, w] of [...warm.entries()].sort((a, b) => a[0] - b[0])) {
+    addUndirected(Math.floor(key / V), key % V, w);
   }
 
   const byCityTag = new Map<string, { tag: string; group: number[] }>();

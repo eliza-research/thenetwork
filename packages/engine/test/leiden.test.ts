@@ -148,3 +148,27 @@ test("self edges, invalid weights and minors do not affect adult brokerage or tw
   expect(computeBurtBrokerage(ids, dirty, minors)).toEqual(brokerage);
   expect(computeAdamicAdar(ids, dirty, none, none, minors, none)).toEqual(scores);
 });
+
+describe("buildAdultCsrGraph one-sided warm entries", () => {
+  const two = [
+    { id: "a", age: 30, city: "nyc", desireTags: ["hiking"] },
+    { id: "b", age: 30, city: "la", desireTags: ["surfing"] },
+  ];
+  test("a b->a-only entry creates the same undirected edge as a->b", () => {
+    const g = buildAdultCsrGraph(two, new Map([["b", new Map([["a", 0.5]])]]), new Set(), new Set());
+    expect(edgeWeight(g, "a", "b")).toBeCloseTo(0.5, 5);
+    expect(edgeWeight(g, "b", "a")).toBeCloseTo(0.5, 5);
+    expect(g.totalEdgeWeight).toBeCloseTo(0.5, 5);
+  });
+  test("both directions collapse to the stronger strength, not the sum", () => {
+    const pos = new Map([["a", new Map([["b", 0.4]])], ["b", new Map([["a", 0.7]])]]);
+    const g = buildAdultCsrGraph(two, pos, new Set(), new Set());
+    expect(edgeWeight(g, "a", "b")).toBeCloseTo(0.7, 5);
+    expect(g.totalEdgeWeight).toBeCloseTo(0.7, 5);
+  });
+  test("a blocked pair stays edgeless from either direction", () => {
+    const g = buildAdultCsrGraph(two, new Map([["b", new Map([["a", 0.5]])]]), new Set(["a|b"]), new Set());
+    expect(edgeWeight(g, "a", "b")).toBeUndefined();
+    expect(g.totalEdgeWeight).toBe(0);
+  });
+});
