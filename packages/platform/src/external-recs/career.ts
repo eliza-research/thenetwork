@@ -316,10 +316,8 @@ const COMP_LABELED = new RegExp(
 const COMP_RANGE = new RegExp(String.raw`\$${COMP_AMOUNT}${COMP_RANGE_END}`, "i");
 const COMP_SINGLE = new RegExp(String.raw`\$${COMP_AMOUNT}`, "i");
 
-export function parseCompensationCents(text: string): number | undefined {
-  if (!text.trim()) return undefined;
-  const labeled = COMP_LABELED.exec(text);
-  const rangeMatch = labeled ? (labeled[4] ? labeled : null) : COMP_RANGE.exec(text);
+function centsFromCompMatch(match: RegExpExecArray): number | undefined {
+  const rangeMatch = match[4] ? match : null;
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
@@ -336,7 +334,7 @@ export function parseCompensationCents(text: string): number | undefined {
       impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleMatch = labeled ?? COMP_SINGLE.exec(text);
+    const singleMatch = match;
     if (singleMatch) {
       const suffix = singleMatch[2]?.toLowerCase();
       const val = parseDollarToken(singleMatch[1]!, suffix);
@@ -351,6 +349,23 @@ export function parseCompensationCents(text: string): number | undefined {
   const rawCents = monthlyCompCents(midpointDollars, unit, impliedK || midpointDollars >= 30_000);
   if (!Number.isFinite(rawCents) || rawCents <= 0 || rawCents > MAX_EXTERNAL_GIG_PRICE_CENTS) return undefined;
   return rawCents;
+}
+
+export function parseCompensationCents(text: string): number | undefined {
+  if (!text.trim()) return undefined;
+  // A labeled amount that cannot be read ("Reward: $0", a reversed or
+  // over-cap range) must not hide a later readable labeled amount: the
+  // first labeled match used to end the parse with undefined.
+  const labeledMatches = [...text.matchAll(new RegExp(COMP_LABELED.source, "gi"))];
+  for (const labeled of labeledMatches) {
+    const cents = centsFromCompMatch(labeled);
+    if (cents !== undefined) return cents;
+  }
+  if (labeledMatches.length > 0) return undefined;
+  const rangeMatch = COMP_RANGE.exec(text);
+  if (rangeMatch) return centsFromCompMatch(rangeMatch);
+  const singleMatch = COMP_SINGLE.exec(text);
+  return singleMatch ? centsFromCompMatch(singleMatch) : undefined;
 }
 
 function parseTimestampMs(raw: unknown): number | undefined {
