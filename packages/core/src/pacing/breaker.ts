@@ -74,6 +74,10 @@ export interface BreakerDispatchCheck {
   readonly probeGrant?: number;
 }
 
+/** A non-finite threshold (NaN/Infinity from a computed config value) falls back to the default: Math.max alone propagates NaN, which would silently disable the signal or the cooldown. */
+const finiteThreshold = (value: number | undefined, fallback: number): number =>
+  value !== undefined && Number.isFinite(value) ? value : fallback;
+
 export class MultiSignalCircuitBreaker {
   private readonly clock: Clock;
   private readonly scopeKey: string;
@@ -124,20 +128,20 @@ export class MultiSignalCircuitBreaker {
   }) {
     this.clock = opts.clock;
     this.scopeKey = opts.scopeKey;
-    this.errorRateThreshold = opts.thresholds?.errorRateThreshold ?? 0.1;
-    this.minErrorSamples = Math.max(1, opts.thresholds?.minErrorSamples ?? 10);
-    this.consecutiveServerErrors = Math.max(1, opts.thresholds?.consecutiveServerErrors ?? 5);
-    this.hardBounceRateThreshold = opts.thresholds?.hardBounceRateThreshold ?? 0.02;
-    this.minBounceSamples = Math.max(1, opts.thresholds?.minBounceSamples ?? 50);
-    this.spamComplaintWarnRate = opts.thresholds?.spamComplaintWarnRate ?? 0.001;
-    this.spamComplaintOpenRate = opts.thresholds?.spamComplaintOpenRate ?? 0.003;
-    this.minComplaintSamples = Math.max(1, opts.thresholds?.minComplaintSamples ?? 100);
-    this.stopRateBpsThreshold = opts.thresholds?.stopRateBpsThreshold ?? 300;
-    this.minStopSamples = Math.max(1, opts.thresholds?.minStopSamples ?? 20);
-    this.baseCooldownMs = Math.max(1000, opts.thresholds?.baseCooldownMs ?? 60_000);
-    this.maxCooldownMs = Math.max(this.baseCooldownMs, opts.thresholds?.maxCooldownMs ?? 900_000);
-    this.halfOpenProbesRequired = Math.max(1, opts.thresholds?.halfOpenProbesRequired ?? 3);
-    this.halfOpenProbeTimeoutMs = Math.max(1000, opts.thresholds?.halfOpenProbeTimeoutMs ?? 60_000);
+    this.errorRateThreshold = finiteThreshold(opts.thresholds?.errorRateThreshold, 0.1);
+    this.minErrorSamples = Math.max(1, finiteThreshold(opts.thresholds?.minErrorSamples, 10));
+    this.consecutiveServerErrors = Math.max(1, finiteThreshold(opts.thresholds?.consecutiveServerErrors, 5));
+    this.hardBounceRateThreshold = finiteThreshold(opts.thresholds?.hardBounceRateThreshold, 0.02);
+    this.minBounceSamples = Math.max(1, finiteThreshold(opts.thresholds?.minBounceSamples, 50));
+    this.spamComplaintWarnRate = finiteThreshold(opts.thresholds?.spamComplaintWarnRate, 0.001);
+    this.spamComplaintOpenRate = finiteThreshold(opts.thresholds?.spamComplaintOpenRate, 0.003);
+    this.minComplaintSamples = Math.max(1, finiteThreshold(opts.thresholds?.minComplaintSamples, 100));
+    this.stopRateBpsThreshold = finiteThreshold(opts.thresholds?.stopRateBpsThreshold, 300);
+    this.minStopSamples = Math.max(1, finiteThreshold(opts.thresholds?.minStopSamples, 20));
+    this.baseCooldownMs = Math.max(1000, finiteThreshold(opts.thresholds?.baseCooldownMs, 60_000));
+    this.maxCooldownMs = Math.max(this.baseCooldownMs, finiteThreshold(opts.thresholds?.maxCooldownMs, 900_000));
+    this.halfOpenProbesRequired = Math.max(1, finiteThreshold(opts.thresholds?.halfOpenProbesRequired, 3));
+    this.halfOpenProbeTimeoutMs = Math.max(1000, finiteThreshold(opts.thresholds?.halfOpenProbeTimeoutMs, 60_000));
 
     const init = opts.initial;
     this.state = init?.state ?? "closed";
