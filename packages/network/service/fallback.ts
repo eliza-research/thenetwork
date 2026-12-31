@@ -223,6 +223,7 @@ export function groupWarmSharedExternalEventPeers(
   const minPeers = Math.max(2, opts.minPeers ?? 2);
   const cutoff = opts.now - windowMs;
   const byRec = new Map<string, {
+    recId: string;
     provider: ExternalRecProviderId;
     domain: ExternalRecDomain;
     tags: Set<string>;
@@ -234,28 +235,30 @@ export function groupWarmSharedExternalEventPeers(
     if (!canBeMatched(r.memberAge)) continue;
     if (!WARM_POSITIVE_ACTIONS.has(r.action)) continue;
     if (r.createdAt < cutoff || r.createdAt > opts.now) continue;
-    let bucket = byRec.get(r.recId);
+    const key = `${r.provider}\0${r.recId}`;
+    let bucket = byRec.get(key);
     if (!bucket) {
       bucket = {
+        recId: r.recId,
         provider: r.provider,
         domain: r.domain,
         tags: new Set<string>(),
         members: new Set<MemberId>(),
         latestAt: r.createdAt,
       };
-      byRec.set(r.recId, bucket);
+      byRec.set(key, bucket);
     }
     bucket.members.add(r.memberId);
     for (const t of r.tags) if (t) bucket.tags.add(t);
     if (r.createdAt > bucket.latestAt) bucket.latestAt = r.createdAt;
   }
   const out: WarmExternalEventPeerGroup[] = [];
-  for (const [recId, b] of byRec) {
+  for (const b of byRec.values()) {
     if (b.members.size < minPeers) continue;
     out.push({
       appId: opts.appId,
       city: opts.city,
-      recId,
+      recId: b.recId,
       provider: b.provider,
       domain: b.domain,
       tags: [...b.tags].sort(),
@@ -263,7 +266,7 @@ export function groupWarmSharedExternalEventPeers(
       latestAt: b.latestAt,
     });
   }
-  return out.sort((a, b) => b.latestAt - a.latestAt || a.recId.localeCompare(b.recId));
+  return out.sort((a, b) => b.latestAt - a.latestAt || a.provider.localeCompare(b.provider) || a.recId.localeCompare(b.recId));
 }
 
 export async function findWarmSharedExternalEventPeers(
