@@ -65,7 +65,10 @@ async function writeResponse(response: Response, out: ServerResponse, head: bool
   }
   const cookies = response.headers.getSetCookie();
   if (cookies.length) out.setHeader("set-cookie", cookies);
-  if (head || !response.body) out.end();
+  if (head || !response.body) {
+    void response.body?.cancel().catch(() => {});
+    out.end();
+  }
   else await pipeline(nodeReadable(response.body), out);
 }
 
