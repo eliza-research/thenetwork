@@ -139,7 +139,7 @@ export class Projector {
         const o = pid ? s.opps.get(pid) : undefined;
         if (!o) return;
         if (msg.meta?.type === "proposal") {
-          c.invites++;
+          if (msg.status === "delivered") c.invites++;
           if (o.status[msg.memberId] === "pending") o.status[msg.memberId] = "invited";
           if (o.state === "PROPOSED") this.setState(o, "INVITING");
           this.changed(o, r);
