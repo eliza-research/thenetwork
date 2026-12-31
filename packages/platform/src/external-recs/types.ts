@@ -78,6 +78,8 @@ export interface ExternalRecQueryOptions {
   readonly memberNeighborhood?: string;
   readonly privateFacts?: readonly string[];
   readonly excludedEmployers?: readonly string[];
+  /** Ids the member must not get again (dismissed, reported, went, or shown in the last 14 days); dropped before the ranked list is cut to `limit`. */
+  readonly excludedRecIds?: readonly string[];
   readonly redLines?: {
     readonly strictSober?: boolean;
     readonly nonDrinker?: boolean;

@@ -80,6 +80,7 @@ function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, a
     ...(opts.maxTravelMinutes !== undefined ? { maxTravelMinutes: opts.maxTravelMinutes } : {}),
     ...(opts.maxBudgetCents !== undefined ? { maxBudgetCents: opts.maxBudgetCents } : {}),
     ...(opts.freeSlots?.length ? { structuredFreeSlots: opts.freeSlots } : {}),
+    ...(opts.excludedRecIds?.length ? { excludedRecIds: new Set(opts.excludedRecIds) } : {}),
     ...(opts.requestedWindow ? { requestedWindow: { start: opts.requestedWindow.startMs, end: opts.requestedWindow.endMs } } : {}),
     ...(opts.redLines ? {
       redLines: {

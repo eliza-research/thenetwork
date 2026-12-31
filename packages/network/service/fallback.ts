@@ -714,6 +714,7 @@ export class ExternalFallbackOrchestrator {
       ...(input.memberNeighborhood ? { memberNeighborhood: input.memberNeighborhood } : {}),
       ...(input.privateFacts ? { privateFacts: input.privateFacts } : {}),
       ...(input.excludedEmployers ? { excludedEmployers: input.excludedEmployers } : {}),
+      ...(hidden.size > 0 ? { excludedRecIds: [...hidden] } : {}),
       ...(input.redLines ? { redLines: input.redLines } : {}),
       ...(input.maxBudgetCents !== undefined ? { maxBudgetCents: input.maxBudgetCents } : {}),
       ...(input.requestedWindow ? { requestedWindow: { startMs: input.requestedWindow.from, endMs: input.requestedWindow.to } } : {}),
