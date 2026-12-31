@@ -70,8 +70,8 @@ export function careerSeats<S extends SnapshotLike>(snap: S): S {
           const tags = f.tags.filter(t => {
             const raw = stripCareerTag(t, "openings");
             if (raw === undefined) return true;
-            const n = Number(raw);
-            if (Number.isInteger(n) && n >= 0) posted = Math.max(posted ?? 0, n);
+            const n = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+            if (Number.isSafeInteger(n) && n >= 0) posted = Math.max(posted ?? 0, n);
             return false;
           });
           facets.push({ ...f, id: `${f.id}@${id}`, memberId: id, tags });
@@ -124,7 +124,8 @@ export function careerSeatCapacity(input: EngineInput): EngineInput {
   const fills = seatFills(input);
   const facets = input.facets.map(f => {
     if (!isAnyCareerSeatId(f.memberId) || f.id !== `${f.memberId}:openings`) return f;
-    const posted = Number(f.tags.map(t => stripCareerTag(t, "openings")).find(v => v !== undefined) ?? 0);
+    const postedRaw = f.tags.map(t => stripCareerTag(t, "openings")).find(v => v !== undefined) ?? "0";
+    const posted = /^\d+$/.test(postedRaw) && Number.isSafeInteger(Number(postedRaw)) ? Number(postedRaw) : 0;
     const left = remainingOpenings(posted, fills.get(f.memberId)?.size ?? 0);
     return { ...f, value: `Openings: ${left} of ${posted}`, tags: [`${T.openings}${left}`, `${T.seatCap}${left}`] };
   });
