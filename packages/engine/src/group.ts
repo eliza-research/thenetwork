@@ -118,6 +118,7 @@ function circleLimits(lane: MatchLane, minimum: number, maximum: number): Circle
 
 export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minimum: number, maximum: number,
   rankCircle?: (circle: GroupCircle) => number | undefined): GroupCircle[] {
+  forced = [...new Set(forced)];
   if (!formsGroups(graph.lane)) return [];
   const limits = circleLimits(graph.lane, minimum, maximum);
   const forcedProfiles = forced.flatMap(id => { const p = graph.profiles.get(id); return p ? [p] : []; });
