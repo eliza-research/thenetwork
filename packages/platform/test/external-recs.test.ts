@@ -445,6 +445,43 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(large.items).toHaveLength(12);
     expect(fetchCount).toBe(1);
   });
+
+  test("a provider whose fetch throws is still reported in providersCalled", async () => {
+    const clock = new SimClock(START_MS);
+    const provider: ExternalRecProvider = {
+      id: "meetup",
+      supportedDomains: ["friendship"],
+      supportedKinds: ["ExtPublicEvent"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => {
+        throw new Error("provider exploded");
+      },
+    };
+    const composite = new CompositeExternalRecProvider({ clock, providers: [provider], allowLiveNetwork: true });
+    const res = await composite.query({
+      appId: "friends",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 26,
+      candidateTags: [],
+      limit: 6,
+    });
+    expect(res.providersCalled).toEqual(["meetup"]);
+    expect(res.blockedReason).toBe("provider exploded");
+  });
 });
 
 describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrite JSON-LD, ATS+Comp, Indeed MCP+Adzuna, TaskRabbit/Thumbtack)", () => {
