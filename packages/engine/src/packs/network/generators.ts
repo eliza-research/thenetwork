@@ -456,7 +456,11 @@ export function secondEncounter(ctx: GenCtx): Candidate[] {
     const k = pairKey(a, b);
     if (done.has(k)) continue;
     done.add(k);
-    if (!wantsRepeat(a, b, r.id) || !wantsRepeat(b, a, r.id)) continue;
+    // Production completed records are per feedback author (`<oppId>:fb:<memberId>`,
+    // opportunityId set only in the dating domain); consent answers name the
+    // opportunity, so match against the source meeting id, not the record id.
+    const sourceId = r.opportunityId ?? r.id.split(":fb:")[0]!;
+    if (!wantsRepeat(a, b, sourceId) || !wantsRepeat(b, a, sourceId)) continue;
     const ma = w.get(a), mb = w.get(b);
     const pair = bestLanePair(ctx, a, b);
     if (!ma || !mb || !pair || !w.canMeet([a, b])) continue;
@@ -483,7 +487,7 @@ export function secondEncounter(ctx: GenCtx): Candidate[] {
       kind: "second_encounter", generator: "second_encounter", category,
       roles: { [a]: "peer", [b]: "peer" }, format,
       objective: event ? `See each other again at ${event.title}` : `Another meetup${shared ? ` around ${shared.tags[0] ?? "a shared interest"}` : ""}`,
-      anchor: event ? { type: "event", id: event.id, label: event.title } : { type: "interaction", id: r.id },
+      anchor: event ? { type: "event", id: event.id, label: event.title } : { type: "interaction", id: sourceId },
       preferredCity: event ? event.city : ma.m.homeCity,
       fixedWindow: event ? { start: event.start, end: event.end } : undefined,
       channels: new Set(["history", ...(event ? ["event_interest"] : [])]),
