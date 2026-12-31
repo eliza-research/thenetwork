@@ -20,6 +20,12 @@ describe("whole-offer rejection spelled with options/slots", () => {
     "none of the dates work for me",
     "those times don't work",
     "both times don't work",
+    "those days don't work",
+    "these dates don't work for me",
+    "those dates won't work",
+    "yes, but those days don't work for me",
+    "none of those days work",
+    "none of these dates work for me",
   ])("reads %j as yes-but-none-of-those, refusing every offered key", reply => {
     const parsed = parseProbeReply(reply, opts);
     expect(parsed.keys, reply).toEqual([]);
