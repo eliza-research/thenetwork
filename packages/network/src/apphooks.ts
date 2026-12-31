@@ -20,8 +20,13 @@ export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"
 
 /** The same private love facts feed discovery and the final queued claim. */
 export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
+  // A pitch signal only counts inside the rolling 90-day window (pitchSignals
+  // pruning in network.ts, spec/qualityAndLeague.md), so its facet must expire
+  // at the same edge; without validTo the engine's hv:hype:pitch fallback kept
+  // a member on VampireWatch/Q1Probationary forever after one old pitch.
+  const validTo = tag.tag === "hv:hype:pitch" ? tag.at + 90 * 24 * 60 * 60 * 1000 : undefined;
   return { id: `${memberId}:app:${tag.tag}`, memberId, kind: tag.kind, value: tag.tag, tags: [tag.tag], scope: tag.scope, provenance: "said",
-    confidence: 0.9, validFrom: tag.at, source: "chat", observedAt: tag.at, inferred: false, confirmedByMember: true };
+    confidence: 0.9, validFrom: tag.at, ...(validTo !== undefined ? { validTo } : {}), source: "chat", observedAt: tag.at, inferred: false, confirmedByMember: true };
 }
 
 /**
