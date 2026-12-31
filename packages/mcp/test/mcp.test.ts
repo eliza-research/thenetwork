@@ -405,6 +405,22 @@ describe("submit_profile (founder decision 10: the profile comes from the person
     expect(n).toBe(5);
   });
 
+  test("read_profile sends only the known boolean work_modes flags", async () => {
+    const env = setup();
+    const person = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const saved = (await env.people.getMembership(person, "career"))!;
+    await env.people.putMembership({
+      ...saved,
+      profile: { homeCity: "nyc", workModes: { jobsSeeking: true, gigsOffering: "yes", note: "call +1 555 010 1234" } },
+    });
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "career", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    const c = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read profile:read" });
+    const read = await call(env, CAREER_MCP, "read_profile", { app: "career" }, { token: c.token.access_token });
+    expect(read.res.status).toBe(200);
+    expect(read.body!.result.structuredContent.profile.work_modes).toEqual({ jobsSeeking: true });
+    expect(JSON.stringify(read.body)).not.toContain("555 010 1234");
+  });
+
   test("refuses disguised phones, codes and emails on submit_profile and withholds disguised codes on read_profile", async () => {
     const got: string[] = [];
     const env = setup({
