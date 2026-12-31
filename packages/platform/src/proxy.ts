@@ -32,7 +32,8 @@ export interface ProxyFacts { method: string; path: string; host: string; ip: st
 
 const enc = new TextEncoder();
 const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const message = (f: ProxyFacts) => ["v1", f.method.toUpperCase(), f.path, f.host.toLowerCase(), f.ip, String(f.ts)].join("\n");
+const normalizeHost = (host: string) => host.toLowerCase().replace(/\.+$/, "");
+const message = (f: ProxyFacts) => ["v1", f.method.toUpperCase(), f.path, normalizeHost(f.host), f.ip, String(f.ts)].join("\n");
 
 async function hmac(secret: string, text: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -66,7 +67,7 @@ export async function signProxyHeaders(
   };
   return {
     [PROXY_HEADERS.ip]: facts.ip,
-    [PROXY_HEADERS.host]: facts.host.toLowerCase(),
+    [PROXY_HEADERS.host]: normalizeHost(facts.host),
     [PROXY_HEADERS.ts]: String(facts.ts),
     [PROXY_HEADERS.sig]: await proxySignature(secret, facts),
   };
@@ -87,5 +88,5 @@ export async function verifyProxyHeaders(req: Request, secret: string | undefine
   const t = Number(ts);
   if (Math.abs(nowS - t) > PROXY_MAX_SKEW_S) return undefined;
   const want = await proxySignature(secret, { method: req.method, path: signedPath(new URL(req.url)), host, ip, ts: t });
-  return sameString(want, sig) ? { ip, host: host.toLowerCase() } : undefined;
+  return sameString(want, sig) ? { ip, host: normalizeHost(host) } : undefined;
 }
