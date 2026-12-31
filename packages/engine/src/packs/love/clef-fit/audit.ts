@@ -51,7 +51,7 @@ export function auditRatings(members: readonly AuditMember[], o: { minN?: number
   for (const m of rated) if (m.group) { const a = groups.get(m.group); if (a) a.push(m); else groups.set(m.group, [m]); }
   const reported = rated.filter(m => m.group);
   const topShareAll = reported.length ? reported.filter(m => top.has(m.id)).length / reported.length : 0;
-  const scores: AuditReport["scores"] = {}, suppressed: AuditReport["suppressed"] = {};
+  const scores: AuditReport["scores"] = Object.create(null), suppressed: AuditReport["suppressed"] = Object.create(null);
   const flags: AuditReport["flags"] = [];
   for (const [g, ms] of [...groups.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     if (ms.length < minN) { suppressed[g] = ms.length; continue; }
