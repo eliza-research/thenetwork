@@ -735,7 +735,8 @@ export function fairnessMetrics(w: World, selected: Selected[], scored: Scored[]
   const lowExp = eligible.filter(id => w.get(id)!.lowExposure);
   const byCity: Record<string, number> = {}, byInviter: Record<string, number> = {};
   for (const s of selected) {
-    byCity[s.s.c.city!] = (byCity[s.s.c.city!] ?? 0) + 1;
+    const city = s.s.c.city ?? (s.s.c.participants[0] ? w.get(s.s.c.participants[0]!)?.m.homeCity : undefined);
+    if (city) byCity[city] = (byCity[city] ?? 0) + 1;
     for (const id of new Set(s.s.c.participants)) { const r = w.get(id)!.inviterRoot; byInviter[r] = (byInviter[r] ?? 0) + 1; }
   }
   const viable = new Set<MemberId>();
