@@ -73,23 +73,27 @@ export async function readPhotoLink(token: string): Promise<{ linkStatus: PhotoL
   return { linkStatus: { kind, consentRequired: answer.data.consentRequired === true }, consent: consentOf(answer.data.consent) };
 }
 
+const savedCountOf = (answer: StepAnswer): number => {
+  if (!answer.reached) return 0;
+  const stored = answer.data.stored;
+  return typeof stored === "number" && Number.isSafeInteger(stored) && stored > 0 ? stored : 0;
+};
+
 const kindOf = (answer: StepAnswer): PhotoAnswerKind => {
   if (!answer.reached) return "UploadUnreachable";
   const { status, code } = answer;
-  if (status === 200) return "UploadStored";
-  if (status === 422) return "UploadAllRefused";
+  // A 200 alone is not a stored photo: the server answers 200 only with
+  // ok and a positive stored count, so an edge or proxy 200 without them
+  // must not close the link as saved. Likewise 422 is the all-refused
+  // answer only with ok false.
+  if (status === 200) return answer.data.ok === true && savedCountOf(answer) > 0 ? "UploadStored" : "UploadInvalid";
+  if (status === 422) return answer.data.ok === false ? "UploadAllRefused" : "UploadInvalid";
   if ((status === 404 || status === 410) && code === "link_unavailable") return "UploadLinkClosed";
   if (status === 413) return "UploadTooLarge";
   if (status === 400 && code === "photo_count") return "UploadCount";
   if (status === 400 && code === "consent_required") return "UploadConsentRequired";
   if (status === 502 || status === 503) return "UploadUnreachable";
   return "UploadInvalid";
-};
-
-const savedCountOf = (answer: StepAnswer): number => {
-  if (!answer.reached) return 0;
-  const stored = answer.data.stored;
-  return typeof stored === "number" && Number.isSafeInteger(stored) && stored > 0 ? stored : 0;
 };
 
 const refusalsOf = (answer: StepAnswer): PhotoRefusalShown[] => {
