@@ -18,17 +18,13 @@ import {
 } from "../core/src/generated/brandIdentity.ts"
 import { buildTokenProject, checkTokenProject, writeTextIfChanged } from "../../.vibestack/vibestack/design/project.ts"
 import { type BrandId, brandIds } from "./src/brands.ts"
+import { sameTokenLeafValue, tokenLeafKey, tokenLeaves } from "./src/tokenLeaves.ts"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const brandDir = (brand: BrandId) => join(root, "brands", brand)
 const read = (file: string) => readFileSync(file, "utf8")
 const base: BrandId = "network"
 const tokenImport = '@import "./tokens.css";\n'
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-const leaves = (value: unknown, path = ""): [string, unknown][] =>
-  isRecord(value) ? Object.entries(value).flatMap(([key, each]) => leaves(each, path ? `${path}.${key}` : key)) : [[path, value]]
 
 function runBrand(brand: BrandId, command: "build" | "check"): string[] {
   try {
@@ -53,15 +49,22 @@ function directoryIssues(): string[] {
 
 /** Every brand has the key set of the base brand, and the same value for each token that is not a color. */
 function keySetIssues(): string[] {
-  const tokens = Object.fromEntries(brandIds.map((brand) => [brand, new Map(leaves(JSON.parse(read(join(brandDir(brand), "tokens.json")))))]))
+  const tokens = Object.fromEntries(brandIds.map((brand) => [
+    brand,
+    new Map(tokenLeaves(JSON.parse(read(join(brandDir(brand), "tokens.json")))).map((leaf) => [tokenLeafKey(leaf.path), leaf])),
+  ]))
   const reference = tokens[base]!
+  const shown = (path: readonly string[]) => path.join(".")
   return brandIds.filter((brand) => brand !== base).flatMap((brand) => {
     const own = tokens[brand]!
     return [
-      ...[...reference.keys()].filter((path) => !own.has(path)).map((path) => `${brand}: ${path} is missing (${base} has it)`),
-      ...[...own.keys()].filter((path) => !reference.has(path)).map((path) => `${brand}: ${path} is not in ${base}`),
-      ...[...own].filter(([path, value]) => !path.startsWith("color.") && reference.has(path) && reference.get(path) !== value)
-        .map(([path]) => `${brand}: ${path} differs from ${base}; only colors may differ`),
+      ...[...reference.values()].filter((leaf) => !own.has(tokenLeafKey(leaf.path)))
+        .map((leaf) => `${brand}: ${shown(leaf.path)} is missing (${base} has it)`),
+      ...[...own.values()].filter((leaf) => !reference.has(tokenLeafKey(leaf.path)))
+        .map((leaf) => `${brand}: ${shown(leaf.path)} is not in ${base}`),
+      ...[...own.values()].filter((leaf) => leaf.path[0] !== "color" && reference.has(tokenLeafKey(leaf.path))
+        && !sameTokenLeafValue(reference.get(tokenLeafKey(leaf.path))!.value, leaf.value))
+        .map((leaf) => `${brand}: ${shown(leaf.path)} differs from ${base}; only colors may differ`),
     ]
   })
 }
