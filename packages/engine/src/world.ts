@@ -75,9 +75,12 @@ export interface MemberIndex {
   leidenMesoId?: number;
 }
 
-class LazyVectorMap extends Map<string, number[]> {
+export class LazyVectorMap extends Map<string, number[]> {
   private readonly sources = new Map<string, () => number[]>();
   registerLazy(id: string, compute: () => number[]): void {
+    // Re-registering replaces any materialized value: the newest source is
+    // the value, so a stale embedding cannot shadow it in get().
+    super.delete(id);
     this.sources.set(id, compute);
   }
   override get(key: string): number[] | undefined {
@@ -92,6 +95,39 @@ class LazyVectorMap extends Map<string, number[]> {
   }
   override has(key: string): boolean {
     return super.has(key) || this.sources.has(key);
+  }
+  override set(key: string, value: number[]): this {
+    // A set value replaces the lazy source; otherwise delete() would
+    // resurrect the old computed vector after the set one is removed.
+    this.sources.delete(key);
+    return super.set(key, value);
+  }
+  override delete(key: string): boolean {
+    const materialized = super.delete(key);
+    const lazy = this.sources.delete(key);
+    return materialized || lazy;
+  }
+  override clear(): void {
+    this.sources.clear();
+    super.clear();
+  }
+  override get size(): number {
+    return super.size + this.sources.size;
+  }
+  override keys(): IterableIterator<string> {
+    return [...super.keys(), ...this.sources.keys()][Symbol.iterator]();
+  }
+  override values(): IterableIterator<number[]> {
+    return [...this.keys()].map(key => this.get(key)!)[Symbol.iterator]();
+  }
+  override entries(): IterableIterator<[string, number[]]> {
+    return [...this.keys()].map((key): [string, number[]] => [key, this.get(key)!])[Symbol.iterator]();
+  }
+  override forEach(callbackfn: (value: number[], key: string, map: Map<string, number[]>) => void, thisArg?: unknown): void {
+    for (const [key, value] of this.entries()) callbackfn.call(thisArg, value, key, this);
+  }
+  override [Symbol.iterator](): IterableIterator<[string, number[]]> {
+    return this.entries();
   }
 }
 
