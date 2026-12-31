@@ -38,8 +38,15 @@ export class CloudflareTurnstile implements TurnstileVerifier {
       const r = await Promise.race([call, timeout]);
       if (r.success !== true) return false;
       const normHost = (h: string) => h.trim().toLowerCase().replace(/\.$/, "");
-      if (hostnames?.length && !(typeof r.hostname === "string" && hostnames.map(normHost).includes(normHost(r.hostname)))) return false;
-      if (expectedAction && (typeof r.action !== "string" || r.action !== expectedAction)) return false;
+      // A caller that passes an allowlist or an expected action means to check it: an empty
+      // allowlist, blank entries, or a blank expected action (an unset env var split or read
+      // as "") must fail closed, not wave the OTP gate through unchecked. Omit the argument
+      // to skip the check.
+      if (hostnames !== undefined) {
+        const allowed = hostnames.map(normHost).filter(h => h !== "");
+        if (!(typeof r.hostname === "string" && normHost(r.hostname) !== "" && allowed.includes(normHost(r.hostname)))) return false;
+      }
+      if (expectedAction !== undefined && (expectedAction.trim() === "" || typeof r.action !== "string" || r.action !== expectedAction)) return false;
       return true;
     } catch {
       return false;
