@@ -8,12 +8,16 @@ const MAX_TOKEN_LENGTH = 512;
 
 export function signCalendarToken(payload: CalendarTokenPayload, secret: string): string {
   if (!secret) throw new Error("Calendar token signing secret is required");
-  if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)
+  // The app names the lane the calendar belongs to: an unknown app must not
+  // be signed into a token, and a public id ("slop") is stored as the
+  // canonical id ("love") it verifies back as.
+  const app = toAppId(payload.app);
+  if (!app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)
     || (payload.rev !== undefined && (!Number.isSafeInteger(payload.rev) || payload.rev < 0))) {
     throw new Error("Calendar token payload is incomplete");
   }
   const wire: Record<string, unknown> = {
-    a: payload.app,
+    a: app,
     o: payload.oppId,
     m: payload.memberId,
     e: payload.exp,
@@ -56,8 +60,13 @@ export function verifyCalendarToken(token: string, secret: string, now: number):
     return undefined;
   }
   if (now >= raw.e) return undefined;
+  // A correctly signed token for an app this build does not know is not a
+  // calendar for any lane we serve: refuse it instead of handing the raw
+  // string back typed as an AppId.
+  const app = toAppId(raw.a);
+  if (!app) return undefined;
   return {
-    app: toAppId(raw.a) ?? raw.a,
+    app,
     oppId: raw.o,
     memberId: raw.m,
     exp: raw.e,
