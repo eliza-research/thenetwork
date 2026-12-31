@@ -134,8 +134,11 @@ function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal, deadlineM
 
 export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
   const clock = opts.clock;
-  const maxEntries = Math.max(1, Math.floor(opts.maxEntries ?? DEFAULT_MAX_ENTRIES));
-  const ttlMs = Math.max(1, Math.floor(opts.ttlMs ?? DEFAULT_TTL_MS));
+  // NaN bounds fall back to the defaults: Math.max propagates NaN, and a NaN cap/TTL would
+  // never evict or expire (every size/expiry comparison against NaN is false), so the cache
+  // would grow without bound while never serving a hit.
+  const maxEntries = Math.max(1, Math.floor(opts.maxEntries === undefined || Number.isNaN(opts.maxEntries) ? DEFAULT_MAX_ENTRIES : opts.maxEntries));
+  const ttlMs = Math.max(1, Math.floor(opts.ttlMs === undefined || Number.isNaN(opts.ttlMs) ? DEFAULT_TTL_MS : opts.ttlMs));
   const keyFn = opts.keyFn ?? defaultLLMCacheKey;
 
   const entries = new Map<string, { value: string; storedAt: number; expiresAt: number }>();
