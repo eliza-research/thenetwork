@@ -247,7 +247,7 @@ export function redirectUriAllowed(raw: unknown): raw is string {
   return u.protocol === "http:" && isLoopbackHost(u.hostname);
 }
 
-const isOpenAiHost = (host: string) => OPENAI_REDIRECT_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
+const isOpenAiHost = (host: string) => { const normalized = host.replace(/\.+$/, ""); return OPENAI_REDIRECT_HOSTS.some(h => normalized === h || normalized.endsWith(`.${h}`)); };
 
 /** Redirect hosts per hosted assistant, for the inbox's surface signals (packages/notify). Loopback clients are "local_agent"; unknown clients are "web". */
 export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "local_agent">, string[]> = {
@@ -260,7 +260,7 @@ export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "lo
 export function assistantOf(client: Pick<OAuthClient, "redirectUris" | "surface"> & { name?: string | null }): AssistantKind {
   if (client.surface === "openai") return "chatgpt";
   const parsed = client.redirectUris.flatMap(u => { try { return [new URL(u)]; } catch { return []; } });
-  const hosts = parsed.map(u => u.hostname);
+  const hosts = parsed.map(u => u.hostname.replace(/\.+$/, ""));
   for (const [kind, list] of Object.entries(ASSISTANT_REDIRECT_HOSTS) as [Exclude<AssistantKind, "web" | "local_agent">, string[]][])
     if (hosts.some(h => list.some(d => h === d || h.endsWith(`.${d}`)))) return kind;
   if (parsed.length > 0 && parsed.length === client.redirectUris.length && parsed.every(u => isLoopbackHost(u.hostname))) {
@@ -413,7 +413,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
   function chatGptRedirects(uris: readonly string[]): boolean {
     return uris.length > 0 && uris.every(uri => {
       const u = new URL(uri);
-      return u.protocol === "https:" && !u.username && !u.password && ["chatgpt.com", "chat.openai.com"].includes(u.host);
+      return u.protocol === "https:" && !u.username && !u.password && !u.port && ["chatgpt.com", "chat.openai.com"].includes(u.hostname.replace(/\.+$/, ""));
     });
   }
 
