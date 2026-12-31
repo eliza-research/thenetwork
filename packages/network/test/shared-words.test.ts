@@ -23,7 +23,7 @@ describe("the words of a shared-line message and the groups they belong to", () 
     for (const text of ["I am gay", "I want kids", "I'm single", "My ex was a climber", "I'm a founder looking for a girlfriend", "I'd love to meet a nice guy"]) {
       expect(read(text), text).toEqual([["Dating", text]]);
     }
-    for (const text of ["I hire engineers", "I got laid off last month", "I'm raising a seed round", "My startup needs a designer", "I work in climate policy"]) {
+    for (const text of ["I hire engineers", "I got laid off last month", "I'm raising a seed round", "My startup needs a designer", "I work in climate policy", "I'm retired", "I retired last year", "My retirement starts in June"]) {
       expect(read(text), text).toEqual([["Work", text]]);
     }
   });
