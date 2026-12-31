@@ -84,10 +84,16 @@ class BoundedTtlLru<V> {
   }
 }
 
+const cacheBound = (value: number | undefined, fallback: number): number => {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  const whole = Math.floor(value);
+  return whole >= 1 ? whole : fallback;
+};
+
 export function createRelayClefCache(opts: RelayClefCacheOptions = {}) {
   const lru = new BoundedTtlLru<ClefResult>(
-    opts.maxEntries ?? RELAY_CLEF_CACHE_MAX,
-    opts.ttlMs ?? RELAY_CLEF_CACHE_TTL_MS,
+    cacheBound(opts.maxEntries, RELAY_CLEF_CACHE_MAX),
+    cacheBound(opts.ttlMs, RELAY_CLEF_CACHE_TTL_MS),
     opts.now ?? (() => performance.now()),
   );
   return {
@@ -124,10 +130,10 @@ export function relayClassifierFromEnv(
   }
   const weights = env.RELAY_CLEF_WEIGHTS_PATH ? validateRelayClefWeights(JSON.parse(readFileSync(env.RELAY_CLEF_WEIGHTS_PATH, "utf8")) as RelayClefWeights) : undefined;
   log(`relay classifier: rules + Clef (${env.RELAY_CLEF_MODEL === "clef" ? "clef" : "clef-flash"}, weights ${(weights ?? DEFAULT_RELAY_CLEF_WEIGHTS).version})`);
-  const cache = createRelayClefCache({ maxEntries: RELAY_CLEF_LRU_MAX, ...opts });
+  const cache = createRelayClefCache({ ...opts, maxEntries: cacheBound(opts.maxEntries, RELAY_CLEF_LRU_MAX) });
   const routineCache = new BoundedTtlLru<RelayClassifierOutput>(
-    Math.min(opts.maxEntries ?? RELAY_CLEF_LRU_MAX, RELAY_CLEF_LRU_MAX),
-    opts.ttlMs ?? RELAY_CLEF_CACHE_TTL_MS,
+    Math.min(cacheBound(opts.maxEntries, RELAY_CLEF_LRU_MAX), RELAY_CLEF_LRU_MAX),
+    cacheBound(opts.ttlMs, RELAY_CLEF_CACHE_TTL_MS),
     opts.now ?? (() => performance.now()),
   );
   const hooks = new Map<AppId, RelayClassifierHook>();
