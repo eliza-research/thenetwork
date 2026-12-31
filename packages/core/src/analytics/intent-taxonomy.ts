@@ -223,6 +223,9 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
 ] as const;
 
 const TAXONOMY_BY_ID = new Map<string, IntentTaxonomyEntry>(INTENT_TAXONOMY.map(entry => [entry.id, entry]));
+const LANE_BY_SUBTAG = new Map<string, AnalyticsDesireLaneId>(
+  INTENT_TAXONOMY.flatMap(entry => entry.subTags.map(subTag => [subTag, entry.id] as const)),
+);
 
 export function getIntentTaxonomy(laneId: string): IntentTaxonomyEntry | undefined {
   return TAXONOMY_BY_ID.get(laneId);
@@ -255,6 +258,8 @@ export function resolveDesireLane(input: {
   if (input.desireId && TAXONOMY_BY_ID.has(input.desireId)) {
     return input.desireId as AnalyticsDesireLaneId;
   }
+  const subTagLane = input.desireId ? LANE_BY_SUBTAG.get(input.desireId) : undefined;
+  if (subTagLane) return subTagLane;
   const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase();
   if (text.trim().length > 0) {
     let best: { id: AnalyticsDesireLaneId; score: number } | undefined;
