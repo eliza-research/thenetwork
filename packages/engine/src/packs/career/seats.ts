@@ -52,10 +52,15 @@ export function careerSeats<S extends SnapshotLike>(snap: S): S {
       if (!canBeMatched(owner.age) || !Number.isInteger(owner.age)) continue;
       const id = kind === "gig" ? gigSeatIdOf(p.id) : seatIdOf(p.id);
       if (byId.has(id)) continue;
-      members.push({
+      const seat = {
         ...owner, id, state: normalJobSeatUsesOpenBudget(owner.state) ? "open" : owner.state,
         age: 18, joinedAt: p.createdAt, seatOwner: owner.id,
-      } as Member);
+      } as Member;
+      members.push(seat);
+      // The guard above reads byId, so the projected seat must join it: a
+      // duplicated posting intent otherwise projects a second seat member
+      // with the same id, plus duplicated facets, intent, presence and edges.
+      byId.set(id, seat);
       // The seat stands in for its owner in the pack gates, so the owner's
       // reliability, quality, and vampire entries apply to the seat too.
       if (reliability && reliability[owner.id] !== undefined) reliability[id] = reliability[owner.id];
