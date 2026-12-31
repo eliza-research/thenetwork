@@ -20,6 +20,32 @@ test.each([
   expect(await w.runUntil(() => w.probed("b"))).toBe(true);
 });
 
+// spec/probeReply.md, "A model reading cannot replace a definite or qualified answer": the rule reader
+// must read a complete yes itself, because a model cannot replace its qualified reading.
+test.each(["Yes! I'm up for it", "Yep, I'm up for it", "Sure. I'm so in", "Sounds great, I'm up for that"])(
+  "a yes word before a complete agreement advances a probe (%j)", async agreement => {
+    const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+    await w.onboard("a", "b");
+    w.propose(["a", "b"]);
+    expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+    const from = w.mark();
+    await w.say("a", agreement);
+    expect(await w.runUntil(() => w.probed("b"))).toBe(true);
+    expect(w.to("a", from).some(s => s.body.includes("is that a yes or a no"))).toBe(false);
+  },
+);
+
+test.each(["She said yes! I'm up for it", "Yes! I'm up for it?", "Yes! I'm so in pain"])(
+  "a reported, questioned or descriptive reply after a yes word does not advance a probe (%j)", async text => {
+    const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+    await w.onboard("a", "b");
+    w.propose(["a", "b"]);
+    expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+    await w.say("a", text);
+    expect(w.probed("b")).toBe(false);
+  },
+);
+
 async function acceptedProbe() {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
   await w.onboard("a", "b");
