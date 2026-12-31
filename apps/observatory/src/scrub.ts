@@ -19,11 +19,17 @@ const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsa
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",
-  // "sam[at]gmail[dot]com", "sam-at-gmail-dot-com", "sam-at-gmail".
+  // "sam[at]gmail[dot]com", "sam-at-gmail-dot-com", "sam-at-gmail", and the underscore
+  // spelling "sam_at_gmail_dot_com" (the guard reads underscores as spaces).
   { re: /\b[a-z0-9._%+-]{1,64}\s{0,3}[[({<]\s{0,3}(?:@|at)\s{0,3}[\])}>]\s{0,3}[a-z0-9-]+(?:\s{0,3}(?:\.|[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>])\s{0,3}[a-z0-9-]+)+\b/gi, label: "[email]" },
-  { re: /\b[a-z0-9._%+-]+[-~/+]at[-~/+](?:[a-z0-9-]+(?:[-~/+]dot[-~/+][a-z]{2,})+|gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail)\b/gi, label: "[email]" },
+  { re: /\b[a-z0-9._%+-]+[-~/+_]at[-~/+_](?:[a-z0-9-]+(?:[-~/+_]dot[-~/+_][a-z]{2,})+|gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail)\b/gi, label: "[email]" },
   // A bracket-dot domain: "example[.]com/x".
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
+  // A domain with a spaced or lookalike dot: "example . com", "example。com", "example · com".
+  // contactVariants closes the spaced dot and folds the lookalikes to ".", so the guard reads
+  // these as urls; a dot glued to the label ("urbanism. Dev") is sentence punctuation and only
+  // closes for the guard's non-word TLDs, so that shape is not masked here either.
+  { re: /\b[a-z0-9-]+(?:[ \t]+[.。·•・][ \t]*|[ \t]*[。·•・][ \t]*)(?:com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi)\b(?:\/\S*)?/gi, label: "[link]" },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
