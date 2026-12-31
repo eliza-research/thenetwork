@@ -36,7 +36,7 @@ describe("the words of a shared-line message and the groups they belong to", () 
   test("private words and words to forget teach nothing at all", () => {
     for (const text of [
       "Between us, I love salsa dancing.", "Keep this private: I'm into chess", "Private: I play guitar", "Please don't share this but I play guitar",
-      "I'm into yoga but don't tell anyone", "Off the record, I love karaoke. Also climbing.", "I love climbing. That's private.", "I like tennis, keep it to yourself",
+      "I'm into yoga but don't tell anyone", "Off the record, I love karaoke. Also climbing.", "Promise you won't tell anyone, I love climbing.", "Don't let anyone know I love climbing.", "Secretly, I love climbing.", "I love climbing. That's private.", "I like tennis, keep it to yourself",
       "Forget that I like climbing", "Delete what I said about chess", "Never mind the dogs, forget it", "I love climbing but don’t pass that on",
     ]) expect(read(text), text).toEqual([]);
   });

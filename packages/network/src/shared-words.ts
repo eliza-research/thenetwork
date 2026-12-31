@@ -6,13 +6,14 @@ export interface SharedSentence { readonly text: string; readonly topic: SharedW
 const WITHHELD = new RegExp([
   String.raw`\b(?:just |only )?between (?:us|you and (?:me|i)|ourselves)\b`,
   String.raw`\boff the record\b`,
+  String.raw`\b(?:secretly|in secret|don'?t let (?:anyone|anybody|them|him|her) know)\b`,
   String.raw`\bin (?:strict |total )?confidence\b`,
   String.raw`\bconfidential(?:ly)?\b`,
   String.raw`\bprivately\b`,
   String.raw`^\s*private\s*[:,.!-]`,
   String.raw`\b(?:is|are|was|'s|stays?|stay|keep(?:ing)?|kept|make|mark|remain|as) (?:\w+ ){0,4}(?:private|secret|hidden|to yourself|quiet about)\b`,
   String.raw`\bnot (?:for sharing|to be shared|public|for matching)\b`,
-  String.raw`\b(?:don't|do not|dont|never|not|without) (?:\w+ ){0,2}(?:share|sharing|tell|telling|pass|passing|mention|mentioning|repeat|repeating|show|showing|use|using|save|saving|store|storing|remember|remembering|keep)\b`,
+  String.raw`\b(?:don't|do not|dont|won'?t|will not|never|not|without) (?:\w+ ){0,2}(?:share|sharing|tell|telling|pass|passing|mention|mentioning|repeat|repeating|show|showing|use|using|save|saving|store|storing|remember|remembering|keep)\b`,
   String.raw`\b(?:forget|disregard|ignore|erase|delete|remove|unsave|scratch|strike|take back|scrap)\b`,
 ].join("|"));
 
