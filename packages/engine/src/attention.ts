@@ -198,7 +198,7 @@ export function interpolate(knots: [number, number][], x: number): number {
 /** w_kind; profiling questions and re-confirmations are worth their expected value of information, capped. */
 export function kindWeight(item: Pick<AttentionItem, "kind" | "evi">, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const w = cfg.kindWeight[item.kind];
-  return item.kind === "profiling_question" || item.kind === "reconfirm" ? Math.min(w, item.evi ?? w) : w;
+  return item.kind === "profiling_question" || item.kind === "reconfirm" ? Math.min(w, item.evi !== undefined && Number.isFinite(item.evi) ? Math.max(0, item.evi) : w) : w;
 }
 
 /** V_i = Ê x P̂acc^0.5 x w_kind x w_m(category) x u(t). `nextSlot`: items expiring before it get the urgency boost. */
