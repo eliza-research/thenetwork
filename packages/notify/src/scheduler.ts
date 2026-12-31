@@ -113,7 +113,7 @@ export type HoldReason = "not_due" | "quiet_hours" | "weekly_cap" | "proactive_o
 export interface Hold { personId: string; reason: HoldReason; until?: number }
 
 export const deliveryIdFor = (personId: string, itemIds: string[]) =>
-  `ntf_${createHash("sha256").update(personId + "\n" + [...itemIds].sort().join(",")).digest("hex").slice(0, 20)}`;
+  `ntf_${createHash("sha256").update(JSON.stringify([personId, [...itemIds].sort()])).digest("hex").slice(0, 20)}`;
 const digestBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export class Notifier {
