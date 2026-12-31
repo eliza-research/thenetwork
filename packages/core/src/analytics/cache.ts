@@ -90,8 +90,10 @@ export class MemoryHotCache implements HotCache {
   }
 
   async incr(key: string, ttlMs: number, delta = 1): Promise<number> {
-    if (Number.isNaN(ttlMs)) {
-      throw new RangeError("MemoryHotCache.incr ttlMs must not be NaN");
+    if (Number.isNaN(ttlMs) || ttlMs <= 0) {
+      // A non-positive ttl is already expired: set() deletes on it, so incr must not
+      // create a live counter for it (Math.max(1, ttlMs) below kept it for 1ms).
+      throw new RangeError("MemoryHotCache.incr ttlMs must be positive");
     }
     if (!Number.isFinite(delta)) {
       throw new RangeError("MemoryHotCache.incr delta must be a finite number");
