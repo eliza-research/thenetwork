@@ -75,6 +75,20 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     } finally { await sql.close(); }
   }, T);
 
+  test("reset drops every schema the migrations create, including corp and oauth", async () => {
+    const url = await migratedDb("reset_schemas"); urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    try {
+      await sql`insert into corp.video_sessions (id, provider, city, app_id) values ('stale', 'daily', 'nyc', 'friends')`;
+      await sql`insert into oauth.clients (id, redirect_uris, auth_method, app_id, surface, kind, created_at)
+        values ('stale', '{}', 'none', 'ntwrk', 'full', 'dcr', now())`;
+      const r = await migrate(url, { reset: true });
+      expect(r.applied).toEqual(migrations().map(m => m.id));
+      expect(await sql`select id from corp.video_sessions`).toEqual([]);
+      expect(await sql`select id from oauth.clients`).toEqual([]);
+    } finally { await sql.close(); }
+  }, T);
+
   test("apply twice cleanly on a fresh database; the second run applies nothing", async () => {
     const url = await emptyDb("twice"); urls.push(url);
     const first = await migrate(url);
