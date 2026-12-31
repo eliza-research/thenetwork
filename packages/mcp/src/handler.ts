@@ -500,9 +500,9 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const method = (b.token_endpoint_auth_method ?? "client_secret_basic") as ClientAuthMethod;
     if (!["none", "client_secret_basic", "client_secret_post"].includes(method)) return bad("token_endpoint_auth_method must be none, client_secret_basic or client_secret_post.");
     const grants = (b.grant_types ?? ["authorization_code", "refresh_token"]) as unknown[];
-    if (!Array.isArray(grants) || !grants.every(g => g === "authorization_code" || g === "refresh_token")) return bad("grant_types may be authorization_code and refresh_token only.");
+    if (!Array.isArray(grants) || !grants.includes("authorization_code") || !grants.every(g => g === "authorization_code" || g === "refresh_token")) return bad("grant_types must include authorization_code and may include refresh_token only.");
     const responses = (b.response_types ?? ["code"]) as unknown[];
-    if (!Array.isArray(responses) || !responses.every(r => r === "code")) return bad("response_types may be code only.");
+    if (!Array.isArray(responses) || !responses.includes("code") || !responses.every(r => r === "code")) return bad("response_types must include code only.");
     if (b.scope !== undefined && (typeof b.scope !== "string" || !parseScopes(b.scope, scopesOn(c.app.id)))) return bad(`Supported scopes: ${scopesOn(c.app.id).join(", ")}.`);
     const rawName = typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) : null;
     const name = rawName && rawName.trim() ? rawName : null;
