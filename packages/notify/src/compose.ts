@@ -9,7 +9,8 @@ export const MAX_THREAD_LINES = threadUpdatePageSize;
 const UPDATE_REPLY = `Reply "${threadUpdateCommand}" to see them.`;
 
 export function headline(n: number): string {
-  return n === 1 ? "You have a new update from The Network." : `You have ${n} new updates from The Network.`;
+  const count = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  return count === 1 ? "You have a new update from The Network." : `You have ${count} new updates from The Network.`;
 }
 
 export function composeThreadText(items: readonly InboxItem[]): string {
