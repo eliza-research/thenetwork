@@ -57,6 +57,16 @@ decide() {
         ""|check-env) ok=1 ;;
       esac ;;
   esac
+  # A mutating command word after the read-only command (or after an empty
+  # first word) is a word the guard cannot place: fail closed, as in
+  # wrangler.sh. Flag values never reach words, so "--stage deploy" stays fine.
+  local i
+  for ((i = 1; i < ${#words[@]}; i++)); do
+    if [ "$cmd" = provider ] && [ "$i" = 1 ]; then continue; fi
+    case "${words[i]}" in
+      deploy|destroy|drift|nuke|unsafe|delete|remove|create|edit|refresh|apply) ok=0 ;;
+    esac
+  done
   [ "$help" = 1 ] && ok=1
   echo "$ok"
 }
