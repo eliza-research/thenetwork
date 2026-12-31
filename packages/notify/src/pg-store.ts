@@ -199,8 +199,12 @@ export class PgNotifyStore implements NotifyStore {
         where outcome is null and sent_at < ${new Date(before)} returning *
       ), counted as (
         insert into notify.surface_signals (person_id, surface, ignored, ignored_streak)
-        select person_id, target, count(*)::int, count(*)::int from settled
-        group by person_id, target order by person_id, target
+        select settled.person_id, settled.target, count(*)::int,
+          count(*) filter (where sig.last_used_at is null or sig.last_used_at <= settled.sent_at)::int
+        from settled
+        left join notify.surface_signals sig
+          on sig.person_id = settled.person_id and sig.surface = settled.target
+        group by settled.person_id, settled.target order by settled.person_id, settled.target
         on conflict (person_id, surface) do update
           set ignored = notify.surface_signals.ignored + excluded.ignored,
               ignored_streak = notify.surface_signals.ignored_streak + excluded.ignored_streak
