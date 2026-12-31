@@ -440,13 +440,35 @@ export class AlertDispatcher {
   }
 }
 
+/** Drain a response body for connection reuse, but never hold more than 64 KiB of it: the alert
+ * webhook and heartbeat endpoints are operator-configured, and their replies are not ours to buffer.
+ * A body past the cap is cancelled instead of read to the end. */
+async function drainResponse(r: Response): Promise<void> {
+  const reader = r.body?.getReader();
+  if (!reader) return;
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 64 * 1024) {
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+    }
+  } catch {
+    // A timed-out or broken body must not change the ok verdict the headers already gave.
+  }
+}
+
 export function webhookPoster(url: string, fetchFn: typeof fetch = fetch): (body: Record<string, unknown>) => Promise<boolean> {
   return async body => {
     const r = await fetchFn(url, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
       redirect: "manual", signal: AbortSignal.timeout(5_000),
     });
-    await r.arrayBuffer().catch(() => undefined);
+    await drainResponse(r);
     return r.ok;
   };
 }
@@ -472,7 +494,11 @@ export function createOps(d: OpsDeps) {
     return true;
   });
   const dispatcher = new AlertDispatcher({ store: d.store, post, now: d.now, repeatMs: c.repeatMs, maxPostsPerHour: c.maxPostsPerHour, format: c.webhookUrl ? c.webhookFormat : "json", env: c.env, build: c.build });
-  const ping = d.ping ?? (async (url: string) => (await fetch(url, { redirect: "error", signal: AbortSignal.timeout(5_000) })).ok);
+  const ping = d.ping ?? (async (url: string) => {
+    const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(5_000) });
+    await drainResponse(r);
+    return r.ok;
+  });
   let last: Omit<OpsMetrics, "alerts"> | undefined;
   const startedAt = d.now();
   let lastRound = -Infinity;
