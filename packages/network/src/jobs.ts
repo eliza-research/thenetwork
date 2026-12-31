@@ -108,6 +108,10 @@ const OTHER_ROLES = new RegExp(
   String.raw`\b(?:mentor(?:s|ing)?|train(?:s|ing)?|support(?:s|ing)|(?:to|will) support|manag(?:es?|ing)|supervis(?:es?|ing)|(?:manager|supervisor) for|work(?:s|ing)? with|sponsorship (?:(?:is )?(?:available|offered|provided) )?for|previous|prior|former) ${COLLEAGUE}(?: (?:and|or) ${COLLEAGUE})*|\b${ROLE_NAME} (?:experience|program|mentor|supervisor|coordinator)\b`,
   "gi",
 );
+const DUTY_ROLE = String.raw`(?:(?!(?:and|or|as|on|for|in|at|to|from|until|with|by)\b)[\w-]+ ){0,3}(?:interns?|contractors?|freelancers?|(?:freelance|temporary|contract|fixed[- ]term) (?:[a-z-]+(?:ers|ors|ists|ants|ents|ians)|staff|hires|help))\b`;
+const DUTY_CLAUSE = String.raw`(?:(?:also|help) |be (?=[a-z]+ing\b))?(?!(?:an?|the|our|one|be|become|remain|stay|is|are|was|were|join|start|work|will|would|shall|should|can|could|may|might|must)\b)[a-z]{3,}(?: with)? ${DUTY_ROLE}(?: (?:and|or) ${DUTY_ROLE})*`;
+const HIRE_DUTY = new RegExp(String.raw`(\b(?:hiring|hire|seeking|looking for|need|want)\s+(?:an?|one)\s+[^.;!?]*?)\b(?:to|who(?:['’]ll| will)?) ${DUTY_CLAUSE}`, "gi");
+const ADDRESSED_DUTY = new RegExp(String.raw`\b(?:you|the (?:new )?hire|the (?:person|candidate)(?: in this role)?|(?:the|this) role)(?:['’]ll| will) ${DUTY_CLAUSE}`, "gi");
 const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const POSTING_WORK = new RegExp(String.raw`^(?:(?:${MODE})(?: in .+)?|(?:full|part)[- ]?time|${CONTRACT_ROLE}|internship|level *[1-5])$`, "i");
 const EXPERIENCE = /^(?:(?:at least|minimum(?: of)?|min\.?) )?(?:\d+(?: *(?:[-–—]|to) *\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\+? *(?:years?|yrs?)['’]?(?: of)? experience(?: in (.+))?$/;
@@ -362,7 +366,7 @@ export function parsePosting(body: string): PostingDraft {
     d.payMax = undefined;
   }
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
-    .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
+    .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ").replace(HIRE_DUTY, "$1 ").replace(ADDRESSED_DUTY, " ");
   const levelText = roleText.replace(AREA_TEXT, " ")
     .replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|distinguished|level\s*:?\s*[-+]?\d+(?:\.\d+)?)\b/gi, " ")
     .replace(/\b(?:senior|junior|staff|principal) (?:leadership|management|executives?)\b/gi, " ")
