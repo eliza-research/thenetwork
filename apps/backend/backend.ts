@@ -258,12 +258,15 @@ function formatConsoleArg(a: unknown): string {
 }
 
 /** One JSON object per line: t, level, msg and fields. Phone numbers are masked; text and secrets are dropped. */
+const RESERVED_LOG_KEYS = new Set(["t", "level", "msg"]);
+
 export function jsonLogger(write: (line: string) => void = s => process.stdout.write(`${s}\n`), base: LogFields = {}): Logger {
   const cleanBase = sanitizeLogValue(base) as LogFields;
+  for (const k of RESERVED_LOG_KEYS) delete cleanBase[k];
   const line = (level: string, msg: string, f: LogFields = {}) => {
     const out: LogFields = { t: new Date().toISOString(), level, msg: redact(String(msg)), ...cleanBase };
     for (const [k, v] of Object.entries(f)) {
-      if (DROP_KEYS.has(k.toLowerCase())) continue;
+      if (RESERVED_LOG_KEYS.has(k) || DROP_KEYS.has(k.toLowerCase())) continue;
       out[k] = sanitizeLogValue(v);
     }
     try {

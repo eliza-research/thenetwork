@@ -343,6 +343,18 @@ describe("logs", () => {
     expect(o.note).toBe("call [phone]");
   });
 
+  test("log fields and base fields cannot override the line timestamp, level or message", () => {
+    const lines: string[] = [];
+    const log = jsonLogger(s => lines.push(s), { svc: "t", level: "info", msg: "base", t: "1970-01-01T00:00:00.000Z" });
+    log.error("real failure", { level: "info", msg: "spoofed", t: "1970-01-01T00:00:00.000Z", route: "/healthz" });
+    const o = JSON.parse(lines[0]!);
+    expect(o.level).toBe("error");
+    expect(o.msg).toBe("real failure");
+    expect(o.t).not.toBe("1970-01-01T00:00:00.000Z");
+    expect(o.svc).toBe("t");
+    expect(o.route).toBe("/healthz");
+  });
+
   test("timestamps and short numbers are left alone", () => {
     expect(redact("took 1234 ms at 2026-10-08T05:48:24.645Z, id 1696000000000")).toBe("took 1234 ms at 2026-10-08T05:48:24.645Z, id 1696000000000");
   });
