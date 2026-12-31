@@ -10,6 +10,7 @@ import type { ServiceOptions } from "./service.ts";
 /** Boot policy validates the selected channel. An absent factory keeps the runtime's dry-run adapter. */
 export function channelFactory(channel: ChannelName, clock: Clock, env: NodeJS.ProcessEnv): ServiceOptions["adapter"] {
   if (channel === "dry-run") return undefined;
+  if (channel !== "blooio" && channel !== "eliza_cloud") throw new Error(`unknown send channel: ${channel}`);
   return (_net, rt) => {
     const from = resolveSenderLine(env);
     const options = { clock, from, app: rt.app.id, city: rt.city, env };
