@@ -212,7 +212,8 @@ export class HierarchicalGcraLimiter {
   prune(maxIdleMs = 86_400_000): number {
     const nowMs = this.clock.now();
     this.reconcileClock(nowMs);
-    const cutoff = nowMs - Math.max(0, maxIdleMs);
+    const safeMaxIdleMs = Number.isNaN(maxIdleMs) ? 86_400_000 : Math.max(0, maxIdleMs);
+    const cutoff = nowMs - safeMaxIdleMs;
     let removed = 0;
     for (const [key, tat] of this.tats.entries()) {
       if (tat < cutoff) {
