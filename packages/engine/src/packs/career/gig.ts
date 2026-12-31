@@ -165,7 +165,7 @@ function parseFloorSpec(raw: string): { unit: GigRateUnit; minCents: number } | 
   return { unit: RATE_UNIT_TO_SPEC[parts[0]!], minCents };
 }
 
-function parseWindowSpec(raw: string): { start: number; end: number } | undefined {
+export function parseWindowSpec(raw: string): { start: number; end: number } | undefined {
   const parts = raw.split("-");
   if (parts.length !== 2) return undefined;
   const start = Number(parts[0]), end = Number(parts[1]);
