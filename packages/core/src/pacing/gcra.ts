@@ -146,7 +146,9 @@ export class HierarchicalGcraLimiter {
   evaluate(specs: readonly GcraLimitSpec[], cost = 1): GcraDecision {
     const nowMs = this.clock.now();
     this.reconcileClock(nowMs);
-    const pending: Record<string, number> = {};
+    // Null-prototype: a spec key named "__proto__" must be stored as data, not swallowed
+    // by the Object.prototype setter (which would drop the reservation and the snapshot entry).
+    const pending: Record<string, number> = Object.create(null);
     let maxRetryAfterMs = 0;
     let blockedLevel: GcraLevel | undefined;
     let blockedKey: string | undefined;
@@ -192,7 +194,7 @@ export class HierarchicalGcraLimiter {
   }
 
   snapshot(): GcraSnapshot {
-    const out: Record<string, number> = {};
+    const out: Record<string, number> = Object.create(null);
     for (const [key, tat] of this.tats.entries()) {
       out[key] = tat;
     }
