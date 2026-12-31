@@ -99,8 +99,10 @@ export function buildMeetupIcs(input: MeetupIcsInput): string {
     ? Math.floor(input.endMs)
     : startMs + CALENDAR_DEFAULT_DURATION_MS;
   const dtstampMs = Math.floor(input.dtstampMs);
+  // RFC 5545 SEQUENCE is an INTEGER: -2^31..2^31-1. A larger revision counter
+  // clamps to the maximum instead of emitting a value parsers must reject.
   const sequence = input.sequence !== undefined && Number.isSafeInteger(input.sequence) && input.sequence >= 0
-    ? input.sequence
+    ? Math.min(input.sequence, 2_147_483_647)
     : 0;
   const lines = [
     "BEGIN:VCALENDAR",
