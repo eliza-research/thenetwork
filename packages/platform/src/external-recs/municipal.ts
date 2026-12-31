@@ -24,7 +24,9 @@ import {
 const MUNICIPAL_PAGE_SIZE = 1000;
 const MUNICIPAL_MAX_PAGES = 20;
 
-const ONLINE_RE = /\b(?:virtual|online|webinar|zoom\s+link)\b/i;
+// "Virtual reality" names the medium of an in-person exhibit, not the
+// attendance mode, so it must not trip the online screen.
+const ONLINE_RE = /\b(?:virtual(?![\s-]+reality\b)|online|webinar|zoom\s+link)\b/i;
 const ALCOHOL_OR_NIGHTLIFE_RE = /\b(?:bar\s+crawls?|cocktails?|brewer(?:y|ies)|wine\s+tastings?|beer\s+gardens?|21\+|18\+|adults?\s+only|burlesque|nightclubs?)\b/i;
 
 const CITY_CANONICAL_FALLBACK_URL: Readonly<Record<City, string>> = {
