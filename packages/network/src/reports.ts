@@ -360,7 +360,7 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
   return {
     report: wantsReport,
     block: wantsBlock,
-    declines: refusal || ((refusedReport || refusedBlock) && !wantsReport && !wantsBlock),
+    declines: (refusal || refusedReport || refusedBlock) && !wantsReport && !wantsBlock,
     namesChoice,
   };
 }
