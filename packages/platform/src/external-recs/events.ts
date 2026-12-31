@@ -89,9 +89,20 @@ function isDateOnlyString(raw: unknown): raw is string {
   return typeof raw === "string" && DATE_ONLY_RE.test(raw.trim());
 }
 
+function hasRealCalendarDay(trimmed: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/.exec(trimmed);
+  if (!m) return true;
+  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 function parseIsoMs(raw: unknown): number | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
-  const ms = Date.parse(raw.trim());
+  const trimmed = raw.trim();
+  if (!hasRealCalendarDay(trimmed)) return undefined;
+  const ms = Date.parse(trimmed);
   return Number.isFinite(ms) ? ms : undefined;
 }
 
@@ -99,7 +110,7 @@ function parseEventDateTime(raw: unknown, nowMs: number | undefined): { startsAt
   if (typeof raw !== "string" || !raw.trim()) return { startsAt: undefined, isPast: false };
   const trimmed = raw.trim();
   if (DATE_ONLY_RE.test(trimmed)) {
-    const dayStartUtc = Date.parse(`${trimmed}T00:00:00Z`);
+    const dayStartUtc = hasRealCalendarDay(trimmed) ? Date.parse(`${trimmed}T00:00:00Z`) : Number.NaN;
     // Date-only values (e.g. Eventbrite JSON-LD "2026-12-11") carry no start hour.
     // Do not set startsAt to UTC midnight (which becomes 19:00 EST and falsely triggers isAfterDark).
     const isPast = nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
