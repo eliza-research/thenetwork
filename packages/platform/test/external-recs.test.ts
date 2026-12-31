@@ -54,6 +54,7 @@ import {
   requiresPrivateAddressVault,
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
+import { contactOrCode } from "../../mcp/src/tools.ts";
 import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
@@ -2240,6 +2241,40 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       { ...baseCtx, env: {} },
     );
     expect(seenUrls[1]).toContain("https://data.cityofnewyork.us/resource/w3wp-dpdi.json");
+  });
+
+  test("Eventbrite city listings with long slugs keep distinct rec ids", () => {
+    const listing = (tail: string) => ({
+      "@type": "Event",
+      name: "Brooklyn Community Pottery Workshop Session",
+      description: "Recurring ceramics class",
+      url: `https://www.eventbrite.com/e/${tail}`,
+      startDate: "2026-11-20T18:00:00Z",
+      location: { "@type": "Place", name: "Clay Studio" },
+    });
+    const html = `<html><script type="application/ld+json">${JSON.stringify([
+      listing("brooklyn-community-pottery-workshop-session-tickets-111111111111"),
+      listing("brooklyn-community-pottery-workshop-session-tickets-222222222222"),
+      listing("future-pottery-2"),
+      listing("brooklyn-community-pottery-workshop-session-tickets-111111111111?aff=ebdssbdestsearch"),
+    ])}</script></html>`;
+
+    const parsed = parseEventbriteCityJsonLd(
+      html,
+      "nyc",
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      3_600_000,
+      START_MS,
+    );
+    expect(parsed).toHaveLength(4);
+    expect(new Set(parsed.map(c => c.id)).size).toBe(3);
+    expect(parsed[0]!.id).not.toBe(parsed[1]!.id);
+    for (const c of parsed) {
+      expect(c.id.length).toBeLessThanOrEqual(128);
+      expect(contactOrCode(c.id)).toBe(false);
+    }
+    expect(parsed[2]!.id).toBe("eb_nyc_future-pottery-2");
+    expect(parsed[3]!.id).toBe(parsed[0]!.id);
   });
 
   test("MunicipalOpenDataProvider paginates past 5000 Socrata rows and ranks a match on the last page", async () => {
