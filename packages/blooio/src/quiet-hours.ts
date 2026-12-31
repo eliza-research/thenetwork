@@ -46,7 +46,10 @@ function fmt(tz: string): Intl.DateTimeFormat {
 /** Local minutes since midnight in `tz`. Throws RangeError for an invalid IANA zone. */
 export function localMinutes(ms: number, tz: string): number {
   const parts = fmt(tz).formatToParts(new Date(ms));
-  const h = Number(parts.find((p) => p.type === "hour")?.value);
+  // Some ICU builds report midnight as hour 24 even with hourCycle "h23"
+  // (core's formatLocalParts guards the same way); 24 * 60 is outside every
+  // quiet window that starts at midnight, so fold it back to 0.
+  const h = Number(parts.find((p) => p.type === "hour")?.value) % 24;
   const m = Number(parts.find((p) => p.type === "minute")?.value);
   return h * 60 + m;
 }
