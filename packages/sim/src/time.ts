@@ -20,6 +20,11 @@ export function inHourWindow(h: number, [start, end]: readonly [number, number])
 
 export function nextLocalHour(t: number, city: City | string, hour: number): number {
   const cur = localHour(t, city);
+  // Fall-back repeats an hour: at 01:30 in the first pass, the next 01:00
+  // is the second pass half an hour later, not tomorrow. The repeated
+  // hour is the one local time is still in an hour from now.
+  if (cur > hour && cur < hour + 1 && Math.floor(localHour(t + HOUR, city)) === hour)
+    return t + (hour + 1 - cur) * HOUR;
   let guess = t + (((hour - cur) + 24) % 24) * HOUR;
   for (let i = 0; i < 4 && Math.abs(localHour(guess, city) - hour) > 1 / 60; i++) {
     const diff = hour - localHour(guess, city);

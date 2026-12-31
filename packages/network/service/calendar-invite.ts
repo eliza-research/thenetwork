@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { canJoin, checkMeetupIcsLeaks, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
+import { canJoin, checkMeetupIcsLeaks, CITY_TZ, cityTimezone, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
 import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "@thenetwork/core/rules/calendarInvite";
 import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
@@ -21,9 +21,9 @@ export function calendarInviteRequest(text: string): CalendarRequest | undefined
 }
 
 function cityTz(city?: string | null): string {
-  const key = city?.trim().toLowerCase();
-  if (key && key in CITY_TZ) return CITY_TZ[key as keyof typeof CITY_TZ];
-  return CITY_TZ.nyc;
+  // Registered cities carry their own timezone; only an unknown
+  // city falls back to New York.
+  return cityTimezone(city) ?? CITY_TZ.nyc;
 }
 
 function cityLabel(city?: string | null): string {
@@ -43,7 +43,7 @@ function isWhichBookingReply(reply: string): boolean {
 
 function networkCityOf(networkId: string): string {
   const part = networkId.split(":")[1]?.trim().toLowerCase();
-  return part && part in CITY_TZ ? part : "nyc";
+  return part && cityTimezone(part) ? part : "nyc";
 }
 
 function localStart(at: number, city?: string | null): string {
