@@ -19,7 +19,13 @@ export function toE164(raw: string): string | null {
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
-  const body = s.replace(/^(\+|00)(\s*(?:27|31|32|33|41|43|44|46|49|61|64|81|82|91|353|358)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
+  // The trunk 0 after these country codes is also written bare, without
+  // the parentheses ("+44 020 7946 0958"): no listed country's national
+  // number starts with 0 in E.164, so a 0 right after the code (followed
+  // by a non-zero digit) is the trunk either way, and keeping it keyed
+  // the same person as a different, undialable number. Significant
+  // zeros after unlisted codes (Italy +39, Poland +48) stay.
+  const body = s.replace(/^(\+|00)(\s*(?:27|31|32|33|41|43|44|46|49|61|64|81|82|91|353|358)\s*)(?:\(\s*0\s*\)|0)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
