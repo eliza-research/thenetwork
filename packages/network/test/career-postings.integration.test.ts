@@ -111,15 +111,40 @@ describe.skipIf(!pgAvailable)("career postings: text intake, restart, staff API 
       const [job] = await postings(id);
       expect(job).toMatchObject({ status: "active", objective: "Hire: data analyst" });
       const tags = async () => (await sql`select tags from network.facets where app_id='career' and member_id=${id} and ${`career:posting:${job.id}`} = any(tags)`).flatMap(row => row.tags);
+      const sponsorshipTags = async () => (await tags()).filter((tag: string) => tag.startsWith("career:sponsors:"));
       expect(await tags()).toContain("career:area:williamsburg");
+      expect(await sponsorshipTags()).toEqual([]);
       await text(s, clock, manager, "Update my data analyst post: hybrid in Newark");
       expect(await last(id)).toBe(POSTING_COPY.askArea);
       expect(await tags()).toContain("career:area:williamsburg");
       await text(s, clock, manager, "remote");
       expect(await last(id)).toMatch(/remote/);
+      expect(await last(id)).not.toContain("Visa sponsorship:");
       await text(s, clock, manager, "yes");
       expect(await tags()).toContain("career:mode:remote");
       expect(await tags()).not.toContain("career:area:williamsburg");
+      expect(await sponsorshipTags()).toEqual([]);
+
+      await text(s, clock, manager, "Update my data analyst post: 3 openings");
+      expect(await last(id)).not.toContain("Visa sponsorship:");
+      await text(s, clock, manager, "Yes, we can sponsor");
+      expect(await last(id)).toContain("Visa sponsorship: yes.");
+      expect(await sponsorshipTags()).toEqual([]);
+      await text(s, clock, manager, "yes");
+      expect(await sponsorshipTags()).toEqual(["career:sponsors:yes"]);
+
+      await text(s, clock, manager, "Update my data analyst post: 4 openings");
+      expect(await last(id)).toContain("Visa sponsorship: yes.");
+      await text(s, clock, manager, "Yes, we cannot sponsor");
+      expect(await last(id)).toContain("Visa sponsorship: no.");
+      expect(await sponsorshipTags()).toEqual(["career:sponsors:yes"]);
+      await text(s, clock, manager, "yes");
+      expect(await sponsorshipTags()).toEqual(["career:sponsors:no"]);
+
+      await text(s, clock, manager, "Update my data analyst post: 5 openings");
+      expect(await last(id)).toContain("Visa sponsorship: no.");
+      await text(s, clock, manager, "yes");
+      expect(await sponsorshipTags()).toEqual(["career:sponsors:no"]);
     } finally { await s.close(); }
   }, T);
 
