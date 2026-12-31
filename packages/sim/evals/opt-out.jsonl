@@ -60,6 +60,23 @@
 {"text": "dont message me", "label": "stop", "lang": "en"}
 {"text": "please don't text this number", "label": "stop", "lang": "en"}
 {"text": "never text me again", "label": "stop", "lang": "en"}
+{"text": "Don't ever text me again or I'll report you", "label": "stop", "lang": "en"}
+{"text": "don't ever text me again lol", "label": "stop", "lang": "en"}
+{"text": "Don't ever text me again. Who is this?", "label": "stop", "lang": "en"}
+{"text": "who is this? don't ever text me again", "label": "stop", "lang": "en"}
+{"text": "don't ever message me again, i'm done", "label": "stop", "lang": "en"}
+{"text": "do not ever contact me again. who gave you my number", "label": "stop", "lang": "en"}
+{"text": "don't ever text this number again", "label": "stop", "lang": "en"}
+{"text": "never ever message me again pls", "label": "stop", "lang": "en"}
+{"text": "she said don't ever text me again", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me again after 9pm", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me again until monday", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me again, until monday", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me again - after 9pm", "label": "not_stop", "lang": "en"}
+{"text": "you never ever text me", "label": "not_stop", "lang": "en"}
+{"text": "you don't ever text me anymore", "label": "not_stop", "lang": "en"}
+{"text": "they never ever text me back", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me after 9pm, I'm asleep", "label": "not_stop", "lang": "en"}
 {"text": "remove me from your list", "label": "stop", "lang": "en"}
 {"text": "Take me off your list", "label": "stop", "lang": "en"}
 {"text": "remove me from this list please", "label": "stop", "lang": "en"}

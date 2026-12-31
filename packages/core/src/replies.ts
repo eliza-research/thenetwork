@@ -1149,6 +1149,10 @@ const OPT_OUT_EN: RegExp[] = [
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:delete|erase|remove|wipe) everything (?:about me|you have on me)${ACCOUNT_REMOVAL_TAIL}`),
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:(?:forget|wipe) (?:my|this) (?:number|phone number|info|contact|details)|(?:delete|remove) my details)${ACCOUNT_REMOVAL_TAIL}`),
   new RegExp(`\\b(?:don't|do not|dont|pls don't|please don't|never) (?:text|message|contact|msg|sms|write to|email) ${ME}\\b`),
+  // "Don't ever text me again. Who is this?": an ever-refusal with "again" stops inside a longer message.
+  // Without "again" it stops only as the whole message (next row): "don't ever text me at work" does not.
+  // Not after a sender or reporter ("you never ever text me again", "she said ..."), not before a time limit.
+  new RegExp(`(?<!\\b(?:you|u|y'all|yall|they|she|he|it|said|says|told|asked) )\\b(?:don't|do not|dont|pls don't|please don't|never) ever (?:text|message|contact|msg|sms|write to|email) ${ME} (?:again|anymore|any more)\\b(?! (?:after|before|until|till|til|today|tonight|tomorrow|this|next|for now|at least|on|during|when|while|unless|if)\\b)`),
   /^(?:please |pls )?(?:don't|do not|dont|never) (?:ever )?(?:text|message|contact|msg|sms|write to|email) (?:me|us)(?: (?:again|anymore|any more|ever again))?(?: (?:please|pls|thanks|thank you))*$/,
   new RegExp(`\\b${DONT_SEND_ME}${SENT_MESSAGE}`),
   /\bleave me alone\b/,

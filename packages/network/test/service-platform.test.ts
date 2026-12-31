@@ -478,6 +478,38 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     expect((await outbound((await memberOf("love", q))!.id)).map(x => x.status)).toEqual(["dry_run"]);
   }, T);
 
+  // spec/carrierConsent.md: a refusal with no clock bound still stops the line. "ever" does not change that.
+  test("a member's ever-intensified refusal with more words after it stops the line like the plain refusal", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    for (const refusal of [
+      "Don't text me again or I'll report you", // the plain refusal already stops on develop
+      "Don't ever text me again or I'll report you",
+      "don't ever text me again lol",
+      "Don't ever text me again. Who is this?",
+      "who is this? don't ever text me again",
+      "do not ever contact me again. who gave you my number",
+      "don't ever text this number again",
+    ]) {
+      const p = newPhone();
+      await text(s, clock, p, "Ivy 28", { app: "friendship" });
+      const m = (await memberOf("friendship", p))!;
+      const before = (await outbound(m.id)).length;
+      expect(await text(s, clock, p, refusal, { app: "friendship" }), refusal).toBe("handled");
+      expect([await consentOf(p, "friendship"), (await memberOf("friendship", p))!.opted_out], refusal).toEqual(["opted_out", true]);
+      expect((await outbound(m.id)).slice(before).map(x => [x.system, x.body]), refusal).toEqual([[true, APPS.friendship.brand.stop]]);
+      const stopped = (await outbound(m.id)).length;
+      await text(s, clock, p, "what's on this weekend?", { app: "friendship" });
+      expect((await outbound(m.id)).slice(stopped).filter(x => !x.system && x.status === "dry_run"), refusal).toEqual([]);
+    }
+    // A statement about the sender is not a refusal, with or without "ever".
+    const q = newPhone();
+    await text(s, clock, q, "Ivy 28", { app: "friendship" });
+    await text(s, clock, q, "you never ever text me", { app: "friendship" });
+    expect(await consentOf(q, "friendship")).toBe("opted_in");
+  }, T);
+
   test("after STOP, a later text gets one START hint in 30 days (member and stranger); START from a stranger opts back in", async () => {
     // Founder decision 2026-10-11 (#22): a person who sent STOP and texts again is told once how to resume.
     await fresh();
