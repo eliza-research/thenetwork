@@ -312,7 +312,10 @@ const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:(?:this|next)\s+)?(?:s
 const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
 const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
 const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
-const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+// An ISO date may carry a 12-hour clock ("2026-10-10 3:00 pm", "2026-10-10 at
+// 3pm"): the am/pm is part of the stated time, as in CLOCK_TIME_RX, and must
+// not be dropped (3:00 pm is 15:00 local, never 03:00).
+const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3])(?::([0-5]\d))?(?::[0-5]\d)?\s*(?:(?:to|-|–)\s*\d{1,2}(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)?(?![a-z])/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
 function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
@@ -409,11 +412,19 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;
 
   const iso = ISO_PROPOSED_RX.exec(targetText);
-  if (iso) {
-    const hh = iso[2]!.padStart(2, "0");
-    const proposedAt = exactLocalStart(`${iso[1]!} ${hh}:${iso[3]!}`, tz);
-    if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
-      return { kind: "request", originalAt: opts.originalAt, proposedAt };
+  if (iso && (iso[3] !== undefined || iso[4] !== undefined)) {
+    let hour = Number(iso[2]!);
+    const meridiem = iso[4]?.toLowerCase().replace(/\./g, "");
+    if (meridiem) {
+      // A meridiem only reads with a 1-12 hour, like parseClockTime.
+      hour = hour >= 1 && hour <= 12 ? (hour % 12) + (meridiem === "pm" ? 12 : 0) : -1;
+    }
+    if (hour >= 0) {
+      const hh = String(hour).padStart(2, "0");
+      const proposedAt = exactLocalStart(`${iso[1]!} ${hh}:${iso[3] ?? "00"}`, tz);
+      if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
+        return { kind: "request", originalAt: opts.originalAt, proposedAt };
+      }
     }
   }
 
