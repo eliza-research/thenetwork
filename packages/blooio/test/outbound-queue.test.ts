@@ -966,4 +966,39 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     expect(await qGuards.statusOf("safety-leak")).toBe("parked_leak_review");
     expect(await qGuards.statusOf("safety-rcap")).toBe("retry_scheduled");
   });
+
+  test("an erasure during dispatch gates is not overwritten by the end, wait, or hold write", async () => {
+    const { provider } = recorder();
+    const erase = async (id: string) => {
+      await a`update platform.outbound set status = 'dropped_forgotten', to_address = null, body = null, ended_at = now() where id = ${id}`;
+    };
+    const stored = async (id: string) => {
+      const [r] = await a`select status, to_address, body from platform.outbound where id = ${id}`;
+      return [r.status, r.to_address, r.body];
+    };
+
+    const qEnd = queue(a, provider, {
+      checks: checks({ optedOut: async row => { if (row.id === "erase-end") await erase(row.id); return row.id === "erase-end"; } }),
+    });
+    await qEnd.enqueue(a, [{ id: "erase-end", to: "+12125558401", kind: "transactional", text: "Forget end", timeZone: NY }]);
+    await qEnd.drain();
+    expect(await stored("erase-end")).toEqual(["dropped_forgotten", null, null]);
+
+    const qWait = queue(a, provider, {
+      checks: checks({ recipient: async row => { if (row.id === "erase-wait") await erase(row.id); return { ok: true }; } }),
+    });
+    await qWait.enqueue(a, [{ id: "erase-wait", to: "+12125558402", kind: "transactional", text: "Forget wait", timeZone: NY }]);
+    await qWait.setLineSafety("review", "safety.state_changed");
+    try { await qWait.drain(); } finally { await qWait.setLineSafety(undefined); }
+    expect(await stored("erase-wait")).toEqual(["dropped_forgotten", null, null]);
+
+    await a`insert into platform.line_conversations (line,address,unanswered) values (${LINE},'+12125558403',5)
+      on conflict (line,address) do update set unanswered = 5`;
+    const qHold = queue(a, provider, {
+      checks: checks({ recipient: async row => { if (row.id === "erase-hold") await erase(row.id); return { ok: true }; } }),
+    });
+    await qHold.enqueue(a, [{ id: "erase-hold", to: "+12125558403", kind: "transactional", text: "Forget hold", timeZone: NY }]);
+    await qHold.drain();
+    expect(await stored("erase-hold")).toEqual(["dropped_forgotten", null, null]);
+  });
 });
