@@ -311,7 +311,7 @@ const GIG_REFUSED_MODE = new RegExp(
   "gi",
 );
 
-const GIG_HOME = /\b(?:(?:my|our|your|their|(?:the\s+)?(?:client|customer|host)(?:'s)?)\s+(?:apartment|apt|home|house|place)|in[- ]home|private[- ]homes?)\b/i;
+const GIG_HOME = /\b(?:(?:my|our|your|their|her|his|(?:the\s+)?(?:clients?|customers?|hosts?)(?:'s|')?)\s+(?:apartment|apt|home|house|place)|in[- ]home|private[- ]homes?)\b/i;
 const GIG_VENUE = /\b(?:at\s+(?:(?:a|the)\s+)?venue|venue[- ]only)\b/i;
 const GIG_LOCATION = String.raw`(?:(?:(?:at|in|inside)\s+)?(?:(?:a|an|the)\s+)?${GIG_HOME.source}|${GIG_VENUE.source})`;
 const GIG_LOCATION_LIST = String.raw`${GIG_LOCATION}(?:\s+(?:or|nor)\s+${GIG_LOCATION})*`;

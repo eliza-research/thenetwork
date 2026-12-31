@@ -17,3 +17,12 @@ test("venue, studio, and refused client-home forms are unchanged", () => {
   expect(gig("at my studio").privateHome).toBeUndefined();
   expect(gig("not at the client's home").privateHome).toBe(false);
 });
+
+test("plural-possessive and her/his homes read as private homes too", () => {
+  expect(gig("at the clients' home").privateHome).toBe(true);
+  expect(gig("at the customers' place").privateHome).toBe(true);
+  expect(gig("at her apartment").privateHome).toBe(true);
+  expect(gig("at his house").privateHome).toBe(true);
+  expect(gig("not at her apartment").privateHome).toBe(false);
+  expect(gig("not at the clients' home").privateHome).toBe(false);
+});
