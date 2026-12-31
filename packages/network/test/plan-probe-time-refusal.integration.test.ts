@@ -50,6 +50,9 @@ describe("plan probe time refusal", () => {
   test.each([
     "Yes, but none of those times work for me",
     "I'd say yes but the time is impossible.",
+    "I'd be up for it, but none of those times work.",
+    "I'm up for it, but neither works for me",
+    "I'd be up for it, but these times will not work for me.",
   ])("a reply that refuses every offered time (%s) does not book the member", async phrase => {
     const { w, oppId } = await groupPlan();
     await w.say("c", phrase);
