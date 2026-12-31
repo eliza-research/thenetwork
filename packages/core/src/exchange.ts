@@ -155,7 +155,9 @@ export function exchangeHousingPricePlausible(item: {
   if (!HOUSING_MONTHLY_SUBCATEGORIES.has(item.subCategory)) return true;
   if (item.subCategory === "housing_roommate_search" && item.side === "seeking") return true;
   if (item.priceCents === null || item.priceCents <= 0) return false;
-  const minMonthly = EXCHANGE_HOUSING_MIN_MONTHLY_CENTS[item.city] ?? 45_000;
+  const minMonthly = Object.hasOwn(EXCHANGE_HOUSING_MIN_MONTHLY_CENTS, item.city)
+    ? EXCHANGE_HOUSING_MIN_MONTHLY_CENTS[item.city]!
+    : 45_000;
   return item.priceCents >= minMonthly;
 }
 
@@ -198,20 +200,27 @@ const SIDE_TO_SPEC: Readonly<Record<ExchangeSideSlug, SpecExchangeSide>> = {
   seeking: "ExSeeking",
 };
 
+function specLookup<K extends string, V>(table: Readonly<Record<K, V>>, key: K): V {
+  // A slug that arrives untyped at runtime ("constructor", "toString") must not
+  // resolve to an inherited Object member posing as a spec value.
+  if (!Object.hasOwn(table, key)) throw new RangeError(`unknown exchange slug: ${key}`);
+  return table[key];
+}
+
 export function toSpecExchangeCategory(c: ExchangeCategorySlug): SpecExchangeCategory {
-  return CATEGORY_TO_SPEC[c];
+  return specLookup(CATEGORY_TO_SPEC, c);
 }
 
 export function toSpecExchangeSubCategory(sc: ExchangeSubCategorySlug): SpecExchangeSubCategory {
-  return SUBCATEGORY_TO_SPEC[sc];
+  return specLookup(SUBCATEGORY_TO_SPEC, sc);
 }
 
 export function toSpecExchangeMode(m: ExchangeModeSlug): SpecExchangeMode {
-  return MODE_TO_SPEC[m];
+  return specLookup(MODE_TO_SPEC, m);
 }
 
 export function toSpecExchangeSide(s: ExchangeSideSlug): SpecExchangeSide {
-  return SIDE_TO_SPEC[s];
+  return specLookup(SIDE_TO_SPEC, s);
 }
 
 export interface FhaComplianceResult {
