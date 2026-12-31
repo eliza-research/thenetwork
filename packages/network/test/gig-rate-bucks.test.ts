@@ -30,6 +30,13 @@ test.each([
   expect(draft.rateMaxCents).toBeUndefined();
 });
 
+test("a gig rate in bucks with a slash unit reads like the per-hour form", () => {
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50 bucks/hr")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 5000 });
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50-60 bucks/hr")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 6000 });
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50 bucks/hr to 75 bucks hourly")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 7500 });
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, 300 bucks/day")).toMatchObject({ rateUnit: "daily", rateMinCents: 30000, rateMaxCents: 30000 });
+});
+
 test("existing gig rates are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50 dollars per hour"))
     .toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 5000 });
