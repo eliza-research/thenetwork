@@ -1423,7 +1423,12 @@ export async function recordExternalEventRsvp(
     if (lumaDecline && existing && !existing.reviewed && (existing.status === "pending_approval" || existing.status === "waitlist")) {
       return { ok: false, approved: false, status: existing.status, reason: "provider_unavailable" };
     }
-    if (existing) return { ok: true, approved: existing.confirmed, status: existing.status };
+    // A guest who declined (or was declined) without a recorded review can
+    // register again: reopen as pending/waitlist under the current cap, the
+    // same way the Luma review path reopens an unreviewed decline. A reviewed
+    // decline stays terminal here; only the review path can revisit it.
+    const reopeningDeclined = existing?.status === "declined" && !existing.reviewed && !refused && adultVerified;
+    if (existing && !reopeningDeclined) return { ok: true, approved: existing.confirmed, status: existing.status };
     if (!adultVerified) {
       const [saved] = await tx`
         update platform.external_event_rsvps
