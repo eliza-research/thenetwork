@@ -20,6 +20,14 @@ describe("solveChooSiowIPFP input bounds", () => {
     for (const v of res.mu.values()) expect(Number.isFinite(v) && v > 0).toBe(true);
   });
 
+  test("a huge finite beta keeps shadow prices finite", () => {
+    const res = solveChooSiowIPFP([edge], new Map([[a, 1], [b, 1]]), 1e308);
+    expect(res.mu.size).toBe(1);
+    for (const v of res.shadowPrice.values()) expect(Number.isFinite(v)).toBe(true);
+    expect(Number.isFinite(res.p80ShadowPrice)).toBe(true);
+    expect(Number.isFinite(res.medianShadowPrice)).toBe(true);
+  });
+
   test("extreme directed utilities keep shadow prices finite", () => {
     const res = solveChooSiowIPFP(
       [{ a, b, surplus: 0, uA: -1e308, uB: 1e308 }],
