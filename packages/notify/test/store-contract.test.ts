@@ -87,6 +87,12 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(await s.actOnDelivery(action, "imessage", T0 + 4)).toBe(false);
       expect(await s.signals(personId)).toMatchObject([{ surface: "claude", acted: 1, ignoredStreak: 0, lastUsedAt: T0 + 3 }]);
     });
+
+    test("an older touch does not move lastUsedAt backwards", async () => {
+      await s.touch("c6", "claude", T0 + 100);
+      await s.touch("c6", "claude", T0 + 50);
+      expect(await s.signals("c6")).toMatchObject([{ surface: "claude", ignoredStreak: 0, lastUsedAt: T0 + 100 }]);
+    });
   });
 }
 
