@@ -2489,6 +2489,54 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-3",
+                title: "TypeScript Quarterly Contract Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-3",
+                descriptionPlain: "TypeScript contract role.",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "3 MONTH", minValue: 30_000, maxValue: 30_000 },
+                  ],
+                },
+              },
+              {
+                id: "ash-4",
+                title: "TypeScript Semi-Monthly Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-4",
+                descriptionPlain: "TypeScript semi-monthly role.",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "0.5 MONTH", minValue: 5_000, maxValue: 5_000 },
+                  ],
+                },
+              },
+              {
+                id: "ash-5",
+                title: "TypeScript One-Time Bonus Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-5",
+                descriptionPlain: "TypeScript platform role.",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "1 TIME", minValue: 50_000, maxValue: 50_000 },
+                  ],
+                },
+              },
+              {
+                id: "ash-6",
+                title: "TypeScript Zero-Month Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-6",
+                descriptionPlain: "TypeScript platform role.",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "0 MONTH", minValue: 50_000, maxValue: 50_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2497,7 +2545,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(6);
+    expect(res.candidates).toHaveLength(10);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
@@ -2513,6 +2561,13 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const ash = res.candidates.find(c => c.id.endsWith(":ash-1"))!;
     // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
     expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
+    // Ashby numeric month spans: $30k per 3 MONTH and $5k per 0.5 MONTH are both $10k/mo.
+    expect(res.candidates.find(c => c.id.endsWith(":ash-3"))?.priceCents).toBe(1_000_000);
+    expect(res.candidates.find(c => c.id.endsWith(":ash-4"))?.priceCents).toBe(1_000_000);
+    // A 1 TIME amount is not a monthly salary and must not become priceCents.
+    expect(res.candidates.find(c => c.id.endsWith(":ash-5"))?.priceCents).toBeUndefined();
+    // A 0 MONTH span covers no time, so its amount is not a monthly salary either.
+    expect(res.candidates.find(c => c.id.endsWith(":ash-6"))?.priceCents).toBeUndefined();
   });
 
   test("Indeed MCP supports Streamable HTTP SSE + structuredContent + results/job_key/snippet + RPC error, and Adzuna prefers redirect_url", async () => {
