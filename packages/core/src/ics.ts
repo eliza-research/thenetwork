@@ -51,7 +51,13 @@ function sanitizeUid(value: string): string {
 
 function formatUtcIcs(ms: number): string {
   if (!Number.isFinite(ms)) throw new RangeError("ICS timestamp must be finite");
-  return new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const date = new Date(ms);
+  // RFC 5545 DATE-TIME carries a four-digit year. Outside 0000-9999 toISOString switches to a
+  // signed six-digit year ("+010000-01-01T..."), which the strip below would mangle into a
+  // malformed value instead of refusing the timestamp.
+  const year = date.getUTCFullYear();
+  if (Number.isNaN(year) || year < 0 || year > 9999) throw new RangeError("ICS timestamp year must be within 0000-9999");
+  return date.toISOString().replace(/[-:]|\.\d{3}/g, "");
 }
 
 export function foldIcsLine(line: string): string {
