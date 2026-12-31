@@ -43,7 +43,7 @@ export function threadUpdateBody(items: readonly InboxItem[], remaining: number)
 
 /** Keep the exact selected inbox ids with the collected reply so a replay can recheck its scope. */
 export function threadUpdateReplyId(turnHash: string, items: readonly InboxItem[], remaining: number): string {
-  return `thread-updates:${turnHash}:${remaining}:${items.map(item => item.id).join(",")}`;
+  return `thread-updates:${turnHash}:${remaining}:${[...new Set(items.map(item => item.id))].join(",")}`;
 }
 
 export function threadUpdateReceipt(replyId: string, turnHash: string): { ids: string[]; remaining: number } | undefined {
