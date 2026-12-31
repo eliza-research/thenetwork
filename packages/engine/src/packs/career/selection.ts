@@ -25,15 +25,23 @@ export const SLATE = Object.freeze({
   probationProbes: 3, probationUrgentProbes: 10, urgentMinUrgency: 3,
 });
 
-/** Has the company answered an application (yes or no)? Cached per World. */
-function companyTrusted(w: World, j: JobProfile): boolean {
-  const trusted = worldScratch(w, "companyTrusted", () => new Set(jobs(w).filter(x => x.company && historyOf(w, x.id).answered > 0).map(x => x.company!)));
-  return !!j.company && trusted.has(j.company);
-}
 function probationGroupOf(w: World, job: JobProfile): string {
   if (job.verified && job.company) return `company:${job.company}`;
   const seat = w.get(job.id)?.m;
   return `owner:${(seat && seatOwnerOf(seat)) ?? job.id}`;
+}
+
+/**
+ * Has this seat's probation group answered an application (yes or no)? Cached per World.
+ * Trust follows the same group that carries the probation budget: a verified company seat
+ * shares trust with its verified company, while an unverified seat only shares trust with
+ * its owner. Merely claiming a trusted company's name does not lift probation.
+ */
+function companyTrusted(w: World, j: JobProfile): boolean {
+  const trusted = worldScratch(w, "companyTrusted", () => new Set(
+    jobs(w).filter(x => historyOf(w, x.id).answered > 0).map(x => probationGroupOf(w, x)),
+  ));
+  return trusted.has(probationGroupOf(w, j));
 }
 
 function companyBudget(w: World, job: JobProfile) {
