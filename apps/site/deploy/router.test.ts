@@ -554,6 +554,16 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(badSlug.status).toBe(404);
     const badMethod = await handle(new Request("https://slop.date/r/COAST-SOHO-001", { method: "POST" }), env, fetch, () => NOW, ctx);
     expect(badMethod.status).toBe(405);
+    const mappedQuery = await handle(new Request("https://slop.date/r/vip_nyc"), env, fetch, () => NOW, ctx);
+    expect(mappedQuery.status).toBe(302);
+    expect(mappedQuery.headers.get("location")).toBe("/join?utm_source=vip");
+    const requestedQuery = await handle(new Request("https://slop.date/r/abc?to=%2Fjoin%3Futm_source%3Dvip"), env, fetch, () => NOW, ctx);
+    expect(requestedQuery.status).toBe(302);
+    expect(requestedQuery.headers.get("location")).toBe("/join?utm_source=vip&qr=abc");
+    const spoofedQr = await handle(new Request("https://slop.date/r/abc?to=%2Fjoin%3Fqr%3DOTHER"), env, fetch, () => NOW, ctx);
+    expect(spoofedQr.headers.get("location")).toBe("/join?qr=abc");
+    const badQuery = await handle(new Request("https://slop.date/r/abc?to=%2Fjoin%3Fnext%3D%5Cevil"), env, fetch, () => NOW, ctx);
+    expect(badQuery.status).toBe(400);
   });
 
   test("/_t accepts canonical analytics event names (site_visit, signup_started, signup_verified, join_underage_declined)", async () => {
