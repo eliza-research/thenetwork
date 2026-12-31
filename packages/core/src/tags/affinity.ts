@@ -416,7 +416,8 @@ export const TAG_DELTA_CAP_BY_LANE: Readonly<Record<TagLaneContext, number>> = {
 export function boundedTagDeltaPm(affinity: DirectedTagAffinity, lane: TagLaneContext): number {
   if (!affinity.hasStructured) return 0;
   const cap = TAG_DELTA_CAP_BY_LANE[lane];
-  return Math.max(0, Math.min(cap, Math.floor((affinity.scorePm * cap) / 1000)));
+  const scorePm = Number.isFinite(affinity.scorePm) ? Math.max(0, Math.min(1000, affinity.scorePm)) : 0;
+  return Math.floor((scorePm * cap) / 1000);
 }
 
 export function tagComplementPostings(
