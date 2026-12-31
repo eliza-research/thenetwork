@@ -87,6 +87,9 @@ export function readCalendarFreeBusy(
 
 export function calendarAvailability(evidence: CalendarAvailabilityEvidence | undefined, slot: CalendarInterval, now: number): "unknown" | "busy" | "free" {
   if (!evidence || !timestamp(now) || !timestamp(slot.start) || !timestamp(slot.end) || slot.start >= slot.end) return "unknown";
+  if (!timestamp(evidence.observedAt) || !timestamp(evidence.expiresAt)
+    || !timestamp(evidence.coverage.start) || !timestamp(evidence.coverage.end) || evidence.coverage.start >= evidence.coverage.end
+    || evidence.busy.some(b => !timestamp(b.start) || !timestamp(b.end) || b.start >= b.end)) return "unknown";
   const current = now < evidence.expiresAt && calendarObservationFresh(evidence.observedAt, now);
   if (!current) return "unknown";
   const overlap = evidence.busy.some(b => calendarIntervalsOverlap(slot.start, slot.end, b.start, b.end));
