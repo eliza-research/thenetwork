@@ -450,6 +450,18 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     expect(await q.statusOf("thread-4")).toBe("parked_leak_review");
     expect(await q.decideLeak("thread-4", "drop", "safety@example.org")).toMatchObject({ status: "dropped_leak_review" });
     expect(calls.map(c => c.idempotencyKey)).toEqual(["tn:thread-1", "tn:thread-3", "tn:thread-2"]);
+    // Two staff deciding the same parked text at once: exactly one decision lands, the other
+    // finds it no longer parked (a drop must not overwrite a release, or the other way round).
+    await q.enqueue(a, [{ id: "thread-5", to, kind: "transactional", text: "secret orchid garden party", timeZone: NY }]);
+    await q.drain();
+    expect(await q.statusOf("thread-5")).toBe("parked_leak_review");
+    const decisions = await Promise.all([
+      q.decideLeak("thread-5", "release", "safety@example.org"),
+      q.decideLeak("thread-5", "drop", "other@example.org"),
+    ]);
+    const landed = decisions.filter(Boolean);
+    expect(landed).toHaveLength(1);
+    expect(await q.statusOf("thread-5")).toBe(landed[0]!.status);
   });
 
   test("replies another transport delivers (signed turns) get the leak guard and join the thread it reads", async () => {
