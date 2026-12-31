@@ -23,16 +23,21 @@ const cofounderRevealPrefix = `${cofounderDeliveryIdPrefix}reveal:`;
 
 const wholeCount = (value: number): number => Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
 
+// An id read back from JSON can carry a lone surrogate ("\ud800"), which encodeURIComponent
+// throws on. Replace unpaired surrogates with U+FFFD first so building a key never throws.
+const encodeSegment = (value: string): string =>
+  encodeURIComponent(value.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD"));
+
 export function venueBookingNoticeKey(opportunity: string, member: string, venue: string, revision = 0): string {
   const rev = wholeCount(revision);
-  return venueBookingNoticePrefix + [opportunity, member, venue].map(encodeURIComponent).join(":")
+  return venueBookingNoticePrefix + [opportunity, member, venue].map(encodeSegment).join(":")
     + (rev > 0 ? `:r${rev}` : "");
 }
 
 export const bookingNoticePrefix = "booking-notice:";
 
 export function bookingNoticeKey(opportunity: string, member: string, revision: number, seq: number): string {
-  return bookingNoticePrefix + [opportunity, member].map(encodeURIComponent).join(":") + `:r${wholeCount(revision)}:${wholeCount(seq)}`;
+  return bookingNoticePrefix + [opportunity, member].map(encodeSegment).join(":") + `:r${wholeCount(revision)}:${wholeCount(seq)}`;
 }
 
 export function bookingNoticeRevision(id: string): number {
