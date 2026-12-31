@@ -18,6 +18,7 @@ import {
 } from "../core/src/generated/brandIdentity.ts"
 import { buildTokenProject, checkTokenProject, writeTextIfChanged } from "../../.vibestack/vibestack/design/project.ts"
 import { type BrandId, brandIds } from "./src/brands.ts"
+import { parseOklch } from "./src/oklch.ts"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const brandDir = (brand: BrandId) => join(root, "brands", brand)
@@ -105,13 +106,8 @@ function accentIssues(): string[] {
   })
 }
 
-const oklch = (value: string): [number, number, number] => {
-  const match = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(value)
-  if (!match) throw new Error(`${value} is not an opaque oklch color`)
-  return [Number(match[1]), Number(match[2]), Number(match[3])]
-}
 const oklab = (value: string): [number, number, number] => {
-  const [l, c, h] = oklch(value)
+  const [l, c, h] = parseOklch(value)
   return [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)]
 }
 const distancePermille = (one: string, other: string): number => {
@@ -137,7 +133,7 @@ const contrastTenths = (one: string, other: string): number => {
   return Math.floor(((light + 0.05) / (dark + 0.05)) * 10)
 }
 const sameHue = (one: string, other: string): boolean => {
-  const [, c1, h1] = oklch(one), [, c2, h2] = oklch(other)
+  const [, c1, h1] = parseOklch(one), [, c2, h2] = parseOklch(other)
   return c1 === 0 || c2 === 0 ? c1 === c2 : h1 === h2
 }
 
