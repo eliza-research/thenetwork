@@ -40,6 +40,24 @@ function isValidRequestId(id: string | null | undefined): id is string {
   return typeof id === "string" && id.length > 0 && !/[\r\n]/.test(id);
 }
 
+// The canonical string is newline-joined (method, path, ts, id, body hash),
+// so a method or path carrying a newline can shift field boundaries: the
+// signature for (GET, "/a\nb") is byte-identical to the one for
+// ("GET\n/a", "b"), and a signature minted for one request would verify
+// for the other. The request id already bans CR/LF for the same reason;
+// method and path must too. A method is an HTTP token and a request path
+// carries no whitespace or controls (those are percent-encoded on the wire).
+const SVC_METHOD_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+function isValidMethodPath(method: string, path: string): boolean {
+  return (
+    typeof method === "string" &&
+    SVC_METHOD_RE.test(method) &&
+    typeof path === "string" &&
+    path.length > 0 &&
+    !/[\s\u0000-\u001f\u007f]/.test(path)
+  );
+}
+
 const SVC_TS_RE = /^(?:0|[1-9]\d{0,11})$/;
 
 function parseSvcTimestamp(raw: string | null | undefined): number | null {
@@ -84,6 +102,8 @@ export async function svcSign(
 ): Promise<Record<string, string>> {
   assertSecret(secret);
   assertRequestId(req.id);
+  if (!isValidMethodPath(req.method, req.path))
+    throw new Error("svcSign method/path must be single-line (no whitespace or controls)");
   const ts = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
   const sig = await hmacHex(
     secret,
@@ -117,6 +137,8 @@ export async function svcVerify(
   const sig = req.headers.get(SVC_SIG_HEADER);
   if (ts === null || !isValidRequestId(id) || !sig)
     return { ok: false, reason: "missing" };
+  if (!isValidMethodPath(req.method, req.path))
+    return { ok: false, reason: "bad_signature" };
   const now = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
   if (!Number.isFinite(now) || Math.abs(now - ts) > SVC_MAX_SKEW_S)
     return { ok: false, reason: "stale" };
