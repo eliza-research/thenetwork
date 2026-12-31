@@ -1054,13 +1054,32 @@ export interface AvailabilityEvidence {
 }
 
 const daypart = (h: number) => (h < 17 ? "day" : "evening");
+
+function slotOverlapsQuietHours(slot: TimeSlot, tz: string, [startHour, endHour]: [number, number]): boolean {
+  if (!Number.isFinite(slot.start) || !Number.isFinite(slot.end) || !Number.isFinite(startHour) || !Number.isFinite(endHour)) return false;
+  if (slot.end <= slot.start || startHour === endHour) return false;
+  if (slot.end - slot.start >= DAY) return true;
+  const first = localParts(slot.start, tz);
+  const last = localParts(slot.end, tz);
+  const firstDay = Date.UTC(first.year, first.month - 1, first.day) - DAY;
+  const lastDay = Date.UTC(last.year, last.month - 1, last.day);
+  for (let day = firstDay; day <= lastDay; day += DAY) {
+    const startDate = new Date(day);
+    const endDate = new Date(day + (endHour > startHour ? 0 : DAY));
+    const quietStart = fromLocal(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, startDate.getUTCDate(), startHour, tz);
+    const quietEnd = fromLocal(endDate.getUTCFullYear(), endDate.getUTCMonth() + 1, endDate.getUTCDate(), endHour, tz);
+    if (slot.start < quietEnd && quietStart < slot.end) return true;
+  }
+  return false;
+}
+
 /** P(the member is free for `slot`), from all evidence. Pure; deterministic. */
 export function availabilityProb(ev: AvailabilityEvidence, slot: TimeSlot, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const A = cfg.availability;
   const lp = localParts(slot.start, ev.tz);
   const day = (lp.weekday + 1) % 7;
   const weekend = cfg.sendTime.weekendDays.includes(day);
-  if (ev.quietHours && withinQuietHours(lp.hour + lp.minute / 60, ...ev.quietHours)) return 0;
+  if (ev.quietHours && slotOverlapsQuietHours(slot, ev.tz, ev.quietHours)) return 0;
   if (ev.away?.some(a => a.start < slot.end && a.end > slot.start)) return 0;
   const calendar = calendarAvailability(ev.calendar, slot, now);
   if (calendar === "busy") return 0;
