@@ -202,7 +202,8 @@ export const planPlaceOffered = (rosterHasMinor: boolean, a: ActivityType, v: Pl
 export function teenPlanWindowAllowed(slot: TimeSlot, tz: string): boolean {
   const lp = localParts(slot.start, tz);
   const startMinute = lp.hour * 60 + lp.minute;
-  return slot.end > slot.start && teenMeetingAllowed(true, false, startMinute, startMinute + Math.ceil((slot.end - slot.start) / MINUTE), false);
+  const endMinute = startMinute + Math.ceil(((slot.start % MINUTE) + slot.end - slot.start) / MINUTE);
+  return slot.end > slot.start && teenMeetingAllowed(true, false, startMinute, endMinute, false);
 }
 
 export const planRoster = (plan: Pick<Plan, "invited" | "alternates" | "hostId">): MemberId[] =>
