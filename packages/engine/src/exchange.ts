@@ -138,7 +138,12 @@ export function exchangeMemberships(w: World, memberId: MemberId): Membership[] 
   return out;
 }
 
-const cleanToken = (s: string): string => s.trim().toLowerCase().replace(/[^a-z0-9:_-]+/g, "_");
+// Unicode-aware: an ASCII-only class collapsed every non-Latin tag/neighborhood to the same
+// "_" token, so unrelated listings (e.g. 自転車 vs 冷蔵庫) shared a tag and matched. Fold
+// diacritics like embed.tokenize so "café" and "cafe" agree; punctuation-only input is "".
+const cleanToken = (s: string): string => s.trim().normalize("NFKC").toLowerCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC")
+  .replace(/[^\p{L}\p{N}:_-]+/gu, "_").replace(/^_+|_+$/g, "");
 
 export function exchangeTags(w: World, entity: MatchEntity): EntityTags {
   const item = exchangeItemForEntity(w, entity.id);
@@ -151,7 +156,8 @@ export function exchangeTags(w: World, entity: MatchEntity): EntityTags {
   if (item.mode === "swap") baseTokens.push("ex_mode:swap");
   if (item.mode === "free") baseTokens.push("ex_mode:free");
   if (item.mode === "split_cost" || item.subCategory === "items_tickets") baseTokens.push("ex_spare_seat");
-  if (item.neighborhood) baseTokens.push(`ex_hood:${cleanToken(item.neighborhood)}`);
+  const hood = item.neighborhood ? cleanToken(item.neighborhood) : "";
+  if (hood) baseTokens.push(`ex_hood:${hood}`);
   const tokens = [...new Set(baseTokens)];
 
   if (entity.side === "Offering") {
@@ -266,7 +272,7 @@ function exchangeProximityBonus(a: ExchangeItem, b: ExchangeItem): number {
   if (!a.neighborhood || !b.neighborhood) return 0;
   const na = cleanToken(a.neighborhood);
   const nb = cleanToken(b.neighborhood);
-  if (na === nb) return 120;
+  if (na && na === nb) return 120;
   const mins = estimateTravelMinutes(a.city, a.neighborhood, b.neighborhood);
   return Math.max(0, Math.min(120, Math.round(120 * Math.exp(-Math.max(0, mins) / 30))));
 }
