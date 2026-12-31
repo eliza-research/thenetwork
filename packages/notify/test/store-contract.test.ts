@@ -25,6 +25,18 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(a.item.id).toMatch(/^inb_\d+$/);
     });
 
+    test("separator characters in a field do not merge two different items", async () => {
+      const a = await s.addItem({ ...base, personId: "c9", eventType: "plan|confirmed", subjectId: "x" }, T0);
+      const b = await s.addItem({ ...base, personId: "c9", eventType: "plan", subjectId: "confirmed|x", summary: "other" }, T0 + 1);
+      expect(a.created).toBe(true);
+      expect(b.created).toBe(true);
+      expect(b.item.id).not.toBe(a.item.id);
+      expect(b.item.summary).toBe("other");
+      const again = await s.addItem({ ...base, personId: "c9", eventType: "plan", subjectId: "confirmed|x", summary: "third" }, T0 + 2);
+      expect(again.created).toBe(false);
+      expect(again.item.id).toBe(b.item.id);
+    });
+
     test("unseen, expiry, pending people, markSeen", async () => {
       const a = (await s.addItem({ ...base, personId: "c2", subjectId: "a" }, T0)).item;
       await s.addItem({ ...base, personId: "c2", subjectId: "b", expiresAt: T0 + 10 }, T0 + 1);
