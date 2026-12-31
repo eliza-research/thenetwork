@@ -237,9 +237,9 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
       : [];
   const groupBy: SliceDimension[] = [];
   for (const item of groupByRaw) {
-    if (typeof item === "string" && VALID_DIMENSIONS.has(item as SliceDimension)) {
-      groupBy.push(item as SliceDimension);
-    }
+    if (typeof item !== "string") continue;
+    const dim = item.trim() as SliceDimension;
+    if (VALID_DIMENSIONS.has(dim) && !groupBy.includes(dim)) groupBy.push(dim);
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
   const filter = analyticsDimensions(appId, key => rawFilter[key]);
