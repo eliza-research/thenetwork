@@ -453,6 +453,20 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   const lastRefused = days.filter(day => refusedDay(day) && (!dayMatch || day.index < dayMatch.index)).at(-1);
   const refusedTail = lastRefused ? targetText.slice(lastRefused.index + lastRefused[0].length) : targetText;
   const clockText = lastRefused ? refusedTail.slice(REFUSED_CLAUSE_END_RX.exec(refusedTail)?.index ?? REFUSED_DAY_AFTER_RX.exec(refusedTail)?.[0].length ?? 0) : targetText;
+  // Two offered days ("Friday evening or Saturday morning") name two different slots; the
+  // day branch would keep the first day and take the second slot's time, inventing a third
+  // slot nobody offered. Leave it unread so the member can pick one.
+  if (dayMatch) {
+    const secondDay = days.find(day => day.index > dayMatch.index && !refusedDay(day)
+      && day[1]!.toLowerCase() !== dayMatch[1]!.toLowerCase());
+    if (secondDay) {
+      const between = targetText.slice(dayMatch.index + dayMatch[0].length, secondDay.index);
+      if (/\bor\b|[,;]/i.test(between)
+        && /^\s*(?:(?:at\s+)?(?:\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?|morning|afternoon|evening|night|noon|midday|after work)\s*)?[,;]?\s*(?:or\s+(?:is\s+|maybe\s+)?)?$/i.test(between)) {
+        return strict ? { kind: "format" } : undefined;
+      }
+    }
+  }
   const origLocal = localParts(opts.originalAt, tz);
   const clock = parseClockHourMinute(clockText, origLocal.hour >= 16);
   if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
