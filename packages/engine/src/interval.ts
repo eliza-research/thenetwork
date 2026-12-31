@@ -26,7 +26,9 @@ export function intersect(a: Interval[], b: Interval[]): Interval[] {
   return union(out);
 }
 export function subtract(a: Interval[], [s, e]: Interval): Interval[] {
-  const base = a.filter(validInterval);
+  // Normalise like union/intersect do: an unsorted or overlapping base otherwise
+  // comes back unsorted and overlapping, with the cut applied to each piece alone.
+  const base = union(a);
   if (!validInterval([s, e]) || s === e) return base.map(([s1, e1]): Interval => [s1, e1]);
   const out: Interval[] = [];
   for (const [s1, e1] of base) {
