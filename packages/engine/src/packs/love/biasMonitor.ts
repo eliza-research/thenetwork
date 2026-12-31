@@ -26,6 +26,10 @@ export function biasMonitor(rows: Iterable<MemberOutcome>, o: { minN?: number; t
   const acc = new Map<string, { n: number; mm: number; proposals: number; dates: number; secondDates: number }>();
   const tot = { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
   for (const r of rows) {
+    // A row with non-finite or negative exposure/counts is not an outcome:
+    // one NaN memberMonths poisoned the overall rate, every group ratio and
+    // the alert check to NaN, hiding a real disparity in the valid rows.
+    if (![r.memberMonths, r.proposals, r.dates, r.secondDates].every(x => Number.isFinite(x) && x >= 0)) continue;
     const g = acc.get(r.group) ?? { n: 0, mm: 0, proposals: 0, dates: 0, secondDates: 0 };
     for (const t of [g, tot]) { t.n++; t.mm += r.memberMonths; t.proposals += r.proposals; t.dates += r.dates; t.secondDates += r.secondDates; }
     acc.set(r.group, g);
