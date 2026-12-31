@@ -689,7 +689,11 @@ export async function findIsoWakeupCandidates(
   now: number,
   opts: { previousEvidenceByMember?: ReadonlyMap<MemberId, string>; queuedTodayByMember?: ReadonlyMap<MemberId, number>; dailyCap?: number } = {},
 ): Promise<IsoWakeupCandidate[]> {
-  if (newOffer.status !== "active") return [];
+  // Wakeups run one way: a newly published offering wakes standing seeking
+  // ISOs. A newly posted seeking ISO must not wake offering listings as if
+  // they were the seekers (that also skipped the seeker budget check below,
+  // which only runs for seeking candidates).
+  if (newOffer.status !== "active" || newOffer.side !== "offering") return [];
   const rows = await tx<ExchangeItemRow[]>`
     select * from network.exchange_items
     where app_id = 'ntwrk'
