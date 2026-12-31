@@ -35,9 +35,19 @@ export async function unpreviewedThreadUpdates(tx: SQL, store: NotifyStore, e164
 }
 
 export function threadUpdateBody(items: readonly InboxItem[], remaining: number): string {
-  if (!items.length) return EMPTY_INBOX;
-  const lines = items.map(item => item.summary.replace(/\s+/g, " ").trim().slice(0, MAX_SUMMARY_CHARS));
-  if (remaining > 0) lines.push(`+${remaining} more. Reply "${threadUpdateCommand}" to see them.`);
+  // Remaining is a count of whole updates: a fractional or non-finite value
+  // must not print as "+1.5 more" / "+Infinity more".
+  const more = Number.isFinite(remaining) && remaining > 0 ? Math.floor(remaining) : 0;
+  if (!items.length && !more) return EMPTY_INBOX;
+  const lines = items.map(item => {
+    const summary = item.summary.replace(/\s+/g, " ").trim();
+    // Do not split a surrogate pair at the cap.
+    const end = summary.length > MAX_SUMMARY_CHARS
+      && summary.charCodeAt(MAX_SUMMARY_CHARS - 1) >= 0xd800 && summary.charCodeAt(MAX_SUMMARY_CHARS - 1) <= 0xdbff
+      ? MAX_SUMMARY_CHARS - 1 : MAX_SUMMARY_CHARS;
+    return summary.slice(0, end);
+  });
+  if (more > 0) lines.push(`+${more} more. Reply "${threadUpdateCommand}" to see them.`);
   return lines.join("\n");
 }
 
