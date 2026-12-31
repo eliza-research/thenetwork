@@ -362,11 +362,16 @@ export class MultiSignalCircuitBreaker {
     const tag = `${signal.kind}:${signal.reason}`;
     if (signal.active) {
       const alreadyActive = this.activeSafetySignals.has(tag);
+      // A second report of a kind that is already active (a queue reporter whose
+      // reason carries the changing depth, say) is the same signal, not a new
+      // trip: re-tripping would bump tripCount and push the cooldown out on
+      // every report, so the breaker could never reach half-open.
+      const kindAlreadyActive = [...this.activeSafetySignals].some(t => t.startsWith(`${signal.kind}:`));
       this.activeSafetySignals.add(tag);
       const keepActiveNonQueueTrip =
         signal.kind === "queue_pressure" &&
         (this.state === "half_open" || (this.state === "open" && this.tripSignal !== "queue_pressure"));
-      if (!alreadyActive && !keepActiveNonQueueTrip) {
+      if (!alreadyActive && !kindAlreadyActive && !keepActiveNonQueueTrip) {
         this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
       }
     } else {
