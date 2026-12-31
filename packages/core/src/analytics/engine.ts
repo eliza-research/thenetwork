@@ -432,9 +432,11 @@ export class AnalyticsEngine {
     }
 
     const counts = new Map<FunnelStage, number>();
+    const convertedFromPrev = new Map<FunnelStage, number>();
     const deltas = new Map<FunnelStage, number[]>();
     for (const stage of FUNNEL_STAGES) {
       counts.set(stage, 0);
+      convertedFromPrev.set(stage, 0);
       deltas.set(stage, []);
     }
 
@@ -448,13 +450,29 @@ export class AnalyticsEngine {
           const prevStage = FUNNEL_STAGES[idx - 1]!;
           const prevAt = stageMap.get(prevStage);
           if (prevAt !== undefined && at >= prevAt) {
+            convertedFromPrev.set(stage, (convertedFromPrev.get(stage) ?? 0) + 1);
             deltas.get(stage)!.push(at - prevAt);
           }
         }
       }
     }
 
-    const firstNonZero = FUNNEL_STAGES.map(s => counts.get(s) ?? 0).find(c => c > 0) ?? 0;
+    const firstStage = FUNNEL_STAGES.find(s => (counts.get(s) ?? 0) > 0);
+    const firstNonZero = firstStage ? counts.get(firstStage)! : 0;
+    const convertedFromStart = new Map<FunnelStage, number>();
+    for (const stage of FUNNEL_STAGES) convertedFromStart.set(stage, 0);
+    if (firstStage) {
+      for (const stageMap of actorStages.values()) {
+        const startAt = stageMap.get(firstStage);
+        if (startAt === undefined) continue;
+        for (const stage of FUNNEL_STAGES) {
+          const at = stageMap.get(stage);
+          if (at !== undefined && at >= startAt) {
+            convertedFromStart.set(stage, (convertedFromStart.get(stage) ?? 0) + 1);
+          }
+        }
+      }
+    }
     const steps: FunnelStep[] = FUNNEL_STAGES.map((stage, idx) => {
       const rawCount = counts.get(stage) ?? 0;
       const prevRaw = idx > 0 ? (counts.get(FUNNEL_STAGES[idx - 1]!) ?? 0) : rawCount;
@@ -465,8 +483,11 @@ export class AnalyticsEngine {
         stage,
         count: suppressed ? 0 : rawCount,
         suppressed,
-        conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4(rawCount / prevRaw),
-        conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(rawCount / firstNonZero),
+        // Conversion is sequential: only actors who reached this stage at or after
+        // the previous stage convert from it. Dividing independent stage counts
+        // reported rates above 1 when actors entered mid-funnel.
+        conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4((idx === 0 ? rawCount : convertedFromPrev.get(stage)!) / prevRaw),
+        conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(convertedFromStart.get(stage)! / firstNonZero),
         medianTimeFromPrevMs: suppressed || prevSuppressed || (sensitiveSlice && stageDeltas.length < kFloor) ? null : median(stageDeltas),
       };
     });
@@ -529,8 +550,10 @@ export class AnalyticsEngine {
         stage,
         count: suppressed ? 0 : raw,
         suppressed,
-        conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4(raw / prevRaw),
-        conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(raw / firstNonZero),
+        // Rollups have no actor overlap, so a later stage can aggregate more
+        // unique actors than an earlier one; a conversion rate still cannot exceed 1.
+        conversionFromPrev: suppressed || prevRaw === 0 || prevSuppressed ? 0 : round4(Math.min(1, raw / prevRaw)),
+        conversionFromStart: suppressed || firstNonZero === 0 || suppressedCount(sensitiveSlice, firstNonZero, kFloor) ? 0 : round4(Math.min(1, raw / firstNonZero)),
         medianTimeFromPrevMs: suppressed || prevSuppressed ? null : median(medians.get(stage)!),
       };
     });
