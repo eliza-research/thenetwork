@@ -115,6 +115,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\breact\b/i, "react"],
   [/\btypescript\b/i, "typescript"],
   [/\bpython\b/i, "python"],
+  [/\bpostgres(?:ql)?\b/i, "postgresql"],
   [/\bfigma\b/i, "figma"],
   [/\bshopify\b/i, "shopify"],
   [/\bphoto(?:graph(?:er|y))?\b/i, "photography"],
