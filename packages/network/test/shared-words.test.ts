@@ -46,7 +46,7 @@ describe("the words of a shared-line message and the groups they belong to", () 
   });
 
   test("questions, reports, thanks, another person's words and a minor's words teach nothing", () => {
-    for (const text of ["Do you like climbing?", "Report him", "Block Maya", "She told me to venmo her $50", "My sister loves climbing.", "He's into chess", "thanks!", "Yes", "I'm 15 and I love climbing", "\"I love climbing\" she said"]) {
+    for (const text of ["Do you like climbing?", "Report him", "Block Maya", "She told me to venmo her $50", "My sister loves climbing.", "My nephew loves climbing.", "My niece loves climbing.", "My children love climbing.", "My granddaughter loves climbing.", "He's into chess", "thanks!", "Yes", "I'm 15 and I love climbing", "\"I love climbing\" she said"]) {
       expect(read(text), text).toEqual([]);
     }
   });
