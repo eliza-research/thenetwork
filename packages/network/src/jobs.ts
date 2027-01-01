@@ -329,7 +329,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   }
-  const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?|required(?:\s+skills?)?|skills?\s+required)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
+  const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?|required(?:\s+skills?)?|skills?\s+required)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:|(?<!signing |sign-on |sign on )bonus\s*:|(?:a\s+)?plus\s*:)\s*/gi)];
   let roleText = "";
   let cursor = 0;
   for (const [i, label] of labels.entries()) {
