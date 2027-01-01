@@ -91,7 +91,7 @@ const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
   return new RegExp(String.raw`\b(?:(?:(?:no[- ]+(?:longer\s+)?|(?:not|never|non)[- ]+)|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role}(?: (?:workers?|staff|employees?|people))? (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
 }
-const CONTRACT_ROLE = "(?:(?:independent )?contract(?:[- ]to[- ]hire|ors?)?|freelanc(?:e|ers?)|temporary|fixed[- ]term)";
+const CONTRACT_ROLE = "(?:(?:independent )?contract(?:[- ]to[- ]hire|ors?)?|freelanc(?:e|ers?)|temporary|temp(?:[- ]to[- ]hire| (?:role|position))|fixed[- ]term)";
 const CONTRACT_TYPE = new RegExp(String.raw`\b${CONTRACT_ROLE}\b(?! (?:visa|housing|accommodation|relocation|work permit|sponsorship|schedule|office|location)\b)`, "i");
 const JOB_TYPE_HINTS: readonly [RegExp, CareerJobType][] = [
   [/\bfull[- ]?time\b/i, "full_time"],
