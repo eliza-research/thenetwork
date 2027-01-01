@@ -300,8 +300,9 @@ export function parsePosting(body: string): PostingDraft {
   const open = labeled ?? MULTIPLIED_OPENING_COUNT.exec(counts) ?? counted;
   if (open?.[1]) d.openings = readOpeningCount(open[1]);
   else {
-    const labeledAfter = new RegExp(`\\b(?:number of )?(?:open(?:ing)?s?|roles?|seats?|positions?|spots?)\\s*[:=]\\s*(${OPENING_COUNT})\\b(?!\\s*[-–—]\\s*\\d)`, "i").exec(counts);
-    if (labeledAfter?.[1]) d.openings = readOpeningCount(labeledAfter[1]);
+    const afterCounts = counts.replace(new RegExp(`\\b(?:not|rather than|instead of)\\s+(?:number of )?(?:open(?:ing)?s?|roles?|seats?|positions?|spots?)\\s*[:=]\\s*(?:${OPENING_COUNT})\\b`, "gi"), " ");
+    const labeledAfter = new RegExp(`\\b(?:number of )?(?:open(?:ing)?s?|roles?|seats?|positions?|spots?)\\s*[:=]\\s*(${OPENING_COUNT})\\b(?!\\s*[-–—]\\s*\\d)`, "i").exec(afterCounts);
+    if (labeledAfter?.[1] && !/\d\s*[-–—]\s*\d/.test(labeledAfter[1])) d.openings = readOpeningCount(labeledAfter[1]);
   }
   const pay = payRange(t);
   if (pay) [d.payMin, d.payMax] = pay;
