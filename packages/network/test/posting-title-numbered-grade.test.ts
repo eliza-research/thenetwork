@@ -17,3 +17,18 @@ test("a number after the title that is not a grade stays out of the title", () =
   expect(parsePosting("We're hiring a senior data analyst, $90k-$120k, remote"))
     .toMatchObject({ title: "senior data analyst", seniority: 3 });
 });
+
+test("a trailing grade keeps its number before a field terminator", () => {
+  expect(parsePosting("We're hiring a support engineer level 2 in Berlin, remote").title)
+    .toBe("support engineer level 2");
+  expect(parsePosting("We're hiring a support engineer level 2 $90k-$120k, remote").title)
+    .toBe("support engineer level 2");
+  expect(parsePosting("We're hiring a support engineer grade 4 for our Berlin team, remote").title)
+    .toBe("support engineer grade 4");
+});
+
+test("a duration or shift clause after a plain title stays out of the title", () => {
+  expect(parsePosting("We're hiring a data analyst 2 month contract, $90k-$120k, remote").title)
+    .toBe("data analyst");
+  expect(parsePosting("We're hiring a nurse 3 shifts per week, $90k, remote").title).toBe("nurse");
+});
