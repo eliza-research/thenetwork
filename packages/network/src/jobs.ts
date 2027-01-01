@@ -293,10 +293,16 @@ export function parsePosting(body: string): PostingDraft {
     // A numbered grade inside the title ("level 2 support engineer", "tier 3
     // technician") is part of the role, not the end of it: keep the number and
     // the words after it when they are title words, not a count or a field.
-    const numbered = /^\s+(\d+)\s+([a-z][a-z0-9 /&+.-]*?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$))/i
-      .exec(titleSource.slice(title.index + title[0].length));
-    const trailingGrade = /\b(?:level|tier|grade)$/i.test(title[1]!.trim())
-      ? /^\s+(\d+)(?=\s*(?:[,.;:(—–]|$)|\s+(?:remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b)/i
+    // Only a grade cue ("level|tier|grade" ending the title so far) opens the
+    // numbered extension, so a duration/shift/count clause after a plain
+    // title ("data analyst 2 month contract", "nurse 3 shifts per week")
+    // stays out of the title instead of being swallowed by it.
+    const gradeCue = /\b(?:level|tier|grade)$/i.test(title[1]!.trim());
+    const numbered = gradeCue
+      ? /^\s+(\d+)\s+([a-z][a-z0-9 /&+.-]{0,40}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$))/i
+        .exec(titleSource.slice(title.index + title[0].length)) : null;
+    const trailingGrade = gradeCue
+      ? /^\s+(\d+)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$))/i
         .exec(titleSource.slice(title.index + title[0].length)) : null;
     const numberedTail = numbered && !/^(?:openings?|roles?|seats?|positions?|hires?|people|spots?|years?|days?|hours?|per|remote|hybrid|on-?site|in|at|for|with|paying|pay)\b/i.test(numbered[2]!)
       ? ` ${numbered[1]} ${numbered[2]!.trim()}`
