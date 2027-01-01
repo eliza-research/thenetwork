@@ -997,7 +997,14 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       backupVenueId: backup.id,
     });
 
-    const res = coord.handleInbound("a", "The cafe is shut.", startMs - 10 * MINUTE);
+    for (const question of ["Are you sure the cafe is closed?", "The cafe is full?"]) {
+      coord.handleInbound("a", question, startMs - 11 * MINUTE);
+      expect(coord.getMeetup("m-shut")?.activeVenueId).toBe(primary.id);
+    }
+    expect(vm.getVenue(primary.id)?.status).toBe("active");
+    expect(sent).toHaveLength(0);
+
+    const res = coord.handleInbound("a", "The cafe is shut. Where should we go?", startMs - 10 * MINUTE);
     expect(res.handled).toBe(true);
     expect(res.state).toBe("venue_closed");
     expect(res.pivotedToVenueId).toBe(backup.id);

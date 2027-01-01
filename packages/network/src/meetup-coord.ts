@@ -336,7 +336,8 @@ function arrivalCueNegated(t: string, index: number): boolean {
 }
 
 function hasCurrentVenueCue(text: string, cue: RegExp): boolean {
-  for (const clause of text.split(/[.!?;\n]+|\bbut\b/)) {
+  for (const clause of text.split(/[.!;\n]+|(?<=\?)|\bbut\b/)) {
+    if (clause.endsWith("?")) continue;
     for (const match of clause.matchAll(cue)) {
       const before = clause.slice(0, match.index);
       const after = clause.slice(match.index + match[0].length);
