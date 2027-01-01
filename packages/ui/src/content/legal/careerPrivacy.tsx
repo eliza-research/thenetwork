@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of peon.biz. */
 export const careerPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective December 31, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: "peon.biz offers introductions by text between people looking for work and teams that are hiring. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {

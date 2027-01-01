@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of The Network. */
 export const ntwrkPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective December 31, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: "The Network learns what you tell it so it can introduce you to people and plans that fit. This policy explains what we collect, how we use it, who can see it, and the choices you have. In short: you decide what other people see, we never sell your data, and you can export or delete it at any time.",
   sections: [
     {
@@ -64,7 +64,7 @@ export const ntwrkPrivacy: LegalText = {
     },
     {
       heading: "Who can join",
-      body: <p>The Network is for adults 18 and older. It is not for children. We ask for your birth date or your age at signup to apply this rule.</p>,
+      body: <p>The Network is for adults 18 and older. It is not for children. We ask for your birth date or your age at signup to apply this rule. If you tell us different ages, we use the lowest one. We do not knowingly collect data from anyone under 18; if we learn of any, we delete it.</p>,
     },
     {
       heading: "Security",

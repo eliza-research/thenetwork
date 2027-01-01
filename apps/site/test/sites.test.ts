@@ -186,7 +186,7 @@ describe.each(SITES)("$domain", (s) => {
         expect(Number(m[1]), `${f}: "${m[0]}"`).toBe(18);
       }
     }
-    // Plain words for minors on the join page (its profile step): they can join, and they are never matched.
+    // Profile step inputs on the join page: birthdate input and about textarea.
     const profile = joinAt("MayJoin", true);
     expect(profile.screen).toBe("Profile");
     const joinHtml = renderJoin(profile, joinOptions(s));
@@ -211,23 +211,35 @@ describe.each(SITES)("$domain", (s) => {
     }
   });
 
-  test("public pages emit Open Graph and Twitter share cards pointing to this brand's og.png, while one-step and 404 pages omit og:*", () => {
+  test("public pages emit Open Graph and Twitter share cards pointing to this brand's 1200x630 og.png, while one-step and 404 pages omit og:* and twitter:*", () => {
     const origin = `https://${s.domain}`;
     const ogPng = join(out(s), "og.png");
     expect(existsSync(ogPng), `${s.domain} og.png`).toBe(true);
-    expect(statSync(ogPng).size, `${s.domain} og.png size`).toBeGreaterThan(0);
-    for (const f of ["index.html", "privacy.html", "terms.html", "join.html"]) {
+    const ogBytes = readFileSync(ogPng);
+    expect(ogBytes.length, `${s.domain} og.png size`).toBeGreaterThanOrEqual(24);
+    expect(ogBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), `${s.domain} og.png PNG signature`).toBe(true);
+    expect(ogBytes.subarray(12, 16).toString("ascii"), `${s.domain} og.png IHDR chunk`).toBe("IHDR");
+    expect(ogBytes.readUInt32BE(16), `${s.domain} og.png width`).toBe(1200);
+    expect(ogBytes.readUInt32BE(20), `${s.domain} og.png height`).toBe(630);
+    const publicPages = new Set(["index.html", "privacy.html", "terms.html", "join.html"]);
+    for (const f of publicPages) {
       const html = read(s, f);
       expect(html, `${s.domain} ${f}`).toContain('<meta property="og:type" content="website">');
       expect(html, `${s.domain} ${f}`).toContain(`<meta property="og:site_name" content="${brandFor(s.key).name}">`);
       expect(html, `${s.domain} ${f}`).toContain('<meta property="og:title" content="');
       expect(html, `${s.domain} ${f}`).toContain('<meta property="og:description" content="');
       expect(html, `${s.domain} ${f}`).toContain(`<meta property="og:image" content="${origin}/og.png">`);
+      expect(html, `${s.domain} ${f}`).toContain('<meta property="og:image:width" content="1200">');
+      expect(html, `${s.domain} ${f}`).toContain('<meta property="og:image:height" content="630">');
       expect(html, `${s.domain} ${f}`).toContain('<meta name="twitter:card" content="summary_large_image">');
     }
     expect(read(s, "index.html"), `${s.domain} og:url`).toContain(`<meta property="og:url" content="${origin}/">`);
-    for (const f of ["404.html", "phone.html", "lanes.html", "connect.html", ...(s.app === "ntwrk" ? ["home-help.html"] : [])]) {
-      expect(read(s, f), `${s.domain} ${f}`).not.toContain('property="og:');
+    const nonPublic = walk(out(s)).filter((f) => f.endsWith(".html") && !publicPages.has(f));
+    expect(nonPublic.length, `${s.domain} non-public pages`).toBeGreaterThan(0);
+    for (const f of nonPublic) {
+      const html = read(s, f);
+      expect(html, `${s.domain} ${f}`).not.toContain('property="og:');
+      expect(html, `${s.domain} ${f}`).not.toContain('name="twitter:');
     }
   });
 
@@ -647,7 +659,7 @@ test("peon.biz says an automatic check approves every introduction and the hirin
   }
 });
 
-test("legal pages align with 2026-12-31 18+ launch policy, birth-date retention, and automated review (D15-D17)", () => {
+test("legal pages align with 2027-01-01 18+ launch policy, birth-date retention, and automated review (D15-D17)", () => {
   const bannedAll = [
     "keep the age, not the birth date",
     "A person reviews every introduction",
@@ -660,8 +672,8 @@ test("legal pages align with 2026-12-31 18+ launch policy, birth-date retention,
   for (const s of SITES) {
     const privacy = text(read(s, "privacy.html"));
     const terms = text(read(s, "terms.html"));
-    expect(privacy, `${s.domain} privacy effective date`).toContain("Effective December 31, 2026.");
-    expect(terms, `${s.domain} terms effective date`).toContain("Effective December 31, 2026.");
+    expect(privacy, `${s.domain} privacy effective date`).toContain("Effective January 1, 2027.");
+    expect(terms, `${s.domain} terms effective date`).toContain("Effective January 1, 2027.");
     expect(privacy, `${s.domain} privacy age authority`).toContain("age authority");
     expect(privacy, `${s.domain} privacy automated review`).toContain("gpt-6-luna");
     expect(terms, `${s.domain} terms automated review`).toContain("automated review judge");

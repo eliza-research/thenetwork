@@ -6,7 +6,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of The Network. */
 export const ntwrkTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective December 31, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: 'These terms govern your use of The Network, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {

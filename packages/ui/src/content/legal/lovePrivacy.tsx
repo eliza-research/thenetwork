@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of slop.date. */
 export const lovePrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective December 31, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: "slop.date offers dating introductions by text. Only adults 18 and older can join. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {

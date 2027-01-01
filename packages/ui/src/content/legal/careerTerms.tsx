@@ -6,7 +6,7 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of peon.biz. peon.biz keeps its join page, so a person opts in there or by text. */
 export const careerTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective December 31, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: 'These terms cover your use of peon.biz, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
