@@ -372,7 +372,7 @@ export function parsePosting(body: string): PostingDraft {
     const at = levelText.search(re);
     if (at >= 0 && at < levelAt) { levelAt = at; d.seniority = n; }
   }
-  const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
+  const lvl = /\blevel\s*[-:]?\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
