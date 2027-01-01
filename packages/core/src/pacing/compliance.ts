@@ -187,9 +187,12 @@ const POSTAL_HOUSE_NUMBER =
 const POSTAL_NON_STREET_WORDS =
   String.raw`at|in|on|near|by|to|from|for|with|and|or|the|an|is|are|was|were|your|our|their|my|this|that|off|out`;
 const POSTAL_STREET_SUFFIX =
-  String.raw`st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|ct|court|ter|terrace|pkwy|parkway|cir|circle|sq|square|hwy|highway|suite|ste|floor|fl`;
+  String.raw`st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|ct|court|ter|terrace|pkwy|parkway|cir|circle|sq|square|hwy|highway|loop|suite|ste|floor|fl`;
+const POSTAL_DIRECTION = String.raw`(?:n|s|e|w|ne|nw|se|sw|north|south|east|west)\b\.?`;
+const POSTAL_BROADWAY_END =
+  String.raw`(?=[ \t]*(?:$|[\r\n,;|)<#•·–—]|\.(?:\s|$)|-[ \t])|[ \t]+(?:unit|apt|room|rm)\b|(?:(?:[ \t]+[A-Za-z.'-]+){0,3},?[ \t]+[A-Za-z]{2})?[ \t]+\d{5}\b)`;
 const POSTAL_ADDRESS_RE = new RegExp(
-  String.raw`${POSTAL_HOUSE_NUMBER}(?:(?:[ \t]+(?!(?:${POSTAL_NON_STREET_WORDS})\b)[A-Za-z0-9.'-]+){1,4}[ \t]+(?:${POSTAL_STREET_SUFFIX})\b|(?:[ \t]+(?:n|s|e|w|north|south|east|west)\.?)?[ \t]+broadway\b)|\b(?:p\.?[ \t]*o\.?|post[ \t]+office)[ \t]+box[ \t]+\d+\b`,
+  String.raw`${POSTAL_HOUSE_NUMBER}(?:(?:[ \t]+(?!(?:${POSTAL_NON_STREET_WORDS})\b)[A-Za-z0-9.'-]+){1,5}[ \t]+(?:${POSTAL_STREET_SUFFIX})\b|(?:[ \t]+${POSTAL_DIRECTION})?[ \t]+broadway\b(?:[ \t]+${POSTAL_DIRECTION})?${POSTAL_BROADWAY_END})|\b(?:p\.?[ \t]*o\.?|post[ \t]+office)[ \t]+box[ \t]+\d+\b`,
   "i",
 );
 const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;

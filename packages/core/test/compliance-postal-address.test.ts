@@ -32,6 +32,15 @@ describe("lintComplianceCopy postal address matching", () => {
       "The Network Ops, 100 Union Square, New York, NY 10003",
       "The Network Ops, 200 Dupont Circle, Washington, DC 20036",
       "The Network Ops, Post Office Box 42, Austin, TX 78701",
+      "The Network Ops, 100 Martin Luther King Junior Memorial Blvd, Oakland, CA 94607",
+      "The Network Ops, 1 Infinite Loop, Cupertino, CA 95014",
+      "The Network Ops, 555 Broadway",
+      "The Network Ops\n555 Broadway\nNew York, NY 10012",
+      "The Network Ops, 555 Broadway Suite 400, New York, NY 10012",
+      "The Network Ops, 555 Broadway #400, New York, NY 10012",
+      "The Network Ops, 555 Broadway New York, NY 10012",
+      "The Network Ops, 401 Broadway E, Seattle, WA 98102",
+      "The Network Ops | 555 Broadway | New York, NY 10012",
     ]) {
       const result = lintCommercialEmail(address);
       expect(result.ok, address).toBe(true);
@@ -49,6 +58,11 @@ describe("lintComplianceCopy postal address matching", () => {
       "10 reasons to visit our place tonight.",
       "Win a $200 gift card on the way.",
       "Win $500 Broadway tickets this Friday.",
+      "Win 200 Broadway tickets this Friday.",
+      "200 Broadway seats available.",
+      "Order 5 Broadway shows.",
+      "The 2026 Broadway season opens in May.",
+      "We know 12 Broadway-style venues.",
       "Budget $1,200 Main St catering quote.",
       "Call 555-0199 Main St desk for info.",
       "Call 123-456-7890 Main St desk for info.",
