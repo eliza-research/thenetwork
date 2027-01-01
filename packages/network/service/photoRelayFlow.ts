@@ -1,14 +1,14 @@
 import { classifyYesNo, type MemberId } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { photoAskAnswerFor, photoDraftReplyFor, photoOfferCooldownMs, type PhotoPick, type PhotoPickResult } from "../../core/src/generated/photoRelayItem.ts";
-import { isValidTimeZone } from "../../blooio/src/quiet-hours.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { photoAskAnswerFor, photoDraftReplyFor, photoOfferCooldownMs, type PhotoPick, type PhotoPickResult } from "@thenetwork/core/rules/photoRelayItem";
+import { isValidTimeZone } from "@thenetwork/blooio/quiet-hours";
+import type { AppId } from "@thenetwork/platform/apps";
 import {
   firstNameOf, maskOf, PHOTO_RELAY_TIME_ZONE, PHOTO_SEND_NOTICE, photoSetSha,
   type DraftInput, type DraftPrompt, type DueNotice, type PhotoDraft, type PhotoHolding, type PhotoRelayService, type PreparedOffer,
-} from "../../platform/src/photo-relay.ts";
-import type { PhotoService } from "../../platform/src/photos.ts";
-import type { PhotoHoldingsView } from "../../mcp/src/hooks.ts";
+} from "@thenetwork/platform/photo-relay";
+import type { PhotoService } from "@thenetwork/platform/photos";
+import type { PhotoHoldingsView } from "@thenetwork/mcp/hooks";
 import { parseRelayRequest } from "../../engine/src/relay.ts";
 import { RELAY_AMBIGUOUS_NAME } from "../src/relay.ts";
 import { localDay, readPhotoMessage, type PhotoReading, type PhotoSlot, type ReaderDraft, type ReaderThread } from "./photoReference.ts";
@@ -427,7 +427,7 @@ export class PhotoRelayFlow {
         if (!shown.length) return { text: PHOTO_RELAY_TEXT.holdingsNone(name ?? firstNameOf("")) };
         const lines = shown.map(h => this.holdingLine(h, scene.at, scene.zone)).join("; ");
         const link = await this.d.relay.mineLink(who.personId, who.app);
-        return { text: link ? PHOTO_RELAY_TEXT.holdings(shown.length, lines, link, this.d.domain(who.app)) : PHOTO_RELAY_TEXT.holdingsForAgent(shown.length, lines, this.d.domain(who.app)) };
+        return { text: link ? PHOTO_RELAY_TEXT.holdings(held.length, lines, link, this.d.domain(who.app)) : PHOTO_RELAY_TEXT.holdingsForAgent(held.length, lines, this.d.domain(who.app)) };
       }
       case "name": {
         const named = await this.d.relay.label(who.personId, who.app, r.n, r.label);

@@ -29,6 +29,12 @@ describe("mcp util security guards", () => {
     expect(isLoopbackHost("LOCALHOST")).toBe(true);
     expect(isLoopbackHost("127.0.0.1")).toBe(true);
     expect(isLoopbackHost("[::1]")).toBe(true);
+    expect(isLoopbackHost("localhost.")).toBe(true);
+    expect(isLoopbackHost("app.localhost")).toBe(true);
+    expect(isLoopbackHost("app.localhost.")).toBe(true);
+    expect(isLoopbackHost("localhost.evil.example")).toBe(false);
+    expect(isLoopbackHost("evil-localhost.example")).toBe(false);
+    expect(isLoopbackHost(".localhost")).toBe(false);
     expect(isLoopbackHost("example.com")).toBe(false);
   });
 });

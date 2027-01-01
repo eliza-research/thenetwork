@@ -1,7 +1,7 @@
-// friends.help geography: New York City neighborhoods, a transit-time estimate and venue choice.
+// Friendship geography: New York City neighborhoods, a transit-time estimate and venue choice.
 //
-// Location unit. NYC has 262 Neighborhood Tabulation Areas (NTAs, 2020; docs/research/
-// 2026-10-08-domain-research.md C2 "NYC specifics"). This table is a hand-entered subset of 93
+// Location unit. NYC has 262 Neighborhood Tabulation Areas (NTAs, 2020; the
+// 2026-10-08 domain research report C2 "NYC specifics"). This table is a hand-entered subset of 93
 // NTA-level neighborhoods (approximate centroids, WGS84) that covers all five boroughs; each carries
 // a planning zone (a cluster of nearby neighborhoods; the simulator's baselines pool within it) and a subway access
 // overhead in minutes (walk to a station plus the wait; larger in transit deserts). A production
@@ -15,15 +15,14 @@
 // ferry, +25). Venues are chosen to minimize the group's LONGEST trip, not the average (fairer to the
 // outer boroughs; domain research C4). Copied in spirit from packages/network/src/geo.ts
 // (travelMinutes, meetingSpot), which the engine cannot import.
-import { CITIES, estimateTravelMinutes, findNeighborhood, getCity, type City, type MemberId } from "@thenetwork/core";
+import { CITIES, estimateTravelMinutes, findNeighborhood, getCity, type City, type CitySpec, type MemberId } from "@thenetwork/core";
 import { preferPlanVenue } from "../../../../core/src/generated/planFormation.ts";
 import { km, type Borough } from "@thenetwork/core/src/geo.ts";
 export { km, type Borough };
 import type { Venue } from "../network/activities.ts";
 
-/** Default friends.help market when a caller omits a city. */
+/** Default Friendship market when a caller omits a city. */
 export const FRIENDSHIP_CITY: City = "nyc";
-export const FRIENDS_CITY = FRIENDSHIP_CITY;
 
 export interface Neighborhood {
   id: string; name: string; borough: Borough | string; lat: number; lng: number;
@@ -104,6 +103,16 @@ const CROSS: Record<string, number> = {
   "Brooklyn|Manhattan": 0, "Manhattan|Queens": 0, "Bronx|Manhattan": 0, "Brooklyn|Queens": 6, "Bronx|Queens": 12, "Bronx|Brooklyn": 12,
 };
 
+const NYC_ZONE_BOROUGH: Record<string, Borough> = {
+  manhattan_core: "Manhattan",
+  manhattan_lower: "Manhattan",
+  brooklyn_north: "Brooklyn",
+  brooklyn_south: "Brooklyn",
+  queens: "Queens",
+  bronx: "Bronx",
+  staten_island: "Staten Island",
+};
+
 /**
  * Estimated door-to-door transit minutes between two neighborhoods (symmetric). Walking under 1 km
  * (13 min/km); otherwise both access overheads + 4 min wait + 2.2 min/km + the borough-crossing
@@ -123,7 +132,7 @@ export function transitMinutes(a: Neighborhood, b: Neighborhood): number {
 }
 
 /**
- * The friends pair rule (friendsGeo.pairReason): the estimated trip between two homes fits the sum of
+ * The friendship pair rule (friendshipGeo.pairReason): the estimated trip between two homes fits the sum of
  * both stated tolerances, so some venue can fit both. It never gets worse as either tolerance grows.
  */
 export const withinTransitTolerance = (minutes: number, tolerance: number, otherTolerance: number): boolean =>
@@ -132,9 +141,8 @@ export const withinTransitTolerance = (minutes: number, tolerance: number, other
 // ------------------------------------------------------------------------------------------------
 // Venues (public places only; MVP: never a home, no money through the Network)
 
-/** Activities friends.help plans (network ACTIVITIES minus work-flavoured ones: friendship forms in leisure, Hall 2018). */
+/** Activities Friendship plans (network ACTIVITIES minus work-flavoured ones: friendship forms in leisure, Hall 2018). */
 export const FRIENDSHIP_EXCLUDED_ACTIVITIES: ReadonlySet<string> = new Set(["tech_meetup"]);
-export const FRIENDS_EXCLUDED_ACTIVITIES = FRIENDSHIP_EXCLUDED_ACTIVITIES;
 
 const FAMILY_DENSITY: Record<string, number> = { food: 0.7, ideas: 0.6, play: 0.55, active: 0.45, wellness: 0.4, music: 0.3, arts: 0.35, civic: 0.45, tech: 0 };
 const HOURS: Record<string, { weekday: [number, number]; weekend: [number, number] }> = {
@@ -150,7 +158,7 @@ const h32 = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i
 export function nycVenues(activities: readonly { id: string; family: string; label: string; setting: string; ageMin: number; costTier: 0 | 1 | 2 | 3; allAges: boolean; adultPlans: boolean }[]): Venue[] {
   const out: Venue[] = [];
   for (const a of activities) {
-    if (FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) continue;
+    if (FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)) continue;
     const dens = FAMILY_DENSITY[a.family] ?? 0.4;
     for (const n of NEIGHBORHOODS) {
       // Hubs (weight >= 3) always have the common families; density otherwise.
@@ -173,30 +181,7 @@ export function nycVenues(activities: readonly { id: string; family: string; lab
 export function chooseVenue(venues: readonly Venue[], homes: ReadonlyMap<MemberId, Neighborhood>, ok: (v: Venue) => boolean = () => true,
   withinLimit: (id: MemberId, minutes: number) => boolean = () => true):
   { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined {
-  let best: { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined;
-  let bestFitsEveryone = false;
-  for (const v of venues) {
-    if (!ok(v)) continue;
-    const at = hood(v.area);
-    if (!at) continue;
-    const minutes: Record<MemberId, number> = {};
-    let worst = 0, sum = 0;
-    let fitsEveryone = true;
-    for (const [id, home] of homes) {
-      const travel = transitMinutes(home, at);
-      minutes[id] = travel;
-      worst = Math.max(worst, travel);
-      sum += travel;
-      fitsEveryone &&= withinLimit(id, travel);
-    }
-    const mean = homes.size ? sum / homes.size : 0;
-    const winsTieBreak = !best || worst < best.worst || (worst === best.worst && (mean < best.mean || (mean === best.mean && v.id < best.venue.id)));
-    if (!best || preferPlanVenue(fitsEveryone, bestFitsEveryone, winsTieBreak)) {
-      best = { venue: v, minutes, worst, mean };
-      bestFitsEveryone = fitsEveryone;
-    }
-  }
-  return best;
+  return chooseVenueForCity("nyc", venues, homes, ok, withinLimit);
 }
 
 const slugId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -207,10 +192,23 @@ function nonNycDistrictLabel(city: City, zoneId: string): string {
   return found?.name ?? zoneId;
 }
 
+const nycAreas = new WeakMap<CitySpec, readonly Neighborhood[]>();
+
 export function cityNeighborhoods(city: City): readonly Neighborhood[] {
-  if (city === "nyc") return NEIGHBORHOODS;
   const spec = getCity(city);
   if (!spec) return [];
+  if (city === "nyc") {
+    const cached = nycAreas.get(spec);
+    if (cached) return cached;
+    const areas = [...NEIGHBORHOODS];
+    for (const { name } of spec.neighborhoods) {
+      if (hood(name)) continue;
+      const area = hoodForCity(city, name);
+      if (area) areas.push(area);
+    }
+    nycAreas.set(spec, areas);
+    return areas;
+  }
   return spec.neighborhoods.map(n => ({
     id: `${city}_${slugId(n.name)}`,
     name: n.name,
@@ -237,11 +235,15 @@ export function hoodForCity(city: City, x: string | undefined): Neighborhood | u
   }
   const found = findNeighborhood(city, x);
   if (!found) return city === "nyc" ? undefined : cityNeighborhoods(city).find(n => n.id === x || n.name.toLowerCase() === x.toLowerCase());
+  if (city === "nyc") {
+    const canonical = hood(found.name);
+    if (canonical) return canonical;
+  }
   const spec = getCity(city);
   return {
     id: city === "nyc" ? slugId(found.name) : `${city}_${slugId(found.name)}`,
     name: found.name,
-    borough: city === "nyc" ? "Manhattan" : nonNycDistrictLabel(city, found.zone),
+    borough: city === "nyc" ? (NYC_ZONE_BOROUGH[found.zone] ?? found.zone) : nonNycDistrictLabel(city, found.zone),
     lat: found.lat,
     lng: found.lng,
     zone: found.zone,
@@ -252,9 +254,7 @@ export function hoodForCity(city: City, x: string | undefined): Neighborhood | u
 }
 
 export function transitMinutesInCity(city: City, a: Neighborhood, b: Neighborhood): number {
-  if (city === "nyc" && NEIGHBORHOOD.has(a.id) && NEIGHBORHOOD.has(b.id)) {
-    return transitMinutes(a, b);
-  }
+  if (city === "nyc") return transitMinutes(a, b);
   return estimateTravelMinutes(city, a.name, b.name);
 }
 
@@ -268,7 +268,7 @@ export function cityVenues(
   const hoods = cityNeighborhoods(city);
   const out: Venue[] = [];
   for (const a of activities) {
-    if (FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) continue;
+    if (FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)) continue;
     const dens = FAMILY_DENSITY[a.family] ?? 0.4;
     for (const n of hoods) {
       const p = Math.min(0.95, dens * (n.weight >= 3 ? 1.5 : 1));
@@ -299,7 +299,6 @@ export function chooseVenueForCity(
   ok: (v: Venue) => boolean = () => true,
   withinLimit: (id: MemberId, minutes: number) => boolean = () => true,
 ): { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined {
-  if (city === "nyc") return chooseVenue(venues, homes, ok, withinLimit);
   let best: { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined;
   let bestFitsEveryone = false;
   for (const v of venues) {

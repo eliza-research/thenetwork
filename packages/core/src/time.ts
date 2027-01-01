@@ -28,7 +28,31 @@ export function registerCityTimezone(city: string, tz: string): void {
   const key = city.trim().toLowerCase();
   const zone = tz.trim();
   if (!key || !zone) return;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    return;
+  }
   dynamicCityTimezones.set(key, zone);
+}
+
+/** Remove a dynamically registered city timezone; built-in launch cities stay mapped to CITY_TZ. */
+export function unregisterCityTimezone(city: string): boolean {
+  const key = city.trim().toLowerCase();
+  if (!key) return false;
+  if (isCity(key)) {
+    dynamicCityTimezones.set(key, CITY_TZ[key]);
+    return false;
+  }
+  return dynamicCityTimezones.delete(key);
+}
+
+/** Restore dynamic city timezones to the 5 built-in launch cities. */
+export function resetCityTimezones(): void {
+  dynamicCityTimezones.clear();
+  for (const [city, tz] of Object.entries(CITY_TZ)) {
+    dynamicCityTimezones.set(city, tz);
+  }
 }
 
 /** Fail-closed city timezone lookup; returns undefined for unregistered cities. */

@@ -1,7 +1,7 @@
 import { collectionProposalMatchesStoredCommand } from "./profile-suggestions.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { isAppId } from "../../platform/src/apps.ts";
-import { PROFILE_REVIEW_OWNER_PATH as OWNER_PATH, parseProfileReviewOwnerRequest, parseProfileReviewOwnerProof } from "../../core/src/svc/profile-review-owner.ts";
+import { isAppId } from "@thenetwork/platform/apps";
+import { PROFILE_REVIEW_OWNER_PATH as OWNER_PATH, parseProfileReviewOwnerRequest, parseProfileReviewOwnerProof } from "@thenetwork/core/svc/profile-review-owner";
 import { profileReviewProofTransport } from "./profile-review-proof-transport.ts";
 import { routeEnvelopeAllowed, sameNetworkAuthority, type NetworkRoutePolicy } from "./route-authority.ts";
 import type { SuggestionIdentityResolver } from "./profile-suggestion-endpoint.ts";

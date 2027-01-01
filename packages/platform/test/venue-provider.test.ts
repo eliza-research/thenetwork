@@ -21,6 +21,7 @@ import {
   GOOGLE_PLACES_NEW_FIELD_MASK,
   GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
   GooglePlacesNewVenueProvider,
+  GooglePlacesProvider,
   YelpFusionProvider,
   YelpMcpVenueProvider,
   applyYelpTiebreakSignals,
@@ -279,11 +280,11 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     expect(calls).toBe(0);
   });
 
-  test("routes to MARKETING_MOCK_BASE_URL/google/places, sends strict X-Goog-FieldMask, enforces minor safety & ToS place_id-only ref", async () => {
+  test("routes to MOCK_SERVICES_URL/google/places, sends strict X-Goog-FieldMask, enforces minor safety & ToS place_id-only ref", async () => {
     const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
     const clock = new SimClock(nowMs);
     const provider = new GooglePlacesNewVenueProvider({
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: twinBaseUrl },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: twinBaseUrl },
       clock,
     });
     expect(provider.isConfigured()).toBe(true);
@@ -594,6 +595,150 @@ describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero 
     for (const input of badInputs) {
       expect(buildVenueReservationDeepLink(input), JSON.stringify(input)).toBeUndefined();
     }
+  });
+});
+
+describe("bar/cafe hybrid venue classification safety (#3585)", () => {
+  test("GooglePlacesProvider & GooglePlacesNewVenueProvider classify bar/cafe hybrids as alcohol-centric ageMin 21", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const hybridPlaces = [
+      {
+        id: "ChIJ-hybrid-cafe-bar",
+        displayName: { text: "Espresso & Gin" },
+        formattedAddress: "10 Mercer St, New York, NY",
+        location: { latitude: 40.723, longitude: -74.001 },
+        businessStatus: "OPERATIONAL",
+        types: ["cafe", "coffee_shop", "bar"],
+      },
+      {
+        id: "ChIJ-hybrid-bakery-wine",
+        displayName: { text: "Croissant & Natural Wine" },
+        formattedAddress: "20 Crosby St, New York, NY",
+        location: { latitude: 40.722, longitude: -73.999 },
+        businessStatus: "OPERATIONAL",
+        types: ["bakery", "wine_bar"],
+      },
+      {
+        id: "ChIJ-hybrid-cafe-brewery",
+        displayName: { text: "Roast & Taproom" },
+        formattedAddress: "30 Berry St, Brooklyn, NY",
+        location: { latitude: 40.718, longitude: -73.959 },
+        businessStatus: "OPERATIONAL",
+        types: ["cafe", "brewery"],
+      },
+      {
+        id: "ChIJ-hybrid-cafe-bar-restaurant",
+        displayName: { text: "Bistro Cafe & Cocktail Bar" },
+        formattedAddress: "40 Bedford Ave, Brooklyn, NY",
+        location: { latitude: 40.719, longitude: -73.957 },
+        businessStatus: "OPERATIONAL",
+        types: ["cafe", "bar", "restaurant"],
+      },
+      {
+        id: "ChIJ-pure-cafe",
+        displayName: { text: "Morning Pour Over" },
+        formattedAddress: "50 Spring St, New York, NY",
+        location: { latitude: 40.723, longitude: -73.997 },
+        businessStatus: "OPERATIONAL",
+        types: ["cafe", "coffee_shop"],
+        goodForChildren: true,
+        servesBeer: false,
+        servesWine: false,
+        servesCocktails: false,
+      },
+    ];
+    const fetchMock = (async () => Response.json({ places: hybridPlaces })) as unknown as typeof fetch;
+
+    const legacy = new GooglePlacesProvider({ apiKey: "g-key", fetchImpl: fetchMock });
+    const legacyResults = await legacy.searchVenues({ city: "nyc", lat: 40.72, lng: -74.0 }, nowMs);
+    expect(legacyResults).toHaveLength(5);
+
+    const newProvider = new GooglePlacesNewVenueProvider({
+      baseUrl: "http://127.0.0.1:4999/google/places",
+      apiKey: "g-key",
+      fetchImpl: fetchMock,
+    });
+    const newResults = await newProvider.searchVenues({ city: "nyc", lat: 40.72, lng: -74.0 }, nowMs);
+    expect(newResults).toHaveLength(5);
+
+    for (const list of [legacyResults, newResults]) {
+      for (const id of ["ChIJ-hybrid-cafe-bar", "ChIJ-hybrid-bakery-wine", "ChIJ-hybrid-cafe-brewery", "ChIJ-hybrid-cafe-bar-restaurant"]) {
+        const v = list.find(x => x.googlePlaceId === id)!;
+        expect(v.ageMin, id).toBe(21);
+        expect(v.isAlcoholCentric, id).toBe(true);
+        expect(v.allAges, id).toBe(false);
+        expect(isVenueAllAges(v), id).toBe(false);
+      }
+      const pureCafe = list.find(x => x.googlePlaceId === "ChIJ-pure-cafe")!;
+      expect(pureCafe.category).toBe("coffee_shop");
+      expect(pureCafe.ageMin).toBe(0);
+      expect(pureCafe.isAlcoholCentric).toBe(false);
+    }
+  });
+
+  test("YelpFusionProvider classifies bar/cafe hybrids as alcohol-centric ageMin 21", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const yelp = new YelpFusionProvider({
+      apiKey: "y-key",
+      fetchImpl: async () =>
+        Response.json({
+          businesses: [
+            {
+              id: "yelp-cafe-bar",
+              name: "Day Coffee Night Bar",
+              is_closed: false,
+              coordinates: { latitude: 40.72, longitude: -73.99 },
+              categories: [{ alias: "coffee", title: "Coffee & Tea" }, { alias: "bars", title: "Bars" }],
+              location: { display_address: ["10 Main St", "New York, NY"] },
+            },
+            {
+              id: "yelp-cafe-winebar",
+              name: "Cafe & Wine",
+              is_closed: false,
+              coordinates: { latitude: 40.72, longitude: -73.99 },
+              categories: [{ alias: "cafes", title: "Cafes" }, { alias: "wine_bars", title: "Wine Bars" }],
+              location: { display_address: ["12 Main St", "New York, NY"] },
+            },
+            {
+              id: "yelp-bakery-brewery",
+              name: "Bread & Brews",
+              is_closed: false,
+              coordinates: { latitude: 40.72, longitude: -73.99 },
+              categories: [{ alias: "bakeries", title: "Bakeries" }, { alias: "breweries", title: "Breweries" }],
+              location: { display_address: ["14 Main St", "New York, NY"] },
+            },
+            {
+              id: "yelp-cafe-pub",
+              name: "Espresso Pub",
+              is_closed: false,
+              coordinates: { latitude: 40.72, longitude: -73.99 },
+              categories: [{ alias: "cafes", title: "Cafes" }, { alias: "pubs", title: "Pubs" }],
+              location: { display_address: ["16 Main St", "New York, NY"] },
+            },
+            {
+              id: "yelp-pure-coffee",
+              name: "Plain Beans",
+              is_closed: false,
+              coordinates: { latitude: 40.72, longitude: -73.99 },
+              categories: [{ alias: "coffee", title: "Coffee & Tea" }],
+              location: { display_address: ["18 Main St", "New York, NY"] },
+            },
+          ],
+        }),
+    });
+    const results = await yelp.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(results).toHaveLength(5);
+    for (const id of ["yelp-yelp-cafe-bar", "yelp-yelp-cafe-winebar", "yelp-yelp-bakery-brewery", "yelp-yelp-cafe-pub"]) {
+      const v = results.find(x => x.id === id)!;
+      expect(v.ageMin, id).toBe(21);
+      expect(v.isAlcoholCentric, id).toBe(true);
+      expect(v.allAges, id).toBe(false);
+      expect(isVenueAllAges(v), id).toBe(false);
+    }
+    const pure = results.find(x => x.id === "yelp-yelp-pure-coffee")!;
+    expect(pure.category).toBe("coffee_shop");
+    expect(pure.ageMin).toBe(0);
+    expect(pure.isAlcoholCentric).toBe(false);
   });
 });
 

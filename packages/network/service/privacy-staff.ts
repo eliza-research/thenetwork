@@ -2,15 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   privacySupportAllowed, privacySupportDecision, privacySupportExportApps, privacySupportOperation, privacySupportScopeAllowed,
   type PrivacySupportDecision, type PrivacySupportOperation, type PrivacySupportScope,
-} from "../../core/src/generated/accountPrivacy.ts";
+} from "@thenetwork/core/rules/accountPrivacy";
 import {
   replayItemDone, replayKeepsOperationFailure, replayKindOrder, replayOperationFailureOutcome, replayReadyAfterBatch,
   replayStartAllowed, type ReplayOutcome,
-} from "../../core/src/generated/databaseRestore.ts";
-import { APP_IDS, isAppId, type AppId } from "../../platform/src/apps.ts";
-import { maskPhone, normalizePhone } from "../../platform/src/phone.ts";
-import { globalRolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { AuditEntry, StaffUser } from "../../../apps/observatory/src/types.ts";
+} from "@thenetwork/core/rules/databaseRestore";
+import { APP_IDS, isAppId, type AppId } from "@thenetwork/platform/apps";
+import { maskPhone, normalizePhone } from "@thenetwork/platform/phone";
+import { globalRolesFor } from "@thenetwork/platform/staff";
+import type { AuditEntry, StaffUser } from "@thenetwork/platform/staff-types";
 import type { NetworkService } from "./service.ts";
 
 const REQUESTS = "/privacy/requests";
@@ -86,7 +86,8 @@ async function startRequest(svc: NetworkService, user: StaffUser, reason: string
     const id = randomUUID();
     await svc.sql`insert into platform.privacy_requests (id, operation, app_id, scope, phone_hash, person_id, requested_by, created_at)
       values (${id}::uuid, ${operationName(operation)}, ${app}, ${scopeName(scope)}, ${phoneHash}, ${person?.id ?? null}::uuid, ${user.id}, ${new Date(svc.clock.now())})`;
-    const sent = await svc.publicApi.otp.start(svc.apps[app], e164, `staff:${user.id}`, await svc.accounts.banned(e164));
+    // Support identity confirmation: a banned holder still gets the code (spec/accountPrivacy.md).
+    const sent = await svc.publicApi.otp.start(svc.apps[app], e164, `staff:${user.id}`, false);
     if (!sent.ok) return { ok: false, detail: { request: id, refused: "rate_limited" }, response: json({ ok: false, error: "rate_limited", retryAfterMs: sent.retryAfterMs }, 429) };
     const memberships = person ? (await svc.people.memberships(person.id)).filter(m => m.state !== "removed").map(m => ({ app: m.app, state: m.state })) : [];
     return { ok: true, detail: { request: id }, response: json({ ok: true, requestId: id, personId: person?.id ?? null, phone: maskPhone(e164), memberships, codeSent: true }) };
@@ -155,7 +156,7 @@ export async function replayPrivacyAtStart(svc: NetworkService): Promise<void> {
     const left = items.filter(i => !i.done);
     if (open) {
       const outcomes = left.length ? ` (${left.map(i => `${i.kind}:${i.outcome}`).join(", ")})` : "";
-      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; see docs/runbook-privacy.md section 3`);
+      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; review unresolved items before retrying POST ${REPLAY}`);
     }
     return { ok: open === 0, detail: { replayed: items.length, open, blocking: !ready }, response: new Response(null, { status: ready ? 204 : 503 }) };
   });

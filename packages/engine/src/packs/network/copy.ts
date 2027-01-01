@@ -37,7 +37,7 @@ export const ASK_QUESTIONS = {
 
 /** Generic activity phrase per lane for probes (was attention.ts GENERIC_ACTIVITY). */
 export const GENERIC_ACTIVITY: Record<Category, string> = {
-  social: "meeting new people", hobby: "a shared hobby", professional: "work and career", romance: "dating",
+  social: "meeting new people", hobby: "a shared hobby", professional: "work and career", romance: "love",
   help: "something you asked for help with", events: "an event nearby", growth: "growing the Network",
 };
 

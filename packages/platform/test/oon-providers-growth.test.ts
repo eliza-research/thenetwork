@@ -24,7 +24,7 @@ function makeCtx(
 ): ExternalRecFetchContext {
   return {
     clock: fixedClock,
-    env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999", ...env },
+    env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999", ...env },
     userAgent: "TheNetworkTest/1.0",
     timeoutMs: 5_000,
     maxResponseBytes: 256 * 1024,
@@ -36,7 +36,7 @@ function makeCtx(
 function makeQuery(overrides: Partial<SanitizedExternalQuery> = {}): SanitizedExternalQuery {
   return {
     city: "nyc",
-    domain: "business",
+    domain: "career",
     kind: "ExtJobOrGig",
     audienceCeiling: "AudienceAdult18",
     publicTags: ["react", "typescript"],
@@ -52,8 +52,8 @@ describe("SinglesCuratedEventsProvider strict singles filter", () => {
 
     const backing: ExternalRecProvider = {
       id: "luma",
-      supportedDomains: ["dating", "friendship"],
-      supportedKinds: ["ExtDatingSingles", "ExtPublicEvent"],
+      supportedDomains: ["love", "friendship"],
+      supportedKinds: ["ExtLoveSingles", "ExtPublicEvent"],
       allowsMinors: false,
       pacing: {
         complianceMode: "official_api_opt_in",
@@ -102,17 +102,17 @@ describe("SinglesCuratedEventsProvider strict singles filter", () => {
 
     const provider = new SinglesCuratedEventsProvider({ backingProviders: [backing] });
     const res = await provider.fetchCandidates(
-      makeQuery({ domain: "dating", kind: "ExtDatingSingles" }),
+      makeQuery({ domain: "love", kind: "ExtLoveSingles" }),
       makeCtx(),
     );
     expect(res.ok).toBe(true);
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.title).toContain("Singles Mixer");
-    expect(res.candidates[0]!.kind).toBe("ExtDatingSingles");
+    expect(res.candidates[0]!.kind).toBe("ExtLoveSingles");
 
     // Minors always receive empty results.
     const minorRes = await provider.fetchCandidates(
-      makeQuery({ domain: "dating", kind: "ExtDatingSingles", audienceCeiling: "AudienceAllAges" }),
+      makeQuery({ domain: "love", kind: "ExtLoveSingles", audienceCeiling: "AudienceAllAges" }),
       makeCtx(),
     );
     expect(minorRes.candidates).toEqual([]);
@@ -359,16 +359,16 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     const composite = new CompositeExternalRecProvider({
       clock,
       providers: [new UpworkGigProvider()],
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
     });
 
     const adult = await composite.query({
-      appId: "peon",
+      appId: "career",
       memberAge: 28,
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       candidateTags: ["react", "typescript"],
       excludedEmployers: ["CurrentCorp"],
@@ -377,10 +377,10 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(adult.items.map(i => i.title)).toEqual(["TypeScript Contract — FreshCo"]);
 
     const minor = await composite.query({
-      appId: "peon",
+      appId: "career",
       memberAge: 16,
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       candidateTags: ["react"],
       limit: 5,
@@ -493,5 +493,60 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(hnUrls).toHaveLength(2);
     expect(hnUrls[1]).toContain("tags=comment%2Cstory_42999001");
     expect(hnUrls[1]).not.toContain("Who+wants+to+be+hired");
+  });
+});
+
+describe("career city filter matches whole words, not substrings", () => {
+  test("RentAHuman drops Mansfield for SF and Queensland for NYC, keeps real city and remote rows", async () => {
+    const provider = new RentAHumanBountiesProvider();
+    const rowsFor = (rows: Array<{ id: string; location: string }>): typeof fetch =>
+      async () =>
+        new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: "bounties-1",
+          result: {
+            bounties: rows.map(row => ({
+              id: row.id,
+              title: `Task ${row.id}`,
+              description: "Help with a local task",
+              location: row.location,
+              budgetCents: 10_000,
+            })),
+          },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+
+    const sfRes = await provider.fetchCandidates(
+      makeQuery({ city: "sf", limit: 10, publicTags: ["photography"] }),
+      makeCtx(rowsFor([
+        { id: "mansfield", location: "Mansfield, TX" },
+        { id: "sf-full", location: "San Francisco, CA" },
+        { id: "sf-short", location: "SF, CA" },
+        { id: "sf-remote", location: "Remote" },
+        { id: "sf-hybrid", location: "Hybrid - Austin, TX" },
+      ])),
+    );
+    expect(sfRes.ok).toBe(true);
+    expect(sfRes.candidates.map(c => c.id)).toEqual([
+      "rentahuman:sf:sf-full",
+      "rentahuman:sf:sf-short",
+      "rentahuman:sf:sf-remote",
+      "rentahuman:sf:sf-hybrid",
+    ]);
+
+    const nycRes = await provider.fetchCandidates(
+      makeQuery({ city: "nyc", limit: 10, publicTags: ["photography"] }),
+      makeCtx(rowsFor([
+        { id: "queensland", location: "Brisbane, Queensland" },
+        { id: "nyc-full", location: "New York, NY" },
+        { id: "nyc-queens", location: "Queens, NY" },
+        { id: "nyc-remote", location: "Remote" },
+      ])),
+    );
+    expect(nycRes.ok).toBe(true);
+    expect(nycRes.candidates.map(c => c.id)).toEqual([
+      "rentahuman:nyc:nyc-full",
+      "rentahuman:nyc:nyc-queens",
+      "rentahuman:nyc:nyc-remote",
+    ]);
   });
 });

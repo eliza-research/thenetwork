@@ -5,7 +5,7 @@ import { Accounts } from "../../platform/src/accounts.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { Notifier } from "../../notify/src/scheduler.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("SD-151: a Network text whose delivery write fails is never left pending for the scheduler", async () => {
   const url = await migratedDb("network_notify_recorded_text");
@@ -16,8 +16,8 @@ test.skipIf(!pgAvailable)("SD-151: a Network text whose delivery write fails is 
   const now = Date.UTC(2026, 10, 18, 16);
   const accounts = new Accounts(people, { hashKey: "synthetic-sd151-fixture", now: () => now, apps: id => APPS[id] });
   const person = await accounts.createPerson("+12125550151", "inbound_message", 30);
-  await people.putMembership({ app: "friends", personId: person.id, memberId: "friends_sd151", state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now, leftAt: null });
-  const input = { personId: person.id, app: "friends", eventType: "reminder", subjectId: "walk-sd151", urgency: "normal" as const, summary: "The walk is tomorrow." };
+  await people.putMembership({ app: "friendship", personId: person.id, memberId: "friendship_sd151", state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now, leftAt: null });
+  const input = { personId: person.id, app: "friendship", eventType: "reminder", subjectId: "walk-sd151", urgency: "normal" as const, summary: "The walk is tomorrow." };
   const delivery = { deliveryId: "net:walk-sd151", channel: "imessage" as const, countsTowardCap: true, sentAt: now };
   try {
     await sql.unsafe(`create function notify.sd151_fail() returns trigger language plpgsql as $$

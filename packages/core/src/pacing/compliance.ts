@@ -63,12 +63,24 @@ const OPT_IN_ONLY_EMAIL_COUNTRIES = new Set([
   "UK", "NO", "IS", "LI", "CH", "CA",
 ]);
 
+function registeredTier(mode: ComplianceMode): ComplianceTier | undefined {
+  return typeof mode === "string" && Object.hasOwn(MODE_TIERS, mode) ? MODE_TIERS[mode] : undefined;
+}
+
 export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
-  return MODE_TIERS[mode];
+  return registeredTier(mode) ?? "RED";
 }
 
 export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGateDecision {
-  const tier = complianceTierOf(input.mode);
+  const tier = registeredTier(input.mode);
+  if (tier === undefined) {
+    return {
+      allowed: false,
+      tier: "RED",
+      code: "unknown_mode_blocked",
+      reason: "Unknown compliance modes are blocked by default.",
+    };
+  }
   if (input.recipientIsMinor === true) {
     return {
       allowed: false,
@@ -169,7 +181,7 @@ export interface CopyLintResult {
   readonly violations: readonly string[];
 }
 
-const UNRENDERED_TOKEN_RE = /\{\{[A-Za-z0-9_.-]+\}\}/;
+const UNRENDERED_TOKEN_RE = /\{\{\s*[A-Za-z0-9_.-]+\s*\}\}/;
 const POSTAL_ADDRESS_RE =
   /\b\d{1,6}\s+[A-Za-z0-9.'-]+\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|suite|ste|floor|fl|broadway)\b|\bp\.?\s*o\.?\s*box\s+\d+\b/i;
 const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
@@ -407,7 +419,7 @@ export function normalizeContactValue(
     return null;
   }
   if (kind === "email") {
-    const lower = trimmed.toLowerCase();
+    const lower = trimmed.toLowerCase().replace(/\.$/, "");
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
   }
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();

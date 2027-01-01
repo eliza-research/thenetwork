@@ -1,4 +1,5 @@
 import type { Clock } from "./clock.ts";
+import { hasDeadline } from "./generated/chatRetry.ts";
 import { LLMError, type ChatMessage, type ChatOptions, type LLM } from "./llm.ts";
 
 const SHA256_K = new Uint32Array([
@@ -73,33 +74,58 @@ export type CachedLLM = LLM & {
 
 const DEFAULT_MAX_ENTRIES = 512;
 const DEFAULT_TTL_MS = 15 * 60_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: ChatOptions): string {
   const payload = JSON.stringify([
     messages.map(m => [m.role, m.content]),
     opts?.json === true,
     opts?.maxTokens ?? null,
+    opts?.temperature ?? null,
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
+    // fallback permission changes the answer, so it is part of the key
+    opts?.fallback ?? null,
+    opts?.singleRequest === true,
   ]);
   return sha256Hex(payload);
 }
 
-function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) {
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal, deadlineMs?: number): Promise<T> {
+  const timed = deadlineMs !== undefined && Number.isFinite(deadlineMs) && hasDeadline(true, deadlineMs);
+  if (!signal && !timed) return promise;
+  if (signal?.aborted) {
     return Promise.reject(new LLMError("aborted", "llm cache call aborted by caller"));
   }
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new LLMError("aborted", "llm cache call aborted by caller"));
-    signal.addEventListener("abort", onAbort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new LLMError("aborted", "llm cache call aborted by caller"));
+    };
+    if (timed) {
+      const expire = () => {
+        cleanup();
+        reject(new LLMError("deadline", `llm cache call exceeded its ${deadlineMs}ms deadline while coalesced`));
+      };
+      const schedule = (left: number) => {
+        const delay = Math.min(left, MAX_TIMER_DELAY_MS);
+        timer = setTimeout(left > delay ? () => schedule(left - delay) : expire, delay);
+      };
+      schedule(Math.ceil(deadlineMs));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
     promise.then(
       value => {
-        signal.removeEventListener("abort", onAbort);
+        cleanup();
         resolve(value);
       },
       err => {
-        signal.removeEventListener("abort", onAbort);
+        cleanup();
         reject(err);
       },
     );
@@ -118,6 +144,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
   let hits = 0;
   let misses = 0;
   let coalesced = 0;
+  let generation = 0;
 
   const pruneExpired = (now: number) => {
     for (const [k, entry] of entries) {
@@ -147,17 +174,18 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
       const pending = inFlight.get(key);
       if (pending) {
         coalesced += 1;
-        return awaitWithSignal(pending, chatOpts?.signal);
+        return awaitWithSignal(pending, chatOpts?.signal, chatOpts?.deadlineMs);
       }
 
       misses += 1;
       const forwardOpts = chatOpts ? { ...chatOpts } : undefined;
       if (forwardOpts) delete forwardOpts.signal;
 
+      const runGeneration = generation;
       const run = Promise.resolve()
         .then(() => llm.chat(messages, forwardOpts))
         .then(value => {
-          if (value.trim().length > 0) {
+          if (runGeneration === generation && value.trim().length > 0) {
             const doneAt = clock.now();
             if (entries.has(key)) {
               entries.delete(key);
@@ -191,7 +219,9 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
     },
 
     clearCache(): void {
+      generation += 1;
       entries.clear();
+      inFlight.clear();
     },
   };
 }

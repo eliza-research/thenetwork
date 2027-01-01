@@ -1,7 +1,7 @@
 // spec/consoleNavigation.md, "Search offers names and places from two characters and ids from three"
 import { type ComponentProps, type KeyboardEvent, type ReactNode, useState } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import type { HitGroups } from "../../../../core/src/generated/consoleNavigation.ts";
+import type { HitGroups } from "@thenetwork/core/rules/consoleNavigation";
 import { cn } from "../../lib/cn.ts";
 import { Input } from "../Input.tsx";
 import { Link } from "../Link.tsx";

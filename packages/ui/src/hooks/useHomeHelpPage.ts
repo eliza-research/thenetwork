@@ -1,7 +1,7 @@
 // spec/homeHelpPage.md, "The page reads the session and shows the choice step or the sign-in step"
 import { useEffect, useRef, useState } from "react";
-import { enabled, type Event, type HomeHelpPage, initial, step } from "../../../core/src/generated/homeHelpPage.ts";
-import type { CloudReturn, SignInAttempt, StepSession } from "../../../core/src/generated/oneStepPage.ts";
+import { enabled, type Event, type HomeHelpPage, initial, step } from "@thenetwork/core/rules/homeHelpPage";
+import type { CloudReturn, SignInAttempt, StepSession } from "@thenetwork/core/rules/oneStepPage";
 import { addressCheckOf, type HomeHelpLink, parseHomeHelpLink, readHelpStatus, sendVenue, type VenueAction } from "../api/homeHelp.ts";
 import { readStepSession } from "../api/stepPages.ts";
 import { keepLinkFragment, takeCloudReturn, takeKeptFragment, takeLinkFragment } from "../lib/stepLink.ts";

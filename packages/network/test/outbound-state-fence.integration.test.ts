@@ -3,7 +3,7 @@ import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
@@ -13,7 +13,7 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
   const url = await migratedDb("outbound_state_fence");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 16));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phones = ["+12125550481", "+12125550482"];
   const calls: SendRequest[] = [];
   const replica = () => {
@@ -25,15 +25,22 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
     } });
     const service = new NetworkService({
       url, clock, log: () => {}, photoStorage: null, adapter: () => adapter,
-      env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+      env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     });
     return { adapter, service };
   };
   const a = replica(), b = replica();
   try {
-    await a.service.start();
+    const rtA = a.service.runtimes.get("friendship:nyc")!, rtB = b.service.runtimes.get("friendship:nyc")!;
+    expect(await rtB.pg.load()).toBeUndefined();
+    await expect(rtB.unitOfWork(net => {
+      net.trust.add("failed-member", clock.now(), "staff_hold", 6);
+      throw new Error("first write aborted");
+    })).rejects.toThrow("first write aborted");
+    expect(await rtB.readPending("quarantine", net => net.trust.level("failed-member"))).toBeUndefined();
     await b.service.start();
-    const rtA = a.service.runtimes.get("friends:nyc")!, rtB = b.service.runtimes.get("friends:nyc")!;
+    await a.service.start();
+    expect(await rtB.readState(net => net.trust.level("failed-member"))).toBe("ok");
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const [index, e164] of phones.entries()) {
@@ -60,11 +67,36 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
       rtA.unit.sends.push(update("sd020-update", 0));
     });
     expect(await a.adapter.queue.statusOf("sd020-update")).toBe("retry_scheduled");
+    expect((await rtB.reviewQueue()).map(item => item.oppId)).toContain(oppId);
+
+    const savedState = (await rtB.pg.load())!;
+    const load = rtB.store.load;
+    rtB.store.load = async () => {
+      await sql`delete from network.network_state where id=${rtB.id}`;
+      return load();
+    };
+    try {
+      expect(await rtB.reviewQueue()).toEqual([]);
+    } finally {
+      rtB.store.load = load;
+    }
+    expect(await rtA.reviewQueue()).toEqual([]);
+    expect(await rtB.readPending("quarantine", net => net.safetyReports())).toBeUndefined();
+    await a.adapter.queue.setLineSafety(undefined);
+    clock.advance(HOUR);
+    await rtA.deliver();
+    expect(await a.adapter.queue.statusOf("sd020-update")).toBe("retry_scheduled");
+    expect(calls.map(c => c.idempotencyKey)).not.toContain("tn:sd020-update");
+    await expect(rtB.unitOfWork(() => undefined)).rejects.toThrow("Stored network state disappeared");
+    expect(await rtB.pg.load()).toBeUndefined();
+    await sql`insert into network.network_state (id,version,state) values (${rtB.id},${savedState.version},${savedState}::jsonb)`;
+    expect((await rtB.reviewQueue()).map(item => item.oppId)).toContain(oppId);
     await rtB.unitOfWork(net => {
       const state = net.exportState();
       net.importState({ ...state, opps: state.opps.map(o => o.id === oppId ? { ...o, stage: "closed" } : o) });
     });
     expect(rtA.net.opps.get(oppId)?.stage).not.toBe("closed");
+    expect(await rtA.reviewQueue()).toEqual([]);
     await a.adapter.queue.setLineSafety(undefined);
     clock.advance(HOUR);
     await rtA.deliver();
@@ -95,7 +127,7 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
     await rtA.deliver();
     expect(await message("sd020-update")).toBe("expired");
 
-    const version = async () => String((await sql`select xmin::text as v from network.network_state where id='friends:nyc'`)[0]?.v);
+    const version = async () => String((await sql`select xmin::text as v from network.network_state where id='friendship:nyc'`)[0]?.v);
     const storedOptOut = async () => (await sql`select opted_out from network.members where app_id=${app.id} and id=${first!}`)[0]?.opted_out;
     const text = (id: string, body: string) => ({ kind: "message" as const, channel: "sim" as const, messageId: id, from: phones[0]!,
       to: "+12125550480", chatId: phones[0]!, isGroup: false, text: body, mediaUrls: [], transport: "sim" as const, receivedAt: clock.now() });

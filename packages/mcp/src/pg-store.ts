@@ -1,13 +1,13 @@
 // OAuthStore on Postgres (the oauth schema, db/oauth.sql). migrate() applies the schema; it only
 // creates what is missing, so it is safe to run at every start.
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { join } from "node:path";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { removalFormMayRevoke } from "../../core/src/generated/connectedAssistants.ts";
-import { signupPrefillAllowed, useSignupPrefill as markSignupPrefillUsed } from "../../core/src/generated/authorizationPages.ts";
-import { decideProfileClaim, type ProfileClaim } from "../../core/src/generated/mcpProfileSubmission.ts";
-import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "../../core/src/generated/mcpSignupDraft.ts";
-import { parseState as parseHandoff } from "../../core/src/generated/agentPhoneHandoff.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { removalFormMayRevoke } from "@thenetwork/core/rules/connectedAssistants";
+import { signupPrefillAllowed, useSignupPrefill as markSignupPrefillUsed } from "@thenetwork/core/rules/authorizationPages";
+import { decideProfileClaim, type ProfileClaim } from "@thenetwork/core/rules/mcpProfileSubmission";
+import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "@thenetwork/core/rules/mcpSignupDraft";
+import { parseState as parseHandoff } from "@thenetwork/core/rules/agentPhoneHandoff";
 import type { McpAppId } from "./apps.ts";
 import { CLIENT_UNUSED_MS, FINISH_SIGNUP_REDIRECT_URI, GRANT_KEEP_MS, checkCodeExchange, checkRefreshRotation, samePendingAuthPage, type AssistantGrantCandidate, type AuditRow, type AuthCode, type AuthRequest, type AuthRequestPage, type CodeExchange, type ConsentGrantWrites, type Grant, BrowserGrantRemoval, type OAuthClient, type OAuthStore, type ProfileSubmissionGrant, type RefreshRotation, type SignupDraft, type SignupDraftFields, type SignupPrefillAsk, type Token } from "./store.ts";
 
@@ -376,8 +376,17 @@ export class PgOAuthStore implements OAuthStore {
   async forgetPhone(phoneKey: string, e164: string, app?: McpAppId) {
     return this.sql.begin(async tx => {
       // Wait for a locked approval before scanning grants, including any grant it just committed.
-      if (app) await tx`delete from oauth.auth_requests where e164 = ${e164} and app_id = ${app}`;
-      else await tx`delete from oauth.auth_requests where e164 = ${e164}`;
+      if (app) {
+        await tx`delete from oauth.auth_requests where e164 = ${e164} and app_id = ${app}`;
+        await tx`delete from oauth.auth_requests r
+          where r.app_id = ${app} and r.e164 is null and r.redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI}
+            and exists (select 1 from oauth.grants g where g.id = r.code_challenge and g.app_id = r.app_id and g.client_id = r.client_id and g.phone_key = ${phoneKey})`;
+      } else {
+        await tx`delete from oauth.auth_requests where e164 = ${e164}`;
+        await tx`delete from oauth.auth_requests r
+          where r.e164 is null and r.redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI}
+            and exists (select 1 from oauth.grants g where g.id = r.code_challenge and g.app_id = r.app_id and g.client_id = r.client_id and g.phone_key = ${phoneKey})`;
+      }
       const rows = app
         ? await tx`delete from oauth.grants where phone_key = ${phoneKey} and app_id = ${app} returning id`
         : await tx`delete from oauth.grants where phone_key = ${phoneKey} returning id`;
@@ -388,10 +397,10 @@ export class PgOAuthStore implements OAuthStore {
   async forgetPerson(personId: string, app?: McpAppId) {
     return this.sql.begin(async tx => {
       // Wait for any locked approval of this person before deleting the grants it might issue.
+      // Drafts created under this person's grants cascade with oauth.grants (grant_id references oauth.grants on delete cascade),
+      // so recycled/moved numbers whose new owners prepared drafts under their own grants stay untouched.
       if (app) await tx`delete from oauth.auth_requests where person_id = ${personId} and app_id = ${app}`;
       else await tx`delete from oauth.auth_requests where person_id = ${personId}`;
-      await tx`delete from oauth.signup_drafts d using oauth.grants g where g.person_id = ${personId} and d.phone_key = g.phone_key
-        and (${app ?? null}::text is null or d.app_id = ${app ?? null})`;
       const rows = app
         ? await tx`delete from oauth.grants where person_id = ${personId} and app_id = ${app} returning *`
         : await tx`delete from oauth.grants where person_id = ${personId} returning *`;

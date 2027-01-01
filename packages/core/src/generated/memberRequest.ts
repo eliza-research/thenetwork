@@ -275,6 +275,26 @@ export function sometimesWithdrawsMemberRequest(flow: MemberRequestFlow): boolea
   return flow.phase === "RequestWithdrawn";
 }
 
+/** Story: Ask to meet someone and change my mind while the search is open / A member who lacks their own identity check hears about it once (spec/memberRequest.md) @throws {never} */
+//@ pure
+export function identityCheckTold(candidateFound: boolean, ownCheckMissing: boolean, ownMessage: boolean, canStart: boolean, toldBefore: boolean): boolean {
+  return candidateFound && ownCheckMissing && ownMessage && canStart && !toldBefore;
+}
+
+/** Story: Ask to meet someone and change my mind while the search is open / A member who lacks their own identity check hears about it once (spec/memberRequest.md) @throws {never} */
+//@ pure
+export function lawIdentityCheckIsToldOnce(candidateFound: boolean, ownCheckMissing: boolean, ownMessage: boolean, canStart: boolean): boolean {
+  //@ ensures \result === true
+  return !identityCheckTold(candidateFound, ownCheckMissing, ownMessage, canStart, true);
+}
+
+/** Story: Ask to meet someone and change my mind while the search is open / A member who lacks their own identity check hears about it once (spec/memberRequest.md) @throws {never} */
+//@ pure
+export function lawIdentityCheckNeedsTheMembersMessage(candidateFound: boolean, ownCheckMissing: boolean, canStart: boolean, toldBefore: boolean): boolean {
+  //@ ensures \result === true
+  return !identityCheckTold(candidateFound, ownCheckMissing, false, canStart, toldBefore);
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MemberRequestFlow, event: Event): boolean {

@@ -1,3 +1,4 @@
+import { isAppId, type AppId } from "../types.ts";
 import { parseNetworkRouteAuthorityV1, type NetworkRouteAuthorityV1 } from "./contract.js";
 
 export const PROFILE_REVIEW_OWNER_PATH = "/api/internal/network/profile-review-owner";
@@ -5,7 +6,7 @@ export interface ProfileReviewOwnerRequest {
   version: 1;
   channel: "blooio" | "twilio";
   messageId: string;
-  app: "ntwrk" | "slop" | "friends" | "peon";
+  app: AppId;
   memberId: string;
   batchId: string;
   action: "preview" | "decide" | "delete" | "collect";
@@ -28,7 +29,7 @@ const digest = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{
 function requestFields(v: Record<string, unknown>): boolean {
   return v.version === 1 && ["blooio", "twilio"].includes(String(v.channel))
     && typeof v.messageId === "string" && /^[A-Za-z0-9_:.\-]{1,200}$/.test(v.messageId)
-    && ["ntwrk", "slop", "friends", "peon"].includes(String(v.app))
+    && isAppId(v.app)
     && typeof v.memberId === "string" && /^[A-Za-z0-9_:\-]{1,128}$/.test(v.memberId)
     && uuid(v.batchId) && ["preview", "decide", "delete", "collect"].includes(String(v.action))
     && digest(v.commandSha256) && !!parseNetworkRouteAuthorityV1(v.networkAuthority) && uuid(v.requestNonce);

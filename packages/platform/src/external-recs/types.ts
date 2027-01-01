@@ -64,7 +64,7 @@ export interface ExternalRecProvider {
 }
 
 export interface ExternalRecQueryOptions {
-  readonly appId: "ntwrk" | "slop" | "peon" | "friends";
+  readonly appId: "ntwrk" | "love" | "career" | "friendship";
   readonly city: City;
   readonly domain: ExternalRecDomain;
   readonly kind: ExternalRecKind;
@@ -133,16 +133,28 @@ export function looksLikeCaptchaOrBlock(status: number, bodySnippet: string): bo
   return CHALLENGE_MARKERS.test(bodySnippet.slice(0, 4096));
 }
 
+const SNIPPET_NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
 export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
   return raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
+      if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body] ?? whole;
+      const codePoint = body[1] === "x" || body[1] === "X"
+        ? parseInt(body.slice(2), 16)
+        : parseInt(body.slice(1), 10);
+      return codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+        ? "\uFFFD"
+        : String.fromCodePoint(codePoint);
+    })
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -155,7 +167,7 @@ export function stripInlineContacts(text: string): string {
     .replace(/\bwww\.\S+/gi, "")
     .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "")
     .replace(/(?:\+?1[\s().-]?)?\(?\d{3}\)?[\s().-]?\d{3}[\s().-]?\d{4}\b/g, "")
-    .replace(/(?:^|\s)@[a-z0-9_]{2,30}\b/gi, " ")
+    .replace(/(^|[^\w@])@[a-z0-9_][a-z0-9_.]{1,29}/gi, "$1 ")
     .replace(/\s+/g, " ")
     .trim();
 }

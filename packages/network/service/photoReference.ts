@@ -1,9 +1,9 @@
 import { classifyYesNo, DAY } from "@thenetwork/core";
-import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
+import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { parseRelayRequest, relayAffirmsIt, relayPhotoReferenceAllowed, relayStatedDestination } from "../../engine/src/relay.ts";
-import { photoPickFor, photoSlotsMax, type PhotoPickResult } from "../../core/src/generated/photoRelayItem.ts";
-import { relayNameCollisionRefuses } from "../../core/src/generated/relayRequestAddress.ts";
-import { maskOf as numbersMask, numbersOf as maskNumbers } from "../../platform/src/photo-relay.ts";
+import { photoPickFor, photoSlotsMax, type PhotoPickResult } from "@thenetwork/core/rules/photoRelayItem";
+import { relayNameCollisionRefuses } from "@thenetwork/core/rules/relayRequestAddress";
+import { maskOf as numbersMask, numbersOf as maskNumbers } from "@thenetwork/platform/photo-relay";
 
 export interface PhotoSlot { n: number; id: string; addedAt: number; batch: string; label: string | null; sharedWith: string[] }
 export interface ReaderThread { threadId: string; recipientMemberId: string; firstName: string }
@@ -649,11 +649,14 @@ function draftOf(t: string, original: string, ctx: ReaderContext, draft: ReaderD
 function holdingsOf(t: string, ctx: ReaderContext): PhotoReading | null {
   const h = t.replace(/\?+$/, "").replace(/ please$/, "").trim();
   if (/^(?:(?:show|list|see)(?: me)? )?my (?:photos|pics|pictures)$/.test(h)
-    || /^(?:what|which) (?:photos|pics|pictures) (?:do you have|have you got)(?: of me)?$/.test(h)
+    || /^(?:what|which) (?:photos|pics|pix|pictures|selfies|images) (?:do you have|have you got)(?: of me)?$/.test(h)
     || /^who (?:has|can see|has seen) my (?:photos|pics|pictures)$/.test(h)) return { kind: "holdings", firstName: null };
-  const named = /^which (?:photos|pics|pictures) (?:has|did) ([a-z]+) (?:seen|see|got|get)$/.exec(h);
-  if (named) return { kind: "holdings", firstName: threadNamed(scopeOf(ctx, null, false), named[1]!)?.firstName ?? null };
-  const asked = /^(?:what|which) (?:photos|pics|pictures) (?:has|did|does) ([a-z]+) (?:seen|see|got|get|have)$/.exec(h);
+  const named = /^which (?:photos|pics|pix|pictures|selfies|images) (?:has|did) ([a-z]+) (?:seen|see|got|get)$/.exec(h);
+  if (named) {
+    const thread = threadNamed(scopeOf(ctx, null, false), named[1]!);
+    return thread ? { kind: "holdings", firstName: thread.firstName } : null;
+  }
+  const asked = /^(?:what|which) (?:photos|pics|pix|pictures|selfies|images) (?:has|did|does) ([a-z]+) (?:seen|see|got|get|have)$/.exec(h);
   const thread = asked ? threadNamed(scopeOf(ctx, null, false), asked[1]!) : undefined;
   return thread ? { kind: "holdings", firstName: thread.firstName } : null;
 }

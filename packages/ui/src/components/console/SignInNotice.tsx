@@ -2,7 +2,7 @@
 // spec/staffSignIn.md, "A single sign-on viewer signs in again through Cloudflare Access"
 // spec/staffSignIn.md, "A failed check can be tried again"
 import type { ComponentProps, ReactNode } from "react";
-import { type StaffSignIn, canRetryCheck, canSignInAgain, canSubmitToken, signInView } from "../../../../core/src/generated/staffSignIn.ts";
+import { type StaffSignIn, canRetryCheck, canSignInAgain, canSubmitToken, signInView } from "@thenetwork/core/rules/staffSignIn";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Spinner } from "../Spinner.tsx";

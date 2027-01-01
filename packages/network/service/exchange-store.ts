@@ -5,7 +5,9 @@ import {
   checkFhaCompliance,
   earliestDayKeyOf,
   exchangeAgeAllowed,
+  exchangeCategoryMatchesSubCategory,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
   exchangeRenewalAllowed,
@@ -25,15 +27,15 @@ import {
   type ExchangeSubCategory,
   type MemberId,
 } from "@thenetwork/core";
-import { memberQualityBand, type QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
-import { ageOnDay, signupAgeAt } from "../../core/src/generated/memberAge.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import { standingIntentRecheckDue } from "../../core/src/generated/standingIntent.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { isVoipLineType } from "../../platform/src/accounts.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
+import { memberQualityBand, type QualityBand } from "@thenetwork/core/rules/qualityAndLeague";
+import { ageOnDay, signupAgeAt } from "@thenetwork/core/rules/memberAge";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import { standingIntentRecheckDue } from "@thenetwork/core/rules/standingIntent";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { isVoipLineType } from "@thenetwork/platform/accounts";
+import type { AppId } from "@thenetwork/platform/apps";
+import { readCapped } from "@thenetwork/core/body";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 import type { BoundedHomeHelpVenue, HomeHelpVenueActor, HomeHelpVenueVersion } from "../src/bounded-home-help-venue.ts";
 import {
@@ -106,11 +108,12 @@ export type CreateExchangeItemResult =
   | { readonly ok: true; readonly item: ExchangeItem }
   | { readonly ok: false; readonly reason: string; readonly violations?: readonly string[] };
 
-export async function countActiveExchangeItems(tx: SQL, memberId: MemberId): Promise<number> {
+export async function countActiveExchangeItems(tx: SQL, memberId: MemberId, now: number): Promise<number> {
   const [row] = await tx<{ cnt: number }[]>`
     select count(*)::int as cnt
     from network.exchange_items
     where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
+      and expires_at > ${new Date(now)}
   `;
   return row?.cnt ?? 0;
 }
@@ -147,6 +150,9 @@ export async function createExchangeItem(
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(draft.subCategory))) {
     return { ok: false, reason: "sub_category_refused" };
   }
+  if (!exchangeCategoryMatchesSubCategory(draft.category, draft.subCategory)) {
+    return { ok: false, reason: "category_sub_category_mismatch" };
+  }
   const boundary = checkChildcareOrRideshareBoundary(`${draft.title}\n${draft.summary}`, draft.city);
   if (boundary.blocked) {
     return { ok: false, reason: boundary.subCategory };
@@ -171,9 +177,17 @@ export async function createExchangeItem(
   if (!exchangePriceAllowed(toSpecExchangeMode(draft.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
   }
+  // The anti-scam housing floor binds at the store boundary too: drafts that bypass text
+  // parsing (MCP profile extras, ops) must not go active below it.
+  if ((input.status ?? "active") === "active" && !exchangeHousingPricePlausible(draft)) {
+    return { ok: false, reason: "price_outlier_scam" };
+  }
 
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
-  const activeCount = await countActiveExchangeItems(tx, input.memberId);
+  const status = input.status ?? "active";
+  // The tier cap counts active listings; a draft is not active yet and
+  // publishExchangeDraft rechecks the cap when it becomes one.
+  const activeCount = status === "draft" ? 0 : await countActiveExchangeItems(tx, input.memberId, input.now);
   if (
     !exchangeListingAllowedForTier(
       input.qualityBand,
@@ -187,7 +201,6 @@ export async function createExchangeItem(
 
   const id = input.id ?? randomUUID();
   const ref = input.ref ?? newExchangeRef();
-  const status = input.status ?? "active";
   const ttlMs = draft.ttlMs > 0 ? draft.ttlMs : defaultExchangeTtlMs(draft.subCategory, draft.mode);
   const nowDate = new Date(input.now);
   const expiresAt = new Date(input.now + ttlMs);
@@ -455,7 +468,7 @@ export async function updateExchangeItemStatus(
     if (existing.status === "draft") return { ok: false, reason: "draft_requires_thread_publish" };
     if (existing.status !== "paused") return { ok: false, reason: "invalid_transition" };
     if (existing.expiresAt <= now) return { ok: false, reason: "expired" };
-    const activeCount = await countActiveExchangeItems(tx, memberId);
+    const activeCount = await countActiveExchangeItems(tx, memberId, now);
     if (
       !exchangeListingAllowedForTier(
         qualityBand,
@@ -528,6 +541,9 @@ export async function publishExchangeDraft(
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(existing.subCategory))) {
     return { ok: false, reason: "sub_category_refused" };
   }
+  if (!exchangeCategoryMatchesSubCategory(existing.category, existing.subCategory)) {
+    return { ok: false, reason: "category_sub_category_mismatch" };
+  }
   const boundary = checkChildcareOrRideshareBoundary(`${existing.title}\n${existing.summary}`, existing.city);
   if (boundary.blocked) {
     return { ok: false, reason: boundary.subCategory };
@@ -552,7 +568,10 @@ export async function publishExchangeDraft(
   if (!exchangePriceAllowed(toSpecExchangeMode(existing.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
   }
-  const activeCount = await countActiveExchangeItems(tx, memberId);
+  if (!exchangeHousingPricePlausible(existing)) {
+    return { ok: false, reason: "price_outlier_scam" };
+  }
+  const activeCount = await countActiveExchangeItems(tx, memberId, now);
   if (
     !exchangeListingAllowedForTier(
       qualityBand,
@@ -599,8 +618,8 @@ export async function renewExchangeItem(
   if (!exchangeRenewalAllowed(existing.renewalCount, isActiveOrExpired, safetyRemoved)) {
     return { ok: false, reason: safetyRemoved ? "removed_safety" : "renewal_limit_reached" };
   }
-  const activeCount = await countActiveExchangeItems(tx, memberId);
-  const effectiveActiveCount = existing.status === "active" ? Math.max(0, activeCount - 1) : activeCount;
+  const activeCount = await countActiveExchangeItems(tx, memberId, now);
+  const effectiveActiveCount = existing.status === "active" && existing.expiresAt > now ? Math.max(0, activeCount - 1) : activeCount;
   if (
     !exchangeListingAllowedForTier(
       qualityBand,
@@ -962,7 +981,7 @@ export async function handleExchangeStaff(
     const subCategory: ExchangeSubCategory =
       typeof body.subCategory === "string" && VALID_EXCHANGE_SUB_CATEGORIES.has(body.subCategory)
         ? (body.subCategory as ExchangeSubCategory)
-        : category === "rentals"
+        : category === "housing" ? "housing_apt" : category === "rentals"
           ? "rentals_gear"
           : category === "items"
             ? "items_general"
@@ -1303,7 +1322,7 @@ export async function handleExchangeStaff(
         return { kind: "conflict" as const, error: "owner_not_adult" };
       }
       const qualityBand = (await deps.qualityBandForMember?.(tx, existing.member_id)) ?? "Q2Standard";
-      const activeCount = await countActiveExchangeItems(tx, existing.member_id);
+      const activeCount = await countActiveExchangeItems(tx, existing.member_id, now);
       if (
         !exchangeListingAllowedForTier(
           qualityBand,

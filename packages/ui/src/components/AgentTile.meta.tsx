@@ -1,6 +1,6 @@
 import { clearAllMocks, expect, fn, userEvent, within } from "storybook/test";
-import { ntwrkBrand } from "../../../core/src/generated/brandIdentity.ts";
-import { type AgentId, agentLinkTemplate, agentName } from "../../../core/src/generated/landingEntry.ts";
+import { ntwrkBrand } from "@thenetwork/core/rules/brandIdentity";
+import { type AgentId, agentLinkTemplate, agentName } from "@thenetwork/core/rules/landingEntry";
 import { agentHref, landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { AgentTileProps } from "./AgentTile.tsx";

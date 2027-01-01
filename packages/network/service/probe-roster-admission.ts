@@ -1,6 +1,6 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { QueueRow, RecipientCheck } from "../../blooio/src/outbound-queue.ts";
-import { queuedProbeCurrent } from "../../core/src/generated/probeDispatch.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { QueueRow, RecipientCheck } from "@thenetwork/blooio/queue";
+import { queuedProbeCurrent } from "@thenetwork/core/rules/probeDispatch";
 
 export async function queuedProbeRosterAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
   if (!row.memberId || !row.oppId) return { ok: true };

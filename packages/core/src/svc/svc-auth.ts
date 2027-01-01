@@ -40,6 +40,13 @@ function isValidRequestId(id: string | null | undefined): id is string {
   return typeof id === "string" && id.length > 0 && !/[\r\n]/.test(id);
 }
 
+const SVC_TS_RE = /^(?:0|[1-9]\d{0,11})$/;
+
+function parseSvcTimestamp(raw: string | null | undefined): number | null {
+  if (typeof raw !== "string" || !SVC_TS_RE.test(raw)) return null;
+  return Number(raw);
+}
+
 export async function svcCanonical(
   method: string,
   path: string,
@@ -105,13 +112,13 @@ export async function svcVerify(
   },
 ): Promise<SvcVerify> {
   if (!hasValidSecret(secret)) return { ok: false, reason: "no_secret" };
-  const ts = Number(req.headers.get(SVC_TS_HEADER));
+  const ts = parseSvcTimestamp(req.headers.get(SVC_TS_HEADER));
   const id = req.headers.get(SVC_ID_HEADER);
   const sig = req.headers.get(SVC_SIG_HEADER);
-  if (!Number.isFinite(ts) || !isValidRequestId(id) || !sig)
+  if (ts === null || !isValidRequestId(id) || !sig)
     return { ok: false, reason: "missing" };
   const now = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
-  if (Math.abs(now - ts) > SVC_MAX_SKEW_S)
+  if (!Number.isFinite(now) || Math.abs(now - ts) > SVC_MAX_SKEW_S)
     return { ok: false, reason: "stale" };
   const want = await hmacHex(
     secret,

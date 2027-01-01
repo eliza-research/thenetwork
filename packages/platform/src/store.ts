@@ -2,13 +2,13 @@
 // interface with two implementations: MemoryPeopleStore (tests, dev) and PgPeopleStore (pg-store.ts).
 // Times are epoch milliseconds. Phone numbers are E.164.
 import { DEFAULT_MEMBER_WORK_MODES, type City, type MemberWorkModes } from "../../core/src/types.ts";
-import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "../../core/src/generated/memberAge.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
-import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
-import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
-import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
+import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "@thenetwork/core/rules/memberAge";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "@thenetwork/core/rules/platformRetention";
+import { lockedPhoneMoveAllowed, pendingWindowOpen } from "@thenetwork/core/rules/phoneChange";
+import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "@thenetwork/core/rules/accountPrivacy";
+import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "@thenetwork/core/rules/staffSafetyService";
+import { unboundSessionEnds, unboundSessionTakesNewPerson } from "@thenetwork/core/rules/webSession";
 import { APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_TO_APP, type AppId, type DomainId } from "./apps.ts";
 import type { ConsentEvent, ConsentLast } from "./consent.ts";
 import { lastEvents } from "./consent.ts";
@@ -24,7 +24,17 @@ export interface AgeFloorRecord { age: number; at: number; readings: BirthReadin
 export interface TeenAgeFactsRow { firstExact: boolean | null; lineType: string | null; createdAt: number; apps: AppId[] }
 /** A text flow waiting for the person's next message (platform.pending_texts): a join that has asked for name and age, The Network's "what are you looking for?", a SHARE offer, or the photo consent asked after a photo by text. */
 export type PendingKind = "join" | "looking_for" | "share" | "photo_consent";
-export interface PendingText { phoneHash: string; kind: PendingKind; app: AppId; name: string | null; age: number | null; birthDate?: number | null; homeCity?: City; at: number }
+export interface PendingText {
+  phoneHash: string;
+  kind: PendingKind;
+  app: AppId;
+  name: string | null;
+  age: number | null;
+  birthDate?: number | null;
+  homeCity?: City;
+  attribution?: Record<string, string | undefined>;
+  at: number;
+}
 export type PhoneHold = "recycled_number";
 export interface PhoneIdentity {
   e164: string; personId: string; verifiedAt: number; method: PhoneMethod; lastSeenAt: number | null;
@@ -73,7 +83,7 @@ export interface AppLeaveInput {
 }
 export type AppLeaveAdmission = { ok: true; membership?: Membership } | { ok: false };
 /**
- * A staff ban after a report (docs/admin-console.md 3.7.1). "phone": this number (its keyed hash) can
+ * A staff ban after a report (archived admin console guide 3.7.1). "phone": this number (its keyed hash) can
  * never join any app again. "person": the person, on every app, and every phone they had when banned.
  * Delete everything keeps it.
  */
@@ -144,7 +154,7 @@ export interface PeopleStore {
   setPhoneHold(e164: string, hold: PhoneHold | null, at: number): Promise<void>;
   heldPhones(): Promise<PhoneIdentity[]>;
   ageFloorRecord(phoneHash: string): Promise<AgeFloorRecord | undefined>;
-  recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number): Promise<number | undefined>;
+  recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string): Promise<number | undefined>;
   ageStanding(personId: string | null, phoneHash: string | null): Promise<AgeStanding>;
   teenBarred(phoneHash: string): Promise<boolean>;
   barTeenPool(phoneHash: string, reason: TeenBarReason, at: number): Promise<void>;
@@ -322,7 +332,14 @@ export class MemoryPeopleStore implements PeopleStore {
   }
   async heldPhones() { return [...this.phones.values()].filter(p => p.hold !== null).map(p => ({ ...p })); }
   async ageFloorRecord(phoneHash: string) { const f = this.ageFloors.get(phoneHash); return f && { ...f }; }
-  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number) {
+  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string): Promise<number | undefined> {
+    if (enrollmentPhone !== undefined) {
+      if (!personId) return;
+      return this.withLock(`person-phone-binding:${personId}`, async () => {
+        if (!await this.enrollmentOwnerAllowed(personId, enrollmentPhone, phoneHash, at)) return;
+        return this.recordAgeReading(personId, phoneHash, stated, at);
+      });
+    }
     const person = personId ? this.people.get(personId) : undefined;
     if (personId && !person) throw new Error("no person");
     this.writeAgeReading(person, phoneHash, stated, at);
@@ -439,12 +456,18 @@ export class MemoryPeopleStore implements PeopleStore {
       });
     }
     if (!derived.size && ntwrkMembership) {
-      const enabled = ntwrkMembership.state !== "paused";
-      const enabledAt = ntwrkMembership.joinedAt ?? 0;
-      derived.set("friendship", {
-        domain: "friendship", enabled, originBrand: "ntwrk", source: "membership_fallback", enabledAt,
-        ...(enabled ? {} : { disabledAt: enabledAt }),
-      });
+      const hasHomeCity = typeof ntwrkMembership.profile.homeCity === "string" && ntwrkMembership.profile.homeCity.trim().length > 0;
+      const isWaitlistCity = !hasHomeCity
+        && typeof ntwrkMembership.profile.waitlistCity === "string"
+        && ntwrkMembership.profile.waitlistCity.trim().length > 0;
+      if (!isWaitlistCity) {
+        const enabled = ntwrkMembership.state !== "paused";
+        const enabledAt = ntwrkMembership.joinedAt ?? 0;
+        derived.set("friendship", {
+          domain: "friendship", enabled, originBrand: "ntwrk", source: "membership_fallback", enabledAt,
+          ...(enabled ? {} : { disabledAt: enabledAt }),
+        });
+      }
     }
     return DOMAIN_IDS.flatMap(d => { const r = derived.get(d); return r ? [r] : []; });
   }
@@ -737,7 +760,17 @@ export class MemoryPeopleStore implements PeopleStore {
   async forgetMembership(personId: string, app: AppId, at: number, expectedMemberId?: string) {
     const m = this.members.get(`${app}:${personId}`);
     if (expectedMemberId !== undefined && m?.memberId !== expectedMemberId) return;
-    if (m) Object.assign(m, { state: "removed", review: null, firstName: null, profile: {}, leftAt: at });
+    if (m) {
+      // lanesPreferences are Network-account settings hosted on one membership;
+      // hand them to a remaining live membership before wiping this profile.
+      const prefs = m.profile?.lanesPreferences;
+      if (prefs && typeof prefs === "object") {
+        const next = [...this.members.values()].find(x => x.personId === personId && x !== m
+          && x.state !== "removed" && x.state !== "invited" && !x.profile?.lanesPreferences);
+        if (next) next.profile = { ...next.profile, lanesPreferences: prefs };
+      }
+      Object.assign(m, { state: "removed", review: null, firstName: null, profile: {}, leftAt: at });
+    }
     for (const g of this.grants.values()) if (g.personId === personId && (g.fromApp === app || g.toApp === app) && g.revokedAt === null) g.revokedAt = at;
   }
 

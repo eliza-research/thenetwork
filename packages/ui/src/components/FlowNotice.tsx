@@ -1,5 +1,5 @@
 // spec/browserJoin.md, "After sign-in the page reads the session again and shows its step"
-import type { FlowNotice as FlowNoticeState } from "../../../core/src/generated/browserJoin.ts";
+import type { FlowNotice as FlowNoticeState } from "@thenetwork/core/rules/browserJoin";
 import { apiMessages } from "../api/client.ts";
 import { Alert, type AlertProps } from "./Alert.tsx";
 

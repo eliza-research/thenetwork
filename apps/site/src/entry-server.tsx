@@ -2,17 +2,16 @@
 import { StrictMode } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import type { BrandId } from "@thenetwork/design-system/brands";
-import friendsTokens from "@thenetwork/design-system/friends/tokens.json";
+import friendshipTokens from "@thenetwork/design-system/friendship/tokens.json";
 import networkTokens from "@thenetwork/design-system/network/tokens.json";
-import peonTokens from "@thenetwork/design-system/peon/tokens.json";
-import slopTokens from "@thenetwork/design-system/slop/tokens.json";
-import { BrandMark, brandIdFor, landingLinks, privacyFor, termsFor } from "@thenetwork/ui";
+import careerTokens from "@thenetwork/design-system/career/tokens.json";
+import loveTokens from "@thenetwork/design-system/love/tokens.json";
+import { BrandMark, brandIdFor, landingLinks, privacyFor, termsFor, UpdateHandoffView } from "@thenetwork/ui/site";
 import { type AppKey, type Brand, type ColorScheme, accentTokens, brandFor, colorSchemes, faviconMedia } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { isOneStepPage, type SitePage, siteHasPage } from "../../../packages/core/src/generated/sitePages.ts";
 import { buttonPageButtons, UPDATE_HANDOFF_ASSISTANTS } from "../../../packages/notify/src/links.ts";
-import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "../../../packages/notify/src/reference.ts";
-import { UpdateHandoffView } from "../../../packages/ui/src/components/UpdateHandoffView.tsx";
-import { landingDescriptionFor } from "../../../packages/ui/src/content/landing.ts";
+import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "@thenetwork/notify/reference";
+import { landingDescriptionFor } from "./landingDescription.ts";
 import { App, type SiteView } from "./App.tsx";
 import { type SiteData, pageNeedsScript, rootAttributes } from "./site.ts";
 
@@ -23,6 +22,7 @@ export interface PageInput extends Omit<SiteData, "links"> {
   faviconDark?: string;
   /** The number of the shared text line. */
   textLine: string;
+  messagesReady?: boolean;
   /** The host of a staging build; "" on a production build. */
   siteHost: string;
   turnstileScriptUrl?: string;
@@ -66,6 +66,8 @@ function pageText(brand: Brand, page: SitePage): { title: string; description: s
       return { title: `Change your number · ${brand.name}`, description: `Change the number you use with ${brand.name}.` };
     case "LanesPage":
       return { title: `Your lanes · ${brand.name}`, description: "Choose which introductions you want." };
+    case "ConnectPage":
+      return { title: `Connect Google · ${brand.name}`, description: "Optionally connect Gmail and Google Calendar." };
     case "HomeHelpPage":
       return { title: `Home-help address · ${brand.name}`, description: "Add or read a home-help address." };
     case "PhotosAddPage":
@@ -111,7 +113,7 @@ export const render: RenderPage = (app, page, input) => {
     `<meta name="theme-color" content="${escapeText(accent.light)}" media="(prefers-color-scheme: light)">`,
     `<meta name="theme-color" content="${escapeText(accent.dark)}" media="(prefers-color-scheme: dark)">`,
     ...faviconLinks({ LightScheme: input.favicon, DarkScheme: input.faviconDark }),
-    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "HomeHelpPage"
+    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "ConnectPage" || page === "HomeHelpPage"
       ? [
           '<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">',
           `<meta name="turnstile-script-url" content="${input.turnstileScriptUrl !== undefined ? escapeText(input.turnstileScriptUrl) : "{{TURNSTILE_SCRIPT_URL}}"}">`,
@@ -120,7 +122,7 @@ export const render: RenderPage = (app, page, input) => {
     ...(isOneStepPage(page) ? ['<meta name="robots" content="noindex">'] : []),
   ].join("\n    ");
   const site: SiteData = {
-    links: landingLinks(app, { textLine: input.textLine, siteHost: input.siteHost }),
+    links: landingLinks(app, { textLine: input.textLine, siteHost: input.siteHost, messagesReady: input.messagesReady }),
     minJoinAge: input.minJoinAge,
     consentText: input.consentText,
     turnstileSiteKey: input.turnstileSiteKey,
@@ -137,9 +139,9 @@ type MarkColor = "background" | "foreground" | "primary" | "primary-foreground";
 
 const brandTokens: Record<BrandId, { color: Record<"light" | "dark", Record<MarkColor, string>> }> = {
   network: networkTokens,
-  slop: slopTokens,
-  friends: friendsTokens,
-  peon: peonTokens,
+  love: loveTokens,
+  friendship: friendshipTokens,
+  career: careerTokens,
 };
 
 const schemeKey: Record<ColorScheme, "light" | "dark"> = { LightScheme: "light", DarkScheme: "dark" };

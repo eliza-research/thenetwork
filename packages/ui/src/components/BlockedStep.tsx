@@ -1,6 +1,6 @@
 // spec/browserJoin.md, "The server answer decides between done, blocked and a new sign-in"
 import type { ComponentProps } from "react";
-import type { BlockReason } from "../../../core/src/generated/browserJoin.ts";
+import type { BlockReason } from "@thenetwork/core/rules/browserJoin";
 import { apiMessages } from "../api/client.ts";
 import { Link } from "./Link.tsx";
 import { StepFrame } from "./StepFrame.tsx";
