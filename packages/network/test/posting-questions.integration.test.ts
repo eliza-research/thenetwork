@@ -52,6 +52,17 @@ describe("posting questions: progress reaches the read-back", () => {
     expect(postings).toMatchObject([{ sponsors: true }]);
   });
 
+  test("a range in equity leaves the salary question open until the manager gives annual pay", async () => {
+    const { w, postings, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "We're hiring a data analyst, remote, $50k-$80k in equity");
+    expect(last()).toBe(POSTING_COPY.askPay);
+    await w.say("mgr", "$50k-$80k in stock options, salary $90k-$120k");
+    expect(last()).toContain("$90k-$120k a year");
+    await w.say("mgr", "yes");
+    expect(postings).toMatchObject([{ payMin: 90, payMax: 120 }]);
+  });
+
   test("a bare start answered field by field asks title, pay, then area and saves on the yes", async () => {
     const { w, postings, last } = world();
     await w.onboard("mgr");
