@@ -261,6 +261,28 @@ test("a direct vouch naming a sister starts the invite draft as family", async (
   expect(requests[0]).toMatchObject({ inviterId: "rae", firstName: "Ana", relationship: "family", durationMonths: 60, depth: "well", disposition: "issue" });
 });
 
+test.each([
+  { duration: "one year and a half of a month", months: 12 },
+  { duration: "two months and a half year", months: 8 },
+  { duration: "one year and a half", months: 18 },
+])("the invite reads back $duration as $months months", async ({ duration, months }) => {
+  const requests: MemberInviteRequest[] = [];
+  const w = new Mini([{ id: "member", name: "Test Member", age: 30 }], {
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: request => {
+      requests.push(request);
+      return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "A".repeat(43)) };
+    },
+  });
+  await w.onboard("member");
+  await w.say("member", "Invite my friend Guest");
+  const from = w.mark();
+  await w.say("member", `I’ve known them well for ${duration}`);
+  expect(w.to("member", from).map(message => message.body).join(" ")).toMatch(new RegExp(`\\b${months} months\\b`));
+  await w.say("member", "CONFIRM INVITE");
+  expect(requests).toEqual([expect.objectContaining({ durationMonths: months, depth: "well" })]);
+});
+
 test("confirmed weak, unusual or clustered vouches wait for review without storing the invitation conversation", async () => {
   const attempts: MemberInviteRequest[] = [], privateTurns: string[] = [];
   const reviewId = `mir_${"a".repeat(32)}`;
@@ -435,6 +457,7 @@ test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("2 years and 3 months, close friends")).toEqual({ durationMonths: 27, depth: "well" });
   expect(inviteVouchEvidence("a year and a quarter, know her well")).toEqual({ durationMonths: 15, depth: "well" });
   expect(inviteVouchEvidence("a year and a quarter year, know her well")).toEqual({ durationMonths: 15, depth: "well" });
+  expect(inviteVouchEvidence("a year and a half of working together, know her well")).toEqual({ durationMonths: 18, depth: "well" });
   expect(inviteVouchEvidence("a year and a couple of months, know her well")).toEqual({ durationMonths: 14, depth: "well" });
   expect(inviteVouchEvidence("a couple of years, know her well")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("2 years and 3 kids, close friends")).toEqual({ durationMonths: 24, depth: "well" });
@@ -478,6 +501,7 @@ test("inviteVouchEvidence does not count a bare couple tail or a past-time tail 
   expect(inviteVouchEvidence("known her 2 years and a quarter of our class knows her, close")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("known her 2 years and a quarter year ago we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("known her 2 years and a quarter month later we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a half year ago we moved, close")).toEqual({ durationMonths: 24, depth: "well" });
 });
 
 describe("invite vouch confirm and cancel accept a final mark", () => {
