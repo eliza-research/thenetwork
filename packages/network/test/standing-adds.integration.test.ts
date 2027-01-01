@@ -164,6 +164,21 @@ test("polite standing commands manage the request they name and reject questions
   }
 });
 
+test("a numbered pause can end with a separate courtesy phrase", async () => {
+  const x = new Mini([climber], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a");
+  await x.say("a", "Find me a climbing partner.");
+  await x.net.tick(x.clock.now());
+
+  expect(command(x, "what am I looking for", "list-1").kind).toBe("reply");
+  expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["active"]);
+  for (const text of ["pause 1? Thanks!", "pause 1. Thanks?", "“Pause 1. Thanks!”", "pause 1.. Thanks!"]) {
+    expect(standingIntentCommand(text), text).toBeUndefined();
+  }
+  expect(command(x, "Pause 1. Thanks!", "pause-1").kind).toBe("reply");
+  expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["paused"]);
+});
+
 test("resuming by list number clears the open close question", async () => {
   const x = new Mini([climber, belayer], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
   await x.onboard("a", "b");
