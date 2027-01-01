@@ -172,10 +172,31 @@ test("a numbered pause can end with a separate courtesy phrase", async () => {
 
   expect(command(x, "what am I looking for", "list-1").kind).toBe("reply");
   expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["active"]);
-  for (const text of ["pause 1? Thanks!", "pause 1. Thanks?", "“Pause 1. Thanks!”", "pause 1.. Thanks!"]) {
+  for (const text of [
+    "Pause 1. Thanks!",
+    "Pause 1. Thanks!!",
+    "Pause 1. Thank you...",
+    "Pause 1, thanks!!",
+    "Pause 1. Thanks.!",
+  ]) {
+    expect(standingIntentCommand(text), text).toEqual({ kind: "PauseIntent", target: { kind: "position", position: 1 } });
+  }
+  for (const text of [
+    "pause 1? Thanks!",
+    "pause 1? Thanks!!",
+    "pause 1. Thanks?",
+    "pause 1. Thanks??",
+    "pause 1. Thanks!?!",
+    "pause 1, thanks?!",
+    "“Pause 1. Thanks!”",
+    "“Pause 1. Thanks!!”",
+    "pause 1.. Thanks!",
+    "pause 1.. Thanks!!",
+    "pause 1!! Thanks...",
+  ]) {
     expect(standingIntentCommand(text), text).toBeUndefined();
   }
-  expect(command(x, "Pause 1. Thanks!", "pause-1").kind).toBe("reply");
+  expect(command(x, "Pause 1. Thanks!!", "pause-1").kind).toBe("reply");
   expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["paused"]);
 });
 
