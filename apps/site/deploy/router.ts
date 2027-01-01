@@ -660,6 +660,13 @@ export async function handle(
   }
   // A fresh Response keeps every Set-Cookie and lets us add the headers _headers cannot (it covers assets only).
   const out = new Response(upstream.body, upstream);
+  for (const token of (upstream.headers.get("connection") ?? "").split(",")) {
+    const name = token.trim().toLowerCase();
+    if (name) out.headers.delete(name);
+  }
+  for (const name of ["connection", "keep-alive", "proxy-authenticate", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]) {
+    out.headers.delete(name);
+  }
   if (!out.headers.has("x-content-type-options")) out.headers.set("x-content-type-options", "nosniff");
   if (!out.headers.has("referrer-policy")) out.headers.set("referrer-policy", "no-referrer");
   if (!out.headers.has("strict-transport-security")) out.headers.set("strict-transport-security", HSTS);
