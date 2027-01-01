@@ -1,10 +1,10 @@
-import { observatoryCompletionBooking, observatoryMeetingHeld } from "../../../packages/core/src/generated/observatoryRoster.ts";
+import { observatoryCompletionBooking, observatoryMeetingHeld } from "@thenetwork/core/rules/observatoryRoster";
 // Health alerts (admin-console 3.10), the PRD 28.2 scorecard and growth, computed the same way in
 // both modes. Each source gathers the inputs (game: run records and the Network; real: rows and
 // events) and these functions do the arithmetic, so the two modes cannot drift apart.
-import { matcherHeartbeatMillis, millisPerHour, missedMatcherHeartbeat, nearReviewDeadline, safetyDueAt, safetyOverdue, waitExceedsSla } from "../../../packages/core/src/generated/operationsTiming.ts";
-import { reviewLate } from "../../../packages/core/src/generated/reviewDeadline.ts";
-import { confirmsProactiveDelivery, interruptionProxyWindowMs, observedMembershipMs, stopRejectsInterruption } from "../../../packages/core/src/generated/consolePanels.ts";
+import { matcherHeartbeatMillis, millisPerHour, missedMatcherHeartbeat, nearReviewDeadline, safetyDueAt, safetyOverdue, waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
+import { reviewLate } from "@thenetwork/core/rules/reviewDeadline";
+import { confirmsProactiveDelivery, interruptionProxyWindowMs, observedMembershipMs, stopRejectsInterruption } from "@thenetwork/core/rules/consolePanels";
 import { DAY, HOUR, type MemberId } from "@thenetwork/core";
 import { URGENT_REPORTS } from "@thenetwork/network";
 import { ENJOYED } from "./projector.ts";
@@ -260,19 +260,27 @@ export { URGENT_REPORTS };
  * events (harassment, money scam), else "other".
  */
 export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportunity[]): NonNullable<SafetyInput["reports"]> {
-  const met = new Set<string>();
-  const dateOf = new Map<string, string>();
+  const datesOf = new Map<string, { at: number; id: string }[]>();
+   
   for (const o of opps) {
     if (o.source === "shadow" || o.meetingAt === undefined) continue;
-    for (const a of o.participants) for (const b of o.participants) if (a !== b) { met.add(`${a}|${b}`); dateOf.set(`${a}|${b}`, o.id); }
+    for (const a of o.participants) for (const b of o.participants) if (a !== b) {
+      const key = `${a}|${b}`;
+      const dates = datesOf.get(key) ?? [];
+      dates.push({ at: o.meetingAt, id: o.id });
+      datesOf.set(key, dates);
+    }
   }
   const out: NonNullable<SafetyInput["reports"]> = [];
   for (const c of cases) {
     const kinds = new Set(c.events.map(e => e.kind));
     const kind: ReportKind = kinds.has("harassment") ? "harassment" : kinds.has("scam_money") ? "scam" : "other";
     for (const e of c.events) {
-      if (e.kind !== "report_received" || !e.by || !met.has(`${e.by}|${c.memberId}`)) continue;
-      const opp = dateOf.get(`${e.by}|${c.memberId}`);
+      if (e.kind !== "report_received" || !e.by) continue;
+      const opp = (datesOf.get(`${e.by}|${c.memberId}`) ?? [])
+        .filter(d => d.at <= e.at)
+        .sort((x, y) => y.at - x.at)[0]?.id;
+      if (!opp) continue;
       out.push({
         id: `${c.id}:${e.by}:${e.at}`, kind, reporterId: e.by, subjectId: c.memberId, at: e.at, ...(opp ? { opportunityId: opp } : {}),
         status: c.status === "closed" ? "dismissed" : c.level === "hold" || c.status === "held" ? "held" : "open",

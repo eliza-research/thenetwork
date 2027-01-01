@@ -1,7 +1,7 @@
 // Hidden weekly availability (PolicyOptions.timeAware, WorldOptions.timeAware). When a persona is
 // actually free, from its routine. Hidden truth: only the simulator reads it, never the Network.
-// The model is the attention-budget harness's `hiddenAvailability` (packages/engine/experiments/
-// attention.ts, iteration 3) with the same draws, so the two give the same answer for the same seed,
+// The model is the attention-budget harness's `hiddenAvailability` (iteration 3)
+// with the same draws, so the two give the same answer for the same seed,
 // plus presence: a persona away on a trip is not free for a meeting in its home city.
 import type { City } from "@thenetwork/core";
 import type { Persona } from "../persona.ts";

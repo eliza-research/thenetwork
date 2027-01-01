@@ -23,19 +23,24 @@ interface CacheEntry {
   expiresAt: number;
 }
 
+interface ChannelSubscription {
+  readonly handler: CacheSubscriber;
+}
+
 export class MemoryHotCache implements HotCache {
   private readonly clock: Clock;
   private readonly maxEntries: number;
   private readonly store = new Map<string, CacheEntry>();
-  private readonly channels = new Map<string, Set<CacheSubscriber>>();
+  private readonly channels = new Map<string, Set<ChannelSubscription>>();
 
   constructor(options: MemoryHotCacheOptions) {
     this.clock = options.clock;
-    this.maxEntries = Math.max(1, options.maxEntries ?? 10_000);
+    const rawMax = options.maxEntries ?? 10_000;
+    this.maxEntries = Number.isNaN(rawMax) ? 10_000 : Math.max(1, Math.floor(rawMax));
   }
 
   private isExpired(entry: CacheEntry, now: number): boolean {
-    return now >= entry.expiresAt;
+    return !(now < entry.expiresAt);
   }
 
   private evictIfNeeded(now: number): void {
@@ -63,7 +68,7 @@ export class MemoryHotCache implements HotCache {
   }
 
   async set<T>(key: string, value: T, ttlMs: number): Promise<void> {
-    if (ttlMs <= 0) {
+    if (!(ttlMs > 0)) {
       this.store.delete(key);
       return;
     }
@@ -77,31 +82,54 @@ export class MemoryHotCache implements HotCache {
   }
 
   async delete(key: string): Promise<boolean> {
-    return this.store.delete(key);
+    const entry = this.store.get(key);
+    if (!entry) return false;
+    const expired = this.isExpired(entry, this.clock.now());
+    this.store.delete(key);
+    return !expired;
   }
 
   async incr(key: string, ttlMs: number, delta = 1): Promise<number> {
+    if (Number.isNaN(ttlMs)) {
+      throw new RangeError("MemoryHotCache.incr ttlMs must not be NaN");
+    }
+    if (!Number.isFinite(delta)) {
+      throw new RangeError("MemoryHotCache.incr delta must be a finite number");
+    }
+    const cleanDelta = delta === 0 ? 0 : delta;
     const now = this.clock.now();
     const existing = this.store.get(key);
-    if (existing && !this.isExpired(existing, now) && typeof existing.value === "number") {
-      const next = existing.value + delta;
+    if (
+      existing &&
+      !this.isExpired(existing, now) &&
+      typeof existing.value === "number" &&
+      Number.isFinite(existing.value)
+    ) {
+      const next = existing.value + cleanDelta;
+      if (!Number.isFinite(next)) {
+        throw new RangeError("MemoryHotCache.incr counter overflow");
+      }
+      const normalized = next === 0 ? 0 : next;
       this.store.delete(key);
-      this.store.set(key, { value: next, expiresAt: existing.expiresAt });
-      return next;
+      this.store.set(key, { value: normalized, expiresAt: existing.expiresAt });
+      return normalized;
     }
-    if (this.store.size >= this.maxEntries) {
+    if (existing) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
       this.evictIfNeeded(now);
     }
-    this.store.set(key, { value: delta, expiresAt: now + Math.max(1, ttlMs) });
-    return delta;
+    this.store.set(key, { value: cleanDelta, expiresAt: now + Math.max(1, ttlMs) });
+    return cleanDelta;
   }
 
   async publish(channel: string, message: string): Promise<number> {
     const listeners = this.channels.get(channel);
     if (!listeners || listeners.size === 0) return 0;
     let delivered = 0;
-    for (const handler of [...listeners]) {
-      handler(message);
+    for (const sub of [...listeners]) {
+      if (!listeners.has(sub)) continue;
+      sub.handler(message);
       delivered += 1;
     }
     return delivered;
@@ -113,11 +141,11 @@ export class MemoryHotCache implements HotCache {
       listeners = new Set();
       this.channels.set(channel, listeners);
     }
-    listeners.add(handler);
+    const sub: ChannelSubscription = { handler };
+    listeners.add(sub);
     return () => {
       const current = this.channels.get(channel);
-      if (!current) return;
-      current.delete(handler);
+      if (!current || !current.delete(sub)) return;
       if (current.size === 0) this.channels.delete(channel);
     };
   }

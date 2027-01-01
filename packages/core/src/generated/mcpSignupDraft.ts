@@ -33,7 +33,7 @@ export function inv(current: DraftPreparation): boolean {
 /** Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection (spec/mcpSignupDraft.md) @throws {never} */
 //@ pure
 export function signupDraftAppEnabled(appId: string): boolean {
-  return appId === "ntwrk" || appId === "slop" || appId === "peon" || appId === "friends";
+  return appId === "ntwrk" || appId === "love" || appId === "career" || appId === "friendship";
 }
 
 /** Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection (spec/mcpSignupDraft.md) @throws {never} */

@@ -101,21 +101,21 @@ function bareKeyword(t: string): string
   withoutJoin(withoutFinalDot(t))
 }
 
-function lookingForApps(friends: bool, dating: bool, work: bool, all: bool): seq<string>
+function lookingForApps(friendship: bool, love: bool, work: bool, all: bool): seq<string>
 {
-  var base := (((if friends then ["friends"] else []) + (if dating then ["slop"] else [])) + (if work then ["peon"] else []));
+  var base := (((if friendship then ["friendship"] else []) + (if love then ["love"] else [])) + (if work then ["career"] else []));
   if !(all) then
     base
   else
-    (((base + (if friends then [] else ["friends"])) + (if dating then [] else ["slop"])) + (if work then [] else ["peon"]))
+    (((base + (if friendship then [] else ["friendship"])) + (if love then [] else ["love"])) + (if work then [] else ["career"]))
 }
 
-lemma lookingForApps_ensures(friends: bool, dating: bool, work: bool, all: bool)
-  ensures forall k: nat :: ((k < |lookingForApps(friends, dating, work, all)|) ==> (((lookingForApps(friends, dating, work, all)[k] == "friends") || (lookingForApps(friends, dating, work, all)[k] == "slop")) || (lookingForApps(friends, dating, work, all)[k] == "peon")))
-  ensures forall i: nat, j: nat :: ((i < j) ==> (j < |lookingForApps(friends, dating, work, all)|) ==> (lookingForApps(friends, dating, work, all)[i] != lookingForApps(friends, dating, work, all)[j]))
-  ensures (("friends" in lookingForApps(friends, dating, work, all)) <==> (friends || all))
-  ensures (("slop" in lookingForApps(friends, dating, work, all)) <==> (dating || all))
-  ensures (("peon" in lookingForApps(friends, dating, work, all)) <==> (work || all))
+lemma lookingForApps_ensures(friendship: bool, love: bool, work: bool, all: bool)
+  ensures forall k: nat :: ((k < |lookingForApps(friendship, love, work, all)|) ==> (((lookingForApps(friendship, love, work, all)[k] == "friendship") || (lookingForApps(friendship, love, work, all)[k] == "love")) || (lookingForApps(friendship, love, work, all)[k] == "career")))
+  ensures forall i: nat, j: nat :: ((i < j) ==> (j < |lookingForApps(friendship, love, work, all)|) ==> (lookingForApps(friendship, love, work, all)[i] != lookingForApps(friendship, love, work, all)[j]))
+  ensures (("friendship" in lookingForApps(friendship, love, work, all)) <==> (friendship || all))
+  ensures (("love" in lookingForApps(friendship, love, work, all)) <==> (love || all))
+  ensures (("career" in lookingForApps(friendship, love, work, all)) <==> (work || all))
 {
 }
 

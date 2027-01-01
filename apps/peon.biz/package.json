@@ -1,0 +1,10 @@
+{
+  "name": "@thenetwork/peon.biz",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -w run sites:build peon.biz",
+    "dev": "pnpm -w run sites:dev peon.biz"
+  }
+}

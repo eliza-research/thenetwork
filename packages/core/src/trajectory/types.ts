@@ -1,6 +1,6 @@
 import type { AppId } from "../types.ts";
 
-export type TrajectoryApp = AppId | "marketing" | "shared";
+export type TrajectoryApp = AppId | "shared";
 
 export type TrajectoryKind =
   | "turn"
@@ -109,6 +109,7 @@ export interface TrajectoryQuery {
   fromMs?: number;
   toMs?: number;
   limit?: number;
+  offset?: number;
 }
 
 export interface TrajectoryBlobStore {

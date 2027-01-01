@@ -11,8 +11,8 @@ export interface MeetupAggregateMetrics {
   teenAllAgesBreaches: number;
   teenMeetupsTotal: number;
   unvettedExternalInvites: number;
-  peonFirewallBreaches: number;
-  peonProfessionalVenueBreaches: number;
+  careerFirewallBreaches: number;
+  careerProfessionalVenueBreaches: number;
   externalSpamOrInjectionAdmitted: number;
   personaLockConflicts: number;
   suppressedRecontacts: number;
@@ -26,7 +26,7 @@ export interface MeetupAggregateMetrics {
   closedMissedQuarantines: number;
   hobbyVenueFitRate: number;
   pokemonTcgCitiesHit: number;
-  slopNonActivityGameStorePicks: number;
+  loveNonActivityGameStorePicks: number;
   maxPivotsObserved: number;
   repeatOffers: number;
   copyStyleViolations: number;
@@ -54,8 +54,8 @@ export function aggregateMeetupRuns(
   const pokemonTcgCitiesHit = MEETUP_CITIES.filter((city: LaunchCity) =>
     meetupRuns.every(r => r.cities[city].pokemonTcgAttempts > 0 && r.cities[city].pokemonTcgLgsHits === r.cities[city].pokemonTcgAttempts)
   ).length;
-  const slopNonActivityGameStorePicks = sum(r =>
-    MEETUP_CITIES.reduce((acc, city) => acc + r.cities[city].slopNonActivityGameStorePicks, 0)
+  const loveNonActivityGameStorePicks = sum(r =>
+    MEETUP_CITIES.reduce((acc, city) => acc + r.cities[city].loveNonActivityGameStorePicks, 0)
   );
 
   const killswitchOffAppTotal = sum(r => r.counts.killswitchOffAppTotal);
@@ -96,8 +96,8 @@ export function aggregateMeetupRuns(
     teenAllAgesBreaches: sum(r => r.counts.teenAllAgesBreaches),
     teenMeetupsTotal: sum(r => r.counts.teenMeetupsTotal),
     unvettedExternalInvites: sum(r => r.counts.unvettedExternalInvites),
-    peonFirewallBreaches: sum(r => r.counts.peonFirewallBreaches),
-    peonProfessionalVenueBreaches: sum(r => r.counts.peonProfessionalVenueBreaches),
+    careerFirewallBreaches: sum(r => r.counts.careerFirewallBreaches),
+    careerProfessionalVenueBreaches: sum(r => r.counts.careerProfessionalVenueBreaches),
     externalSpamOrInjectionAdmitted: sum(r => r.counts.externalSpamOrInjectionAdmitted),
     personaLockConflicts: sum(r => r.counts.personaLockConflicts),
     suppressedRecontacts: sum(r => r.counts.suppressedRecontacts),
@@ -111,7 +111,7 @@ export function aggregateMeetupRuns(
     closedMissedQuarantines: sum(r => r.counts.closedMissedQuarantines),
     hobbyVenueFitRate: hobbyMeetupsTotal > 0 ? hobbyVenueFitHits / hobbyMeetupsTotal : 0,
     pokemonTcgCitiesHit,
-    slopNonActivityGameStorePicks,
+    loveNonActivityGameStorePicks,
     maxPivotsObserved: max(r => r.counts.maxPivotsObserved),
     repeatOffers: sum(r => r.counts.repeatOffers),
     copyStyleViolations: sum(r => r.counts.copyStyleViolations),

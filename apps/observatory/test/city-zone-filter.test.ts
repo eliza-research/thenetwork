@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { ObsMember } from "../src/types.ts";
+import { shapeDelta } from "../src/shape.ts";
 import { store, zonesForCity } from "../web/store.ts";
 
 const NYC = "Downtown & Villages";
@@ -39,4 +40,16 @@ test("returning to All cities drops only a Zone that is no longer offered", () =
   } finally {
     Object.assign(store, restore);
   }
+});
+
+test("counts feed hides earlier names after a rename, including non-ASCII names", () => {
+  const delta = shapeDelta({
+    version: 1, members: [member("m1", "nyc", "West Village")],
+    clock: { now: 0, start: 0, day: 0, playing: false, speed: 1, waitingForPlayer: false },
+    feed: [
+      { seq: 1, t: 0, kind: "join", text: "José joined the Network", members: ["m1"] },
+      { seq: 2, t: 0, kind: "join", text: "Łukasz joined the Network", members: ["m2"] },
+    ],
+  }, "counts", false);
+  expect(delta.feed?.map(item => item.text)).toEqual(["a member joined the Network", "a member joined the Network"]);
 });

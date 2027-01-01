@@ -68,13 +68,13 @@ export function lawAPlanCannotExceedKnownTravelLimit(minutes: number, maximumMin
   return !(minutes > maximumMinutes) || !planTravelFits(true, minutes, maximumMinutes);
 }
 
-/** Story: Find a public activity that fits the group / Friends prefers a venue every primary invitee can reach (spec/planFormation.md) @throws {never} */
+/** Story: Find a public activity that fits the group / Friendship prefers a venue every primary invitee can reach (spec/planFormation.md) @throws {never} */
 //@ pure
 export function preferPlanVenue(candidateFitsEveryone: boolean, selectedFitsEveryone: boolean, candidateWinsTravelTieBreak: boolean): boolean {
   return candidateFitsEveryone === selectedFitsEveryone ? candidateWinsTravelTieBreak : candidateFitsEveryone;
 }
 
-/** Story: Find a public activity that fits the group / Friends prefers a venue every primary invitee can reach (spec/planFormation.md) @throws {never} */
+/** Story: Find a public activity that fits the group / Friendship prefers a venue every primary invitee can reach (spec/planFormation.md) @throws {never} */
 //@ pure
 export function lawReachablePlanVenueWins(travelTieBreak: boolean): boolean {
   //@ ensures \result === true

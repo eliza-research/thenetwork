@@ -61,8 +61,9 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     breaker.recordDelivery({ ok: false, status: 503 });
     breaker.recordDelivery({ ok: false, status: 503 });
     clock.advance(60_000);
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    breaker.recordDelivery({ ok: true, status: 200 });
+    const probe1 = breaker.canDispatch();
+    expect(probe1).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe1.probeGrant });
     expect(breaker.snapshot().state).toBe("half_open");
     expect(breaker.snapshot().halfOpenSuccesses).toBe(1);
 
@@ -74,10 +75,12 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(afterClear.tripSignal).toBe("http_error");
     expect(afterClear.halfOpenSuccesses).toBe(1);
 
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
+    const probe2 = breaker.canDispatch();
+    expect(probe2).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe2.probeGrant }).state).toBe("half_open");
+    const probe3 = breaker.canDispatch();
+    expect(probe3).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe3.probeGrant }).state).toBe("closed");
   });
 
   test.each(["open", "half_open"])("late hard bounces in %s require manual reset without re-tripping the outage", phase => {
@@ -190,9 +193,35 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
 
     expect(afterClear.state).toBe("open");
     expect(afterClear.tripSignal).toBe("http_error");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
+    const probe2 = breaker.canDispatch();
+    expect(probe2).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe2.probeGrant }).state).toBe("half_open");
+    const probe3 = breaker.canDispatch();
+    expect(probe3).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe3.probeGrant }).state).toBe("closed");
+  });
+
+  test("repeating an active queue_pressure signal does not escalate, and clearing it resets tripCount", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:queue-repeat",
+      thresholds: { baseCooldownMs: 60_000 },
+    });
+
+    const first = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(first.tripCount).toBe(1);
+    clock.advance(5_000);
+    const repeated = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(repeated.tripCount).toBe(1);
+    expect(repeated.cooldownUntilMs).toBe(first.cooldownUntilMs);
+
+    const cleared = breaker.recordSafetySignal({ kind: "queue_pressure", active: false, reason: "backlog_normal" });
+    expect(cleared.state).toBe("closed");
+    expect(cleared.tripCount).toBe(0);
+
+    const nextEpisode = breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(nextEpisode.tripCount).toBe(1);
+    expect(nextEpisode.cooldownUntilMs).toBe(clock.now() + 60_000);
   });
 });

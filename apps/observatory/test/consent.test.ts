@@ -4,7 +4,7 @@ import { DAY, MINUTE } from "@thenetwork/core";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { about, game, outboundAbout, T } from "./consent-fixture.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 afterAll(async () => { await dropTestDb(); });
 

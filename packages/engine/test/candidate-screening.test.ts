@@ -1,5 +1,5 @@
 // spec/candidateScreening.md, "Story: Refuse an ineligible match before scoring it"
-import { DAY, type MemberId } from "@thenetwork/core";
+import { DAY, HOUR, type MemberId } from "@thenetwork/core";
 import { describe, expect, test } from "vitest";
 import {
   alwaysRefusalHasReason,
@@ -146,5 +146,30 @@ describe("candidateScreening fixed order, first refusal, and backfill floor", ()
         expect(lawCandidateBackfillNeedsAvailableMember(known, held)).toBe(true);
       }
     }
+  });
+
+  test("presence refuses a candidate whose shared presence is fragmented below minOverlapHours", () => {
+    const input = emptyInput();
+    input.members.push(
+      baseMember("a", { homeCity: "sf", state: "normal" }),
+      baseMember("b", { homeCity: "sf", state: "normal" }),
+    );
+    for (const id of ["a", "b"]) {
+      input.presence.push({ memberId: id, city: "sf", type: "home", areas: ["mission"] });
+      input.facets.push(facet(id, 0, "interest", "coffee and climbing", ["coffee", "climbing"]));
+    }
+    // Member A spends most of the week on dated trips to NYC, leaving only seven
+    // 2-hour fragments of shared SF presence (14h total, so the geo gate passes)
+    // but no single 3-hour slot to meet in.
+    const trips: [number, number][] = [[0, 20], [22, 44], [46, 68], [70, 92], [94, 116], [118, 140], [142, 164], [166, 168]];
+    for (const [from, to] of trips) {
+      input.presence.push({ memberId: "a", city: "nyc", type: "temporary", areas: ["midtown"], from: input.now + from * HOUR, to: input.now + to * HOUR });
+    }
+    input.edges.push({ from: "a", to: "b", type: "knows", strength: 0.5, explicit: true, createdAt: input.now - DAY });
+    const w = new World(input, resolveConfig({ seed: 1 }), localEmbed, networkPack);
+    expect(screenCandidate(w, makeCandidate({ participants: ["a", "b"] }))).toEqual({
+      phase: "Refused",
+      refusal: "no_presence_overlap",
+    });
   });
 });

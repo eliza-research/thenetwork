@@ -2,13 +2,13 @@
 //@ backend dafny
 
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
-export type ProfileApp = "Slop" | "Friends";
+export type ProfileApp = "Love" | "Friendship";
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
 export type ProfileReadKind = "ReadOwn" | "ReadSomeoneElse" | "ReadOnOtherLine";
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
-export type ProfileShown = "SlopProfile" | "FriendsProfile";
+export type ProfileShown = "LoveProfile" | "FriendshipProfile";
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
-export interface ProfileMemberships { inSlop: boolean; inFriends: boolean }
+export interface ProfileMemberships { inLove: boolean; inFriendship: boolean }
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
 export interface ProfileTurn { state: ProfileMemberships; out: ProfileShown[] }
 /** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) */
@@ -20,7 +20,7 @@ export type Event =
   | { type: "leaveProfileApp"; app: ProfileApp };
 
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
-export const initial: ProfileMemberships = { inSlop: true, inFriends: true };
+export const initial: ProfileMemberships = { inLove: true, inFriendship: true };
 /** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) */
 export const savedProfileReplyLimit: number = 1600;
 
@@ -40,8 +40,8 @@ export function canReadProfile(s: ProfileMemberships, app: ProfileApp, kind: Pro
 //@ pure
 export function readProfile(s: ProfileMemberships, app: ProfileApp, kind: ProfileReadKind): ProfileTurn {
   //@ ensures (inv(s) && canReadProfile(s, app, kind)) ==> stepReadingKeepsMemberships(s, "readProfile", \result.state)
-  const local_0 = app === "Slop" ? s.inSlop : s.inFriends;
-  return { state: s, out: kind === "ReadOwn" && local_0 ? ([app === "Slop" ? "SlopProfile" : "FriendsProfile"] as ProfileShown[]) : ([] as ProfileShown[]) };
+  const local_0 = app === "Love" ? s.inLove : s.inFriendship;
+  return { state: s, out: kind === "ReadOwn" && local_0 ? ([app === "Love" ? "LoveProfile" : "FriendshipProfile"] as ProfileShown[]) : ([] as ProfileShown[]) };
 }
 
 /** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) @throws {never} */
@@ -60,25 +60,25 @@ export function canLeaveProfileApp(s: ProfileMemberships, app: ProfileApp): bool
 //@ pure
 export function leaveProfileApp(s: ProfileMemberships, app: ProfileApp): ProfileTurn {
   //@ ensures (inv(s) && canLeaveProfileApp(s, app)) ==> stepReadingKeepsMemberships(s, "leaveProfileApp", \result.state)
-  return { state: app === "Slop" ? ({ ...s, inSlop: false } as ProfileMemberships) : ({ ...s, inFriends: false } as ProfileMemberships), out: ([] as ProfileShown[]) };
+  return { state: app === "Love" ? ({ ...s, inLove: false } as ProfileMemberships) : ({ ...s, inFriendship: false } as ProfileMemberships), out: ([] as ProfileShown[]) };
 }
 
 /** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
-export function sometimesKeepsOnlySlop(s: ProfileMemberships): boolean {
-  return s.inSlop && !s.inFriends;
+export function sometimesKeepsOnlyLove(s: ProfileMemberships): boolean {
+  return s.inLove && !s.inFriendship;
 }
 
 /** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
-export function sometimesKeepsOnlyFriends(s: ProfileMemberships): boolean {
-  return s.inFriends && !s.inSlop;
+export function sometimesKeepsOnlyFriendship(s: ProfileMemberships): boolean {
+  return s.inFriendship && !s.inLove;
 }
 
 /** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function sometimesLeavesBothApps(s: ProfileMemberships): boolean {
-  return !s.inFriends && !s.inSlop;
+  return !s.inFriendship && !s.inLove;
 }
 
 /** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) @throws {never} */
@@ -122,8 +122,8 @@ export function parseEvent(x: unknown): Event | undefined {
     if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
     const raw = x as Record<string, unknown>;
     const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
-    if (type === "readProfile") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Slop" || r0 === "Friends") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "kind") ? raw["kind"] : undefined; const p1 = (r1 === "ReadOwn" || r1 === "ReadSomeoneElse" || r1 === "ReadOnOtherLine") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readProfile", app: p0, kind: p1 }; }
-    if (type === "leaveProfileApp") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Slop" || r0 === "Friends") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "leaveProfileApp", app: p0 }; }
+    if (type === "readProfile") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Love" || r0 === "Friendship") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "kind") ? raw["kind"] : undefined; const p1 = (r1 === "ReadOwn" || r1 === "ReadSomeoneElse" || r1 === "ReadOnOtherLine") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readProfile", app: p0, kind: p1 }; }
+    if (type === "leaveProfileApp") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Love" || r0 === "Friendship") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "leaveProfileApp", app: p0 }; }
     return undefined;
   } catch {
     return undefined;
@@ -139,7 +139,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ProfileMemberships | undefined {
   try {
-    const parse_ProfileMemberships = (v: unknown): ProfileMemberships | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "inSlop") ? o0["inSlop"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "inFriends") ? o0["inFriends"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { inSlop: f0_v0, inFriends: f0_v1 }; };
+    const parse_ProfileMemberships = (v: unknown): ProfileMemberships | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "inLove") ? o0["inLove"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "inFriendship") ? o0["inFriendship"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { inLove: f0_v0, inFriendship: f0_v1 }; };
     const parsed: ProfileMemberships | undefined = parse_ProfileMemberships(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

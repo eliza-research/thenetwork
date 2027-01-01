@@ -1,12 +1,14 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createCipheriv, createDecipheriv, createSecretKey, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import {
   profileFactEditClearsDerived, profileFactEditDisablesSourceReplay, profileFactEditDraftCurrent, profileFactEditMayApply,
   profileFactEditMayCancel, profileFactEditMayRead, profileFactEditMayStage, profileFactEditOperationAllowed, profileFactEditTtlMs,
   type ProfileFactEditOperation,
-} from "../../core/src/generated/profileFactEdit.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+} from "@thenetwork/core/rules/profileFactEdit";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppId, FacetKind, PrivacyScope, Provenance } from "../../core/src/types.ts";
-import { keyedHash } from "../../platform/src/phone.ts";
+import { keyedHash } from "@thenetwork/platform/phone";
+import { extractProfile } from "../src/classify.ts";
 import { MEMBER_FACT_PAGE_SIZE, MEMBER_FACT_VALUE_LIMIT, type MemberFactChange, type MemberFactView } from "./member-fact-command.ts";
 
 export interface ProfileFactOwner { app: AppId; memberId: string }
@@ -31,6 +33,12 @@ const UNSAFE_TEXT = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 const ALGORITHM = "aes-256-gcm";
 const OPERATIONS = { correct: "CorrectFact", remove: "RemoveFact", scope: "ChangeFactScope" } as const satisfies Record<ProfileFactChange["kind"], ProfileFactEditOperation>;
 const SIGNUP_INTEREST = "member-fact:signup-interest:";
+
+function correctedTags(kind: FacetKind, value: string): string[] {
+  if (kind !== "interest" && kind !== "skill") return [];
+  const extracted = extractProfile(value);
+  return kind === "interest" ? extracted.interests : extracted.skills;
+}
 
 function letters(hex: string): string {
   return hex.replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + Number.parseInt(digit, 16)));
@@ -57,7 +65,7 @@ export class ProfileFactEdits {
   }
 
   private reference(owner: ProfileFactOwner, row: FacetRow): string {
-    const identity = ["profile-fact-reference-v1", owner.app, owner.memberId, row.id, row.kind, row.value, row.tags,
+    const identity = ["profile-fact-reference-v1", publicAppId(owner.app), owner.memberId, row.id, row.kind, row.value, row.tags,
       row.privacy_scope, row.provenance, row.source, row.confidence, row.revision, row.valid_from, row.valid_to, row.observed_at];
     return `pfr_${letters(keyedHash(this.secret, JSON.stringify(identity)).slice(0, 32))}`;
   }
@@ -74,7 +82,7 @@ export class ProfileFactEdits {
       and f.kind in ('interest','skill','goal','desire','availability_pattern','preference','resource','trait','fact')
       and coalesce(f.source,'') not in ('staff','photo_rater','home_help_command')
       and not exists (select 1 from unnest(f.tags) tag(value) where tag.value like any(array[
-        'signal:%','verify:%','appearance:%','photo:%','peon:posting:%','peon:verified%','peon:company:%','slop:zip:%','safety:%'
+        'signal:%','verify:%','appearance:%','photo:%','career:posting:%','career:verified%','career:company:%','love:zip:%','safety:%'
       ]::text[]))
       and (f.provenance in ('said','connected_source') or (f.provenance='inferred' and f.source in ('gmail','google_calendar')
         and exists (select 1 from platform.profile_suggestions s join platform.profile_suggestion_batches b
@@ -96,11 +104,11 @@ export class ProfileFactEdits {
   }
 
   private challengeHash(owner: ProfileFactOwner, code: string): string {
-    return keyedHash(this.secret, JSON.stringify(["profile-fact-confirmation-v1", owner.app, owner.memberId, code]));
+    return keyedHash(this.secret, JSON.stringify(["profile-fact-confirmation-v1", publicAppId(owner.app), owner.memberId, code]));
   }
 
   private context(owner: ProfileFactOwner, reference: string, hash: string, expiry: number): Buffer {
-    return Buffer.from(JSON.stringify(["profile-fact-edit-draft-v1", owner.app, owner.memberId, reference, hash, expiry]));
+    return Buffer.from(JSON.stringify(["profile-fact-edit-draft-v1", publicAppId(owner.app), owner.memberId, reference, hash, expiry]));
   }
 
   private seal(change: ProfileFactChange, aad: Buffer): Sealed {
@@ -236,7 +244,7 @@ export class ProfileFactEdits {
     } else if (change.kind === "correct") {
       const id = `${signupInterest ? SIGNUP_INTEREST : "member-fact:"}${randomUUID()}`;
       await tx`update network.facets set id=${id},value=${change.value},
-        tags=case when ${clearDerived} then '{}'::text[] else tags end,
+        tags=${tx.array(correctedTags(fact.kind, change.value), "TEXT")},
         provenance='said',source='chat',confidence=1,revision=revision+1,observed_at=${new Date(confirmedAt)}
         where app_id=${owner.app} and member_id=${owner.memberId} and id=${fact.id}`;
     } else {

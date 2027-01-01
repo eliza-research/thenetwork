@@ -1,6 +1,6 @@
 // spec/consoleNavigation.md, "The console view follows the page"
 import type { ComponentProps, ReactNode } from "react";
-import type { ConsoleView } from "../../../../core/src/generated/consoleNavigation.ts";
+import type { ConsoleView } from "@thenetwork/core/rules/consoleNavigation";
 import { cn } from "../../lib/cn.ts";
 import { Spinner } from "../Spinner.tsx";
 

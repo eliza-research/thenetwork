@@ -1,4 +1,4 @@
-import { gini, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
+import { gini, isCareerDomain, isLoveDomain } from "@thenetwork/core";
 import type { EngineRng as Rng, MemberId } from "@thenetwork/core";
 import { countPublishedQuestions, initial as initialAskRun, questionSubjectAllowed, step as stepAskRun } from "../../core/src/generated/engineAsks.ts";
 import {
@@ -12,7 +12,7 @@ import { sha256 } from "./hash.ts";
 import { ASK_QUESTIONS as NETWORK_ASK_QUESTIONS } from "./packs/network/copy.ts";
 import { explorationBar, type Scored } from "./scoring.ts";
 import { solveChooSiowIPFP, type MarketEquilibrium, type SparsePairEdge } from "./sinkhorn.ts";
-import { directionalStatusMultiplier, explorationPairAllowed, verticalKernelFor, worldStatusBeliefs } from "./status.ts";
+import { directionalStatusMultiplier, explorationPairAllowed, statusFirewalledLane, verticalKernelFor, worldStatusBeliefs } from "./status.ts";
 import type { AskReason, EngineAsk, EngineInput, FairnessMetrics } from "./types.ts";
 import { pairKey, type World } from "./world.ts";
 
@@ -173,6 +173,7 @@ export function planAsks(w: World, input: EngineInput): AskPlan {
   const askRun = new ProjectedAskRun();
   askRun.apply({ type: "setAvailability", configured: !!S.extraAsksEnabled?.(cfg) });
   if (askRun.currentPhase !== "PlanningQuestions") return plan;
+  const recipients = input.singleQuestionRecipients && new Set(input.singleQuestionRecipients.map(id => w.canonical(id)));
   const lastAsk = new Map<string, number>();
   for (const a of input.recentAsks ?? []) {
     const k = `${w.canonical(a.memberId)}|${a.reason}`;
@@ -180,6 +181,7 @@ export function planAsks(w: World, input: EngineInput): AskPlan {
   }
   const anyAsk = (id: MemberId, reasons: AskReason[]) => Math.max(-Infinity, ...reasons.map(r => lastAsk.get(`${id}|${r}`) ?? -Infinity));
   const add = (id: MemberId, reason: AskReason, intentId: string | undefined, adult: boolean, supportedMarket: boolean) => {
+    if (recipients && !recipients.delete(id)) return;
     if (!askRun.apply({ type: "reserveQuestion", memberId: id, adult, supportedMarket })) return;
     plan.asks.push({ kind: "ask", id: `a_${sha256(`${id}|${reason}|${w.now}`).slice(0, 16)}`, memberId: id, reason, question: S.askQuestions[reason]!, createdAt: w.now, ...(intentId ? { intentId } : {}) });
   };
@@ -187,7 +189,7 @@ export function planAsks(w: World, input: EngineInput): AskPlan {
     const mi = w.get(id)!;
     const adult = !isMinor(w, id);
     const supportedMarket = adult && w.pack.geo.markets(cfg).includes(mi.m.homeCity);
-    if (!askRun.allowed(adult, supportedMarket)) continue;
+    if (!askRun.allowed(adult, supportedMarket) || (recipients && !recipients.has(id))) continue;
     S.extraAsks?.(w, id, mi, reasons => anyAsk(id, reasons as AskReason[]), (reason, intentId) => add(id, reason as AskReason, intentId, adult, supportedMarket));
   }
   askRun.apply({ type: "publishQuestions" });
@@ -221,11 +223,12 @@ function optionsFingerprint(opts: SelectOptions): string {
 }
 
 export function chooSiowShrinkageWeight(adultCount: number): number {
+  if (!Number.isFinite(adultCount)) return 0;
   return Math.max(0, Math.min(1, (adultCount - 6) / 14));
 }
 
 function bridgingBonusPm(w: World, x: Scored, mesoLookup: () => ReadonlyMap<MemberId, number> | undefined): number {
-  if (isBusinessDomain(w.pack.id) || isDatingDomain(w.pack.id)) return 0;
+  if (isCareerDomain(w.pack.id) || isLoveDomain(w.pack.id)) return 0;
   if (x.c.participants.length !== 2) return 0;
   const lane = x.c.lane;
   const isSocialOrIntro = lane === "Friend" || lane === "Intro"
@@ -363,6 +366,11 @@ export function marketContextFor(w: World, scored: readonly Scored[], opts: Sele
     values.set(x, v);
   }
 
+  const priority = w.pack.selection.priority?.(w, values, opts);
+  if (priority) for (const [x, bonus] of priority) {
+    const base = values.get(x);
+    if (base !== undefined) values.set(x, base + bonus);
+  }
   const ctx: MarketContext = { world: w, optsKey, eq, eqByCity, values };
   marketCache.set(scored, ctx);
   return ctx;
@@ -556,7 +564,7 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
         const u = explore.next();
         let allowed = true;
         let tsMult = 1;
-        if (mkt.eq && beliefs.size >= 20 && x.c.participants.length === 2) {
+        if (mkt.eq && beliefs.size >= 20 && x.c.participants.length === 2 && !statusFirewalledLane(x.c.lane)) {
           const [a, b] = x.c.participants as [MemberId, MemberId];
           if (!w.minors.has(a) && !w.minors.has(b)) {
             const contribPair = Boolean(
@@ -696,8 +704,11 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
   return { selected, budgetSkips };
 }
 
-export function lorenz(xs: number[], points = 10): number[] {
-  const s = [...xs].sort((a, b) => a - b);
+export function lorenz(xs: number[], pointsInput = 10): number[] {
+  // A NaN sample poisoned every later point and a NaN point count returned no curve at
+  // all; fairness metrics then reported NaN shares.
+  const points = Number.isFinite(pointsInput) ? Math.max(1, Math.floor(pointsInput)) : 10;
+  const s = xs.filter(x => Number.isFinite(x)).map(x => Math.max(0, x)).sort((a, b) => a - b);
   const sum = s.reduce((a, b) => a + b, 0) || 1;
   const out: number[] = [];
   let whole = 0;
@@ -715,7 +726,7 @@ export function lorenz(xs: number[], points = 10): number[] {
 export function fairnessMetrics(w: World, selected: Selected[], scored: Scored[]): FairnessMetrics {
   const eligible = w.ids.filter(id => { const m = w.get(id)!.m; return m.age >= w.cfg.ageMin && m.state !== "paused" && !w.holds.has(id); });
   const exp = new Map<MemberId, number>(eligible.map(id => [id, 0]));
-  for (const s of selected) for (const id of s.s.c.participants) if (exp.has(id)) exp.set(id, exp.get(id)! + 1);
+  for (const s of selected) for (const id of new Set(s.s.c.participants)) if (exp.has(id)) exp.set(id, exp.get(id)! + 1);
   const counts = [...exp.values()];
   const total = counts.reduce((a, b) => a + b, 0);
   const sorted = [...counts].sort((a, b) => b - a);
@@ -725,7 +736,7 @@ export function fairnessMetrics(w: World, selected: Selected[], scored: Scored[]
   const byCity: Record<string, number> = {}, byInviter: Record<string, number> = {};
   for (const s of selected) {
     byCity[s.s.c.city!] = (byCity[s.s.c.city!] ?? 0) + 1;
-    for (const id of s.s.c.participants) { const r = w.get(id)!.inviterRoot; byInviter[r] = (byInviter[r] ?? 0) + 1; }
+    for (const id of new Set(s.s.c.participants)) { const r = w.get(id)!.inviterRoot; byInviter[r] = (byInviter[r] ?? 0) + 1; }
   }
   const viable = new Set<MemberId>();
   for (const x of scored) if (x.eligible) for (const id of x.c.participants) viable.add(id);
@@ -803,14 +814,14 @@ export function selectionDiagnostics(
 
 export function updateExposureDebt(w: World, prior: Record<MemberId, number>, scored: Scored[], selected: Selected[]): Record<MemberId, number> {
   const bestRel = new Map<MemberId, number>();
-  for (const x of scored) if (x.eligible) for (const id of x.c.participants) bestRel.set(id, Math.max(bestRel.get(id) ?? 0, Math.max(0, x.score)));
+  for (const x of scored) if (x.eligible && Number.isFinite(x.score)) for (const id of new Set(x.c.participants)) bestRel.set(id, Math.max(bestRel.get(id) ?? 0, Math.max(0, x.score)));
   const got = new Map<MemberId, number>();
-  for (const s of selected) for (const id of s.s.c.participants) got.set(id, (got.get(id) ?? 0) + 1);
+  for (const s of selected) for (const id of new Set(s.s.c.participants)) got.set(id, (got.get(id) ?? 0) + 1);
   const out: Record<MemberId, number> = {};
   for (const id of w.ids) {
     if (w.minors.has(id)) continue;
     const rel = Math.min(1, (bestRel.get(id) ?? 0) / Math.max(0.01, w.cfg.thresholds.byState.normal));
-    const v = Math.max(0, (prior[id] ?? 0) + rel - (got.get(id) ?? 0));
+    const v = Math.max(0, (Number.isFinite(prior[id]) ? prior[id]! : 0) + rel - (got.get(id) ?? 0));
     if (v > 0) out[id] = Number(Math.min(w.cfg.selection.exposureDebtCap * 2, v).toFixed(4));
   }
   return out;

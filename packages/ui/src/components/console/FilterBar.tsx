@@ -1,6 +1,6 @@
 // spec/consoleNavigation.md, "The filter bar dims the filters that do not apply to the open tab"
 import type { ComponentProps, ReactNode } from "react";
-import { type DrawerTab, type FilterKey, filterDimmed } from "../../../../core/src/generated/consoleNavigation.ts";
+import { type DrawerTab, type FilterKey, filterDimmed } from "@thenetwork/core/rules/consoleNavigation";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../Icon.tsx";

@@ -18,8 +18,8 @@ export type AttendanceMark = "Attended" | "Absent" | "Ghosted" | "NoFinding";
 /** Story: Ask for feedback and close attendance once / Classify each attendee from the available reports (spec/meetingSettlement.md) */
 export interface AttendanceEvidence { saidAttended: boolean; saidAbsent: boolean; hasFeedback: boolean; counterpartVerified: boolean; organizerVerified: boolean; pairMeeting: boolean; reportedMissing: boolean; explicitReply: boolean; receivedFeedbackPrompt: boolean }
 /** Story: Ask for feedback and close attendance once / Classify each attendee from the available reports (spec/meetingSettlement.md) */
-export interface AttendanceFinding { mark: AttendanceMark; logFeedback: boolean; reliabilityNoShow: boolean }
-/** Story: Ask for feedback and close attendance once / A settled Friends plan teaches the actual booked time (spec/meetingSettlement.md) */
+export interface AttendanceFinding { mark: AttendanceMark; reliabilityNoShow: boolean }
+/** Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time (spec/meetingSettlement.md) */
 export interface AttendanceAvailability { recorded: boolean; at: number }
 /** Story: Ask for feedback and close attendance once / A host's check-in uses the host's response (spec/meetingSettlement.md) */
 export type CheckInSource = "NoCheckIn" | "MissingNames" | "PresentNames" | "BookedParticipants";
@@ -61,7 +61,7 @@ export const feedbackDelayMs: number = exact_meetingSettlement(feedbackDelayHour
 export const settlementDelayMs: number = exact_meetingSettlement(settlementDelayDays * 86400000);
 /** Story: Ask for feedback and close attendance once / A feedback reply needs receipt of its exact prompt (spec/meetingSettlement.md) */
 export const meetingFeedbackReplyMs: number = exact_meetingSettlement(7 * 86400000);
-/** Story: Ask for feedback and close attendance once / A settled Friends plan teaches the actual booked time (spec/meetingSettlement.md) */
+/** Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time (spec/meetingSettlement.md) */
 export const availabilityHistoryLimit: number = 40;
 /** Story: Choose a report or a block after a meeting that went wrong / The answer to the check-in question acts once, then the question closes (spec/meetingSettlement.md) */
 export const checkInSafetyAnswerMs: number = exact_meetingSettlement(24 * 3600000);
@@ -458,28 +458,28 @@ export function lawWeekdayMeetingSlotNeedsEvening(localWeekday: number, localHou
 
 /** Story: Ask for feedback and close attendance once / Count one attendance outcome per person and booked date (spec/meetingSettlement.md) @throws {never} */
 //@ pure
-export function slopCompletedDateCounts(completed: boolean, exactAbsence: boolean): boolean {
+export function loveCompletedDateCounts(completed: boolean, exactAbsence: boolean): boolean {
   return completed && !exactAbsence;
 }
 
 /** Story: Ask for feedback and close attendance once / Count one attendance outcome per person and booked date (spec/meetingSettlement.md) @throws {never} */
 //@ pure
-export function slopNoShowCounts(exactAttribution: boolean, onRoster: boolean): boolean {
+export function loveNoShowCounts(exactAttribution: boolean, onRoster: boolean): boolean {
   return exactAttribution && onRoster;
 }
 
 /** Story: Ask for feedback and close attendance once / Count one attendance outcome per person and booked date (spec/meetingSettlement.md) @throws {never} */
 //@ pure
-export function lawSlopCannotCountCompletionAndAbsence(completed: boolean, exactAttribution: boolean, onRoster: boolean): boolean {
+export function lawLoveCannotCountCompletionAndAbsence(completed: boolean, exactAttribution: boolean, onRoster: boolean): boolean {
   //@ ensures \result === true
-  return !(slopCompletedDateCounts(completed, slopNoShowCounts(exactAttribution, onRoster)) && slopNoShowCounts(exactAttribution, onRoster));
+  return !(loveCompletedDateCounts(completed, loveNoShowCounts(exactAttribution, onRoster)) && loveNoShowCounts(exactAttribution, onRoster));
 }
 
 /** Story: Ask for feedback and close attendance once / Count one attendance outcome per person and booked date (spec/meetingSettlement.md) @throws {never} */
 //@ pure
-export function lawSlopUnattributedAbsenceCannotCount(onRoster: boolean): boolean {
+export function lawLoveUnattributedAbsenceCannotCount(onRoster: boolean): boolean {
   //@ ensures \result === true
-  return !slopNoShowCounts(false, onRoster);
+  return !loveNoShowCounts(false, onRoster);
 }
 
 /** Story: Ask for feedback and close attendance once / A liked date paces new proposals from its booked start (spec/meetingSettlement.md) @throws {never} */
@@ -545,21 +545,21 @@ export function lawUnnamedGroupReportDoesNotIdentifyAnyone(pairMeeting: boolean)
 export function countAttendance(evidence: AttendanceEvidence): AttendanceFinding {
   const local_1 = evidence.reportedMissing && evidence.receivedFeedbackPrompt;
   const local_2: AttendanceMark = evidence.saidAttended || (!evidence.saidAbsent && (evidence.counterpartVerified || evidence.organizerVerified)) ? "Attended" : (evidence.saidAbsent ? "Absent" : (evidence.pairMeeting && local_1 ? (evidence.explicitReply ? "Absent" : "Ghosted") : "NoFinding"));
-  return { mark: local_2, logFeedback: local_2 === "Attended" && evidence.hasFeedback, reliabilityNoShow: local_2 !== "Attended" && !evidence.hasFeedback && local_1 };
+  return { mark: local_2, reliabilityNoShow: local_2 !== "Attended" && !evidence.hasFeedback && local_1 };
 }
 
-/** Story: Ask for feedback and close attendance once / A settled Friends plan teaches the actual booked time (spec/meetingSettlement.md) @throws {never} */
+/** Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time (spec/meetingSettlement.md) @throws {never} */
 //@ pure
-export function friendsPlanAttendanceAvailability(friendsPlan: boolean, mark: AttendanceMark, bookedAt: number): AttendanceAvailability {
-  return { recorded: friendsPlan && mark === "Attended", at: bookedAt };
+export function friendshipPlanAttendanceAvailability(friendshipPlan: boolean, mark: AttendanceMark, bookedAt: number): AttendanceAvailability {
+  return { recorded: friendshipPlan && mark === "Attended", at: bookedAt };
 }
 
-/** Story: Ask for feedback and close attendance once / A settled Friends plan teaches the actual booked time (spec/meetingSettlement.md) @throws {never} */
+/** Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time (spec/meetingSettlement.md) @throws {never} */
 //@ pure
-export function lawLearnedAttendanceUsesBookedStart(friendsPlan: boolean, mark: AttendanceMark, bookedAt: number): boolean {
+export function lawLearnedAttendanceUsesBookedStart(friendshipPlan: boolean, mark: AttendanceMark, bookedAt: number): boolean {
   //@ ensures \result === true
-  const local_3: AttendanceAvailability = friendsPlanAttendanceAvailability(friendsPlan, mark, bookedAt);
-  return local_3.recorded === (friendsPlan && mark === "Attended" && local_3.at === bookedAt);
+  const local_3: AttendanceAvailability = friendshipPlanAttendanceAvailability(friendshipPlan, mark, bookedAt);
+  return local_3.recorded === (friendshipPlan && mark === "Attended" && local_3.at === bookedAt);
 }
 
 /** Story: Ask for feedback and close attendance once / A host's check-in uses the host's response (spec/meetingSettlement.md) @throws {never} */
@@ -584,19 +584,6 @@ export function counterpartConfirmsAttendance(came: boolean, reportsMissing: boo
 //@ pure
 export function requestAttendanceSatisfied(requesterAttended: boolean, anotherAttended: boolean): boolean {
   return requesterAttended && anotherAttended;
-}
-
-/** Story: Ask for feedback and close attendance once / Verified value needs an independent attendance confirmation (spec/meetingSettlement.md) @throws {never} */
-//@ pure
-export function verifiedMeetingValueAllowed(attended: boolean, worthwhile: boolean, independentConfirmers: number): boolean {
-  return attended && worthwhile && independentConfirmers > 0;
-}
-
-/** Story: Ask for feedback and close attendance once / Verified value needs an independent attendance confirmation (spec/meetingSettlement.md) @throws {never} */
-//@ pure
-export function lawMeetingValueCannotConfirmItself(attended: boolean, worthwhile: boolean): boolean {
-  //@ ensures \result === true
-  return !verifiedMeetingValueAllowed(attended, worthwhile, 0);
 }
 
 /** Story: Choose a report or a block after a meeting that went wrong / A check-in answer that describes a problem asks once whether to report or block (spec/meetingSettlement.md) @throws {never} */

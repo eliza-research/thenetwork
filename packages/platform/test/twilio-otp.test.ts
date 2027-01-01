@@ -22,13 +22,13 @@ test.each([
   });
   const provider = new TwilioVerifyProvider({ ...twilioEnv, TWILIO_VERIFY_CUSTOM_FRIENDLY_NAME: setting }, send);
 
-  await expect(provider.send("+12125550101", APPS.peon)).resolves.toEqual({ ref: "test-verification" });
+  await expect(provider.send("+12125550101", APPS.career)).resolves.toEqual({ ref: "test-verification" });
   expect(send).toHaveBeenCalledOnce();
   const [url, init] = send.mock.calls[0]!;
   expect(url).toBe("https://verify.twilio.com/v2/Services/test-service/Verifications");
   expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toEqual({
     To: "+12125550101",
     Channel: "sms",
-    ...(sendsCustomName ? { CustomFriendlyName: APPS.peon.name } : {}),
+    ...(sendsCustomName ? { CustomFriendlyName: APPS.career.name } : {}),
   });
 });

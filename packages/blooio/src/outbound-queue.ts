@@ -33,6 +33,7 @@
 //  - Delivery receipts (Blooio webhooks) move a row to delivered, read or failed. Statuses never go back.
 //  - A row to someone who is not a member keeps the address and the text only until it ends.
 import { createHash, createHmac } from "node:crypto";
+import { isAppId, publicAppId } from "@thenetwork/core";
 import {
   consentPolicy, conversationPolicy, dispatchFailurePolicy, duePolicy, holdForReply, lineCaps, linePolicy, livePolicy, personPolicy,
   quietPolicy, recipientPolicy, replyPolicy, textPolicy,
@@ -41,7 +42,7 @@ import { controlQuietHoursValid } from "../../core/src/generated/participationCo
 import {
   acceptanceEndsRow, acceptanceRecordsSend, gatewayReceiptApplies, gatewayReplyPhase, gatewayReplySendTime, keepAcceptedRecipientCount, returnsPersonSlot, step as stepReceipt, type FailureKind, type ReceiptPhase,
 } from "../../core/src/generated/outboundReceipt.ts";
-import { receiptAccepted, receiptFinal, receiptMessageStatus } from "../../core/src/generated/turnReceipt.ts";
+import { bindReplyParents, receiptAccepted, receiptFinal, receiptMessageStatus } from "../../core/src/generated/turnReceipt.ts";
 import { settleClaimedSend, type SendDisposition } from "../../core/src/vibe/outboundReceiptShell.js";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
@@ -150,6 +151,11 @@ export interface AppChecks {
   recipient?(row: QueueRow, agentInitiated: boolean): RecipientCheck | Promise<RecipientCheck>;
   /** The leak lists for this recipient (never their own facts). */
   leaks?(row: QueueRow): LeakSources | Promise<LeakSources>;
+  /**
+   * True ONLY when a compliance row's exact text matches a trusted, zero-member-data static template.
+   * Non-exact or modified compliance rows must return false so single-message AND thread leak checks apply.
+   */
+  trustedStaticCompliance?(row: Pick<QueueRow, "app" | "kind" | "text">): boolean;
   /** Close a blocked private payload without retaining its content for staff review. */
   privatePayload?(row: QueueRow): boolean;
   /** Take a slot of the person's daily cap of proactive messages. False: the cap refuses it. */
@@ -283,8 +289,19 @@ const ACCEPTED_STATUS = {
 /** Statuses that did not go out: their person-cap slot goes back. failed_unknown may have gone out: it keeps its slot. */
 export const NOT_SENT = /^(refused|suppressed|blocked|parked|failed(?!_unknown)|expired|dropped)/;
 
-const fingerprint = (to: string, text: string, media: string[], kind: string) =>
+const fingerprint = (to: string, text: string, media: string[], kind: string,
+  app: string, memberId: string | null, oppId: string | null, timeZone: string) =>
+  createHash("sha256").update(JSON.stringify([to, text, media, kind, app, memberId, oppId, timeZone])).digest("hex");
+/** Pre-scope fingerprint, still accepted when matching rows written before app/member/opp/tz were included. */
+const legacyFingerprint = (to: string, text: string, media: string[], kind: string) =>
   createHash("sha256").update(JSON.stringify([to, text, media, kind])).digest("hex");
+function matchingFingerprints(row: Pick<QueueRow, "to" | "text" | "mediaUrls" | "kind" | "app" | "memberId" | "oppId" | "timeZone">): string[] {
+  const { to, text, mediaUrls, kind, app, memberId, oppId, timeZone } = row;
+  const scoped = (id: string) => fingerprint(to, text, mediaUrls, kind, id, memberId ?? null, oppId ?? null, timeZone);
+  const matches = [scoped(app), legacyFingerprint(to, text, mediaUrls, kind)];
+  if (isAppId(app) && publicAppId(app) !== app) matches.push(scoped(publicAppId(app)));
+  return matches;
+}
 const ms = (v: unknown) => (v == null ? undefined : new Date(v as string).getTime());
 
 /** One drain at a time per line and connection pool (the advisory lock covers other pools and processes). */
@@ -317,7 +334,7 @@ export class OutboundQueue {
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
       const zone = resolveTimeZone(i.timeZone, i.city);
-      const fp = fingerprint(to, i.text, media, i.kind);
+      const fp = fingerprint(to, i.text, media, i.kind, this.app, i.memberId ?? null, i.oppId ?? null, zone ?? "UTC");
       // An agent-initiated message whose local time cannot be computed is parked, never sent at night. A text
       // the leak guard already failed is parked for staff at once: no send-time gate may end it before they see it.
       const status = timed && !zone ? "parked_invalid_timezone" : i.leakReasons?.length ? "parked_leak_review" : "pending";
@@ -333,8 +350,12 @@ export class OutboundQueue {
         if (status !== "pending") this.o.onAlert?.(i.id, status === "parked_leak_review" ? "leak_blocked" : "invalid_timezone");
         continue;
       }
-      const [old] = await tx`select fingerprint from platform.outbound where id = ${i.id}`;
-      if (old?.fingerprint !== fp) throw new IdempotencyConflictError(i.id);
+      const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id = ${i.id}`;
+      const sameScope = old?.app_id === this.app && (old.member_id ?? null) === (i.memberId ?? null)
+        && (old.opportunity_id ?? null) === (i.oppId ?? null) && old.time_zone === (zone ?? "UTC");
+      if (!sameScope || !matchingFingerprints({ ...i, app: this.app, to, mediaUrls: media, timeZone: zone ?? "UTC" }).includes(old.fingerprint)) {
+        throw new IdempotencyConflictError(i.id);
+      }
     }
   }
 
@@ -437,9 +458,14 @@ export class OutboundQueue {
     return out;
   }
 
+  private ttlBudgetMs(row: QueueRow) {
+    return row.kind === "proactive"
+      ? Math.min(this.opt("ttlMs", 3 * DAY), this.opt("ttlProactiveMs", DAY))
+      : this.opt("ttlMs", 3 * DAY);
+  }
+
   private tooOld(row: QueueRow) {
-    const age = this.now - row.createdAt;
-    return age > this.opt("ttlMs", 3 * DAY) || (row.kind === "proactive" && age > this.opt("ttlProactiveMs", DAY));
+    return this.now - row.createdAt > this.ttlBudgetMs(row);
   }
 
   /**
@@ -647,7 +673,13 @@ export class OutboundQueue {
     return guard;
   }
 
+  private isTrustedStaticCompliance(row: Pick<QueueRow, "app" | "kind" | "text">): boolean {
+    return row.kind === "compliance" && (this.o.checks.trustedStaticCompliance?.(row) ?? false);
+  }
+
   private async leakReasons(row: QueueRow, db: SQL = this.sql, contactAllow?: readonly string[]): Promise<string[]> {
+    const trustedStatic = this.isTrustedStaticCompliance(row);
+    if (trustedStatic) return [];
     let src: LeakSources = {};
     if (this.o.checks.leaks) {
       try { src = await this.o.checks.leaks(row); } catch { return ["leak_check_error"]; }
@@ -656,14 +688,14 @@ export class OutboundQueue {
     const guard = this.cachedLeakGuard(src);
     const reasons = guard.check(row.text, {
       exceptOwner: own,
-      contacts: row.kind !== "compliance",
+      contacts: !trustedStatic,
       contactAllow: [...(src.contactAllow ?? []), ...(contactAllow ?? [])],
     });
     // core-14: the new text together with the recent thread to this address (any app on the line), so a
     // value split across messages ("212 555" then "0102") is caught. The generic contact patterns run on
     // the new text alone (two ordinary messages joined can look like a number); another member's own
-    // values, facts and canaries run on the thread. A fixed compliance text is never held for its thread.
-    if (row.kind === "compliance") return reasons;
+    // values, facts and canaries run on the thread. Only exact trusted static compliance templates skip
+    // thread checks; non-exact compliance rows always run full thread checks.
     const recent = await this.threadOf(row, db);
     if (!recent.length) return reasons;
     const thread = guard.checkThread([...recent, row.text], { exceptOwner: own, contacts: false });
@@ -672,18 +704,30 @@ export class OutboundQueue {
 
   /** The texts that went to this address on this line in the last `threadWindowMs`, oldest first (at most `threadSize`). */
   private async threadOf(row: QueueRow, db: SQL = this.sql): Promise<string[]> {
-    const rows = await db`select body from platform.outbound where line = ${this.line} and to_address = ${row.to} and id <> ${row.id}
-      and body is not null and sent_at is not null and sent_at > ${new Date(this.now - this.opt("threadWindowMs", DAY))}
-      order by sent_at desc, id desc limit ${this.opt("threadSize", 4)}`;
-    return (rows as any[]).map(r => String(r.body)).reverse();
+    const size = this.opt("threadSize", 4);
+    const rows = await db<{ app_id: string; kind: MessageKind; body: string }[]>`
+      select app_id, kind, body from platform.outbound
+      where line = ${this.line} and to_address = ${row.to} and id <> ${row.id}
+        and body is not null and sent_at is not null
+        and sent_at > ${new Date(this.now - this.opt("threadWindowMs", DAY))}
+      order by sent_at desc, id desc limit ${Math.max(size * 3, size + 8)}`;
+    const kept: string[] = [];
+    for (const r of rows) {
+      const text = String(r.body);
+      if (r.kind === "compliance" && this.isTrustedStaticCompliance({ app: r.app_id, kind: r.kind, text })) {
+        continue;
+      }
+      kept.push(text);
+      if (kept.length >= size) break;
+    }
+    return kept.reverse();
   }
 
   private async send(row: QueueRow, isNew: boolean, reengagement: boolean, seenInbound: unknown): Promise<StatusChange | undefined> {
     // Admit only the current canonical member and immutable payload, after the async gates.
     // Erasure and admission share the person/member row fences. No remote I/O holds these locks.
     const admission = await this.sql.begin(async tx => {
-      await tx`select set_config('app.app_id',${this.app},true),
-        set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
+      await tx`select set_config('app.app_id',${this.app},true)`;
       if (await this.o.checks.lockAdmission?.(row, tx) === false) return "stale_view";
       let member: MemberDeliverySettings | undefined;
       if (row.memberId) {
@@ -707,10 +751,11 @@ export class OutboundQueue {
       // The consent ledger again, for every row (a direct text to a non-member too): a STOP that came during the gates wins.
       if (consentPolicy(row.kind==="compliance", await this.guarded(()=>this.o.checks.optedOut?.(row)??false,true))==="OptedOut") return "refused_opted_out";
       // Recheck eligibility after person/member fences; app state fences were acquired first, as in canonical erasure.
+      if (this.o.checks.admit) await tx`select set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null
-        and to_address=${row.to} and body=${row.text} and fingerprint=${fingerprint(row.to,row.text,row.mediaUrls,row.kind)}`;
+        and to_address=${row.to} and body=${row.text} and fingerprint = any(${tx.array(matchingFingerprints(row), "TEXT")})`;
       if (decision?.ok === false) {
         if (!("retryAt" in decision)) return { kind: "ended", ended: "suppressed_ineligible", note: decision.reason } as const;
         const deferred = await tx`update platform.outbound set status='retry_scheduled',next_attempt_at=${new Date(decision.retryAt)},
@@ -780,6 +825,12 @@ export class OutboundQueue {
         status = "retry_scheduled";
         nextAttemptAt += e.retryAfterMs ?? this.backoff(attempts, row.id);
         note = e.code ?? "retry";
+        if (e.retryAfterMs !== undefined && (!Number.isFinite(nextAttemptAt) || nextAttemptAt - row.createdAt > this.ttlBudgetMs(row))) {
+          status = "expired";
+          note = "provider retry time past queue expiry";
+          nextAttemptAt = now;
+          terminal = true;
+        }
         break;
       case "WaitingForReply":
         status = "held_awaiting_reply";
@@ -809,7 +860,7 @@ export class OutboundQueue {
         and lease_owner = ${this.instance} and attempts = ${attempts} returning id`;
     if (!wrote.length) return this.currentStatus(row);
     if (alert) this.o.onAlert?.(row.id, alert);
-    if (row.personCap && returnsPersonSlot(phase)) await this.o.checks.capRelease?.(row).catch(() => {});
+    if (row.personCap && (returnsPersonSlot(phase) || status === "expired")) await this.o.checks.capRelease?.(row).catch(() => {});
     if (status === "held_awaiting_reply") return this.hold(row, note ?? "conversation limit", seenInbound, true);
     return { id: row.id, app: row.app, memberId: row.memberId, status };
   }
@@ -834,7 +885,7 @@ export class OutboundQueue {
   /** Commit only an extant immutable row. The person lock is shared with canonical erasure. */
   private async acceptReceipt(row: QueueRow, receipt: SendReceipt): Promise<StatusChange> {
     const from = { phase: row.status === "unknown_acceptance" ? "AcceptanceUnknown" : "Sending" } as const;
-    const providerPhase = receipt.status === "queued" ? "ProviderAccepted" : receiptPhase(receipt.status);
+    const providerPhase = receipt.status === "queued" || receipt.status === "pending" ? "ProviderAccepted" : receiptPhase(receipt.status);
     const accepted = stepReceipt(from, { type: "recordAcceptance", providerPhase });
     const status = accepted.phase in ACCEPTED_STATUS ? ACCEPTED_STATUS[accepted.phase as keyof typeof ACCEPTED_STATUS] : undefined;
     const acceptedAt=receipt.acceptedAt??this.now;
@@ -854,7 +905,7 @@ export class OutboundQueue {
         to_address=case when ${terminal} and member_id is null then null else to_address end,
         body=case when ${terminal} and member_id is null then null else body end
         where id=${row.id} and app_id=${row.app} and line=${this.line} and status in ('sending','unknown_acceptance')
-        and to_address=${row.to} and body=${row.text} and fingerprint=${fingerprint(row.to,row.text,row.mediaUrls,row.kind)} returning member_id,sent_at`;
+        and to_address=${row.to} and body=${row.text} and fingerprint = any(${tx.array(matchingFingerprints(row), "TEXT")}) returning member_id,sent_at`;
       if (!wrote) return false;
       await this.preserveRecipientWindow(tx, row.id, accepted.phase,
         { line: row.line, address: row.to, memberId: wrote.member_id, sentAt: wrote.sent_at });
@@ -954,12 +1005,17 @@ export class OutboundQueue {
       if (next === from) return undefined;
       if (next.phase === "ProviderFailed") {
         const error = `${u.errorCode ?? ""} ${u.errorMessage ?? ""}`.trim() || "failed";
-        const rows = await this.sql`update platform.outbound set status = 'failed',
-          transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
-          ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
-          to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
-          where id = ${row.id} and status = ${row.status} returning id`;
-        if (!rows.length) continue;
+        const changed = await this.sql.begin(async tx => {
+          const rows = await tx`update platform.outbound set status = 'failed',
+            transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
+            ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
+            to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
+            where id = ${row.id} and status = ${row.status} returning id`;
+          if (!rows.length) return false;
+          await tx`delete from platform.outbound_recipient_window where outbound_id = ${row.id}`;
+          return true;
+        });
+        if (!changed) continue;
         if (row.personCap && returnsPersonSlot(next.phase)) await this.o.checks.capRelease?.(row).catch(() => {});
         return { id: row.id, app: row.app, memberId: row.memberId, status: "failed" };
       }
@@ -1032,7 +1088,7 @@ export class OutboundQueue {
       const to = normalizeAddress(i.to);
       await tx`insert into platform.outbound ${tx({
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId, line: this.line, to_address: to, kind: i.kind, body: i.text, media_urls: tx.array([], "TEXT"),
-        fingerprint: fingerprint(to, i.text, [], i.kind), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
+        fingerprint: fingerprint(to, i.text, [], i.kind, this.app, i.memberId, null, "UTC"), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
       })} on conflict (id) do nothing`;
     }
   }
@@ -1042,8 +1098,10 @@ export class OutboundQueue {
    * conversation's streak, as a send this queue made; the others end. A receipt after the collected deadline
    * finds the row failed_unknown (reconcileUnknown); a late final receipt still records or ends it.
    */
-  async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number): Promise<void> {
+  async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number, providerIds?: readonly string[]): Promise<void> {
     if (!ids.length) return;
+    // spec/turnReceipt.md, "Update the turn and the reply history together"
+    const parents = providerIds && bindReplyParents(outcome, ids.length, providerIds.length) ? [...providerIds] : null;
     const status = receiptMessageStatus(outcome);
     const rows = await tx<{ id: string; status: string; line: string; to_address: string; kind: MessageKind; created_at: Date; sent_at: Date | null }[]>`select
       id, status, line, to_address, kind, created_at, sent_at from platform.outbound
@@ -1052,6 +1110,7 @@ export class OutboundQueue {
       if (!gatewayReceiptApplies(r.status, outcome)) continue;
       const sentAt = receiptAccepted(outcome) ? r.sent_at ?? new Date(gatewayReplySendTime(r.status, r.created_at.getTime(), at)) : r.sent_at;
       const moved = await tx`update platform.outbound set status = ${status}, updated_at = ${new Date(this.now)}, sent_at = ${sentAt},
+        provider_message_ids = coalesce(${parents ? {ids: parents} : null}::jsonb->'ids', provider_message_ids),
         ended_at = case when ${receiptFinal(outcome)} then coalesce(ended_at, ${new Date(this.now)}) else null end
         where app_id = ${this.app} and id = ${r.id} and status = ${r.status} returning id`;
       if (moved.length && sentAt && r.to_address && receiptAccepted(outcome)) await this.countSend(tx, r.line, r.to_address, r.kind, false, sentAt);

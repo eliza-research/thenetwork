@@ -64,6 +64,11 @@ describe("encounterFollowup scheduling outside quiet hours", () => {
     const workFollowup = computeFollowupTimestamp(workEnd, tz, true);
     expect(workFollowup.nextDay).toBe(true);
     expect(localParts(workFollowup.scheduledAt, tz)).toMatchObject({ hour: 10 });
+    // Work-intro reminders (+36h) are clamped into local safe hours [9, 20) like
+    // every other reminder: 10:00 + 36h is 22:00 unclamped.
+    const workRem = localParts(workFollowup.reminderAt, tz);
+    expect(workRem.hour).toBeGreaterThanOrEqual(9);
+    expect(workRem.hour).toBeLessThan(20);
   });
 });
 

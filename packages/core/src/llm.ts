@@ -18,8 +18,7 @@
 // usage/cost and supply their own transport (e.g. a response cache) without patching global fetch.
 import { RealClock, type Clock } from "./clock.ts";
 import { isDevLoopbackAllowed, isLoopbackHostname, type DevLoopbackEnv } from "./dev-loopback.ts";
-import { findLeaks } from "./guard.ts";
-import { maskPii } from "./pii.ts";
+import { scrubTrajectoryValue } from "./pii.ts";
 import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./trajectory/types.ts";
 
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
@@ -53,15 +52,19 @@ export const LLM_TRANSPORT_ERRORS = ["network", "timeout", "aborted"] as const s
  */
 export class LLMError extends Error {
   override name = "LLMError";
+  readonly code: LLMErrorCode;
+  readonly detail: { host?: string; status?: number; length?: number; retries?: number };
   /** First 300 chars of the provider's error body, for an HTTP failure. It may echo request text, so it is never in `message`; do not log it by default. */
   declare readonly body?: string;
   constructor(
-    readonly code: LLMErrorCode,
+    code: LLMErrorCode,
     message: string,
-    readonly detail: { host?: string; status?: number; length?: number; retries?: number } = {},
+    detail: { host?: string; status?: number; length?: number; retries?: number } = {},
     body?: string,
   ) {
     super(message);
+    this.code = code;
+    this.detail = detail;
     if (body !== undefined) Object.defineProperty(this, "body", { value: body, enumerable: false });
   }
 }
@@ -118,7 +121,10 @@ export class LLMBudget {
   requests = 0;
   /** Responses that used tokens but had no known price (charged as 0). */
   unpricedResponses = 0;
-  constructor(readonly limits: { maxCostMicro?: number; maxRequests?: number } = {}) {}
+  readonly limits: { maxCostMicro?: number; maxRequests?: number };
+  constructor(limits: { maxCostMicro?: number; maxRequests?: number } = {}) {
+    this.limits = limits;
+  }
   get exhausted(): boolean {
     const { maxCostMicro, maxRequests } = this.limits;
     return (maxCostMicro !== undefined && this.spentMicro >= maxCostMicro) || (maxRequests !== undefined && this.requests >= maxRequests);
@@ -159,6 +165,8 @@ export function getGlobalTrajectoryRecorder(): TrajectorySpanRecorder | undefine
 }
 
 export interface ClientOptions {
+  /** Optional environment map override (defaults to process.env). Keeps tests/sims isolated without mutating process.env. */
+  env?: Record<string, string | undefined>;
   /** Extra JSON body params merged into every request (e.g. { reasoning_effort: "medium" }). */
   extraBody?: Record<string, unknown>;
   /** Called after every HTTP attempt, successful or not. Exceptions thrown here are ignored. */
@@ -200,7 +208,9 @@ export interface ClientOptions {
 export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number; cacheWrite: number; output: number }> = {
   "gpt-6-luna": { input: 0.10, cachedInput: 0.01, cacheWrite: 0.125, output: 0.50 },
   "gpt-6.1-sol": { input: 2.00, cachedInput: 0.10, cacheWrite: 2.50, output: 10.00 },
-  // Amortized self-hosted open-weight inference estimates (USD per 1M tokens).
+  // Amortized self-hosted / Cerebras open-weight inference estimates (USD per 1M tokens).
+  "qwen-3.8-27b": { input: 0.10, cachedInput: 0.02, cacheWrite: 0.10, output: 0.30 },
+  "qwen3.8-27b": { input: 0.10, cachedInput: 0.02, cacheWrite: 0.10, output: 0.30 },
   "qwen3-32b-open": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
   "qwen3-32b": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
   "llama-3.3-70b-instruct": { input: 0.06, cachedInput: 0.015, cacheWrite: 0.075, output: 0.18 },
@@ -280,17 +290,17 @@ const hostOf = (baseUrl: string): string => {
   try { return new URL(baseUrl).host; } catch { return baseUrl || "llm"; }
 };
 
-const envInt = (name: string): number | undefined => {
-  const v = process.env[name];
+const envInt = (name: string, env: Record<string, string | undefined> = process.env): number | undefined => {
+  const v = env[name];
   if (v === undefined || v.trim() === "") return undefined;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 };
 /** Effective per-request timeout: hook, else LLM_TIMEOUT_MS, else 60 s. 0 means no timeout. */
-export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? envInt("LLM_TIMEOUT_MS") ?? DEFAULT_TIMEOUT_MS;
+export const timeoutFor = (hooks: ClientOptions): number => hooks.timeoutMs ?? envInt("LLM_TIMEOUT_MS", hooks.env) ?? DEFAULT_TIMEOUT_MS;
 /** Effective total deadline per chat() call: hook, else LLM_DEADLINE_MS, else 3x the timeout. 0 means none. */
 export const deadlineFor = (hooks: ClientOptions): number =>
-  hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS") ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
+  hooks.deadlineMs ?? envInt("LLM_DEADLINE_MS", hooks.env) ?? DEFAULT_DEADLINE_TIMEOUTS * timeoutFor(hooks);
 function defaultUnitRandom(): number {
   const buf = new Uint32Array(1);
   globalThis.crypto.getRandomValues(buf);
@@ -320,11 +330,6 @@ const realClock = new RealClock();
 const RETRYABLE_STATUS = (s: number) => s === 408 || s === 429 || s >= 500;
 const NON_TRANSIENT_QUOTA_ERROR = /insufficient_quota|credit_balance_exhausted/i;
 
-const LLM_SENSITIVE_KEYS = new Set([
-  "authorization", "cookie", "password", "secret", "token", "apikey", "api_key",
-  "access_token", "refresh_token", "phone", "e164", "email", "birth_date", "birthdate", "ssn",
-]);
-
 function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(buf);
@@ -333,45 +338,12 @@ function randomHex(bytes: number): string {
   return out;
 }
 
-function scrubLlmPayload(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
-  if (depth > 8) return { value: "[truncated]", leakDetected: false };
-  if (typeof value === "string") {
-    const leaks = findLeaks(value);
-    return { value: maskPii(value), leakDetected: leaks.length > 0 };
-  }
-  if (Array.isArray(value)) {
-    let leakDetected = false;
-    const out = value.map(item => {
-      const cleaned = scrubLlmPayload(item, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      return cleaned.value;
-    });
-    return { value: out, leakDetected };
-  }
-  if (value !== null && typeof value === "object") {
-    let leakDetected = false;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (LLM_SENSITIVE_KEYS.has(k.toLowerCase())) {
-        out[k] = "[redacted]";
-        leakDetected = true;
-        continue;
-      }
-      const cleaned = scrubLlmPayload(v, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      out[k] = cleaned.value;
-    }
-    return { value: out, leakDetected };
-  }
-  return { value, leakDetected: false };
-}
-
 async function chatCompletions(
   endpoints: Endpoint[], model: string, messages: ChatMessage[], opts: ChatOptions,
   bodyFor: BodyFor, defaultMax: number, maxCap: number, hooks: ClientOptions,
 ): Promise<string> {
   const doFetch = hooks.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
-  const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES") ?? DEFAULT_MAX_RETRIES;
+  const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES", hooks.env) ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = timeoutFor(hooks);
   const clock = hooks.clock ?? realClock;
   const deadlineMs = opts.deadlineMs ?? deadlineFor(hooks);
@@ -395,7 +367,7 @@ async function chatCompletions(
       const durationMs = Math.max(0, Math.round(info.latencyMs));
       const startedAt = Math.max(0, Math.round(clock.now() - durationMs));
       const rawChoice = info.data?.choices?.[0]?.message?.content;
-      const scrubbed = scrubLlmPayload({
+      const scrubbed = scrubTrajectoryValue({
         request: info.request,
         ...(rawChoice !== undefined ? { response: rawChoice } : {}),
         ...(info.error ? { error: info.error } : {}),
@@ -549,8 +521,9 @@ const sleep = (ms: number, signal: AbortSignal | undefined, host: string) => new
 
 /**
  * Parse the JSON value out of a model reply. A ```json fenced block wins; otherwise <think> blocks
- * are dropped and the first balanced `{...}` that parses is returned (else the first balanced
- * `[...]` that parses). Prose around it, `{placeholders}` and later values are ignored. Errors carry
+ * outside JSON strings (an unclosed one runs to the end of the reply) are dropped and the first
+ * balanced `{...}` that parses is returned (else the first balanced `[...]` that parses). Prose
+ * around it, `{placeholders}` and later values are ignored. Errors carry
  * only the reply length, never its text (core-9, core-12).
  */
 export function parseJson<T = any>(text: string): T {
@@ -558,9 +531,40 @@ export function parseJson<T = any>(text: string): T {
     const v = firstJsonValue(m[1]!);
     if (v !== NO_JSON) return v as T;
   }
-  const v = firstJsonValue(text.replace(/<think>[\s\S]*?<\/think>/gi, " "));
+  const v = firstJsonValue(stripThinkBlocks(text));
   if (v === NO_JSON) throw new LLMError("no_json", `no JSON value in model output (${text.length} chars)`, { length: text.length });
   return v as T;
+}
+
+function stripThinkBlocks(s: string): string {
+  let out = "";
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < s.length;) {
+    const c = s[i]!;
+    if (inString) {
+      out += c;
+      i++;
+      if (c === "\\" && i < s.length) { out += s[i]; i++; }
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === "<" && /^<think>/i.test(s.slice(i, i + 7))) {
+      const close = /<\/think>/gi;
+      close.lastIndex = i + 7;
+      const m = close.exec(s);
+      out += " ";
+      if (m === null) break;
+      i = m.index + m[0].length;
+      continue;
+    }
+    if (c === '"' && depth > 0) inString = true;
+    else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth = Math.max(0, depth - 1);
+    out += c;
+    i++;
+  }
+  return out;
 }
 
 const NO_JSON = Symbol("no-json");
@@ -619,7 +623,164 @@ export type LlmBaseUrlEnv = DevLoopbackEnv & {
   LLM_SELF_HOSTED_ALLOWLIST?: string;
 };
 
-const BLOCKED_SELF_HOSTED_HOST_RE = /^(?:0\.0\.0\.0|169\.254\.\d{1,3}\.\d{1,3}|\[?::\]?|\[?fe80:)/i;
+const BLOCKED_METADATA_HOSTNAMES = new Set([
+  "metadata",
+  "metadata.google.internal",
+  "metadata.goog",
+  "instance-data",
+  "metadata.azure.internal",
+  "metadata.aws.internal",
+]);
+
+function isBlockedIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (a === 0) return true; // 0.0.0.0/8 unspecified
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / IMDS
+  if (a === 100 && b === 100 && c === 100 && d === 200) return true; // Alibaba metadata
+  return false;
+}
+
+function expandIpv6Hextets(host: string): number[] | null {
+  if (host.includes(".")) return null;
+  const halves = host.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const groups = part.split(":");
+    const out: number[] = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+      out.push(parseInt(g, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0] ?? "");
+  const right = halves.length === 2 ? parsePart(halves[1] ?? "") : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isBlockedCanonicalHost(canonical: string): boolean {
+  const host = canonical.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) return true;
+  if (BLOCKED_METADATA_HOSTNAMES.has(host)) return true;
+
+  // Canonical dotted-quad IPv4
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    return isBlockedIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
+  }
+
+  // Canonical IPv6 checks (from URL parser)
+  if (host.includes(":")) {
+    if (host === "::" || host === "fd00:ec2::254") return true;
+    if (/^(?:fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:)/i.test(host)) return true;
+
+    // IPv4-mapped (::ffff:hi:lo or ::ffff:a.b.c.d), SIIT (::ffff:0:hi:lo), or IPv4-compatible (::hi:lo)
+    const mappedHex = /^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(host);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1] ?? "0", 16);
+      const lo = parseInt(mappedHex[2] ?? "0", 16);
+      if (isBlockedIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff)) {
+        return true;
+      }
+    }
+    const mappedSingleHex = /^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4})$/i.exec(host);
+    if (mappedSingleHex) {
+      const lo = parseInt(mappedSingleHex[1] ?? "0", 16);
+      if (lo !== 1) {
+        // ::1 is loopback (handled separately); ::0, ::2..::ffff map into 0.0.0.0/8
+        return true;
+      }
+    }
+    const mappedDotted = /^::(?:ffff:(?:0:)?)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i.exec(host);
+    if (mappedDotted) {
+      return isBlockedIpv4Octets(
+        Number(mappedDotted[1]),
+        Number(mappedDotted[2]),
+        Number(mappedDotted[3]),
+        Number(mappedDotted[4]),
+      );
+    }
+
+    // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052) and local-use 64:ff9b:1::/48 (RFC 8215)
+    const hextets = expandIpv6Hextets(host);
+    if (hextets && hextets[0] === 0x0064 && hextets[1] === 0xff9b) {
+      const h2 = hextets[2] ?? 0;
+      const h3 = hextets[3] ?? 0;
+      const h4 = hextets[4] ?? 0;
+      const h5 = hextets[5] ?? 0;
+      const h6 = hextets[6] ?? 0;
+      const h7 = hextets[7] ?? 0;
+      if (h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
+        if (isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff)) {
+          return true;
+        }
+      } else if (h2 === 0x0001) {
+        if (h3 === 0 && h4 === 0 && h5 === 0) {
+          if (isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff)) {
+            return true;
+          }
+        } else {
+          if (
+            isBlockedIpv4Octets((h3 >> 8) & 0xff, h3 & 0xff, (h4 >> 8) & 0xff, (h5 >> 8) & 0xff) ||
+            ((h6 !== 0 || h7 !== 0) &&
+              isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff))
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function stripPortAndBrackets(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.startsWith("[")) {
+    const close = trimmed.indexOf("]");
+    if (close !== -1) {
+      return trimmed.slice(0, close + 1);
+    }
+  }
+  const colonCount = (trimmed.match(/:/g) ?? []).length;
+  if (colonCount === 1) {
+    return trimmed.slice(0, trimmed.indexOf(":"));
+  }
+  return trimmed;
+}
+
+/**
+ * Returns true if a hostname or host[:port] targets a cloud metadata endpoint,
+ * link-local address, unspecified address, AWS IPv6 IMDS (`fd00:ec2::254`),
+ * or IPv4-mapped/IPv4-compatible/SIIT IPv6 metadata/unspecified range (including
+ * decimal, hex, octal, and trailing-dot encodings).
+ */
+export function isBlockedLlmHost(rawHost: string): boolean {
+  const hostPart = stripPortAndBrackets(rawHost);
+  if (!hostPart) return true;
+  const candidate = hostPart.includes(":") && !hostPart.startsWith("[") ? `[${hostPart}]` : hostPart;
+  try {
+    const parsed = new URL(`https://${candidate}`);
+    if (isBlockedCanonicalHost(parsed.hostname)) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return isBlockedCanonicalHost(hostPart);
+}
 
 /**
  * Parse comma- or whitespace-separated host entries from `LLM_SELF_HOSTED_ALLOWLIST`.
@@ -629,9 +790,9 @@ export function parseSelfHostedAllowlist(raw: string | undefined): Set<string> {
   const out = new Set<string>();
   if (!raw) return out;
   for (const part of raw.split(/[\s,]+/)) {
-    const entry = part.trim().toLowerCase();
+    const entry = part.trim().toLowerCase().replace(/\.+$/, "");
     if (!entry || entry.includes("*") || entry.includes("/") || entry.includes("@") || entry.includes("?") || entry.includes("#")) continue;
-    if (BLOCKED_SELF_HOSTED_HOST_RE.test(entry)) continue;
+    if (isBlockedLlmHost(entry)) continue;
     out.add(entry);
   }
   return out;
@@ -640,9 +801,10 @@ export function parseSelfHostedAllowlist(raw: string | undefined): Set<string> {
 function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
   const allowlist = parseSelfHostedAllowlist(env.LLM_SELF_HOSTED_ALLOWLIST);
   if (allowlist.size === 0) return false;
-  const hostname = parsed.hostname.toLowerCase();
-  const host = parsed.host.toLowerCase();
-  if (BLOCKED_SELF_HOSTED_HOST_RE.test(hostname)) return false;
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  const host = parsed.port ? `${hostname}:${parsed.port}` : hostname;
+  if (isBlockedLlmHost(hostname)) return false;
+  if (isLoopbackHostname(hostname) && !llmLoopbackAllowed(env)) return false;
   if (parsed.protocol === "https:") {
     return allowlist.has(host) || (parsed.port === "" && allowlist.has(hostname));
   }
@@ -654,12 +816,13 @@ function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
 
 function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
   if (isDevLoopbackAllowed(env)) return true;
-  const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+  const deployedValues = [env.PLATFORM_ENV, env.NETWORK_ENV, env.NODE_ENV]
     .map(v => v?.trim().toLowerCase())
     .filter((v): v is string => Boolean(v));
   if (deployedValues.some(v => v === "production" || v === "prod" || v === "staging" || v === "stage")) {
     return false;
   }
+  if (env.SIMULATION_MODE?.trim() === "1") return true;
   if (env.NODE_ENV?.trim().toLowerCase() === "test") return true;
   return (
     deployedValues.length === 0 &&
@@ -688,6 +851,9 @@ export function resolveLlmBaseUrl(
     return defaultUrl;
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return defaultUrl;
+  }
+  if (isBlockedLlmHost(parsed.hostname)) {
     return defaultUrl;
   }
   const normalized = parsed.href.replace(/\/+$/, "");
@@ -724,16 +890,22 @@ export class OpenAILLM implements LLM {
   private model: string;
   private baseUrl: string;
   private fallbacks: Endpoint[];
+  private hooks: ClientOptions;
   constructor(
-    apiKey = process.env.OPENAI_API_KEY ?? "",
-    model = nonEmpty(process.env.JUDGE_MODEL, DEFAULT_MODEL),
-    baseUrl = resolveLlmBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, process.env),
-    private hooks: ClientOptions = {},
+    apiKey?: string,
+    model?: string,
+    baseUrl?: string,
+    hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
-    this.apiKey = apiKey.trim();
-    this.model = nonEmpty(model, DEFAULT_MODEL);
-    this.baseUrl = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_BASE_URL);
+    this.hooks = hooks;
+    const env = hooks.env ?? process.env;
+    const resolvedApiKey = apiKey ?? env.OPENAI_API_KEY ?? "";
+    const resolvedModel = model ?? nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
+    const resolvedBaseUrl = baseUrl ?? resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env);
+    this.apiKey = resolvedApiKey.trim();
+    this.model = nonEmpty(resolvedModel, DEFAULT_MODEL);
+    this.baseUrl = normalizeBaseUrl(resolvedBaseUrl, DEFAULT_OPENAI_BASE_URL);
     this.fallbacks = fallbacks.map(f => ({
       baseUrl: normalizeBaseUrl(f.baseUrl, DEFAULT_OPENAI_BASE_URL),
       apiKey: f.apiKey.trim(),
@@ -757,9 +929,11 @@ export class OpenAILLM implements LLM {
   }
 }
 
-export type Provider = "openai" | "surplus" | "self_hosted";
-export const PROVIDERS: readonly Provider[] = ["surplus", "openai", "self_hosted"];
+export type Provider = "openai" | "surplus" | "cerebras" | "self_hosted";
+export const PROVIDERS: readonly Provider[] = ["surplus", "openai", "cerebras", "self_hosted"];
 export const FRONTIER_PROVIDERS: readonly Provider[] = ["surplus", "openai"];
+export const DEFAULT_CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1";
+export const DEFAULT_CEREBRAS_MODEL = "qwen-3.8-27b";
 
 export function isFrontierProvider(name: Provider | string | undefined | null): boolean {
   const p = providerOf(name);
@@ -773,9 +947,9 @@ export function parseProvider(name: string | undefined | null): Provider {
   throw new Error(`Unknown LLM provider ${JSON.stringify(name)} (expected one of: ${PROVIDERS.join(", ")})`);
 }
 
-// Startup check: every default LLM use needs SURPLUS_API_KEY or OPENAI_API_KEY.
-if (typeof process !== "undefined" && process.env && !process.env.SURPLUS_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim())
-  console.warn("[llm] Neither SURPLUS_API_KEY nor OPENAI_API_KEY is set: LLM calls will fail (see .env.example).");
+// Startup check: every default LLM use needs SURPLUS_API_KEY, OPENAI_API_KEY, or CEREBRAS_API_KEY.
+if (typeof process !== "undefined" && process.env && !process.env.SURPLUS_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim() && !process.env.CEREBRAS_API_KEY?.trim())
+  console.warn("[llm] Neither SURPLUS_API_KEY, OPENAI_API_KEY, nor CEREBRAS_API_KEY is set: LLM calls will fail (see .env.example).");
 
 /** The project-wide default model (founder decision 2026-10-05: Surplus gpt-6-luna for everything). */
 export const DEFAULT_PROVIDER: Provider = "surplus";
@@ -801,6 +975,11 @@ export function endpointsFor(providerName: Provider | string, env: Record<string
     const apiKey = (env.SELF_HOSTED_LLM_API_KEY ?? env.LLM_SELF_HOSTED_API_KEY)?.trim() ?? "";
     return baseUrl && apiKey ? [{ baseUrl, apiKey }] : [];
   }
+  if (provider === "cerebras") {
+    const baseUrl = resolveLlmBaseUrl(env.CEREBRAS_BASE_URL, DEFAULT_CEREBRAS_BASE_URL, env);
+    const apiKey = env.CEREBRAS_API_KEY?.trim() ?? "";
+    return apiKey ? [{ baseUrl, apiKey }] : [];
+  }
   const surplus = { baseUrl: resolveLlmBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL, env), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
   const openai = { baseUrl: resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
@@ -818,10 +997,11 @@ export function providerKeyPresent(env: Record<string, string | undefined>, name
   return endpointsFor(provider, env).length > 0 ? "present" : "missing";
 }
 
-/** Any OpenAI-compatible provider by name. `hooks` are optional (extra body params, usage/cost callback, transport). */
+/** Any OpenAI-compatible provider by name. `hooks` are optional (env override, extra body params, usage/cost callback, transport). */
 export function llmFor(providerName: Provider | string, model: string, hooks: ClientOptions = {}): LLM {
   const provider = parseProvider(providerName);
-  const [first, ...fallbacks] = endpointsFor(provider);
+  const env = hooks.env ?? process.env;
+  const [first, ...fallbacks] = endpointsFor(provider, env);
   if (!first) {
     throw new Error(provider === "surplus"
       ? "SURPLUS_API_KEY or OPENAI_API_KEY missing (see .env.example)"
@@ -832,21 +1012,31 @@ export function llmFor(providerName: Provider | string, model: string, hooks: Cl
   return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
 }
 
-/** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna. */
-export function defaultLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), nonEmpty(process.env.DEFAULT_LLM_MODEL, DEFAULT_MODEL), hooks);
+function defaultModelForProvider(provider: Provider): string {
+  return provider === "cerebras" ? DEFAULT_CEREBRAS_MODEL : DEFAULT_MODEL;
 }
 
-export const judgeModelOf = (env: Record<string, string | undefined>): string => nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
+/** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna (or qwen-3.8-27b on Cerebras). */
+export function defaultLLM(hooks: ClientOptions = {}): LLM {
+  const env = hooks.env ?? process.env;
+  const provider = parseProvider(env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER);
+  return llmFor(provider, nonEmpty(env.DEFAULT_LLM_MODEL, defaultModelForProvider(provider)), hooks);
+}
 
-/** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna. */
+export const judgeModelOf = (env: Record<string, string | undefined>): string => {
+  const provider = providerOf(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
+  return nonEmpty(env.JUDGE_MODEL, provider === "cerebras" ? DEFAULT_CEREBRAS_MODEL : DEFAULT_MODEL);
+};
+
+/** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna (or qwen-3.8-27b on Cerebras). */
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(process.env), hooks);
+  const env = hooks.env ?? process.env;
+  return llmFor(parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(env), hooks);
 }
 
 /**
  * Frontier-locked Judge LLM for minor-safety rubric judgments.
- * Never uses `self_hosted` or a non-frontier model even if `JUDGE_PROVIDER` / `JUDGE_MODEL` is overridden.
+ * Never uses `self_hosted`, `cerebras`, or a non-frontier model even if `JUDGE_PROVIDER` / `JUDGE_MODEL` is overridden.
  */
 export function frontierJudgeLLM(hooks: ClientOptions = {}, env: Record<string, string | undefined> = process.env): LLM {
   const configuredProvider = parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
@@ -860,9 +1050,11 @@ export function frontierJudgeLLM(hooks: ClientOptions = {}, env: Record<string, 
   return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
 }
 
-/** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna. */
+/** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna (or qwen-3.8-27b on Cerebras). */
 export function recommenderLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), nonEmpty(process.env.RECOMMENDER_MODEL, DEFAULT_MODEL), hooks);
+  const env = hooks.env ?? process.env;
+  const provider = parseProvider(env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER);
+  return llmFor(provider, nonEmpty(env.RECOMMENDER_MODEL, defaultModelForProvider(provider)), hooks);
 }
 
 export {

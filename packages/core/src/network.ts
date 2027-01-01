@@ -126,6 +126,8 @@ export interface InboundMessage {
   id: string; memberId: MemberId; body: string; ts: number; channel: ChannelKind; keyword?: Keyword;
   /** The signed gateway's exact receive time, before normalization to the local clock. */
   signedReceivedAt?: number;
+  /** Accepted outbound ID in this conversation. Null means the supplied reference could not be resolved. */
+  replyToDeliveryId?: string | null;
   /** A tapback on an outbound message (SimMeta.reaction); `body` then carries the emoji. Never a keyword. */
   reaction?: Reaction;
   /**
@@ -136,6 +138,8 @@ export interface InboundMessage {
    */
   source?: "mcp";
   allowOnboardingReply?: boolean;
+  /** The verified text conversation is the member’s signup surface. */
+  textSignup?: boolean;
 }
 
 export interface MeetingReport {
@@ -175,6 +179,13 @@ export interface NetworkContext {
   send(memberId: MemberId, body: string, opts?: { meta?: SimMeta; idempotencyKey?: string; reply?: boolean }): SimMessage;
   /** For a queue-backed channel, read the outcome of a prior committed send. Undefined means unresolved. */
   initialInviteReceipt?(messageId: string): InitialInviteReceipt | undefined;
+  /**
+   * For a queue-backed channel: the outcome of a committed send. "not_sent": it ended without leaving (never
+   * accepted, not in doubt); "sent": it was accepted; undefined: still open or in doubt.
+   */
+  sendOutcome?(messageId: string): "sent" | "not_sent" | undefined;
+  /** For a queue-backed channel: sends counted in a stored streak saved without send ids that provably never left. */
+  legacyUnsent?(memberId: MemberId): { outbound: number; unsol: number } | undefined;
   /**
    * Public view of joined members in core types, as a perfect onboarding/extraction would
    * capture it (stated interests, intents, presence, boundaries and private disclosures

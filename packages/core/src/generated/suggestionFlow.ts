@@ -2,7 +2,7 @@
 //@ backend dafny
 
 /** Story: Score venues with mode-specific weights / Compute a bounded 0..100 score with capped niche-hobby bonus on dates (spec/suggestionFlow.md) */
-export interface ModeVenueScoreInput { scoreMode: string; activityFit: number; groupRubric: number; dateVibeFit: number; personaScore: number; travelScore: number; budgetFit: number; safetyAcoustics: number; bothShareHighHobbyAffinity: boolean; bothOptedIntoActivityDates: boolean; nicheHobbyBonus: number; midpointBonus: number }
+export interface ModeVenueScoreInput { scoreMode: string; activityFit: number; groupRubric: number; loveVibeFit: number; personaScore: number; travelScore: number; budgetFit: number; safetyAcoustics: number; bothShareHighHobbyAffinity: boolean; bothOptedIntoActivityDates: boolean; nicheHobbyBonus: number; midpointBonus: number }
 
 /** Story: Bound suggestion pivots and prevent repeats / Allow a suggestion pivot only below three pivots and for unvisited, unrejected venues (spec/suggestionFlow.md) */
 export const maxSuggestionPivots: number = 3;
@@ -42,26 +42,26 @@ export function lawNextSuggestionStopsAtLimitOrEmpty(pivotsUsed: number, remaini
 /** Story: Route local supply by density and enforce date activity red lines / Classify local supply into dense, medium, or sparse tiers (spec/suggestionFlow.md) @throws {never} */
 //@ pure
 export function computeDensityTier(appKind: string, qualifiedLocalCount: number): string {
-  return appKind === "slop" ? (qualifiedLocalCount >= 3 ? "dense" : (qualifiedLocalCount >= 1 ? "medium" : "sparse")) : (qualifiedLocalCount >= 6 ? "dense" : (qualifiedLocalCount >= 2 ? "medium" : "sparse"));
+  return appKind === "love" ? (qualifiedLocalCount >= 3 ? "dense" : (qualifiedLocalCount >= 1 ? "medium" : "sparse")) : (qualifiedLocalCount >= 6 ? "dense" : (qualifiedLocalCount >= 2 ? "medium" : "sparse"));
 }
 
 /** Story: Route local supply by density and enforce date activity red lines / Classify local supply into dense, medium, or sparse tiers (spec/suggestionFlow.md) @throws {never} */
 //@ pure
-export function lawFriendsDensityTierThresholds(qualifiedLocalCount: number): boolean {
+export function lawFriendshipDensityTierThresholds(qualifiedLocalCount: number): boolean {
   //@ ensures \result === true
-  return (!(qualifiedLocalCount >= 6) || computeDensityTier("friends", qualifiedLocalCount) === "dense") && (!(qualifiedLocalCount >= 2 && qualifiedLocalCount <= 5) || computeDensityTier("friends", qualifiedLocalCount) === "medium") && (!(qualifiedLocalCount <= 1) || computeDensityTier("friends", qualifiedLocalCount) === "sparse");
+  return (!(qualifiedLocalCount >= 6) || computeDensityTier("friendship", qualifiedLocalCount) === "dense") && (!(qualifiedLocalCount >= 2 && qualifiedLocalCount <= 5) || computeDensityTier("friendship", qualifiedLocalCount) === "medium") && (!(qualifiedLocalCount <= 1) || computeDensityTier("friendship", qualifiedLocalCount) === "sparse");
 }
 
 /** Story: Route local supply by density and enforce date activity red lines / Classify local supply into dense, medium, or sparse tiers (spec/suggestionFlow.md) @throws {never} */
 //@ pure
-export function lawSlopDensityTierThresholds(qualifiedLocalCount: number): boolean {
+export function lawLoveDensityTierThresholds(qualifiedLocalCount: number): boolean {
   //@ ensures \result === true
-  return (!(qualifiedLocalCount >= 3) || computeDensityTier("slop", qualifiedLocalCount) === "dense") && (!(qualifiedLocalCount >= 1 && qualifiedLocalCount <= 2) || computeDensityTier("slop", qualifiedLocalCount) === "medium") && (!(qualifiedLocalCount <= 0) || computeDensityTier("slop", qualifiedLocalCount) === "sparse");
+  return (!(qualifiedLocalCount >= 3) || computeDensityTier("love", qualifiedLocalCount) === "dense") && (!(qualifiedLocalCount >= 1 && qualifiedLocalCount <= 2) || computeDensityTier("love", qualifiedLocalCount) === "medium") && (!(qualifiedLocalCount <= 0) || computeDensityTier("love", qualifiedLocalCount) === "sparse");
 }
 
 /** Story: Route local supply by density and enforce date activity red lines / Exclude alcohol, high-walking, loud, and after-dark date activities when red lines apply (spec/suggestionFlow.md) @throws {never} */
 //@ pure
-export function dateActivityAllowed(activityKind: string, anyStrictSober: boolean, anyNonDrinker: boolean, anyLowWalking: boolean, anyLowNoise: boolean, anyDaytimeOnly: boolean, isAfterDark: boolean): boolean {
+export function loveActivityAllowed(activityKind: string, anyStrictSober: boolean, anyNonDrinker: boolean, anyLowWalking: boolean, anyLowNoise: boolean, anyDaytimeOnly: boolean, isAfterDark: boolean): boolean {
   const local_0 = activityKind === "drinks" || activityKind === "wine_bar" || activityKind === "cocktail" || activityKind === "bar" || activityKind === "brewery";
   const local_1 = activityKind === "hike" || activityKind === "long_walk" || activityKind === "climbing" || activityKind === "walk";
   const local_2 = activityKind === "live_music" || activityKind === "comedy";
@@ -72,33 +72,33 @@ export function dateActivityAllowed(activityKind: string, anyStrictSober: boolea
 //@ pure
 export function lawSoberOrNonDrinkerNeverGetsDrinksActivity(anyStrictSober: boolean, anyNonDrinker: boolean, anyLowWalking: boolean, anyLowNoise: boolean, anyDaytimeOnly: boolean, isAfterDark: boolean): boolean {
   //@ ensures \result === true
-  return !(anyStrictSober || anyNonDrinker) || (!dateActivityAllowed("drinks", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark) && !dateActivityAllowed("wine_bar", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark) && !dateActivityAllowed("cocktail", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark));
+  return !(anyStrictSober || anyNonDrinker) || (!loveActivityAllowed("drinks", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark) && !loveActivityAllowed("wine_bar", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark) && !loveActivityAllowed("cocktail", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark));
 }
 
 /** Story: Route local supply by density and enforce date activity red lines / Exclude alcohol, high-walking, loud, and after-dark date activities when red lines apply (spec/suggestionFlow.md) @throws {never} */
 //@ pure
 export function lawLowWalkingForbidsHike(anyStrictSober: boolean, anyNonDrinker: boolean, anyLowNoise: boolean, anyDaytimeOnly: boolean, isAfterDark: boolean): boolean {
   //@ ensures \result === true
-  return !dateActivityAllowed("hike", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark) && !dateActivityAllowed("climbing", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark) && !dateActivityAllowed("walk", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark);
+  return !loveActivityAllowed("hike", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark) && !loveActivityAllowed("climbing", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark) && !loveActivityAllowed("walk", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark);
 }
 
 /** Story: Route local supply by density and enforce date activity red lines / Exclude alcohol, high-walking, loud, and after-dark date activities when red lines apply (spec/suggestionFlow.md) @throws {never} */
 //@ pure
 export function lawLowNoiseOrDaytimeForbidsLoudActivities(anyStrictSober: boolean, anyNonDrinker: boolean, anyLowWalking: boolean, anyLowNoise: boolean, anyDaytimeOnly: boolean, isAfterDark: boolean): boolean {
   //@ ensures \result === true
-  return !(anyLowNoise || anyDaytimeOnly) || (!dateActivityAllowed("live_music", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark) && !dateActivityAllowed("comedy", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark));
+  return !(anyLowNoise || anyDaytimeOnly) || (!loveActivityAllowed("live_music", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark) && !loveActivityAllowed("comedy", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark));
 }
 
 /** Story: Route local supply by density and enforce date activity red lines / Exclude alcohol, high-walking, loud, and after-dark date activities when red lines apply (spec/suggestionFlow.md) @throws {never} */
 //@ pure
 export function lawDaytimeOnlyForbidsAfterDark(activityKind: string, anyStrictSober: boolean, anyNonDrinker: boolean, anyLowWalking: boolean, anyLowNoise: boolean): boolean {
   //@ ensures \result === true
-  return !dateActivityAllowed(activityKind, anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, true, true);
+  return !loveActivityAllowed(activityKind, anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, true, true);
 }
 
 /** Story: Score venues with mode-specific weights / Compute a bounded 0..100 score with capped niche-hobby bonus on dates (spec/suggestionFlow.md) @throws {never} */
 //@ pure
-export function slopNicheHobbyBonus(bothShareHighHobbyAffinity: boolean, bothOptedIntoActivityDates: boolean, requestedBonus: number): number {
+export function loveNicheHobbyBonus(bothShareHighHobbyAffinity: boolean, bothOptedIntoActivityDates: boolean, requestedBonus: number): number {
   return bothShareHighHobbyAffinity && bothOptedIntoActivityDates ? clampSuggestionScore(requestedBonus, 0, 15) : 0;
 }
 
@@ -107,7 +107,7 @@ export function slopNicheHobbyBonus(bothShareHighHobbyAffinity: boolean, bothOpt
 export function modeVenueScore(m: ModeVenueScoreInput): number {
   const local_3 = clampSuggestionScore(m.activityFit, 0, 100);
   const local_4 = clampSuggestionScore(m.groupRubric, 0, 100);
-  const local_5 = clampSuggestionScore(m.dateVibeFit, 0, 100);
+  const local_5 = clampSuggestionScore(m.loveVibeFit, 0, 100);
   const local_6 = clampSuggestionScore(m.personaScore, 0, 100);
   const local_7 = clampSuggestionScore(m.travelScore, 0, 100);
   const local_8 = clampSuggestionScore(m.budgetFit, 0, 100);
@@ -115,15 +115,15 @@ export function modeVenueScore(m: ModeVenueScoreInput): number {
   const local_10 = clampSuggestionScore(m.midpointBonus, 0, 10);
   const local_11 = quotient_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(35 * local_3) + exact_suggestionFlow(30 * local_4)) + exact_suggestionFlow(15 * local_7)) + exact_suggestionFlow(10 * local_8)) + exact_suggestionFlow(10 * local_6)), 100);
   const local_12 = quotient_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(exact_suggestionFlow(30 * local_5) + exact_suggestionFlow(25 * local_6)) + exact_suggestionFlow(20 * local_7)) + exact_suggestionFlow(15 * local_8)) + exact_suggestionFlow(10 * local_9)), 100);
-  const local_13 = slopNicheHobbyBonus(m.bothShareHighHobbyAffinity, m.bothOptedIntoActivityDates, m.nicheHobbyBonus);
-  return m.scoreMode === "friends" ? clampSuggestionScore(exact_suggestionFlow(local_11 + local_10), 0, 100) : clampSuggestionScore(exact_suggestionFlow(exact_suggestionFlow(local_12 + local_13) + local_10), 0, 100);
+  const local_13 = loveNicheHobbyBonus(m.bothShareHighHobbyAffinity, m.bothOptedIntoActivityDates, m.nicheHobbyBonus);
+  return m.scoreMode === "friendship" ? clampSuggestionScore(exact_suggestionFlow(local_11 + local_10), 0, 100) : clampSuggestionScore(exact_suggestionFlow(exact_suggestionFlow(local_12 + local_13) + local_10), 0, 100);
 }
 
 /** Story: Score venues with mode-specific weights / Compute a bounded 0..100 score with capped niche-hobby bonus on dates (spec/suggestionFlow.md) @throws {never} */
 //@ pure
 export function lawNicheHobbyBonusRequiresMutualOptInAndCap(bothShareHighHobbyAffinity: boolean, bothOptedIntoActivityDates: boolean, requestedBonus: number): boolean {
   //@ ensures \result === true
-  const local_14 = slopNicheHobbyBonus(bothShareHighHobbyAffinity, bothOptedIntoActivityDates, requestedBonus);
+  const local_14 = loveNicheHobbyBonus(bothShareHighHobbyAffinity, bothOptedIntoActivityDates, requestedBonus);
   return local_14 >= 0 && local_14 <= 15 && (!(!(bothShareHighHobbyAffinity && bothOptedIntoActivityDates)) || local_14 === 0);
 }
 
