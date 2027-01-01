@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canBeMatched, canonicalizeLegacyTag, canonicalizeTagInput, type City } from "@thenetwork/core";
+import { canBeMatched, canonicalizeLegacyTag, canonicalizeTagInput, type City, type MemberId } from "@thenetwork/core";
 import { scrubTagFromAbout } from "./profile-about-scrub.ts";
 import {
   isProtectedCulturalFacet,
@@ -29,7 +29,6 @@ export interface SharedBaseProfile {
   firstName: string | null;
   homeCity?: City;
   neighborhood?: string;
-  about?: string;
   redLines: string[];
   quietHours?: [number, number];
   availability?: SharedAvailabilityFacet;
@@ -51,10 +50,10 @@ const LANE_ONLY_FACET_PREFIXES = ["love:", "dating:", "romance:", "career:employ
 const isLiveMembership = (m: Membership | undefined): m is Membership =>
   !!m && m.state !== "removed" && m.state !== "invited" && m.state !== "restricted";
 
-const laneContextForApp = (app: AppId): TagLaneContext =>
+export const laneContextForApp = (app: AppId): TagLaneContext =>
   app === "love" ? "Love" : app === "career" ? "Hire" : "Friend";
 
-const isGeneralShareableTag = (tagId: string, targetApp: AppId, minor: boolean): boolean => {
+export const isGeneralShareableTag = (tagId: string, targetApp: AppId, minor: boolean): boolean => {
   const node = TAG_BY_ID.get(tagId);
   if (!node) return false;
   if (node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) return false;
@@ -95,13 +94,13 @@ export async function collectSharedBaseProfile(
   let firstName: string | null = null;
   let homeCity: City | undefined;
   let neighborhood: string | undefined;
-  let about: string | undefined;
   const redLineSet = new Set<string>();
   let quietHours: [number, number] | undefined;
   let availability: SharedAvailabilityFacet | undefined;
   const seenInterests = new Set<string>();
   const interests: SharedInterestFacet[] = [];
   const generalTagSet = new Set<string>();
+  const hiddenTagSet = new Set<string>();
   const now = deps.now();
 
   for (const m of ordered) {
@@ -110,10 +109,6 @@ export async function collectSharedBaseProfile(
     if (!homeCity) homeCity = homeCityOf(m.profile.homeCity);
     if (!neighborhood && typeof m.profile.neighborhood === "string" && m.profile.neighborhood.trim()) {
       neighborhood = m.profile.neighborhood.trim();
-    }
-    // Keep love-only bios inside love; share general bios from hub/friendship/career.
-    if (!about && m.app !== "love" && typeof m.profile.about === "string" && m.profile.about.trim()) {
-      about = m.profile.about.trim();
     }
     if (Array.isArray(m.profile.redLines)) {
       for (const rl of m.profile.redLines) {
@@ -176,10 +171,23 @@ export async function collectSharedBaseProfile(
           });
         }
 
+        const privateFacetRows = await tx<{ value: string; tags: string[] | null }[]>`
+          select value, tags from network.facets
+          where app_id = ${m.app} and member_id = ${m.memberId} and kind in ('interest', 'skill')
+            and privacy_scope = 'agent_private'`;
+        for (const r of privateFacetRows) {
+          for (const raw of [r.value, ...(r.tags ?? [])]) {
+            const norm = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+            if (norm) hiddenTagSet.add(norm);
+            const canonical = canonicalizeTagInput(raw)?.tagId ?? canonicalizeLegacyTag(raw);
+            if (canonical) hiddenTagSet.add(canonical);
+          }
+        }
+
         const tagRows = await tx<{ tag_id: string }[]>`
           select distinct tag_id from network.entity_tags
           where app_id = ${m.app} and member_id = ${m.memberId} and entity_type = 'member'
-            and polarity = 'has' and confirmed_by_member = true`;
+            and polarity = 'has' and provenance = 'explicit_user' and confirmed_by_member = true`;
         for (const r of tagRows) {
           if (TAG_BY_ID.has(r.tag_id)) generalTagSet.add(r.tag_id);
         }
@@ -189,16 +197,30 @@ export async function collectSharedBaseProfile(
     }
   }
 
+  const isHiddenTag = (tagId: string) => {
+    if (hiddenTagSet.has(tagId)) return true;
+    const node = TAG_BY_ID.get(tagId);
+    return !!node && (hiddenTagSet.has(node.slug) || hiddenTagSet.has(node.label.trim().toLowerCase().replace(/[\s-]+/g, "_")));
+  };
+  const visibleInterests = interests.filter(item => {
+    const valNorm = item.value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const valCanonical = canonicalizeTagInput(item.value)?.tagId ?? canonicalizeLegacyTag(item.value);
+    if (hiddenTagSet.has(valNorm) || (valCanonical && hiddenTagSet.has(valCanonical))) return false;
+    return !item.tags.some(t => {
+      const canonical = canonicalizeTagInput(t)?.tagId ?? canonicalizeLegacyTag(t);
+      return hiddenTagSet.has(t.trim().toLowerCase().replace(/[\s-]+/g, "_")) || (!!canonical && hiddenTagSet.has(canonical));
+    });
+  });
+
   return {
     firstName,
     ...(homeCity ? { homeCity } : {}),
     ...(neighborhood ? { neighborhood } : {}),
-    ...(about ? { about } : {}),
     redLines: [...redLineSet].sort(),
     ...(quietHours ? { quietHours } : {}),
     ...(availability ? { availability } : {}),
-    interests: interests.slice(0, 20),
-    generalTags: [...generalTagSet].sort(),
+    interests: visibleInterests.slice(0, 20),
+    generalTags: [...generalTagSet].filter(tagId => !isHiddenTag(tagId)).sort(),
   };
 }
 
@@ -233,10 +255,6 @@ export async function syncSharedProfileToTarget(
     nextProfile.neighborhood = shared.neighborhood;
     membershipChanged = true;
   }
-  if (!nextProfile.about && shared.about) {
-    nextProfile.about = shared.about;
-    membershipChanged = true;
-  }
   if (shared.redLines.length > 0) {
     const existingRedLines = Array.isArray(nextProfile.redLines)
       ? nextProfile.redLines.filter((x): x is string => typeof x === "string")
@@ -252,7 +270,26 @@ export async function syncSharedProfileToTarget(
   }
 
   // 2. Sync shared preferences, red lines, availability, general interests & tags into the target runtime.
+  const syncedTagIds: string[] = [];
   await target.runtime.scoped(async tx => {
+    const targetHidden = new Set<string>();
+    const targetPrivateRows = await tx<{ value: string; tags: string[] | null }[]>`
+      select value, tags from network.facets
+      where app_id = ${target.app} and member_id = ${target.memberId} and kind in ('interest', 'skill')
+        and privacy_scope = 'agent_private'`;
+    for (const r of targetPrivateRows) {
+      for (const raw of [r.value, ...(r.tags ?? [])]) {
+        const norm = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+        if (norm) targetHidden.add(norm);
+        const canonical = canonicalizeTagInput(raw)?.tagId ?? canonicalizeLegacyTag(raw);
+        if (canonical) targetHidden.add(canonical);
+      }
+    }
+    const hiddenInTarget = (tagId: string) => {
+      if (targetHidden.has(tagId)) return true;
+      const node = TAG_BY_ID.get(tagId);
+      return !!node && (targetHidden.has(node.slug) || targetHidden.has(node.label.trim().toLowerCase().replace(/[\s-]+/g, "_")));
+    };
     if (shared.quietHours) {
       const patch = { quietHours: shared.quietHours };
       await tx`update network.members set prefs = coalesce(prefs, '{}'::jsonb) || ${patch}::jsonb
@@ -283,6 +320,9 @@ export async function syncSharedProfileToTarget(
     );
     for (const item of shared.interests) {
       if (heldInterests.has(item.value.toLowerCase())) continue;
+      const valNorm = item.value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+      const valCanonical = canonicalizeTagInput(item.value)?.tagId ?? canonicalizeLegacyTag(item.value);
+      if (targetHidden.has(valNorm) || (valCanonical && targetHidden.has(valCanonical))) continue;
       const facetId = `${target.memberId}:shared:interest:${createHash("sha256").update(`${target.memberId}\n${item.value.toLowerCase()}`).digest("hex").slice(0, 16)}`;
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
         values (${target.app}, ${facetId}, ${target.memberId}, 'interest', ${item.value}, ${tx.array(item.tags, "TEXT")}, ${item.privacyScope}, 'said', 'shared_profile', 'confirmed', 0.85, ${nowDate}, ${nowDate})
@@ -291,18 +331,23 @@ export async function syncSharedProfileToTarget(
     }
 
     for (const tagId of shared.generalTags) {
+      if (hiddenInTarget(tagId)) continue;
       if (!isGeneralShareableTag(tagId, target.app, minor)) continue;
       const node = TAG_BY_ID.get(tagId)!;
       await tx`insert into network.entity_tags
           (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
         values (${target.app}, ${target.memberId}, 'member', ${target.memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
         on conflict (app_id, entity_type, entity_id, tag_id, polarity) do nothing`;
+      syncedTagIds.push(node.id);
     }
   });
+  if (!minor && syncedTagIds.length) {
+    await target.runtime.unitOfWork(n => { n.learnSharedTags(target.memberId as MemberId, syncedTagIds); })
+      .catch(e => deps.log?.(`[unified-profile] learnSharedTags skipped for ${target.app}: ${(e as Error).message}`));
+  }
 }
 
 export interface SharedProfileMutation {
-  about?: string;
   homeCity?: City;
   neighborhood?: string;
   redLines?: { values: readonly string[]; mode: "merge" | "replace" };
@@ -313,8 +358,9 @@ export interface SharedProfileMutation {
 }
 
 /**
- * Propagates a person-level shared base profile update (bio, red lines, quiet hours,
+ * Propagates a person-level shared base profile update (red lines, quiet hours,
  * availability, home city, general tags) from `sourceApp` to all other active lanes of `personId`.
+ * Never copies free-text `about` notes across lanes.
  */
 export async function propagateSharedUpdateToEnabledLanes(
   deps: UnifiedProfileDeps,
@@ -333,14 +379,9 @@ export async function propagateSharedUpdateToEnabledLanes(
     const rt = (await deps.runtimeOfMember(m.app, m.memberId)) ?? deps.runtimeFor(m.app);
     if (!rt) continue;
 
-    // Update membership JSONB fields (about, homeCity, neighborhood, redLines).
+    // Update membership JSONB fields (homeCity, neighborhood, redLines); never copy free-text `about`.
     const nextProfile: Record<string, unknown> = { ...m.profile };
     let changed = false;
-    const hasOwnAbout = typeof nextProfile.about === "string" && nextProfile.about.trim().length > 0;
-    if (update.about && sourceApp !== "love" && m.app !== "love" && !hasOwnAbout) {
-      nextProfile.about = update.about;
-      changed = true;
-    }
     if (update.homeCity) {
       nextProfile.homeCity = update.homeCity;
       changed = true;

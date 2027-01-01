@@ -459,12 +459,10 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const sharedHomeCity = liveExisting.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
   const waitlistOnly = !sharedHomeCity && liveExisting.some(m => typeof m.profile.waitlistCity === "string" && m.profile.waitlistCity.trim().length > 0);
   const sharedNeighborhood = liveExisting.map(m => typeof m.profile.neighborhood === "string" && m.profile.neighborhood.trim() ? m.profile.neighborhood.trim() : undefined).find(Boolean);
-  const sharedAbout = liveExisting.filter(m => m.app !== "love").map(m => typeof m.profile.about === "string" && m.profile.about.trim() ? m.profile.about.trim() : undefined).find(Boolean);
   const sharedRedLines = [...new Set(liveExisting.flatMap(m => Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []))].sort();
   const baseSharedProfile = (): Record<string, unknown> => ({
     ...(sharedHomeCity ? { homeCity: sharedHomeCity } : {}),
     ...(sharedNeighborhood ? { neighborhood: sharedNeighborhood } : {}),
-    ...(sharedAbout ? { about: sharedAbout } : {}),
     ...(sharedRedLines.length ? { redLines: sharedRedLines } : {}),
   });
 
@@ -1477,7 +1475,6 @@ export class Accounts {
             profile: Object.fromEntries(Object.entries({
               homeCity: input.homeCity,
               neighborhood: input.neighborhood,
-              ...(app.id !== "love" && input.about ? { about: input.about } : {}),
             }).filter(([, v]) => v !== undefined)),
             joinedAt: at,
             leftAt: null,

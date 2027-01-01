@@ -209,8 +209,7 @@ import { biasAlerts, biasReport, type BiasMember, type StoredBiasReport } from "
 import { weeklyBiasDue } from "@thenetwork/core/rules/weeklyBias";
 import { waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
 import { applyBaseProfileGrants } from "./base-profile-share.ts";
-import { sharedSentences } from "../src/shared-words.ts";
-import { dropSharedTags, GROUP_APPS, homeWords, joinedGroup, sharedFactTags, shareWordsWithGroups, type SharedGroupDeps } from "./shared-groups.ts";
+import { dropSharedTags, GROUP_APPS, joinedGroup, sharedFactTags, shareExplicitTagsWithGroups, type SharedGroupDeps } from "./shared-groups.ts";
 import { collectSharedBaseProfile, propagateSharedUpdateToEnabledLanes, syncSharedProfileToTarget, type UnifiedProfileDeps } from "./unified-profile.ts";
 import { ConnectedSourcesService, isValidGoogleCapability, isValidSyncMode, type GoogleConnectCapability } from "./connected-sources.ts";
 import { unshareRevokesGrant } from "@thenetwork/core/rules/baseProfileShare";
@@ -493,7 +492,7 @@ export const enrolledText = (apps: AppInfo[], allowConnect = true) => {
   if (!allowConnect) {
     return `You're set for ${lanes} right here. Everything stays private, and you can text me anytime about what you're into or local ideas.`;
   }
-  return `You're set for ${lanes} right here. I'll ping you when I spot someone worth your time — both sides say yes first, so nobody sees your info without your ok. Add context at https://ntwrk.party/connect, or text me anytime — what you're into, or even easier, your dealbreakers / what you don't want.`;
+  return `You're set for ${lanes} right here. I'll ping you when I spot someone worth your time — both sides say yes first, so nobody sees your info without your ok. Text "add tag climbing" to share an interest with your groups, or add context at https://ntwrk.party/connect.`;
 };
 /** Safety on every app (safety@* or admin@*): what a hold on other apps and a ban need. */
 const crossAppSafety = (u: StaffUser) => hasEverywhere(u, "safety") || hasEverywhere(u, "admin");
@@ -1089,8 +1088,6 @@ export class NetworkService implements RuntimeHost {
   readonly vouching: VouchingStore;
   private readonly stripeIdentityFetch?: typeof fetch;
   private readonly stripeIdentityStore: StripeIdentityStore;
-  /** Messages that the Network itself read, not only a command of the service. */
-  private readonly networkRead = new WeakSet<object>();
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
   readonly externalMatchmaker: ExternalMatchmakerRunner;
@@ -1264,11 +1261,6 @@ export class NetworkService implements RuntimeHost {
       now: () => this.clock.now(),
       log: this.log,
     };
-  }
-
-  private async shareWords(app: AppId, e164: string, text: string): Promise<void> {
-    await shareWordsWithGroups(this.sharedGroupDeps(), e164, sharedSentences(text, homeWords(app)))
-      .catch(e => this.log(`[groups] words not shared: ${(e as Error).message}`));
   }
 
   constructor(o: ServiceOptions) {
@@ -5187,7 +5179,6 @@ export class NetworkService implements RuntimeHost {
       const out = await this.memberMessage(rt, memberId, ev, rowId, kw, reply, true, route.reportReply);
       if (e164) await rt.projectRecordedAges(memberId);
       if (route.requested) await rt.unitOfWork(n => { n.markHandedOver(memberId); });
-      if (e164 && route.shared && this.networkRead.has(ev) && (out === "open" || (out === "handled" && app.id === "ntwrk"))) await this.shareWords(app.id, e164, ev.text);
       return out;
     }
 
@@ -5378,13 +5369,17 @@ export class NetworkService implements RuntimeHost {
     const syncAge = (await this.accounts.lowestAge(e164, personForSync)) ?? ADULT_AGE;
     const addedTagIds = (extras?.tags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId).filter((x): x is string => Boolean(x));
     const removedTagIds = (extras?.removeTags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase()).filter(Boolean);
-    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, syncAge, {
-      ...(trimmedAbout ? { about: trimmedAbout } : {}),
-      ...(redLines.length ? { redLines: { values: redLines, mode: "merge" } } : {}),
-      ...(addedTagIds.length ? { addTags: addedTagIds } : {}),
-      ...(removedTagIds.length ? { removeTags: removedTagIds } : {}),
-    });
-    if (appId === "ntwrk") await this.shareWords(appId, e164, text);
+    if (redLines.length || removedTagIds.length) {
+      await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, syncAge, {
+        ...(redLines.length ? { redLines: { values: redLines, mode: "merge" } } : {}),
+        ...(removedTagIds.length ? { removeTags: removedTagIds } : {}),
+      });
+    }
+    if (removedTagIds.length) await dropSharedTags(this.sharedGroupDeps(), personId, removedTagIds, appId);
+    if (addedTagIds.length) {
+      await shareExplicitTagsWithGroups(this.sharedGroupDeps(), appId, e164, addedTagIds)
+        .catch(e => this.log(`[groups] explicit profile tags not shared: ${(e as Error).message}`));
+    }
     return "accepted";
   }
 
@@ -5840,7 +5835,7 @@ export class NetworkService implements RuntimeHost {
 
   private async memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
     const keyword = kw === "stop" || kw === "stop_all" ? "STOP" : kw === "start" ? "START" : kw === "help" ? "HELP" : undefined;
-    let tagSyncJob: { personId: string; addedTagIds: string[]; removedTagIds: string[]; age?: number } | undefined;
+    let tagSyncJob: { personId: string; e164: string; addedTagIds: string[]; removedTagIds: string[]; age?: number; explicitCliAdd?: boolean } | undefined;
     let droppedFacts: { personId: string; tags: string[] } | undefined;
     const outcome = await rt.unitOfWork(async n => {
       if ((await rt.scoped(tx => tx`select 1 from network.messages where app_id = ${rt.app.id} and id = ${rowId}`)).length) return "duplicate" as const;
@@ -6118,17 +6113,20 @@ export class NetworkService implements RuntimeHost {
           const lane: TagLaneContext = rt.app.id === "love" ? "Love" : rt.app.id === "career" ? "Hire" : "Friend";
           const nowDate = new Date(this.clock.now());
           const capReply = `You already have ${maxActiveTagsPerMember} saved tags, the most you can keep. Remove one first, e.g. "remove tag <name>".`;
-          const saveChatTag = async (node: NonNullable<ReturnType<typeof TAG_BY_ID.get>>): Promise<boolean> => {
+          const saveChatTag = async (node: NonNullable<ReturnType<typeof TAG_BY_ID.get>>, explicit: boolean): Promise<boolean> => {
             await tx`select id from network.members where app_id = ${rt.app.id} and id = ${memberId} for update`;
             const [count] = await tx<{ total: number; present: boolean | null }[]>`select count(distinct tag_id)::int as total, bool_or(tag_id = ${node.id}) as present
               from network.entity_tags
               where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'`;
             if (!count?.present && (count?.total ?? 0) >= maxActiveTagsPerMember) return false;
+            const provenance = explicit ? "explicit_user" : "inferred_chat";
             await tx`insert into network.entity_tags
                 (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
-              values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+              values (${rt.app.id}, ${memberId}, 'member', ${memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, ${provenance}, 1000, ${explicit}, ${nowDate}, ${nowDate})
               on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
-                confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+                confirmed_by_member = network.entity_tags.confirmed_by_member or excluded.confirmed_by_member,
+                provenance = case when network.entity_tags.provenance = 'explicit_user' or excluded.provenance = 'explicit_user' then 'explicit_user' else excluded.provenance end,
+                confidence_pm = 1000, updated_at = excluded.updated_at`;
             return true;
           };
           let body: string;
@@ -6153,22 +6151,23 @@ export class NetworkService implements RuntimeHost {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               await rt.clearMemberTagProjections(tx, memberId, node.id);
-              tagSyncJob = { personId: binding.person.id, addedTagIds: [], removedTagIds: [node.id], age };
+              tagSyncJob = { personId: binding.person.id, e164: tagSender, addedTagIds: [], removedTagIds: [node.id], age };
               body = `Removed tag: ${node.label}.`;
             } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
               body = minor
                 ? "That tag isn't available for teen accounts."
                 : "That tag isn't available in this lane.";
             } else {
-              const saved = await saveChatTag(node);
-              if (saved) tagSyncJob = { personId: binding.person.id, addedTagIds: [node.id], removedTagIds: [], age };
+              const saved = await saveChatTag(node, true);
+              if (saved) {
+                tagSyncJob = { personId: binding.person.id, e164: tagSender, addedTagIds: [node.id], removedTagIds: [], age, explicitCliAdd: true };
+              }
               body = saved ? `Added tag: ${node.label}.` : capReply;
             }
           } else {
             const removedLabels: string[] = [];
             const addedLabels: string[] = [];
             const removedIds: string[] = [];
-            const addedIds: string[] = [];
             let blockedMsg: string | undefined;
             for (const phrase of tagCmd.remove) {
               const resolved = canonicalizeTagInput(phrase);
@@ -6190,14 +6189,13 @@ export class NetworkService implements RuntimeHost {
                   : "That tag isn't available in this lane.";
                 continue;
               }
-              if (await saveChatTag(node)) {
+              if (await saveChatTag(node, false)) {
                 addedLabels.push(node.label);
-                addedIds.push(node.id);
               }
               else blockedMsg = capReply;
             }
-            if (addedIds.length || removedIds.length) {
-              tagSyncJob = { personId: binding.person.id, addedTagIds: addedIds, removedTagIds: removedIds, age };
+            if (removedIds.length) {
+              tagSyncJob = { personId: binding.person.id, e164: tagSender, addedTagIds: [], removedTagIds: removedIds, age };
             }
             const parts: string[] = [];
             if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
@@ -6851,7 +6849,6 @@ export class NetworkService implements RuntimeHost {
           && n.member(memberId).awaiting?.kind === "probe" ? await this.resolveThreadParent(rt, memberId, ev) : undefined;
         const textSignup = !!signedDirect && !!stageIntent && !keyword && rt.app.id === "ntwrk" && n.member(memberId).awaiting?.kind === "interview"
           && (await this.people.lastConsent(signedDirect.from, rt.app.id)).app?.source === "inbound_message";
-        if (!keyword && !fromAssistant) this.networkRead.add(ev);
         rt.identityCheckLink = await this.identityCheckLink(rt.app, ev.from);
         disposition = await n.onInbound({ id: rowId, memberId, body: ev.text, ts: signedDirect ? Math.min(t, ev.receivedAt) : t, channel,
           ...(signedDirect ? { signedReceivedAt: ev.receivedAt, textSignup } : {}),
@@ -6888,15 +6885,20 @@ export class NetworkService implements RuntimeHost {
     }, !fromAssistant && !kw && !calendarPreferenceCommand(ev.text) && this.inboundTurn()?.memberId === memberId
       ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)),
         namedReschedule: { text: ev.text, timeZone: tzForCity(rt.city), receivedAt: ev.receivedAt } } : undefined);
-    if (tagSyncJob && (tagSyncJob.addedTagIds.length || tagSyncJob.removedTagIds.length)) {
+    if (tagSyncJob?.removedTagIds.length) {
       await propagateSharedUpdateToEnabledLanes(
         this.unifiedProfileDeps(),
         tagSyncJob.personId,
         rt.app.id,
         tagSyncJob.age ?? ADULT_AGE,
-        { addTags: tagSyncJob.addedTagIds, removeTags: tagSyncJob.removedTagIds },
+        { removeTags: tagSyncJob.removedTagIds },
       ).catch(() => {});
       await dropSharedTags(this.sharedGroupDeps(), tagSyncJob.personId, tagSyncJob.removedTagIds);
+    }
+    if (tagSyncJob?.explicitCliAdd && tagSyncJob.addedTagIds.length) {
+      await rt.unitOfWork(n => { n.learnSharedTags(memberId, tagSyncJob!.addedTagIds); }).catch(() => {});
+      await shareExplicitTagsWithGroups(this.sharedGroupDeps(), rt.app.id, tagSyncJob.e164, tagSyncJob.addedTagIds)
+        .catch(e => this.log(`[groups] explicit tags not shared: ${(e as Error).message}`));
     }
     if (droppedFacts) await dropSharedTags(this.sharedGroupDeps(), droppedFacts.personId, droppedFacts.tags, rt.app.id);
     return outcome;
@@ -7361,7 +7363,7 @@ export class NetworkService implements RuntimeHost {
             const laneProfile: Record<string, unknown> = {
               ...(laneHome ? { homeCity: laneHome } : {}),
               ...(sharedBase.neighborhood ? { neighborhood: sharedBase.neighborhood } : {}),
-              ...(laneDraft ? { about: laneDraft } : sharedBase.about ? { about: sharedBase.about } : {}),
+              ...(laneDraft ? { about: laneDraft } : {}),
               ...(sharedBase.redLines.length ? { redLines: sharedBase.redLines } : {}),
             };
             const membership: Membership = {
@@ -7470,7 +7472,7 @@ export class NetworkService implements RuntimeHost {
             const laneProfile: Record<string, unknown> = {
               ...(laneHome ? { homeCity: laneHome } : {}),
               ...(sharedBase.neighborhood ? { neighborhood: sharedBase.neighborhood } : {}),
-              ...(laneDraft ? { about: laneDraft } : sharedBase.about ? { about: sharedBase.about } : {}),
+              ...(laneDraft ? { about: laneDraft } : {}),
               ...(sharedBase.redLines.length ? { redLines: sharedBase.redLines } : {}),
             };
             const membership: Membership = {

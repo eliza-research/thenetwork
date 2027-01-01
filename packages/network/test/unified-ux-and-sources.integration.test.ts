@@ -270,7 +270,7 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(careerMembership!.state).toBe("active");
     expect(careerMembership!.firstName).toBe("Sam");
     expect(careerMembership!.profile.homeCity).toBe("nyc");
-    expect(careerMembership!.profile.about).toBe(draft);
+    expect(careerMembership!.profile.about).toBeUndefined();
     expect(careerMembership!.profile.redLines).toContain("strict_sober");
 
     // Verify career lane recorded its own consent wording

@@ -1,18 +1,14 @@
-import { APP_TO_DOMAIN, canBeMatched, canonicalizeLegacyTag, canonicalizeTagInput, type MemberId } from "@thenetwork/core";
+import { APP_TO_DOMAIN, canBeMatched, canonicalizeLegacyTag, canonicalizeTagInput, privacyScopeForTag, TAG_BY_ID, type MemberId } from "@thenetwork/core";
 import { INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
-import { groupLearnsWords, type SharedGroup, type SharedWords } from "@thenetwork/core/rules/lineRouting";
 import type { Accounts } from "@thenetwork/platform/accounts";
 import type { AppId, AppInfo } from "@thenetwork/platform/apps";
 import type { PeopleStore } from "@thenetwork/platform/store";
 import { extractProfile } from "../src/classify.ts";
-import type { SharedSentence } from "../src/shared-words.ts";
 import type { NetworkRuntime } from "./runtime.ts";
+import { isGeneralShareableTag } from "./unified-profile.ts";
 
 export type GroupApp = "friendship" | "love" | "career";
 export const GROUP_APPS: readonly GroupApp[] = ["friendship", "love", "career"];
-const GROUP_OF: Record<GroupApp, SharedGroup> = { friendship: "SharedFriends", love: "SharedDating", career: "SharedWork" };
-const HOME_WORDS: Partial<Record<AppId, SharedWords>> = { love: "DatingWords", career: "WorkWords" };
-export const homeWords = (app: AppId): SharedWords => HOME_WORDS[app] ?? "GeneralWords";
 
 export interface SharedGroupDeps {
   accounts: Accounts;
@@ -36,49 +32,6 @@ export async function joinedGroup(d: SharedGroupDeps, e164: string, app: GroupAp
   return { memberId: own.membership.memberId as MemberId, personId: own.person.id };
 }
 
-/** The words about nothing that the member made private in this app. */
-async function notPrivate(rt: NetworkRuntime, memberId: string, words: readonly SharedSentence[]): Promise<SharedSentence[]> {
-  const rows = await rt.scoped(tx => tx<{ value: string; tags: string[] }[]>`select value, tags from network.facets
-    where app_id = ${rt.app.id} and member_id = ${memberId} and kind in ('interest', 'skill') and privacy_scope = 'agent_private'`);
-  const hidden = new Set(rows.flatMap(row => [...row.tags, ...sharedFactTags(row.value), row.value.trim().toLowerCase().replace(/[\s-]+/g, "_")]));
-  return words.filter(w => !sharedFactTags(w.text).some(tag => hidden.has(tag)));
-}
-
-/** General interests become facts of The Network, so the member can see and edit them and a group joined later starts with them. */
-async function rememberInterests(hub: NetworkRuntime, memberId: string, words: readonly SharedSentence[], now: number): Promise<void> {
-  const interests = new Set(words.filter(w => w.topic === "GeneralWords").flatMap(w => extractProfile(w.text).interests));
-  if (!interests.size) return;
-  await hub.scoped(async tx => {
-    for (const tag of interests) {
-      await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, observed_at)
-        values ('ntwrk', ${`${memberId}:said:${tag}`}, ${memberId}, 'interest', ${tag.replace(/_/g, " ")}, ${tx.array([tag], "TEXT")}, 'matchable', 'said', 'chat', 0.85, 'confirmed', ${new Date(now)}, ${new Date(now)})
-        on conflict (id) do nothing`;
-    }
-  });
-}
-
-/** spec/lineRouting.md, "A joined group learns only the words that belong to it" */
-export async function shareWordsWithGroups(d: SharedGroupDeps, e164: string, sentences: readonly SharedSentence[]): Promise<void> {
-  if (!sentences.length) return;
-  const network = await d.accounts.activeMembership(d.apps.ntwrk, { e164, personId: null });
-  const hub = network && await d.runtimeOfMember("ntwrk", network.membership.memberId);
-  if (!network || !hub) return;
-  const { person, membership } = network;
-  const adult = canBeMatched(await d.accounts.lowestAge(e164, person)) && !(await d.people.minorSignalOpen(person.id));
-  const held = await d.accounts.hasActiveSafetyHoldOrQuarantine(person.id);
-  if (!adult || held) return;
-  const words = await notPrivate(hub, membership.memberId, sentences);
-  await rememberInterests(hub, membership.memberId, words, d.now());
-  for (const app of GROUP_APPS) {
-    const own = await joinedGroup(d, e164, app);
-    const lane = own && await d.runtimeOfMember(app, own.memberId);
-    if (!own || !lane) continue;
-    const facts = { networkMember: true, joined: true, adult, held, stopped: false, withheld: false };
-    const text = (await notPrivate(lane, own.memberId, words)).filter(w => groupLearnsWords(facts, w.topic, GROUP_OF[app])).map(w => w.text).join(" ");
-    if (text) await lane.unitOfWork(n => { n.learnShared(own.memberId, text); }).catch(e => d.log(`[groups] words not learned (${lane.id}): ${(e as Error).message}`));
-  }
-}
-
 const spoken = (tag: string) => canonicalizeTagInput(tag.replace(/_/g, " "))?.tagId;
 /** One interest or skill under each of its names: the word that the Network learns and the id in the tag list. */
 function everyName(tags: readonly string[]): string[] {
@@ -87,10 +40,80 @@ function everyName(tags: readonly string[]): string[] {
   return [...new Set([...tags, ...known.flatMap(tag => [tag, canonicalizeLegacyTag(tag) ?? tag])])];
 }
 
-/** The person removed a tag or a fact, or made it private: every app of a member of The Network drops it. `keep`: the app that made the edit itself. */
+/** Explicit tag ids that the member did NOT mark private (`agent_private`) in `rt`. */
+async function notPrivateTags(rt: NetworkRuntime, memberId: string, tagIds: readonly string[]): Promise<string[]> {
+  if (!tagIds.length) return [];
+  const rows = await rt.scoped(tx => tx<{ value: string; tags: string[] }[]>`select value, tags from network.facets
+    where app_id = ${rt.app.id} and member_id = ${memberId} and kind in ('interest', 'skill') and privacy_scope = 'agent_private'`);
+  if (!rows.length) return [...tagIds];
+  const hidden = new Set(everyName(rows.flatMap(row => [
+    ...row.tags,
+    ...sharedFactTags(row.value),
+    row.value.trim().toLowerCase().replace(/[\s-]+/g, "_"),
+  ])));
+  return tagIds.filter(tagId => !everyName([tagId]).some(name => hidden.has(name)));
+}
+
+/**
+ * Shares ONLY explicitly added tags (`add tag <interest>` or structured explicit tag adds)
+ * from `sourceApp` to the member's other joined, enabled groups.
+ * Never copies free-text conversation or `about` notes. Enforces adult age, no minor signal,
+ * no safety hold, active membership / enabled domain, lane tag ontology, and private-fact guards.
+ */
+export async function shareExplicitTagsWithGroups(
+  d: SharedGroupDeps,
+  sourceApp: AppId,
+  e164: string,
+  tagIds: readonly string[],
+): Promise<GroupApp[]> {
+  const unique = [...new Set(tagIds.filter(id => TAG_BY_ID.has(id)))];
+  if (!unique.length) return [];
+  const source = await d.accounts.activeMembership(d.apps[sourceApp], { e164, personId: null });
+  const sourceRt = source && await d.runtimeOfMember(sourceApp, source.membership.memberId);
+  if (!source || !sourceRt) return [];
+  const { person, membership } = source;
+  const adult = canBeMatched(await d.accounts.lowestAge(e164, person)) && !(await d.people.minorSignalOpen(person.id));
+  const held = await d.accounts.hasActiveSafetyHoldOrQuarantine(person.id);
+  if (!adult || held) return [];
+  const shareableFromSource = await notPrivateTags(sourceRt, membership.memberId, unique);
+  if (!shareableFromSource.length) return [];
+
+  const nowDate = new Date(d.now());
+  const sharedTo: GroupApp[] = [];
+  for (const app of GROUP_APPS) {
+    if (app === sourceApp) continue;
+    const own = await joinedGroup(d, e164, app);
+    const lane = own && await d.runtimeOfMember(app, own.memberId);
+    if (!own || !lane) continue;
+    const laneAllowed = shareableFromSource.filter(tagId => isGeneralShareableTag(tagId, app, false));
+    const allowed = await notPrivateTags(lane, own.memberId, laneAllowed);
+    if (!allowed.length) continue;
+    const learned = await lane.unitOfWork(n => {
+      if (!n.learnSharedTags(own.memberId, allowed)) return false;
+      lane.unit.memberCommand = async tx => {
+        for (const tagId of allowed) {
+          const node = TAG_BY_ID.get(tagId)!;
+          await tx`insert into network.entity_tags
+              (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+            values (${app}, ${own.memberId}, 'member', ${own.memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
+            on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+              confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+        }
+      };
+      return true;
+    }).catch(e => {
+      d.log(`[groups] explicit tags not learned (${lane.id}): ${(e as Error).message}`);
+      return false;
+    });
+    if (learned) sharedTo.push(app);
+  }
+  return sharedTo;
+}
+
+/** The person removed a tag or a fact, or made it private: every live app of the person drops it. `keep`: the app that made the edit itself. */
 export async function dropSharedTags(d: SharedGroupDeps, personId: string, tags: readonly string[], keep?: AppId): Promise<void> {
   const memberships = (await d.people.memberships(personId)).filter(m => m.state !== "removed" && m.state !== "invited");
-  if (!tags.length || !memberships.some(m => m.app === "ntwrk")) return;
+  if (!tags.length || !memberships.length) return;
   const names = everyName(tags);
   const values = names.map(name => name.replace(/_/g, " "));
   for (const m of memberships) {
