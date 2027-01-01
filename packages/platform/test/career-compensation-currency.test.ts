@@ -42,6 +42,15 @@ describe("parseCompensationCents currency handling", () => {
       "BRL $250k",
       "NT$1.2M - NT$1.5M",
       "TWD $1.2M",
+      "CAD\u00a0$150k - $180k",
+      "AU $140k",
+      "AU $140k - AU $170k",
+      "NZ $130k",
+      "SG $120k",
+      "HK $800k",
+      "MX $600k",
+      "NT $1.2M",
+      "CA $150k - CA $180k",
     ]) {
       expect(parseCompensationCents(text), text).toBeUndefined();
     }
@@ -61,6 +70,8 @@ describe("parseCompensationCents currency handling", () => {
       "$600,000 MXN",
       "Salary: $150k - $180k CAD",
       "$100 - $120 CAD/hr",
+      "$150k - $180k\u202fCAD",
+      "$150k - $180k\u00a0(CAD)",
     ]) {
       expect(parseCompensationCents(text), text).toBeUndefined();
     }
@@ -73,6 +84,8 @@ describe("parseCompensationCents currency handling", () => {
     expect(parseCompensationCents("Canada Salary: CA$180k - CA$220k. US Salary: $150k - $190k")).toBe(expected170k);
     expect(parseCompensationCents("US: $150k - $190k\nCAD $180k - $220k")).toBe(expected170k);
     expect(parseCompensationCents("US: $150k - $190k CAD: $180k - $220k")).toBe(expected170k);
+    expect(parseCompensationCents("$180k - $220k CAD\n$150k - $190k USD")).toBe(expected170k);
+    expect(parseCompensationCents("$180k - $220k CAD\r\n$150k - $190k USD")).toBe(expected170k);
   });
 
   test("reads explicit US dollar ranges as midpoints instead of truncating to the low bound", () => {
@@ -88,7 +101,11 @@ describe("parseCompensationCents currency handling", () => {
     expect(parseCompensationCents("$80 - $100 USD/hr")).toBe(9_000);
   });
 
-  test("does not mistake US state codes or tech acronyms before $ for non-USD currencies", () => {
+  test("does not mistake US state codes, tech acronyms or a word that touches $ for non-USD currencies", () => {
+    expect(parseCompensationCents("$20 equipment. Salary$180k - $220k")).toBe(Math.round((200_000 * 100) / 12));
+    expect(parseCompensationCents("Salary$180k. Relocation $5k - $10k")).toBe(Math.round((180_000 * 100) / 12));
+    expect(parseCompensationCents("Base$180k - $220k")).toBe(Math.round((200_000 * 100) / 12));
+    expect(parseCompensationCents("NY: $180k - CA: $190k")).toBe(Math.round((180_000 * 100) / 12));
     expect(parseCompensationCents("San Francisco, CA $180k - $220k")).toBe(Math.round((200_000 * 100) / 12));
     expect(parseCompensationCents("Senior PHP $150k - $180k")).toBe(Math.round((165_000 * 100) / 12));
     expect(parseCompensationCents("Senior CDN $180k - $220k")).toBe(Math.round((200_000 * 100) / 12));

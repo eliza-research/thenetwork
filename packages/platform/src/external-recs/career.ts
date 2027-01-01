@@ -300,15 +300,17 @@ const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|year
 const COMP_UNIT_NAME = String.raw`hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB}`;
 const COMP_NON_USD_CODE = String.raw`CAD|AUD|SGD|NZD|HKD|MXN|BRL|TWD|ARS|CLP|COP|UYU|JMD|TTD|DOP|XCD|EUR|GBP|CHF|JPY|INR|CNY|RMB|KRW|SEK|NOK|DKK|PLN|CZK|ILS|AED|ZAR`;
 const COMP_CURRENCY_CODE = String.raw`USD|${COMP_NON_USD_CODE}`;
-const COMP_PREFIX_CODE = String.raw`USD?|${COMP_NON_USD_CODE}`;
-const COMP_LABEL = String.raw`(?<label>\b(?:salary|compensation|budget|payout|reward|pay)(?:\s*:\s*|\s+))`;
+const COMP_PREFIX_CODE = String.raw`USD?|AU|NZ|SG|HK|MX|NT|${COMP_NON_USD_CODE}`;
+const COMP_LABEL = String.raw`(?<label>\b(?:salary|compensation|budget|payout|reward|pay)(?:\s*:\s*|\s+|(?=\$)))`;
+const COMP_LINE_SPACE = String.raw`[^\S\r\n\u2028\u2029]`;
 
 function compPrefixPattern(slot: "1" | "2"): string {
-  return String.raw`(?:(?<![A-Za-z])(?<p${slot}a>[A-Za-z]+)\$|\b(?<p${slot}s>${COMP_PREFIX_CODE})(?::[ \t]*|[ \t]+)\$|\$)`;
+  const code = slot === "2" ? String.raw`${COMP_PREFIX_CODE}|CA(?!:)` : COMP_PREFIX_CODE;
+  return String.raw`(?:(?<![A-Za-z])(?<p${slot}a>[A-Za-z]{1,3})\$|\b(?<p${slot}s>${code})(?::${COMP_LINE_SPACE}*|${COMP_LINE_SPACE}+)\$|\$)`;
 }
 
 function compTrailingCurrencyPattern(slot: "1" | "2", pos: "a" | "b"): string {
-  return String.raw`(?:[ \t]*\(\s*(?<c${slot}p${pos}>${COMP_CURRENCY_CODE})\s*\)|[ \t]*(?<![A-Za-z])(?<c${slot}b${pos}>${COMP_CURRENCY_CODE})\b(?!\s*[:$]))?`;
+  return String.raw`(?:${COMP_LINE_SPACE}*\(\s*(?<c${slot}p${pos}>${COMP_CURRENCY_CODE})\s*\)|${COMP_LINE_SPACE}*(?<![A-Za-z])(?<c${slot}b${pos}>${COMP_CURRENCY_CODE})\b(?!${COMP_LINE_SPACE}*[:$]))?`;
 }
 
 function compAmountPattern(slot: "1" | "2"): string {
