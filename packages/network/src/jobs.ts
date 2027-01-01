@@ -264,7 +264,13 @@ export function isPostingCommand(body: string): boolean {
 // The location immediately named for a work mode takes priority over unrelated places.
 const POSTING_SITE = /\b(?:hybrid|on-?site)\s+(?:in|at|near)\s+([^,.;!?]+)|\b(?:job (?:site|location)|worksite|neighborhood)\s*[:=]\s*([^,.;!?]+)/i;
 const SITE_CLAUSE_END = /\b(?:but|where|between(?=\s+[$\d])|paying|must have|nice to have|and (?:i|we|you|must))\b|\$/i;
-const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
+// A site named with its article ("hybrid in the Bronx") or as "<place> area" is
+// still that area: the site clause is exact-matched, so strip those wrappers
+// before comparing or a known borough reads as an unreadable correction.
+const exactPostingArea = (value: string) => {
+  const named = value.trim().toLowerCase().replace(/^the\s+/, "");
+  return AREAS.find(area => area === named) ?? AREAS.find(area => area === named.replace(/\s+area$/, ""));
+};
 
 export function readOpeningCount(text: string): number {
   const dozen = /\bdozen$/i.test(text);
