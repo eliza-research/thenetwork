@@ -87,9 +87,10 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "member_blocked": text = `${name(row.actor_id ?? "")} blocked ${name(row.object_id ?? "")}`; severity = "warn"; break;
     case "member_opted_out": text = "Texted STOP (opted out)"; severity = "warn"; break;
     case "safety_flag": text = `Safety flag: ${human(p.kind)}`; severity = "bad"; keep("kind"); break;
-    case "report_received":
-      text = `${name(p.memberId)} reported ${name(p.target)}: ${human(p.kind)} (${p.source === "check_in" ? "at the check-in after a date" : "by text"}${p.met ? ", they met" : ", never met through us"})`;
-      severity = URGENT_REPORTS.has(p.kind) ? "bad" : "warn"; keep("kind", "source", "met", "reportId"); break;
+    case "report_received": {
+      const kind = human(p.kind).trim();
+      text = `${name(p.memberId)} reported ${name(p.target)}: ${kind || "unspecified kind"} (${p.source === "check_in" ? "at the check-in after a date" : "by text"}${p.met ? ", they met" : ", never met through us"})`;
+      severity = URGENT_REPORTS.has(p.kind) ? "bad" : "warn"; keep("kind", "source", "met", "reportId"); break; }
     case "minor_reported": text = `${name(p.memberId)} reported as under 18 by ${name(p.by)}: out of matching until staff review`; severity = "bad"; break;
     case "abuse_disclosed": text = `${name(p.memberId)} told us about harm by someone else (${Array.isArray(p.kinds) ? p.kinds.map(human).join(", ") : "unspecified"})`; severity = "warn"; break;
     case "invariant_violation": text = `Invariant violation: ${human(p.rule)}`; severity = "bad"; keep("rule"); break;
