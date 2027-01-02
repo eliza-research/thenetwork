@@ -52,7 +52,7 @@ export function aggregateMeetupRuns(
   const hobbyVenueFitHits = sum(r => r.counts.hobbyVenueFitHits);
 
   const pokemonTcgCitiesHit = MEETUP_CITIES.filter((city: LaunchCity) =>
-    meetupRuns.every(r => r.cities[city].pokemonTcgAttempts > 0 && r.cities[city].pokemonTcgLgsHits === r.cities[city].pokemonTcgAttempts)
+    meetupRuns.length > 0 && meetupRuns.every(r => r.cities[city].pokemonTcgAttempts > 0 && r.cities[city].pokemonTcgLgsHits === r.cities[city].pokemonTcgAttempts)
   ).length;
   const loveNonActivityGameStorePicks = sum(r =>
     MEETUP_CITIES.reduce((acc, city) => acc + r.cities[city].loveNonActivityGameStorePicks, 0)
