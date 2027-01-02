@@ -388,7 +388,7 @@ export interface NaturalRescheduleOptions {
  */
 export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptions): RescheduleCommand | undefined {
   const tz = opts.tz ?? NY;
-  const text = raw.trim().replace(/\s+/g, " ");
+  const text = naturalRescheduleText(raw);
   if (!text) return undefined;
 
   const strict = parseRescheduleCommand(text, tz);
