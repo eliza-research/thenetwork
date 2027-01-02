@@ -52,8 +52,20 @@ export async function run(cmd: string[], o: { env?: Record<string, string>; stdi
   return out;
 }
 
-/** Hide passwords in any postgres:// URL. */
-export const redactUrls = (s: string) => s.replace(/(postgres(?:ql)?:\/\/[^:/@\s]+):[^@\s]+@/g, "$1:***@");
+export const redactUrls = (s: string) =>
+  s.replace(/\bpostgres(?:ql)?:\/\/[^\s"'<>]+/gi, (url) => {
+    const schemeEnd = url.indexOf("://") + 3;
+    const rest = url.slice(schemeEnd);
+    const authorityEnd = rest.search(/[/?#]/);
+    const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd);
+    const tail = authorityEnd === -1 ? "" : rest.slice(authorityEnd);
+    const at = authority.lastIndexOf("@");
+    const userinfo = at === -1 ? "" : authority.slice(0, at);
+    const colon = userinfo.indexOf(":");
+    const safeAuthority = colon === -1 ? authority : `${userinfo.slice(0, colon)}:***${authority.slice(at)}`;
+    const safeTail = tail.replace(/([?&](?:password|sslpassword)=)[^&#]*/gi, (m, prefix: string) => (m.length > prefix.length ? `${prefix}***` : m));
+    return `${url.slice(0, schemeEnd)}${safeAuthority}${safeTail}`;
+  });
 
 /** Exact row counts in the selected schemas (as `schema.table`), inside the given transaction or connection. */
 export async function rowCounts(q: SQL, schemas = SCHEMAS): Promise<Record<string, number>> {

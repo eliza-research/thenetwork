@@ -11,7 +11,7 @@ import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../packages/db/test/pg.ts";
 import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
-import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
+import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, redactUrls, sameServer, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
 
@@ -97,6 +97,20 @@ describe("backup encryption and the bucket check", () => {
     expect(pgEnv("postgres://u:p@db.example.com/app")).toEqual({
       PGHOST: "db.example.com", PGPORT: "5432", PGDATABASE: "app", PGUSER: "u", PGPASSWORD: "p",
     });
+  });
+
+  test("redactUrls hides query-parameter and oddly-spelled userinfo passwords", () => {
+    expect(redactUrls("connect postgres://app@db.example.com/app?password=hunter2&sslmode=require failed"))
+      .toBe("connect postgres://app@db.example.com/app?password=***&sslmode=require failed");
+    expect(redactUrls("postgres://app@db.example.com/app?sslmode=require&sslpassword=keypass"))
+      .toBe("postgres://app@db.example.com/app?sslmode=require&sslpassword=***");
+    expect(redactUrls("postgres://app:secret@db.example.com/app?password=hunter2&sslpassword=keypass"))
+      .toBe("postgres://app:***@db.example.com/app?password=***&sslpassword=***");
+    expect(redactUrls("POSTGRES://app:secret@db.example.com/app")).toBe("POSTGRES://app:***@db.example.com/app");
+    expect(redactUrls("postgres://:secret@db.example.com/app")).toBe("postgres://:***@db.example.com/app");
+    expect(redactUrls("postgres://app:p@ss@db.example.com/app")).toBe("postgres://app:***@db.example.com/app");
+    expect(redactUrls("postgres://app@db.example.com:5432/app?sslmode=require"))
+      .toBe("postgres://app@db.example.com:5432/app?sslmode=require");
   });
 
   test("the key: at least 32 bytes; staging and production refuse to upload without one; dev may", () => {
