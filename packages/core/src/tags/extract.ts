@@ -56,6 +56,50 @@ function buildAliasTrie(): TrieNode {
 
 const ALIAS_TRIE = buildAliasTrie();
 
+// A tag word spelled with spaces between its letters ("w i n e") is split into
+// one-letter words that never reach the alias trie, so join a run of
+// single-letter words when the joined letters are a trie word. Only the
+// longest joined prefix that starts a trie path is joined, so initials
+// ("j r r") and non-words ("u s a") stay split, and a lone pronoun ("i") is
+// never joined. A two-letter join ("a i" -> "ai") reads as the "ai" interest,
+// which is the same reading the unspaced spelling gets.
+function joinSpacedTagWords(words: readonly string[]): {
+  tokens: string[];
+  tokenEndWords: number[];
+} {
+  const tokens: string[] = [];
+  const tokenEndWords: number[] = [];
+  let i = 0;
+  while (i < words.length) {
+    const word = words[i]!;
+    if (word.length !== 1) {
+      tokens.push(word);
+      tokenEndWords.push(i);
+      i++;
+      continue;
+    }
+    let runEnd = i;
+    while (runEnd + 1 < words.length && words[runEnd + 1]!.length === 1) runEnd++;
+    let joined = false;
+    for (let len = Math.min(runEnd - i + 1, 12); len >= 2; len--) {
+      const candidate = words.slice(i, i + len).join("");
+      if (ALIAS_TRIE.next.has(candidate)) {
+        tokens.push(candidate);
+        tokenEndWords.push(i + len - 1);
+        i += len;
+        joined = true;
+        break;
+      }
+    }
+    if (!joined) {
+      tokens.push(word);
+      tokenEndWords.push(i);
+      i++;
+    }
+  }
+  return { tokens, tokenEndWords };
+}
+
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
 const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|dislike|dislikes|avoid|avoids|avoiding|allergic\s+to|without|mustn'?t|hard\s+no|deal[\s-]?breakers?|skip|skips|skipping|pass\s+on|stay\s+away\s+from|non[\s-]?starters?|turn[\s-]?offs?|sick\s+of|tired\s+of|done\s+with|zero\s+interest\s+in)\b/i;
 const SELF_AVOIDANCE_CANCEL_RE = /\b(?:not|no\s+longer|never|isn'?t|aren'?t|don'?t|do\s+not|doesn'?t)\b/i;
@@ -147,19 +191,28 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
 
     const norm = normalizeTagPhrase(rawClause);
     if (!norm) continue;
-    const words = norm.split(" ").filter(Boolean);
+    const rawWords = norm.split(" ").filter(Boolean);
+    const { tokens: words, tokenEndWords } = joinSpacedTagWords(rawWords);
     const wordRawOffsets: number[] = [];
+    const wordRawEndOffsets: number[] = [];
     {
       const lowerClause = rawClause.toLowerCase();
       let scan = 0;
-      for (const word of words) {
+      const rawOffsets: number[] = [];
+      for (const word of rawWords) {
         const at = lowerClause.indexOf(word, scan);
         if (at >= 0) {
-          wordRawOffsets.push(at);
+          rawOffsets.push(at);
           scan = at + word.length;
         } else {
-          wordRawOffsets.push(scan);
+          rawOffsets.push(scan);
         }
+      }
+      for (let t = 0; t < words.length; t++) {
+        const startWord = t === 0 ? 0 : tokenEndWords[t - 1]! + 1;
+        const endWord = tokenEndWords[t]!;
+        wordRawOffsets.push(rawOffsets[startWord]!);
+        wordRawEndOffsets.push(rawOffsets[endWord]! + rawWords[endWord]!.length);
       }
     }
 
@@ -206,7 +259,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
 
       const negated = hasActiveNegation(commaSegmentBefore, dealbreakerClause);
       const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negated);
-      const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
+      const tagEnd = wordRawEndOffsets[best.end]!;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
 
       const allowed = isTagAllowedInContext(
