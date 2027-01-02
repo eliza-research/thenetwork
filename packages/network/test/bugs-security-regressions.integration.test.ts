@@ -407,6 +407,29 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
     expect(cleared.after).toMatchObject({ effectiveStrikes: 0, tier: "RelOk" });
   }, T);
 
+  test("a no-show dispute written as a sentence is logged for support review", async () => {
+    const phone = "+12125558121";
+    clock.advance(MINUTE);
+    expect((await postTurn(turn("rel-say-join-1", phone, "JOIN NETWORK"))).status).toBe(200);
+    clock.advance(MINUTE);
+    expect((await postTurn(turn("rel-say-join-2", phone, "Noa, 30, New York"))).status).toBe(200);
+    const person = (await service.accounts.personFor(phone))!;
+    const memberId = (await service.people.getMembership(person.id, "ntwrk"))!.memberId;
+    await service.accounts.upsertMemberReliability({
+      personId: person.id, phoneHash: service.accounts.phoneHash(phone), strikes: 5, cleanStreak: 0, at: clock.now(),
+    });
+    const logged = async () => (await service.audit.list({ targetId: memberId, actions: ["member_reliability_dispute"] })).length;
+    expect(await logged()).toBe(0);
+    for (const [i, text] of ["I want to dispute my no-show", "The no-show was a mistake"].entries()) {
+      clock.advance(MINUTE);
+      const res = await postTurn(turn(`rel-say-${i}`, phone, text));
+      expect(res.status).toBe(200);
+      const { replies } = await res.json() as { replies: string[] };
+      expect(replies[0]).toContain("logged your mistaken no-show dispute for support review (5 active strikes)");
+      expect(await logged()).toBe(i + 1);
+    }
+  }, T);
+
   test("7. migration 0139 enforces timezone-aware month window and 0136 guard aborts on non-empty corp.* table", async () => {
     // 0139 timezone-aware CHECK: SF gathering with month='2026-10' and starts_at in November America/Los_Angeles MUST fail!
     const novStart = new Date(Date.UTC(2026, 10, 5, 20, 0, 0));
