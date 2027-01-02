@@ -136,9 +136,23 @@ export function normalizeWorkMode(text: string): string {
     .replace(UNAVAILABLE_MODES, "not $1");
 }
 
+const WEEKLY_COUNT = String.raw`(?:\d+|one|two|three|four|five|six|seven)`;
+const WEEKLY_FREQUENCY = String.raw`(?:\s+(?:a|per|each|every)\s+week|\s+weekly|\s*/\s*week)`;
+const WEEKDAY = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
+const WEEKDAY_SEPARATOR = String.raw`(?:\s*,\s*(?:and\s+)?|\s+and\s+|/)`;
+const RECURRING_WEEKDAYS = String.raw`(?:every\s+${WEEKDAY}s?(?:${WEEKDAY_SEPARATOR}${WEEKDAY}s?)*|${WEEKDAY}s(?:${WEEKDAY_SEPARATOR}${WEEKDAY}s)*)`;
+const SCHEDULED_REMOTE = new RegExp([
+  String.raw`\b${WEEKLY_COUNT}\s+(?:remote\s+days?${WEEKLY_FREQUENCY}|days?\s+remote${WEEKLY_FREQUENCY}|days?${WEEKLY_FREQUENCY}\s+remote)\b`,
+  String.raw`\bremote\s+(?:for\s+)?${WEEKLY_COUNT}\s+days?${WEEKLY_FREQUENCY}\b`,
+  String.raw`\bremote\s+(?:only\s+)?(?:on\s+)?${RECURRING_WEEKDAYS}\b`,
+  String.raw`\b${RECURRING_WEEKDAYS}\s+(?:are\s+)?remote\b`,
+].join("|"), "gi");
+
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): CareerMode | undefined {
-  if (/\bremote\b/i.test(modeText)) return "remote";
-  if (/\bhybrid\b/i.test(modeText)) return "hybrid";
+  const hybrid = /\bhybrid\b/i.test(modeText);
+  const standalone = hybrid ? modeText.replace(SCHEDULED_REMOTE, " ") : modeText;
+  if (/\bremote\b/i.test(standalone)) return "remote";
+  if (hybrid) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
   if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
   return fallbackOnsite ? "onsite" : undefined;
