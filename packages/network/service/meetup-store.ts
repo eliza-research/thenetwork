@@ -2347,13 +2347,18 @@ export const SOURCING_DEMAND_K_ANONYMITY_FLOOR = 5;
 export async function getAnonymizedSourcingDemand(
   sql: SQL,
   city?: string,
-  options?: { minK?: number },
+  options?: { minK?: number; nowMs?: number },
 ): Promise<AnonymizedSourcingDemandEntry[]> {
   const normalizedCity = city?.trim().toLowerCase() || null;
+  const rawMinK = options?.minK;
   const kFloor = Math.max(
     SOURCING_DEMAND_K_ANONYMITY_FLOOR,
-    Math.floor(options?.minK ?? SOURCING_DEMAND_K_ANONYMITY_FLOOR),
+    typeof rawMinK === "number" && Number.isFinite(rawMinK)
+      ? Math.floor(rawMinK)
+      : SOURCING_DEMAND_K_ANONYMITY_FLOOR,
   );
+  const nowMs = typeof options?.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const asOf = new Date(nowMs).toISOString();
 
   // Read open ticket buckets under the love-firewalled scope (career is strictly excluded),
   // then evaluate member age/hold eligibility and facets inside each ticket's own app RLS scope
@@ -2392,6 +2397,7 @@ export async function getAnonymizedSourcingDemand(
     const allCandidateIds = [...new Set(candidateCities.flatMap(([, members]) => [...members]))];
 
     await withAppScope(sql, appId, async tx => {
+      await tx`select set_config('app.age_as_of', ${asOf}, true)`;
       const eligibleRows = await tx<{ member_id: string }[]>`
         select m.id as member_id
         from network.members m
@@ -2405,6 +2411,28 @@ export async function getAnonymizedSourcingDemand(
           and not coalesce(a.banned, false)
           and not coalesce(a.staff_held, false)
           and not coalesce(a.report_held, false)
+          and not coalesce(a.age_check_failed, false)
+          and not exists (
+            select 1 from platform.person_safety_quarantine q
+            where q.person_id = m.person_id::text
+              and q.active = true
+              and q.cleared_at is null
+          )
+          and not exists (
+            select 1 from network.facets f
+            where f.app_id = m.app_id
+              and f.member_id = m.id
+              and f.source = 'staff'
+              and f.status = 'confirmed'
+              and 'verify:age:fail' = any(f.tags)
+              and (f.valid_from is null or f.valid_from <= ${asOf}::timestamptz)
+              and (f.valid_to is null or f.valid_to >= ${asOf}::timestamptz)
+          )
+          and not exists (
+            select 1 from platform.age_check_carryovers c
+            where c.person_id = m.person_id
+              and c.app_id = m.app_id
+          )
           and not (
             greatest(a.birth_lower, a.floor_birth_lower) is not null
             and least(a.birth_upper, a.floor_birth_upper) is not null
@@ -2714,8 +2742,8 @@ export class PgMeetupStore {
   getSourcingTicket(appId: AppId, ticketId: string) {
     return getSourcingTicket(this.sql, appId, ticketId);
   }
-  getAnonymizedSourcingDemand(city?: string, options?: { minK?: number }) {
-    return getAnonymizedSourcingDemand(this.sql, city, options);
+  getAnonymizedSourcingDemand(city?: string, options?: { minK?: number; nowMs?: number }) {
+    return getAnonymizedSourcingDemand(this.sql, city, { ...options, nowMs: options?.nowMs ?? this.clock.now() });
   }
   listCompletedExternalEventPostInviteCandidates(appId: AppId, nowMs = this.clock.now(), limit = 25) {
     return listCompletedExternalEventPostInviteCandidates(this.sql, appId, nowMs, limit);
