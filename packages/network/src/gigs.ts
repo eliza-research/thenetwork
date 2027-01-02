@@ -175,7 +175,12 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 }
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
-const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}\b`, "gi");
+// A role refused after it is named refuses every role in the list: "2 bartenders
+// and 3 waiters are not needed, need 1 tutor" saves the tutor's slot count, while
+// a stated list ("2 bartenders are needed") is left alone, and a kept role governed
+// by a request verb ("need 2 bartenders and waiters are not needed") stays requested:
+// only the refused tail of that chain is stripped.
+const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}|(?<!\b(?:need|needs|want|wants|looking for|seeking|hiring)\s+(?:\S+\s+)?)(?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}(?:\s+(?:or|nor|and)\s+(?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN})*\s+(?:(?:are|is)\s+(?:not|no\s+longer)|aren'?t|isn'?t)\s+(?:needed|wanted|required))\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
