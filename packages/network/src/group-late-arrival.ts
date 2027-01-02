@@ -54,7 +54,14 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     .replace(/\bthree[-\s]+quarters?(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "45 minutes")
     .replace(/\b(?:a\s+)?quarter(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "15 minutes")
-    .replace(/\bstuck\s+in\s+traffic(?:\s*,?\s+running\s+late)?\b/i, "delayed")
+    .replace(/^((?:sorry[,!\s]+)?)(?:i['’]m|i am|im)\s+stuck\s+in\s+traffic\s*,\s*(?=(?:i['’]ll|i will)\s+be\s+)/i, "$1")
+    // Strip just the traffic lead before "running", keeping the subject, so the
+    // anchored report grammar reads the amount itself, compound forms included.
+    .replace(/^((?:sorry[,!\s]+)?)((?:i['’]m|i am|im)\s+)?stuck\s+in\s+traffic\s*,?\s+(?:and\s+)?(?=running\b)/i, "$1$2")
+    // A trailing stuck clause is only droppable after a late clause; after a
+    // bare apology it is the whole report and must reach the delayed rewrite.
+    .replace(/(\b(?:late|behind(?:\s+schedule)?|delayed)\b[^,]*),\s*stuck\s+in\s+traffic([.!]*)$/i, "$1$2")
+    .replace(/\bstuck\s+in\s+traffic(?:\s*,?\s+(?:and\s+)?running\s+late)?\b/i, "delayed")
     .replace(/\bby\s+(?:about|like)\s+/i, "by ")
     .replace(/\bbehind\s+by\s+(?=\d|half|an?\s+(?:hours?|hrs?)|a\s+few)/i, "behind schedule by ")
     .replace(/\b((?:half[-\s]+(?:an?\s+)?|an?|\d+(?:\.\d+)?)\s*(?:mins?|minutes?|hours?|hrs?))\s+delayed\b/i, "delayed by $1")
