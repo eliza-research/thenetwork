@@ -28,7 +28,7 @@ export function memberQuestion(text: string) {
     return { kind: "about", namedNetwork: words.endsWith("the network work") } as const;
   if (/^(?:who (?:else )?(?:has joined|joined|is here)|who can i see)$/.test(words))
     return { kind: "roster", namedNetwork: false } as const;
-  if (/^(?:(?:why (?:do you |does (?:the )?network )?(?:ask for|need|want)|do i (?:need|have) to (?:share|give)) (?:to know )?(?:a |my )?(?:age|birthday|date of birth|dob|birth date)|i (?:don't|do not) want to (?:share|give) my (?:birthday|age))$/.test(words))
+  if (/^(?:(?:why (?:do you |does (?:the )?network )?(?:ask for|need|want)|do i (?:need|have) to (?:share|give)) (?:to know )?(?:a |my )?(?:age|birthday|date of birth|dob|birth date|birth year|year of birth)|i (?:don't|do not) want to (?:share|give) my (?:birthday|age|birth year|year of birth))$/.test(words))
     return { kind: "age", namedNetwork: false } as const;
   if (/^(?:what (?:do you do|are you doing) with my (?:info|information|data|details|number)|where is my data|who (?:can|will) see (?:me|my (?:phone number|profile|data|details|number))|can (?:other members|people) see my (?:number|profile|phone number)|are you going to show people my (?:profile|work history)|will my friends see me|who gets these details|are friends private)$/.test(words))
     return { kind: "privacy", namedNetwork: false } as const;
