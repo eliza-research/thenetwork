@@ -37,6 +37,28 @@ The [ConsentNetwork harness](harness/index.ts) runs the real network against syn
 [Scenarios](harness/scenarios.ts) script member actions and check the outcomes.
 The consent arm uses a simulated review judge. The service never imports this harness.
 
+### Opt-in match receipt validation
+
+Run `pnpm run sim --only appearance-free-receipt` to check the [receipt helper](harness/appearanceFreeReceipt.ts)
+on synthetic fixtures. The [block](blocks/appearance-free-receipt.ts) runs outside the default suite.
+The service does not import this helper. Never use real member data.
+
+The helper sorts matches and builds a canonical replay body. It accepts distinct `member_a` and
+`member_b` values that start with `p` followed by two to eight digits. Only those two fields
+allow long pseudonyms such as `p1234567` and `p12345678`. The checks for encoded identifiers
+still apply to `run_id`, `app` and `match_id`.
+
+The block checks that build and verification reject private or unknown fields, sparse arrays,
+inherited properties, accessors and invalid types. Verification also checks match order and
+recomputes the model, input, output and body SHA-256 digests. These unkeyed digests detect
+changes made without updating the digests. They cannot authenticate the producer because
+anyone can change the data and recompute the digests.
+
+The appearance, body type and Date-lane standing checks apply to `canonicalJson(body)`.
+The full receipt includes the model name and a caveat that mentions chain and token.
+The filters catch known terms and patterns, including split encodings. They can miss other
+encodings or synonyms. The simulation cannot establish a privacy guarantee.
+
 ## Quick start
 
 ```bash
