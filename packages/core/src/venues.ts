@@ -523,12 +523,12 @@ export function rankVenuesForMatch(
   const memberMaxTravel = request.members
     .map(m => m.maxTravelMinutes)
     .filter((v): v is number => typeof v === "number" && v > 0);
+  const relaxedLimit =
+    request.overrideTravelLimitMin !== undefined
+      ? defaultLimit
+      : defaultLimit + (midpoint?.relaxedBy ?? 0);
   const travelLimitMin =
-    memberMaxTravel.length > 0
-      ? Math.min(defaultLimit, ...memberMaxTravel)
-      : request.overrideTravelLimitMin !== undefined
-        ? defaultLimit
-        : defaultLimit + (midpoint?.relaxedBy ?? 0);
+    memberMaxTravel.length > 0 ? Math.min(relaxedLimit, ...memberMaxTravel) : relaxedLimit;
 
   const visitedSet = new Set<string>();
   const rejectedSet = new Set<string>();
