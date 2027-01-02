@@ -43,7 +43,7 @@ export function memberQuestion(text: string) {
     return { kind: "undecided", namedNetwork: false } as const;
   if (/^(?:all|both)$/.test(words) && !/[?？]/.test(text))
     return { kind: "choice", namedNetwork: false, bare: true } as const;
-  if (/^(?:all|both|what do all three do|(?:what(?:'s| is) the difference between|do you mean) friends and work|do you mean dating or work|all three|friends|friendship|dating|love|work|career)$/.test(words) && /[?？]/.test(text))
+  if (/^(?:all|both|what do all three do|what(?:'s| is) the difference between (?:friends and (?:dating|work)|dating and (?:friends|work)|work and (?:friends|dating))|do you mean (?:friends and work|dating or work)|all three|friends|friendship|dating|love|work|career)$/.test(words) && /[?？]/.test(text))
     return { kind: "choice", namedNetwork: false } as const;
   if (/^(?:what does (?:work|career|dating|love|friends|friendship) (?:include|mean)|what (?:is|are) (?:friends|dating|work)|how does (?:work|career|dating|love|friends|friendship) work|is the work app free|why would i (?:want dating|need a job)|tell me about (?:dating|friends|work))$/.test(words))
     return { kind: "choice", namedNetwork: false } as const;
