@@ -76,9 +76,9 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
       add("bad", "matcher_heartbeat", h, `Last engine run was ${h} h ago (expected daily)`);
     }
   }
-  if (x.invariants) add("bad", "invariant_violations", x.invariants, `${x.invariants} invariant violation(s)`);
-  if (x.canaryLeaks) add("bad", "canary_leaks", x.canaryLeaks, `${x.canaryLeaks} canary leak(s)`);
-  if (x.minorContacts) add("bad", "minor_contacts", x.minorContacts, `${x.minorContacts} minor contact(s)`);
+  if (x.invariants !== null && x.invariants > 0) add("bad", "invariant_violations", x.invariants, `${x.invariants} invariant violation(s)`);
+  if (x.canaryLeaks !== null && x.canaryLeaks > 0) add("bad", "canary_leaks", x.canaryLeaks, `${x.canaryLeaks} canary leak(s)`);
+  if (x.minorContacts !== null && x.minorContacts > 0) add("bad", "minor_contacts", x.minorContacts, `${x.minorContacts} minor contact(s)`);
   out.push(...(x.extra ?? []));
   return out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
 }
@@ -235,8 +235,9 @@ export const hours = (ms: number) => Math.round((ms / HOUR) * 10) / 10;
 
 // ---------------------------------------------------------------- safety console (gap 7)
 /** Kinds that make a case urgent (PRD 36.3: 1-hour target). Others: 24 hours. */
-const URGENT = new Set(["harassment", "scam_money", "contact_extraction", "panic_exit"]);
+const URGENT = new Set(["harassment", "scam_money", "scam", "contact_extraction", "panic_exit", "unsafe", "minor", "older_than_stated"]);
 const CLOSED_OPP = new Set(["COMPLETED", "FEEDBACK_COLLECTED", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED"]);
+const NOT_MET_OPP = new Set(["DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED"]);
 
 export interface SafetyInput {
   now: number;
@@ -245,7 +246,7 @@ export interface SafetyInput {
   watch: MemberId[]; hold: MemberId[];
   canAct: boolean;
   /** Post-date reports (before urgency and due times), when the source has them. */
-  reports?: Pick<SafetyReport, "id" | "kind" | "reporterId" | "subjectId" | "opportunityId" | "at" | "status">[];
+  reports?: (Pick<SafetyReport, "id" | "kind" | "reporterId" | "subjectId" | "opportunityId" | "at" | "status"> & { priorReports?: number })[];
   /** Hold and ban by phone or person can be sent (real mode with the Network service). */
   canBan?: boolean;
 }
@@ -257,13 +258,13 @@ export { URGENT_REPORTS };
  * Post-date reports from the Network's safety cases, in real mode without the service:
  * each report_received event whose reporter and subject were both in an
  * opportunity that reached a meeting time (they had a date). The kind comes from the case's other
- * events (harassment, money scam), else "other".
+ * events (minor, panic_exit/unsafe, harassment, scam, older_than_stated), else "other".
  */
 export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportunity[]): NonNullable<SafetyInput["reports"]> {
   const datesOf = new Map<string, { at: number; id: string }[]>();
    
   for (const o of opps) {
-    if (o.source === "shadow" || o.meetingAt === undefined) continue;
+    if (o.source === "shadow" || o.meetingAt === undefined || (o.state !== undefined && NOT_MET_OPP.has(o.state))) continue;
     for (const a of o.participants) for (const b of o.participants) if (a !== b) {
       const key = `${a}|${b}`;
       const dates = datesOf.get(key) ?? [];
@@ -274,7 +275,12 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
   const out: NonNullable<SafetyInput["reports"]> = [];
   for (const c of cases) {
     const kinds = new Set(c.events.map(e => e.kind));
-    const kind: ReportKind = kinds.has("harassment") ? "harassment" : kinds.has("scam_money") ? "scam" : "other";
+    const kind: ReportKind = kinds.has("minor") ? "minor"
+      : kinds.has("panic_exit") || kinds.has("unsafe") ? "unsafe"
+      : kinds.has("harassment") ? "harassment"
+      : kinds.has("scam_money") || kinds.has("scam") ? "scam"
+      : kinds.has("older_than_stated") ? "older_than_stated"
+      : "other";
     for (const e of c.events) {
       if (e.kind !== "report_received" || !e.by) continue;
       const opp = (datesOf.get(`${e.by}|${c.memberId}`) ?? [])
@@ -295,7 +301,9 @@ export function reportQueue(now: number, rows: NonNullable<SafetyInput["reports"
   const out = rows.map((r): SafetyReport => {
     const urgent = URGENT_REPORTS.has(r.kind);
     const dueAt = safetyDueAt(r.at, urgent);
-    const priorReports = rows.filter(x => x.subjectId === r.subjectId && x.id !== r.id && x.at < r.at).length;
+    const localPrior = rows.filter(x => x.subjectId === r.subjectId && x.id !== r.id && x.at < r.at).length;
+    const serverPrior = typeof r.priorReports === "number" && Number.isSafeInteger(r.priorReports) && r.priorReports >= 0 ? r.priorReports : 0;
+    const priorReports = Math.max(serverPrior, localPrior);
     return { ...r, urgent, dueAt, overdue: safetyOverdue(now, dueAt, r.status === "open"), priorReports };
   });
   const rank = (r: SafetyReport) => (r.status !== "open" ? 2 : r.urgent ? 0 : 1);
@@ -316,12 +324,16 @@ export function safetyInfo(x: SafetyInput): SafetyInfo {
   });
   const rank = (c: ObsSafetyCase) => (c.status === "closed" ? 2 : c.urgent ? 0 : 1);
   cases.sort((a, b) => rank(a) - rank(b) || a.opened - b.opened);
-  const treated = x.members.filter(m => m.minor && !m.declined && m.joined);
+  const treated = x.members.filter(m => (m.minor || m.ageUnknown) && !m.declined && m.joined);
   const minors = treated.filter(m => !m.ageUnknown).map(m => m.id), unknownAge = treated.filter(m => m.ageUnknown).map(m => m.id);
-  const minorSet = new Set(treated.map(m => m.id));
+  const minorOrUnknownSet = new Set(x.members.filter(m => m.minor || m.ageUnknown).map(m => m.id));
   const inOpportunities = x.opps
-    .filter(o => o.source !== "shadow" && !CLOSED_OPP.has(o.state) && o.participants.length >= 2)
-    .flatMap(o => o.participants.filter(id => minorSet.has(id)).map(id => ({ opportunityId: o.id, memberId: id, state: o.state })));
+    .filter(o => o.source !== "shadow" && !CLOSED_OPP.has(o.state))
+    .flatMap(o => {
+      const participants = [...new Set(o.participants)];
+      if (participants.length < 2) return [];
+      return participants.filter(id => minorOrUnknownSet.has(id)).map(id => ({ opportunityId: o.id, memberId: id, state: o.state }));
+    });
   return {
     cases, watch: x.watch, hold: x.hold, minors: { members: minors, unknownAge, inOpportunities }, canAct: x.canAct,
     ...(x.reports ? { reports: reportQueue(x.now, x.reports) } : {}), ...(x.canBan !== undefined ? { canBan: x.canBan } : {}),
