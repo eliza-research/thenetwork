@@ -37,7 +37,7 @@ describe("the words of a shared-line message and the groups they belong to", () 
     for (const text of [
       "Between us, I love salsa dancing.", "Keep this private: I'm into chess", "Private: I play guitar", "Please don't share this but I play guitar",
       "I'm into yoga but don't tell anyone", "Off the record, I love karaoke. Also climbing.", "I love climbing. That's private.", "I like tennis, keep it to yourself",
-      "Forget that I like climbing", "Delete what I said about chess", "Never mind the dogs, forget it", "I love climbing but don’t pass that on",
+      "Keep it under wraps, I love salsa dancing.", "Don't breathe a word, I love salsa dancing.", "Mum's the word, I love salsa dancing.", "Forget that I like climbing", "Delete what I said about chess", "Never mind the dogs, forget it", "I love climbing but don’t pass that on",
     ]) expect(read(text), text).toEqual([]);
   });
 

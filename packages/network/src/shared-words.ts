@@ -6,6 +6,7 @@ export interface SharedSentence { readonly text: string; readonly topic: SharedW
 const WITHHELD = new RegExp([
   String.raw`\b(?:just |only )?between (?:us|you and (?:me|i)|ourselves)\b`,
   String.raw`\boff the record\b`,
+  String.raw`\b(?:keep(?:ing)? (?:\w+ ){0,3}under wraps|don'?t breathe a word|mum'?s the word)\b`,
   String.raw`\bin (?:strict |total )?confidence\b`,
   String.raw`\bconfidential(?:ly)?\b`,
   String.raw`\bprivately\b`,
