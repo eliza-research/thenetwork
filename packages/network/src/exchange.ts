@@ -180,6 +180,9 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
       || (tok.endsWith("y") && words.has(`${tok.slice(0, -1)}ies`))
       || (tok.endsWith("ies") && words.has(`${tok.slice(0, -3)}y`))
       || (tok.endsWith("es") && words.has(tok.slice(0, -2)))
+      || (tok.endsWith("ves") && (words.has(`${tok.slice(0, -3)}fe`) || words.has(`${tok.slice(0, -3)}f`)))
+      || (tok.endsWith("fe") && words.has(`${tok.slice(0, -2)}ves`))
+      || (tok.endsWith("f") && words.has(`${tok.slice(0, -1)}ves`))
       || (tok.endsWith("s") && words.has(tok.slice(0, -1))));
   });
   if (matches.length === 1) return { ok: true, item: matches[0]! };
