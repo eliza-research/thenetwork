@@ -361,39 +361,266 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+
+const PS_FOLD: Record<string, string> = {
+  "ا": "a", "آ": "a", "أ": "a", "إ": "i", "ٱ": "a", "ب": "b",
+  "ٻ": "b", "پ": "p", "ڀ": "bh", "ت": "t", "ٽ": "t", "ٺ": "th",
+  "ث": "s", "ج": "j", "ڄ": "j", "ڃ": "ny", "چ": "ch", "ڇ": "chh",
+  "ح": "h", "خ": "kh", "د": "d", "ڊ": "d", "ڌ": "dh", "ذ": "z",
+  "ر": "r", "ڙ": "r", "ز": "z", "ژ": "zh", "س": "s", "ش": "sh",
+  "ص": "s", "ض": "z", "ط": "t", "ظ": "z", "ع": "", "غ": "gh",
+  "ف": "f", "ڦ": "ph", "ق": "q", "ڪ": "k", "ک": "k", "گ": "g",
+  "ڳ": "g", "ڱ": "ng", "ل": "l", "م": "m", "ن": "n", "ڻ": "n",
+  "و": "w", "ه": "h", "ھ": "h", "ة": "h", "ي": "y", "ى": "a",
+  "ے": "e", "ئ": "y", "ؤ": "w", "ټ": "t", "ډ": "d", "ړ": "r",
+  "ږ": "zh", "ښ": "sh", "ڼ": "n", "ې": "e", "ۍ": "ay", "ی": "y",
+  "ګ": "g", "څ": "ts", "ځ": "dz", "ً": "", "ٌ": "", "ٍ": "",
+  "َ": "", "ُ": "", "ِ": "", "ّ": "", "ْ": "", "ٰ": "",
+  "ـ": "", "ٔ": "", "ٕ": "", "ء": "", "ڏ": "d", "ٿ": "th",
+  "۾": "m",
+};
+const PS_AMOUNT =
+  String.raw`(?:\d{1,3}|pndzh\s+tslwesht|pndzh\s+wysht|pndzh\s+dersh|tslwrwysht|shpzhwysht|dwh\s+wysht|dre\s+wysht|tslwesht|tswarls|ywwysht|dyarls|pndzls|shpars|pndzws|shpeth|tslwr|pndzh|shpzh|ywwls|awwls|dersh|awwh|dwls|atls|nwls|awya|atya|dwh|dre|ath|nhh|shl|nwy|yw|ls)`;
+const PS_ETA_RX = new RegExp(
+  String.raw`\b(?:nym\s+sat|ywh\s+dqyqh|yw\s+sat|(?:${PS_AMOUNT})\s+(?:dqyqe|sath))\b`,
+  "g",
+);
+const PS_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bda\s+dzay\s+bnd\s+dy\b|\bkafh\s+bndh\s+dh\b|\brstwrant\s+bnd\s+dy\b|\bbar\s+bnd\s+dy\b|\bnn\s+bnd\s+dy\b|\bla\s+pranstl\s+shwy\s+nh\s+dy\b|\bph\s+drwazh\s+qlf\s+dy\b|\bph\s+tkhth\s+bnd\s+lykl\s+shwy\s+dy\b|\bbnd\s+dy\b/g],
+  ["venue_full", /\bdlth\s+dk\s+dy\b|\bda\s+dzay\s+dk\s+dy\b|\bhets\s+mez\s+khaly\s+nshth\b|\btwl\s+mezwnh\s+dk\s+dy\b|\bawzhd\s+qtar\s+dy\b|\byw\s+sat\s+antzar\s+dy\b/g],
+  ["met", /\bth\s+me\s+wmwnde\b|\bzh\s+lh\s+ta\s+srh\s+ym\b|\bmwzh\s+ywdzay\s+yw\b|\bmwzh\s+twl\s+ywdzay\s+yw\b|\bmwzh\s+ywdzay\s+nast\s+yw\b|\btwl\s+dlth\s+dy\b|\btwl\s+rarsedly\s+dy\b|\bmwzh\s+twl\s+dlth\s+yw\b/g],
+  ["cannot_find", /\bth\s+nh\s+shkare\b|\bzh\s+ta\s+nh\s+wynm\b|\bhetswk\s+nh\s+shkary\b|\bdrwazh\s+nh\s+mwndl\s+kezhy\b|\bzh\s+ta\s+ltwm\b/g],
+  ["cannot_find", /\bth\s+chere\s+ye\b|\btasw\s+chere\s+yast\b/g, true],
+  ["seated", /\bmez\s+me\s+wmwnd\b|\bmwzh\s+mez\s+lrw\b|\bzh\s+nast\s+ym\b|\bmwzh\s+bhr\s+nast\s+yw\b|\bmwzh\s+nast\s+yw\b/g],
+  ["arrived", /\bzh\s+rarsedly\s+ym\b|\bmwzh\s+rarsedly\s+yw\b|\bzh\s+dlth\s+ym\b|\bmwzh\s+dlth\s+yw\b|\bzh\s+sta\s+antzar\s+kwm\b|\bzh\s+d\s+drwaze\s+mkhe\s+th\s+ym\b|\bzh\s+dnnh\s+ym\b|\bzh\s+bhr\s+ym\b/g],
+  ["en_route", /\bzh\s+ph\s+larh\s+ym\b|\bmwzh\s+ph\s+larh\s+yw\b|\bnzhde\s+rarsedly\s+ym\b|\bnzhde\s+hlth\s+ym\b|\bnzhde\s+dlth\s+ym\b|\bzh\s+hmda\s+aws\s+wwtlm\b|\bzh\s+ph\s+tksy\s+ke\s+ym\b|\bma\s+tksy\s+wnywlh\b|\bzh\s+bh\s+zhr\s+rashm\b|\bzh\s+radzm\b/g],
+];
+const PS_WHOLE_ROSTER_RX = /\btwl\s+dlth\s+dy\b|\btwl\s+rarsedly\s+dy\b|\bmwzh\s+twl\s+dlth\s+yw\b/g;
+const PS_AMOUNT_VALUES: Record<string, number> = { "yw": 1, "dwh": 2, "dre": 3, "tslwr": 4, "pndzh": 5, "shpzh": 6, "awwh": 7, "ath": 8, "nhh": 9, "ls": 10, "ywwls": 11, "dwls": 12, "dyarls": 13, "tswarls": 14, "pndzls": 15, "shpars": 16, "awwls": 17, "atls": 18, "nwls": 19, "shl": 20, "ywwysht": 21, "dwh wysht": 22, "dre wysht": 23, "tslwrwysht": 24, "pndzh wysht": 25, "shpzhwysht": 26, "dersh": 30, "pndzh dersh": 35, "tslwesht": 40, "pndzh tslwesht": 45, "pndzws": 50, "shpeth": 60, "awya": 70, "atya": 80, "nwy": 90 };
+
+function pashtoCueBlocked(s: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    s.lastIndexOf(".", index - 1), s.lastIndexOf("!", index - 1),
+    s.lastIndexOf("?", index - 1), s.lastIndexOf(";", index - 1),
+    s.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = s.slice(clauseStart, index);
+  const tail = s.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = s.slice(index, end);
+  const negativeCue = /^(?:la\s+pranstl\s+shwy\s+nh\s+dy|twl\s+mezwnh\s+dk\s+dy|th\s+nh\s+shkare|zh\s+ta\s+nh\s+wynm|hetswk\s+nh\s+shkary|drwazh\s+nh\s+mwndl\s+kezhy|zh\s+dnnh\s+ym)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:nh|hetsklh)\b/.test(lastSegment)) return true;
+  if (/^\s+(?:nh)\b/.test(tail)) return true;
+  if (/\bnzhde\s*$/.test(lastSegment)) return true;
+  if (/\b(?:hghh|hghwy)\b/.test(lastSegment)) return true;
+  if (/\bshayy\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:sba|ratlwnke\s+awnay|terh\s+awnay)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+(?:\S+\s+)?${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function pashtoArrivalEta(s: string): number | undefined {
+  for (const match of s.matchAll(PS_ETA_RX)) {
+    if (pashtoCueBlocked(s, match.index, match.index + match[0].length, false)) continue;
+    if (/^nym\s+sat$/.test(match[0])) return 30;
+    if (/^ywh\s+dqyqh$/.test(match[0])) return 1;
+    if (/^yw\s+sat$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${PS_AMOUNT})\s+(dqyqe|sath)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : PS_AMOUNT_VALUES[amountText];
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "sath" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function pashtoArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const s = t
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[؟،]/g, ch => ch === "؟" ? "?" : ",")
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, ch => String(ch.charCodeAt(0) - (ch.charCodeAt(0) >= 0x6f0 ? 0x6f0 : 0x660)))
+    .replace(/[\u0600-\u06ff]/g, ch => PS_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of PS_ARRIVAL_CUES) {
+    for (const match of s.matchAll(cue)) {
+      if (pashtoCueBlocked(s, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "arrived" &&
+        (/^\s*,?\s+(?:\S+\s+){0,3}?(?:dqyqe|sat)\b/.test(s.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}(?:dqyqe|sat)\s*,\s*$/.test(s.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...s.matchAll(PS_WHOLE_ROSTER_RX)]
+          .some(m => !pashtoCueBlocked(s, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: pashtoArrivalEta(s) } : { state };
+    }
+  }
+  for (const match of s.matchAll(PS_WHOLE_ROSTER_RX)) {
+    if (!pashtoCueBlocked(s, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = pashtoArrivalEta(s);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+
+const SD_FOLD: Record<string, string> = {
+  "ا": "a", "آ": "a", "أ": "a", "إ": "i", "ٱ": "a", "ب": "b",
+  "ٻ": "b", "پ": "p", "ڀ": "bh", "ت": "t", "ٽ": "t", "ٺ": "th",
+  "ث": "s", "ج": "j", "ڄ": "j", "ڃ": "ny", "چ": "ch", "ڇ": "chh",
+  "ح": "h", "خ": "kh", "د": "d", "ڊ": "d", "ڌ": "dh", "ذ": "z",
+  "ر": "r", "ڙ": "r", "ز": "z", "ژ": "zh", "س": "s", "ش": "sh",
+  "ص": "s", "ض": "z", "ط": "t", "ظ": "z", "ع": "", "غ": "gh",
+  "ف": "f", "ڦ": "ph", "ق": "q", "ڪ": "k", "ک": "k", "گ": "g",
+  "ڳ": "g", "ڱ": "ng", "ل": "l", "م": "m", "ن": "n", "ڻ": "n",
+  "و": "w", "ه": "h", "ھ": "h", "ة": "h", "ي": "y", "ى": "a",
+  "ے": "e", "ئ": "y", "ؤ": "w", "ټ": "t", "ډ": "d", "ړ": "r",
+  "ږ": "zh", "ښ": "sh", "ڼ": "n", "ې": "e", "ۍ": "ay", "ی": "y",
+  "ګ": "g", "څ": "ts", "ځ": "dz", "ً": "", "ٌ": "", "ٍ": "",
+  "َ": "", "ُ": "", "ِ": "", "ّ": "", "ْ": "", "ٰ": "",
+  "ـ": "", "ٔ": "", "ٕ": "", "ء": "", "ڏ": "d", "ٿ": "th",
+  "۾": "m",
+};
+const SD_AMOUNT =
+  String.raw`(?:\d{1,3}|pnjytalyhh|chwwyhh|pnjwyhh|chhwyhh|pnjtyhh|chalyhh|chwdhn|pndrhn|awnyhh|aykyhh|bawyhh|tywyhh|pnjahh|chhhh|yarhn|barhn|tyrhn|swrhn|strhn|arrhn|char|wyhh|tyhh|pnj|ath|dhh|sth|str|asy|nwy|hk|bh|ty|st|nw)`;
+const SD_ETA_RX = new RegExp(
+  String.raw`\b(?:adh\s+klak|hk\s+klak|(?:${SD_AMOUNT})\s+(?:mnt|klak))\b`,
+  "g",
+);
+const SD_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bhy\s+ja\s+bnd\s+ahy\b|\bkyfy\s+bnd\s+ahy\b|\brystwrnt\s+bnd\s+ahy\b|\bbar\s+bnd\s+ahy\b|\baj\s+bnd\s+ahy\b|\banya\s+klyl\s+nahy\b|\bdrwazy\s+ty\s+talw\s+ahy\b|\bbwrd\s+ty\s+bnd\s+lkyl\s+ahy\b|\bbnd\s+ahy\b/g],
+  ["venue_full", /\bhty\s+bhryl\s+ahy\b|\bhy\s+ja\s+bhryl\s+ahy\b|\bka\s+bh\s+tybl\s+khaly\s+nahy\b|\bsbh\s+tyblwn\s+bhryl\s+ahn\b|\bdghy\s+qtar\s+ahy\b|\bhk\s+klak\s+antzar\s+krnw\s+pwndw\b/g],
+  ["met", /\bmwn\s+twky\s+ldhw\b|\bman\s+tw\s+san\s+gd\s+ahyan\b|\basan\s+gd\s+ahywn\b|\basan\s+sbh\s+gd\s+ahywn\b|\basan\s+gd\s+wytha\s+ahywn\b|\bsbh\s+hty\s+ahn\b|\bsbh\s+phchy\s+wya\s+ahn\b|\basan\s+sbh\s+hty\s+ahywn\b/g],
+  ["cannot_find", /\btwn\s+nzr\s+nthw\s+achyn\b|\bman\s+twky\s+dsy\s+nthw\s+sghan\b|\bkw\s+bh\s+nzr\s+nthw\s+achy\b|\bdakhly\s+drwazw\s+nthw\s+mly\b|\bman\s+twky\s+gwlhyan\s+thw\b/g],
+  ["cannot_find", /\btwn\s+kthy\s+ahyn\b|\btwhan\s+kthy\s+ahyw\b/g, true],
+  ["seated", /\btybl\s+mly\s+wyw\b|\basan\s+wt\s+tybl\s+ahy\b|\bman\s+wythw\s+ahyan\b|\basan\s+bahr\s+wytha\s+ahywn\b|\basan\s+wytha\s+ahywn\b/g],
+  ["arrived", /\bman\s+phchy\s+wyw\s+ahyan\b|\basan\s+phchy\s+wya\s+ahywn\b|\bman\s+hty\s+ahyan\b|\basan\s+hty\s+ahywn\b|\bman\s+tnhnjw\s+antzar\s+kryan\s+thw\b|\bman\s+drwazy\s+jy\s+samhwn\s+ahyan\b|\bman\s+andr\s+ahyan\b|\bman\s+bahr\s+ahyan\b/g],
+  ["en_route", /\bman\s+rsty\s+m\s+ahyan\b|\basan\s+rsty\s+m\s+ahywn\b|\blg\s+bhg\s+phchy\s+wyw\s+ahyan\b|\blg\s+bhg\s+aty\s+ahyan\b|\blg\s+bhg\s+hty\s+ahyan\b|\bman\s+hany\s+yy\s+nktw\s+ahyan\b|\bman\s+tyksy\s+m\s+ahyan\b|\bmwn\s+tyksy\s+wrty\s+ahy\b|\bman\s+jld\s+aynds\b|\bman\s+achy\s+rhyw\s+ahyan\b/g],
+];
+const SD_WHOLE_ROSTER_RX = /\bsbh\s+hty\s+ahn\b|\bsbh\s+phchy\s+wya\s+ahn\b|\basan\s+sbh\s+hty\s+ahywn\b/g;
+const SD_AMOUNT_VALUES: Record<string, number> = { "hk": 1, "bh": 2, "ty": 3, "char": 4, "pnj": 5, "chhhh": 6, "st": 7, "ath": 8, "nw": 9, "dhh": 10, "yarhn": 11, "barhn": 12, "tyrhn": 13, "chwdhn": 14, "pndrhn": 15, "swrhn": 16, "strhn": 17, "arrhn": 18, "awnyhh": 19, "wyhh": 20, "aykyhh": 21, "bawyhh": 22, "tywyhh": 23, "chwwyhh": 24, "pnjwyhh": 25, "chhwyhh": 26, "tyhh": 30, "pnjtyhh": 35, "chalyhh": 40, "pnjytalyhh": 45, "pnjahh": 50, "sth": 60, "str": 70, "asy": 80, "nwy": 90 };
+
+function sindhiCueBlocked(s: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    s.lastIndexOf(".", index - 1), s.lastIndexOf("!", index - 1),
+    s.lastIndexOf("?", index - 1), s.lastIndexOf(";", index - 1),
+    s.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = s.slice(clauseStart, index);
+  const tail = s.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = s.slice(index, end);
+  const negativeCue = /^(?:anya\s+klyl\s+nahy|ka\s+bh\s+tybl\s+khaly\s+nahy|twn\s+nzr\s+nthw\s+achyn|man\s+twky\s+dsy\s+nthw\s+sghan|kw\s+bh\s+nzr\s+nthw\s+achy|dakhly\s+drwazw\s+nthw\s+mly)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:nh|nahy|nthw)\b/.test(lastSegment)) return true;
+  if (/^\s+(?:nahy)\b/.test(tail)) return true;
+  if (/\blg\s+bhg\s*$/.test(lastSegment)) return true;
+  if (/\b(?:hw)\b/.test(lastSegment)) return true;
+  if (/\bshayd\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:sbhany|ayndr\s+hfty|gzryl\s+hfty)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+(?:\S+\s+)?${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function sindhiArrivalEta(s: string): number | undefined {
+  for (const match of s.matchAll(SD_ETA_RX)) {
+    if (sindhiCueBlocked(s, match.index, match.index + match[0].length, false)) continue;
+    if (/^adh\s+klak$/.test(match[0])) return 30;
+    if (/^hk\s+klak$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${SD_AMOUNT})\s+(mnt|klak)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : SD_AMOUNT_VALUES[amountText];
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "klak" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function sindhiArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const s = t
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[؟،]/g, ch => ch === "؟" ? "?" : ",")
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, ch => String(ch.charCodeAt(0) - (ch.charCodeAt(0) >= 0x6f0 ? 0x6f0 : 0x660)))
+    .replace(/[\u0600-\u06ff]/g, ch => SD_FOLD[ch] ?? ch);
+  for (const [state, cue, allowQuestion] of SD_ARRIVAL_CUES) {
+    for (const match of s.matchAll(cue)) {
+      if (sindhiCueBlocked(s, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "arrived" &&
+        (/^\s*,?\s+(?:\S+\s+){0,3}?(?:mnt|klak)\b/.test(s.slice(match.index + match[0].length)) ||
+         /\b(?:\S+\s+){1,3}(?:mnt|klak)\s*,\s*$/.test(s.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...s.matchAll(SD_WHOLE_ROSTER_RX)]
+          .some(m => !sindhiCueBlocked(s, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: sindhiArrivalEta(s) } : { state };
+    }
+  }
+  for (const match of s.matchAll(SD_WHOLE_ROSTER_RX)) {
+    if (!sindhiCueBlocked(s, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = sindhiArrivalEta(s);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const psArrival = pashtoArrival(t);
+  const sdArrival = sindhiArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = psArrival?.wholeRoster === true || sdArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    psArrival?.state === "venue_closed" || sdArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    psArrival?.state === "venue_full" || sdArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || psArrival?.state === "met" || sdArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    psArrival?.state === "cannot_find" || sdArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    psArrival?.state === "seated" || sdArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    psArrival?.state === "arrived" || sdArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +653,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (psArrival?.state === "en_route" || sdArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? psArrival?.etaMinutes ?? sdArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
