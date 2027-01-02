@@ -55,10 +55,18 @@ export class Rng {
     return a;
   }
   weighted<T>(items: readonly (readonly [T, number])[]): T {
-    const total = items.reduce((s, [, w]) => s + w, 0);
+    // Only finite, positive weights can be picked. A NaN weight used to poison the
+    // total so every comparison was false and the last item always won, a negative
+    // weight silently distorted the shares, and two huge weights (1e308 + 1e308)
+    // overflowed the total to Infinity with the same last-item-wins result.
+    // Scaling by the largest weight keeps the total finite.
+    const usable = items.filter(([, w]) => Number.isFinite(w) && w > 0);
+    if (!usable.length) throw new Error("weighted pick needs a positive finite weight");
+    const max = Math.max(...usable.map(([, w]) => w));
+    const total = usable.reduce((s, [, w]) => s + w / max, 0);
     let r = this.next() * total;
-    for (const [item, w] of items) { if ((r -= w) < 0) return item; }
-    return items[items.length - 1]![0];
+    for (const [item, w] of usable) { if ((r -= w / max) < 0) return item; }
+    return usable[usable.length - 1]![0];
   }
   /** Standard normal via Box-Muller. */
   normal(mean = 0, sd = 1): number {
