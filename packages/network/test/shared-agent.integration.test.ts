@@ -1063,6 +1063,10 @@ test("signed solo concierge offers current public listings without recruiting an
       ["qualified-admission", "All ages welcome! Admission: $5 per person, all ages with a guardian.", false],
       ["ambiguous-age-question", "All ages welcome? Admission: $5 per person, all ages.", false],
       ["adult-only-welcome", "All ages welcome! This session is adults only.", false],
+      ["age-plus-only", officialAge + " This session is 18+ only.", false],
+      ["must-be-years-old", officialAge + " Participants must be 18 years old.", false],
+      ["price-plus-only", officialAge + " Admission is $18+ only.", true],
+      ["spaced-price-plus-only", officialAge + " Admission is $ 18+ only.", true],
     ] as const) {
       clock.advance(MINUTE);
       expect(await importPublicEvents(sql, clock, async () => Response.json([{ ...descriptionEvidence, description }]))).toEqual({ published: true, events: 1 });
