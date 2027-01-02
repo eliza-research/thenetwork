@@ -80,11 +80,11 @@ function readingsOf(r: BirthRow): BirthReadings | undefined {
 export function effectiveAgeOf(r: AgeRow, now: number): number | undefined {
   if (r.age_missing === true) return undefined;
   const readings = readingsOf(r);
-  if (readings) {
-    const age = effectiveAge(readings, earliestDayKeyOf(now));
-    return r.ab_signup_minor_cap == null ? age : Math.min(age, r.ab_signup_minor_cap);
-  }
-  return r.matching_age === null || r.matching_age === undefined ? undefined : Number(r.matching_age);
+  const age = readings
+    ? effectiveAge(readings, earliestDayKeyOf(now))
+    : r.matching_age === null || r.matching_age === undefined ? undefined : Number(r.matching_age);
+  if (age === undefined || r.ab_signup_minor_cap == null) return age;
+  return Math.min(age, Number(r.ab_signup_minor_cap));
 }
 
 export function birthFieldsOf(r: BirthRow, now: number): Pick<Member, "birthKey" | "birthExact" | "ageConflict" | "teenBarred" | "teenHeld"> & { age?: number } {
