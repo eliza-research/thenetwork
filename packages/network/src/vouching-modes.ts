@@ -398,6 +398,18 @@ export function evaluateMemberAccess(
   };
 }
 
+/**
+ * Non-negative integer count from a numeric field that may carry NaN/Infinity
+ * (e.g. a malformed upstream count). Non-finite values read as the fallback so
+ * allowance math can never yield a NaN `remaining`, which would slip past the
+ * `remaining < 1` issue gate (every NaN comparison is false).
+ */
+function finiteCount(value: number | undefined, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.floor(value))
+    : fallback;
+}
+
 /** Pure calculation of a member's vouching allowance, including +1 earned per clean meetup and abuse slashes. */
 export function computeVouchAllowance(
   member: VouchMemberRecord,
@@ -413,13 +425,17 @@ export function computeVouchAllowance(
     v => v.voucherId === member.memberId && (v.status === "active" || v.status === "revoked_abuse"),
   ).length;
 
+  const cleanMeetups = finiteCount(member.cleanMeetups);
   const baseAllowance = member.isSeedVoucher
-    ? Math.max(0, member.seedAllowance ?? cfg.seedVoucherAllowance)
-    : cfg.initialMemberAllowance;
-  const earnedFromMeetups = Math.max(0, Math.floor(member.cleanMeetups)) * Math.max(0, cfg.earnedPerCleanMeetup);
-  const cap = member.isSeedVoucher ? cfg.maxSeedAllowance : cfg.maxMemberAllowance;
+    ? finiteCount(member.seedAllowance, finiteCount(cfg.seedVoucherAllowance))
+    : finiteCount(cfg.initialMemberAllowance);
+  const earnedPerMeetup = Number.isFinite(cfg.earnedPerCleanMeetup)
+    ? Math.max(0, cfg.earnedPerCleanMeetup)
+    : 0;
+  const earnedFromMeetups = cleanMeetups * earnedPerMeetup;
+  const cap = finiteCount(member.isSeedVoucher ? cfg.maxSeedAllowance : cfg.maxMemberAllowance);
   const rawGranted = Math.min(cap, baseAllowance + earnedFromMeetups);
-  const slashed = Math.max(0, Math.floor(member.slashedVouches));
+  const slashed = finiteCount(member.slashedVouches);
   const totalGranted = Math.max(0, rawGranted - slashed);
 
   let ineligibleReason: VouchAllowanceBreakdown["ineligibleReason"];
@@ -430,7 +446,7 @@ export function computeVouchAllowance(
   else if (!access.canEnterMatching) ineligibleReason = "not_admitted";
   else if (!member.isSeedVoucher) {
     const minNeeded = incoming.length > 0 ? cfg.vouchedMinCleanMeetupsToVouch : cfg.unvouchedMinCleanMeetupsToVouch;
-    if (member.cleanMeetups < minNeeded) ineligibleReason = "needs_clean_meetup";
+    if (cleanMeetups < minNeeded) ineligibleReason = "needs_clean_meetup";
   }
 
   const eligibleToVouch = ineligibleReason === undefined;
@@ -500,8 +516,10 @@ export class VouchingPrototypeStore {
       isAdult: input.isAdult ?? true,
       verifiedIdentity: input.verifiedIdentity ?? false,
       isSeedVoucher: input.isSeedVoucher ?? false,
-      ...(input.seedAllowance !== undefined ? { seedAllowance: input.seedAllowance } : {}),
-      cleanMeetups: Math.max(0, Math.floor(input.cleanMeetups ?? 0)),
+      ...(input.seedAllowance !== undefined && Number.isFinite(input.seedAllowance)
+        ? { seedAllowance: input.seedAllowance }
+        : {}),
+      cleanMeetups: finiteCount(input.cleanMeetups),
       banned: input.banned ?? false,
       safetyHold: input.safetyHold ?? false,
       vouchingRevoked: false,
@@ -532,7 +550,7 @@ export class VouchingPrototypeStore {
   /** Grants +1 vouch allowance per clean completed meetup (capped by mode config). */
   recordCleanMeetup(memberId: string, count = 1): VouchAllowanceBreakdown | null {
     const m = this.members.get(memberId);
-    if (!m || count <= 0) return null;
+    if (!m || !Number.isFinite(count) || count <= 0) return null;
     m.cleanMeetups += Math.floor(count);
     return this.allowanceOf(memberId);
   }
