@@ -9,8 +9,12 @@ interface MemberRow { home_city: City; home_area: string | null; prefs: Partial<
 
 function skipServiceChoice(text: string) {
   const words = text.normalize("NFKC").toLowerCase().replace(/’/g, "'").replace(/[,.!]+/g, " ").trim().replace(/\s+/g, " ");
-  return /^(?:skip(?: it| for now)?|pass(?: for now)?|none|none of (?:those|these|them)|(?:just|only) (?:the )?network|keep it open|maybe later|not (?:right )?now|(?:i(?:'m| am) )?not sure yet|not interested|i(?:'m| am) not interested in any of (?:that|those|these)|i only want to use (?:the )?network|(?:i(?:'m| am) )?just (?:checking it out|looking(?: around)?|browsing|chatting|want to chat))$/.test(words)
-    || /^no thank(?:s| you)(?: not (?:right )?now| maybe later)?$/.test(words);
+  // A polite tail does not change the choice: "skip, thanks" / "not
+  // interested, thanks" skip like the bare phrases ("no thanks" below
+  // is already its own form, so the original words are tested too).
+  const bare = words.replace(/ thank(?:s| you)$/, "");
+  return [words, bare].some(choice => /^(?:skip(?: it| for now)?|pass(?: for now)?|none|none of (?:those|these|them)|(?:just|only) (?:the )?network|keep it open|maybe later|not (?:right )?now|(?:i(?:'m| am) )?not sure yet|not interested|i(?:'m| am) not interested in any of (?:that|those|these)|i only want to use (?:the )?network|(?:i(?:'m| am) )?just (?:checking it out|looking(?: around)?|browsing|chatting|want to chat))$/.test(choice)
+    || /^no thank(?:s| you)(?: not (?:right )?now| maybe later)?$/.test(choice));
 }
 
 /** Whole questions only. An unnamed follow-up stays with the app selected by the usual router. */
