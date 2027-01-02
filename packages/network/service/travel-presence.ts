@@ -144,10 +144,10 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
 const CITY_RX = "(new york city|new york|nyc|san francisco|bay area|sf|los angeles|la|chicago|chi|miami|mia)";
 const CANCELLED_RX = "(?:cancelled|canceled)";
 const TRAVEL_CANCEL_RX = new RegExp(
-  `^(?:my trip to ${CITY_RX} (?:is|was|has been) ${CANCELLED_RX}`
-  + `|my ${CITY_RX} trip (?:is|was|has been) ${CANCELLED_RX}`
-  + `|i ${CANCELLED_RX} my trip to ${CITY_RX}`
-  + `|i ${CANCELLED_RX} my ${CITY_RX} trip`
+  `^(?:my trip to ${CITY_RX} (?:is|was|has been|got) ${CANCELLED_RX}`
+  + `|my ${CITY_RX} trip (?:is|was|has been|got) ${CANCELLED_RX}`
+  + `|i(?:['’]ve| have)? ${CANCELLED_RX} my trip to ${CITY_RX}`
+  + `|i(?:['’]ve| have)? ${CANCELLED_RX} my ${CITY_RX} trip`
   + `|(?:please )?cancel my trip to ${CITY_RX}`
   + `|(?:please )?cancel my ${CITY_RX} trip)$`,
   "i",
