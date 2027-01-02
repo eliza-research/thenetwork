@@ -98,7 +98,7 @@ const QA_CITY_MAP: Readonly<Record<string, City>> = {
 
 const QA_CITY_RE = "(?:nyc|new york(?: city)?|manhattan|brooklyn|sf|san francisco|(?:the )?bay(?: area)?|la|los angeles|chicago|chi|miami|south florida)";
 const QA_STATS_COUNT_RE = new RegExp(
-  `^(?:about )?how (?:many (?:people|users|members|folks|humans)(?: (?:(?:are )?(?:(?:in|on|using|use|have joined|joined) )?(?:the network|ntwrk(?:\\.party)?|this|here|the app|near me|in my (?:area|city)|around (?:here|me)|in (${QA_CITY_RE}))|(?:are there|do you have)(?: (?:in|on) (?:the network|ntwrk(?:\\.party)?|this|here|my (?:area|city)|(${QA_CITY_RE}))| near me| around (?:here|me))?))?|big is (?:the network|this|it|ntwrk(?:\\.party)?)|active is (?:the network|this|it|ntwrk(?:\\.party)?))$`,
+  `^(?:about )?how (?:many (?:people|users|members|folks|humans)(?: (?:have joined|joined)(?: so far)?| (?:(?:are )?(?:(?:in|on|using|use|have joined|joined) )?(?:the network|ntwrk(?:\\.party)?|this|here|the app|near me|in my (?:area|city)|around (?:here|me)|in (${QA_CITY_RE}))|(?:are there|do you have)(?: (?:in|on) (?:the network|ntwrk(?:\\.party)?|this|here|my (?:area|city)|(${QA_CITY_RE}))| near me| around (?:here|me))?))?|big is (?:the network|this|it|ntwrk(?:\\.party)?)|active is (?:the network|this|it|ntwrk(?:\\.party)?))$`,
 );
 const QA_STATS_PRESENCE_RE = new RegExp(
   `^(?:is (?:the network|this|ntwrk(?:\\.party)?) (?:live|active)|(?:is there |are there )?(?:anyone|anybody|any people|any members|any users|people|members) (?:else )?(?:near me|around (?:here|me)|in my (?:area|city)|in (${QA_CITY_RE}))|who(?:'s| is) (?:in|on|around) (${QA_CITY_RE}))$`,
