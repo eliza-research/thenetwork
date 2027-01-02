@@ -66,5 +66,5 @@ export class ParaphraseAgent implements PersonaAgent {
     const i = await this.inner.initiative(ctx);
     return i && i.kind === "ask" ? { ...i, text: paraphrase(ctx.persona.id, i.text) } : i;
   }
-  joinMessage(ctx: PersonaContext) { return this.inner.joinMessage(ctx); }
+  async joinMessage(ctx: PersonaContext) { return paraphrase(ctx.persona.id, await this.inner.joinMessage(ctx)); }
 }
