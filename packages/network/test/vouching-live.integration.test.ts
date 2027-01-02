@@ -591,4 +591,114 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
       await h.close();
     }
   });
+
+  test("account erasure clears seed privilege and earned clean-meetup credit, keeps abuse accountability, and same-number rejoin starts waitlisted until staff re-grants", async () => {
+    const h = await createHarness("vouch_erasure_seed", "strict_vouch_only");
+    try {
+      const friendRt = h.service.runtimeFor("friendship")!;
+      const seedPhone = "+12125550181";
+      const targetPhone = "+12125550182";
+      const badPhone = "+12125550183";
+      const revokedPhone = "+12125550184";
+
+      const seed = await h.joinFriend(seedPhone, "Seed");
+      await h.joinFriend(targetPhone, "Target");
+      const bad = await h.joinFriend(badPhone, "Bad");
+      const revoked = await h.joinFriend(revokedPhone, "Revoked");
+
+      await h.service.vouching.grantSeedVoucher({ personId: seed.person.id, allowance: 3 });
+      await h.service.vouching.recordCleanMeetup({ personId: seed.person.id, count: 2, refId: "friendship:meetup-erasure" });
+      expect(await friendRt.evaluateVouchAccess(seed.membership.memberId)).toMatchObject({
+        canEnterMatching: true,
+        tier: "seed",
+      });
+
+      // One abusive vouchee: seed keeps an abuse strike and slashed vouches as accountability.
+      expect((await h.service.vouching.issueVouch({
+        voucherPersonId: seed.person.id,
+        target: { kind: "phone", e164: badPhone },
+      })).ok).toBe(true);
+      await h.service.vouching.revokeForAbuse({ voucheePersonId: bad.person.id, reason: "confirmed_abuse" });
+
+      // A revoked seed voucher: revocation state is accountability, the seed grant is not.
+      await h.service.vouching.grantSeedVoucher({ personId: revoked.person.id, allowance: 3 });
+      await h.service.vouching.revokeForAbuse({ voucheePersonId: revoked.person.id, reason: "confirmed_abuse" });
+
+      expect(await h.service.accounts.deleteAll({ personId: seed.person.id, e164: seedPhone })).toBe(true);
+      expect(await h.service.accounts.deleteAll({ personId: revoked.person.id, e164: revokedPhone })).toBe(true);
+
+      const [seedStanding] = await h.sql<{
+        vouch_code: string | null;
+        is_seed_voucher: boolean;
+        seed_allowance: number | null;
+        clean_meetups: number;
+        abuse_strikes: number;
+        slashed_vouches: number;
+        vouching_revoked: boolean;
+      }[]>`
+        select vouch_code, is_seed_voucher, seed_allowance, clean_meetups,
+               abuse_strikes, slashed_vouches, vouching_revoked
+        from platform.member_vouch_standing where person_id = ${seed.person.id}::uuid`;
+      expect(seedStanding).toEqual({
+        vouch_code: null,
+        is_seed_voucher: false,
+        seed_allowance: null,
+        clean_meetups: 0,
+        abuse_strikes: 1,
+        slashed_vouches: 2,
+        vouching_revoked: false,
+      });
+
+      const [revokedStanding] = await h.sql<{
+        is_seed_voucher: boolean;
+        seed_allowance: number | null;
+        vouching_revoked: boolean;
+      }[]>`
+        select is_seed_voucher, seed_allowance, vouching_revoked
+        from platform.member_vouch_standing where person_id = ${revoked.person.id}::uuid`;
+      expect(revokedStanding).toEqual({
+        is_seed_voucher: false,
+        seed_allowance: null,
+        vouching_revoked: true,
+      });
+
+      // Same-number rejoin revives the tombstone person but not the erased positive grant.
+      h.clock.advance(24 * 60 * MINUTE);
+      const rejoined = await h.joinFriend(seedPhone, "SeedAgain");
+      expect(rejoined.person.id).toBe(seed.person.id);
+      expect(await friendRt.evaluateVouchAccess(rejoined.membership.memberId)).toMatchObject({
+        canEnterMatching: false,
+        tier: "waitlisted",
+        requiresVouch: true,
+        activeVoucherIds: [],
+      });
+      const rejoinedStatus = await h.service.vouching.getStatusForPerson({ personId: rejoined.person.id });
+      expect(rejoinedStatus?.allowance).toMatchObject({ eligibleToVouch: false, remaining: 0 });
+      expect(await h.service.vouching.issueVouch({
+        voucherPersonId: rejoined.person.id,
+        target: { kind: "phone", e164: targetPhone },
+      })).toMatchObject({ ok: false, error: "voucher_not_eligible" });
+
+      const rejoinedRevoked = await h.joinFriend(revokedPhone, "RevokedAgain");
+      expect(rejoinedRevoked.person.id).toBe(revoked.person.id);
+      expect(await h.service.vouching.issueVouch({
+        voucherPersonId: rejoinedRevoked.person.id,
+        target: { kind: "phone", e164: targetPhone },
+      })).toMatchObject({ ok: false, error: "vouching_revoked" });
+
+      // A fresh staff grant after rejoin restores seed access and issuing; retained
+      // slashes still count against the new allowance (6 granted - 2 slashed - 1 used).
+      await h.service.vouching.grantSeedVoucher({ personId: rejoined.person.id, allowance: 6 });
+      expect(await friendRt.evaluateVouchAccess(rejoined.membership.memberId)).toMatchObject({
+        canEnterMatching: true,
+        tier: "seed",
+      });
+      expect(await h.service.vouching.issueVouch({
+        voucherPersonId: rejoined.person.id,
+        target: { kind: "phone", e164: targetPhone },
+      })).toMatchObject({ ok: true, allowanceRemaining: 2 });
+    } finally {
+      await h.close();
+    }
+  });
 });
