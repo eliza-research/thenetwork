@@ -503,9 +503,13 @@ function inviteAnswer(body: string): "yes" | "no" | undefined {
  * (nothing to say about the others). Negatives are checked first ("not great" is not "great").
  */
 export function feedbackReading(text: string): { sentiment: SimFeedback["sentiment"]; again: boolean } | undefined {
-  const t = text.toLowerCase();
+  const t = text.toLowerCase().replace(/[’ʼ]/g, "'");
   if (/couldn'?t make it|didn'?t make it|had to bail|can'?t make it/.test(t)) return undefined;
+  // A negated positive ("wasn't great", "no fun", "never again") is negative
+  // feedback, not a positive keyword hit.
   if (/never showed|didn'?t show|no[- ]show|not great|terrible|rude|creepy|bummer|didn'?t have much|awful|block/.test(t)) return { sentiment: "negative", again: false };
+  if (/\b(?:wasn'?t|isn'?t|didn'?t|not|never)\s+(?:very\s+|really\s+|that\s+|so\s+)?(?:great|nice|fun|amazing|good|again)\b/.test(t)) return { sentiment: "negative", again: false };
+  if (/\bno\s+(?:fun|good)\b/.test(t)) return { sentiment: "negative", again: false };
   if (/great|clicked|loved|amazing|nice|easy to talk|fun|again/.test(t)) return { sentiment: "positive", again: /again|clicked/.test(t) };
   return { sentiment: "neutral", again: false };
 }
