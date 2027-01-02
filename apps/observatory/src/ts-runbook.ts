@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Clock } from "@thenetwork/core";
 import type { AppId } from "./apps.ts";
+import type { Mode } from "./types.ts";
 
 export type NcmecIncidentSeverity =
   | "csam_suspected"
@@ -10,6 +11,7 @@ export type NcmecIncidentSeverity =
 export interface AgeConflictQuarantineRecord {
   readonly incidentId: string;
   readonly app: AppId;
+  readonly mode: Mode;
   readonly memberId: string;
   readonly personId?: string;
   readonly ageConflict: true;
@@ -29,6 +31,7 @@ export interface NcmecEscalationRecord {
   readonly statute: "18 U.S.C. § 2258A";
   readonly preservationHoldDays: 90;
   readonly app: AppId;
+  readonly mode: Mode;
   readonly memberId: string;
   readonly personId?: string;
   readonly severity: NcmecIncidentSeverity;
@@ -45,6 +48,7 @@ export interface NcmecEscalationRecord {
 
 export interface AgeConflictQuarantineInput {
   readonly app: AppId;
+  readonly mode?: Mode;
   readonly memberId: string;
   readonly personId?: string;
   readonly conflictSignals: readonly string[];
@@ -56,6 +60,7 @@ export interface AgeConflictQuarantineInput {
 
 export interface NcmecEscalationInput {
   readonly app: AppId;
+  readonly mode?: Mode;
   readonly memberId: string;
   readonly personId?: string;
   readonly severity: NcmecIncidentSeverity;
@@ -64,6 +69,11 @@ export interface NcmecEscalationInput {
   readonly officerName: string;
   readonly actor: string;
   readonly reason: string;
+}
+
+export interface TsIncidentSnapshotFilter {
+  readonly app?: AppId;
+  readonly mode?: Mode;
 }
 
 const VALID_SEVERITIES = new Set<NcmecIncidentSeverity>([
@@ -89,15 +99,26 @@ export class TsIncidentRunbook {
   private readonly clock: Clock;
   private readonly ageConflicts: AgeConflictQuarantineRecord[] = [];
   private readonly ncmecReports: NcmecEscalationRecord[] = [];
-  private teenStopActive = false;
+  private readonly teenStopScopes = new Set<string>();
   private seq = 0;
 
   constructor(clock: Clock) {
     this.clock = clock;
   }
 
-  isTeenStopActive(): boolean {
-    return this.teenStopActive;
+  private scopeKey(mode: Mode, app: AppId): string {
+    return `${mode}:${app}`;
+  }
+
+  isTeenStopActive(filter?: TsIncidentSnapshotFilter): boolean {
+    if (!filter?.app && !filter?.mode) return this.teenStopScopes.size > 0;
+    for (const key of this.teenStopScopes) {
+      const [m, a] = key.split(":") as [Mode, AppId];
+      if (filter.mode && m !== filter.mode) continue;
+      if (filter.app && a !== filter.app) continue;
+      return true;
+    }
+    return false;
   }
 
   quarantineAgeConflict(input: AgeConflictQuarantineInput): AgeConflictQuarantineRecord {
@@ -109,12 +130,14 @@ export class TsIncidentRunbook {
 
     const nowMs = this.clock.now();
     const id = ++this.seq;
+    const mode: Mode = input.mode ?? "game";
     const triggerTeenStop = input.triggerTeenStop === true;
-    if (triggerTeenStop) this.teenStopActive = true;
+    if (triggerTeenStop) this.teenStopScopes.add(this.scopeKey(mode, input.app));
 
     const record: AgeConflictQuarantineRecord = {
       incidentId: `ageconf_${nowMs}_${id}`,
       app: input.app,
+      mode,
       memberId: input.memberId.trim(),
       ...(input.personId?.trim() ? { personId: input.personId.trim() } : {}),
       ageConflict: true,
@@ -142,7 +165,8 @@ export class TsIncidentRunbook {
     }
 
     const nowMs = this.clock.now();
-    const id = this.seq + 1;
+    const id = ++this.seq;
+    const mode: Mode = input.mode ?? "game";
     const triggerTeenStop = input.triggerTeenStop === true;
 
     const evidenceDigestSha256 = createHash("sha256")
@@ -164,6 +188,7 @@ export class TsIncidentRunbook {
       statute: "18 U.S.C. § 2258A",
       preservationHoldDays: 90,
       app: input.app,
+      mode,
       memberId: input.memberId.trim(),
       ...(input.personId?.trim() ? { personId: input.personId.trim() } : {}),
       severity: input.severity,
@@ -180,8 +205,7 @@ export class TsIncidentRunbook {
   }
 
   commitNcmecEscalation(record: NcmecEscalationRecord): NcmecEscalationRecord {
-    this.seq += 1;
-    if (record.teenStopTriggered) this.teenStopActive = true;
+    if (record.teenStopTriggered) this.teenStopScopes.add(this.scopeKey(record.mode, record.app));
     this.ncmecReports.push(record);
     return record;
   }
@@ -190,15 +214,17 @@ export class TsIncidentRunbook {
     return this.commitNcmecEscalation(this.prepareNcmecEscalation(input));
   }
 
-  snapshot(): {
+  snapshot(filter?: TsIncidentSnapshotFilter): {
     teenStopActive: boolean;
     ageConflicts: readonly AgeConflictQuarantineRecord[];
     ncmecEscalations: readonly NcmecEscalationRecord[];
   } {
+    const matches = (r: { readonly app: AppId; readonly mode: Mode }) =>
+      (!filter?.app || r.app === filter.app) && (!filter?.mode || r.mode === filter.mode);
     return {
-      teenStopActive: this.teenStopActive,
-      ageConflicts: [...this.ageConflicts],
-      ncmecEscalations: [...this.ncmecReports],
+      teenStopActive: this.isTeenStopActive(filter),
+      ageConflicts: this.ageConflicts.filter(matches),
+      ncmecEscalations: this.ncmecReports.filter(matches),
     };
   }
 }
