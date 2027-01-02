@@ -449,7 +449,7 @@ export async function runEngine(snapshot: WorldSnapshot | EngineInput, cfgIn: En
     score: round(s.score), eligible: s.eligible, reason: s.reason, judged: !!s.verdict,
   }));
   runLog.fairness = fairnessMetrics(w, selected, scored);
-  runLog.blockingPairs = blockingPairs(w, selected, scored, selectionOptions);
+  runLog.blockingPairs = blockingPairs(w, selected, scored, { ...selectionOptions, refused: new Map(Object.entries(selection.refusedValues ?? {})) });
   runLog.exposureDebt = updateExposureDebt(w, priorDebt, scored, selected);
   const inProposal = new Set(proposals.flatMap(p => p.participants));
   const eligibleByIntent = new Map<string, boolean>();
