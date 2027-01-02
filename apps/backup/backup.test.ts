@@ -99,6 +99,29 @@ describe("backup encryption and the bucket check", () => {
     });
   });
 
+  test("a managed point-in-time URL refuses a query that names another database or endpoint", async () => {
+    // spec/databaseRestore.md: each managed URL specifies one host, port and database
+    // without alternate endpoint settings. pgEnv lets ?dbname=, ?hostaddr= and ?service=
+    // override the database and endpoint the URL itself names, so the guard that already
+    // refuses ?host= and ?port= must refuse these too, on either managed URL.
+    const saved = { PGHOSTADDR: process.env.PGHOSTADDR, PGSERVICE: process.env.PGSERVICE };
+    delete process.env.PGHOSTADDR;
+    delete process.env.PGSERVICE;
+    try {
+      const clean = "postgres://u:p@db.example.com:5432/app";
+      for (const override of ["dbname=otherdb", "hostaddr=192.0.2.1", "service=other"]) {
+        const bad = `${clean}?${override}`;
+        await expect(restore({ serverUrl: bad, replayFrom: clean, db: "restore_scratch", dir: "/nonexistent", keepPrivileges: true, managedPitr: true }))
+          .rejects.toThrow(/without endpoint overrides/);
+        await expect(restore({ serverUrl: clean, replayFrom: bad, db: "restore_scratch", dir: "/nonexistent", keepPrivileges: true, managedPitr: true }))
+          .rejects.toThrow(/without endpoint overrides/);
+      }
+    } finally {
+      if (saved.PGHOSTADDR === undefined) delete process.env.PGHOSTADDR; else process.env.PGHOSTADDR = saved.PGHOSTADDR;
+      if (saved.PGSERVICE === undefined) delete process.env.PGSERVICE; else process.env.PGSERVICE = saved.PGSERVICE;
+    }
+  });
+
   test("the key: at least 32 bytes; staging and production refuse to upload without one; dev may", () => {
     expect(() => backupKey("short")).toThrow(/at least 32 bytes/);
     expect(() => backupKeyFromEnv({ PLATFORM_ENV: "production" })).toThrow(/BACKUP_ENCRYPTION_KEY/);
