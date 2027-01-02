@@ -592,9 +592,12 @@ export class SpatialIndex {
     const base = slot * this.dim;
     let pNorm = 0, cNorm = 0, dNorm = 0;
     for (let d = 0; d < this.dim; d++) {
-      const pv = v.profileEmb[d] ?? 0;
-      const cv = v.capEmb[d] ?? 0;
-      const dv = v.desireEmb[d] ?? 0;
+      // Stored embeddings (Facet.embedding) are not validated upstream: a
+      // non-finite component must not poison the buffers (fastDot -> NaN)
+      // or the LSH norm gate. Treat it as 0, like centroid() does.
+      const pv = Number.isFinite(v.profileEmb[d]) ? v.profileEmb[d]! : 0;
+      const cv = Number.isFinite(v.capEmb[d]) ? v.capEmb[d]! : 0;
+      const dv = Number.isFinite(v.desireEmb[d]) ? v.desireEmb[d]! : 0;
       this.profileVecs[base + d] = pv;
       this.capVecs[base + d] = cv;
       this.desireVecs[base + d] = dv;
@@ -645,7 +648,10 @@ export class SpatialIndex {
     const base = slot * this.dim;
     let dot = 0;
     const n = q.length < this.dim ? q.length : this.dim;
-    for (let i = 0; i < n; i++) dot += buf[base + i]! * q[i]!;
+    for (let i = 0; i < n; i++) {
+      const qi = q[i]!;
+      if (Number.isFinite(qi)) dot += buf[base + i]! * qi;
+    }
     return dot;
   }
 
@@ -905,7 +911,13 @@ export class SpatialIndex {
       for (let b = 0; b < LSH_BITS; b++) {
         const pBase = (t * LSH_BITS + b) * this.dim;
         let dot = 0;
-        for (let d = 0; d < len; d++) dot += this.hyperplanes[pBase + d]! * vec[offset + d]!;
+        for (let d = 0; d < len; d++) {
+          const x = vec[offset + d]!;
+          // A NaN component would make every comparison false and hash the
+          // vector into bucket 0 of every table, colliding with any other
+          // non-finite vector. Skip it, as centroid()/cosine() do.
+          if (Number.isFinite(x)) dot += this.hyperplanes[pBase + d]! * x;
+        }
         if (dot >= 0) code |= 1 << b;
       }
       hashes[t] = code;
@@ -935,7 +947,7 @@ export class SpatialIndex {
         const fv = facetVecs[f]!;
         let hasSignal = false;
         for (let d = 0; d < fv.length; d++) {
-          if (fv[d] !== 0) { hasSignal = true; break; }
+          if (Number.isFinite(fv[d]) && fv[d] !== 0) { hasSignal = true; break; }
         }
         if (!hasSignal) continue;
         const h = this.hashVec(fv, 0);
