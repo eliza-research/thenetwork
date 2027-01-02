@@ -13,7 +13,7 @@ import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
-import {TURN_PATH, TURN_RECEIPT_PATH, type TurnRequest, type TurnReceiptRequest} from "../../core/src/svc/contract.ts";
+import {TURN_PATH, TURN_RECEIPT_PATH, type TurnRequest, type TurnReceiptRequest, type TurnResponse} from "../../core/src/svc/contract.ts";
 import {BlooioAdapter, DryRunAdapter} from "../service/channel.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import {CONTEXT_UNAVAILABLE_REPLY, lookingForAsk, NetworkService} from "../service/service.ts";
@@ -780,6 +780,55 @@ test("a Network member's delete or cancel text closes their own Local Exchange l
     expect(await status(ref), id).toEqual([{ status: "closed" }]);
   }
   expect(await say("exchange-delete-question", "delete my commuter bike listing?")).not.toMatchObject({ reason: "exchange" });
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("Local Exchange rental wording preserves listing expiry through renewal", async () => {
+  const phone = "+12125550784", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`rental-expiry-${id}`, phone, text));
+    expect(response.status).toBe(200);
+    return await response.json() as TurnResponse;
+  };
+  expect(await say("start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("join", "Ari, 30");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  if (joined.outcome !== "handled" || !joined.memberId) throw new Error("Fixture join was refused");
+  const memberId = joined.memberId;
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+
+  const listing = async (summary: string) => {
+    const [row] = await sql<{ ref: string; expires_at: Date }[]>`
+      select ref, category, sub_category, side, mode, status, renewal_count, expires_at
+      from network.exchange_items where member_id = ${memberId} and summary = ${summary}
+    `;
+    return row;
+  };
+  const statement = "I am renting my apartment from a friend for $1800";
+  await say("personal-update", statement);
+  expect(await listing(statement)).toBeUndefined();
+  const phrases = [
+    ["Renting our kayak for $50", "rentals", "rentals_gear", "offering", "paid_in_person", 30],
+    ["Renting the desk for $50", "rentals", "rentals_gear", "seeking", "iso", 30],
+    ["Sublet 1BR in Brooklyn for $2200", "housing", "housing_sublet", "offering", "paid_in_person", 21],
+    ["Subletting 1BR in Brooklyn for $2200", "housing", "housing_sublet", "offering", "paid_in_person", 21],
+    ["Renting our spare room in Brooklyn for $1500", "housing", "housing_room_shared", "offering", "paid_in_person", 30],
+    ["Renting our home in Brooklyn for $2400", "housing", "housing_apt", "offering", "paid_in_person", 30],
+    ["Selling my drill for $50 after renting the office", "items", "items_general", "offering", "paid_in_person", 14],
+  ] as const;
+  for (const [i, [text, category, sub_category, side, mode, days]] of phrases.entries()) {
+    const posted = await say(`post-${i}`, text);
+    expect(posted, text).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+    const expected = { category, sub_category, side, mode, status: "active" };
+    const saved = await listing(text);
+    expect(saved, text).toMatchObject({ ...expected, renewal_count: 0, expires_at: new Date(clock.now() + days * DAY) });
+    const renewed = await say(`renew-${i}`, `renew ${saved!.ref}`);
+    expect(renewed, text).toMatchObject({ reason: "exchange", replies: [`Renewed ${saved!.ref} (${text}).`] });
+    expect(await listing(text), text).toMatchObject({ ...expected, renewal_count: 1, expires_at: new Date(clock.now() + days * DAY) });
+  }
   expect(escaped).toBe(before);
 }, 60_000);
 

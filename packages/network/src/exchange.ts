@@ -222,7 +222,12 @@ export interface ExchangeParseContext {
   readonly defaultCity: City;
 }
 
-const CREATE_PREFIX_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)?\s+(?:out|my|our)|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
+const RENT_VERB = "rent(?:ing)?";
+const RENT_OFFER = String.raw`${RENT_VERB}\s+(?:out|my|our)`;
+const RENT_SEEK = String.raw`${RENT_VERB}\s+(?:a|an|the|some)`;
+const BORROW_VERB = "borrow(?:ing)?";
+const SUBLET_VERB = "sublet(?:ting)?";
+const CREATE_PREFIX_RE = new RegExp(String.raw`^(?:list|post|offer(?:ing)?|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|${RENT_OFFER}|${BORROW_VERB}|${SUBLET_VERB}|roommate)\b`, "i");
 const NATURAL_OFFER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking)\b|(?:i'?m|i\s+am|im)\s+(?:selling|offering|renting\s+out|subletting|giving\s+away)\s+(?:my\s+|a\s+|an\s+|some\s+)?[a-z])/i;
 const FREE_DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|weekends?|weekdays?";
 const FREE_TIME = `(?:now|rn|today|tonight|tomorrow|tmrw|tmr|later|anytime|after|before|until|till|${FREE_DAY}|mornings|afternoons|evenings|nights|(?:this|next|most|all|any|every)\\s+(?:${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|time)|(?:at|around|from)\\s+\\d|on\\s+(?:${FREE_DAY}|the\\s+weekend)|in\\s+the\\s+(?:morning|afternoon|evening)|in\\s+(?:an?\\s+(?:hour|bit|sec|min(?:ute)?)|(?:a\\s+)?(?:few|couple)(?:\\s+(?:of\\s+)?(?:minutes|mins|hours|hrs))?|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?))|\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)|\\d{1,2}:[0-5]\\d)\\b`;
@@ -230,7 +235,9 @@ const FREE_TAIL_TIME = `(?:\\s+(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)?|${FREE_DA
 const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FREE_TAIL_TIME}\\s*[.!?]*$)`, "i");
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
-const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|looking\s+to\s+(?:borrow|rent)\b|rent(?:ing)?\s+(?:a|an|the|some)\b|borrow(?:ing)?\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
+const ISO_RE = new RegExp(String.raw`^(?:iso|in\s+search\s+of|wanted|looking\s+for|looking\s+to\s+(?:borrow|rent)|${RENT_SEEK}|${BORROW_VERB}|need\s+(?:a|an|some)|anyone\s+(?:selling|giving|renting|have|got))\b`, "i");
+const RENTAL_PREFIX_RE = new RegExp(String.raw`^(?:${RENT_OFFER}|${RENT_SEEK}|${BORROW_VERB})\b\s*`, "i");
+const HOUSING_SUBLET_RE = new RegExp(String.raw`(?:^${SUBLET_VERB}|\bsublet|\bsublease|\bshort[- ]term\s+(?:stay|lease|apt|apartment))\b`, "i");
 const QUESTION_TO_AGENT_RE = /^(?:can|could|would|will|do|does|did|is|are|where|how|what|why|when|should|may)\b(?!\s+(?:anyone|anybody|someone|somebody)\b)[^.!?\n]*\?[\s?!]*$/i;
 const QUESTION_COURTESY_TAIL_RE = /\s+(?:thanks|thank you)(?:\s+(?:so much|very much|a lot|in advance))?[.!]*$/i;
 const HOUSING_OFFERING_CUE_RE = /\b(?:(?:my|our)\s+(?:spare|extra)\s+(?:bedroom|room)|(?:spare|extra)\s+(?:bedroom|room)\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:shared\s+)?room\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|share\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:sublet|sublease)\s+(?:my|our)\b|(?:tenant|renter|subletter|roommate|housemate)\s+for\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home|spare|extra|shared\s+room|room|bedroom|lease))\b/gi;
@@ -283,22 +290,28 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:roommate|housemate|co-?search|looking\s+for\s+a?\s*roommate)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_roommate_search" };
   }
-  if (/\b(?:shared\s+room|room\s+in\s+(?:my|our|a)\s+(?:apt|apartment|flat|house)|spare\s+bedroom|private\s+room\s+in)\b/.test(lower)) {
+  const rentalPrefix = RENTAL_PREFIX_RE.exec(lower);
+  const rented = rentalPrefix
+    ? lower.slice(rentalPrefix[0].length).replace(/^(?:my|our|a|an|the)\s+/, "").split(/\s+(?:in\b|for\b|at\b|\$)|[,.;!]/, 1)[0]
+    : "";
+  if (/^(?:(?:extra|spare|private|shared)\s+)?(?:bed)?room$/.test(rented ?? "")
+    || /\b(?:shared\s+room|room\s+in\s+(?:my|our|a)\s+(?:apt|apartment|flat|house)|spare\s+bedroom|private\s+room\s+in)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_room_shared" };
   }
-  if (/\b(?:sublet|sublease|short[- ]term\s+(?:stay|lease|apt|apartment))\b/.test(lower)) {
+  if (HOUSING_SUBLET_RE.test(lower)) {
     return { category: "housing", subCategory: "housing_sublet" };
   }
   if (/\b(?:parking\s+spot|garage\s+spot|storage\s+(?:unit|space))\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_parking" };
   }
-  if (/\b(?:apartment|1br|2br|studio\s+apt|lease\s+takeover|flat\s+for\s+rent|condo\s+for\s+rent)\b/.test(lower)) {
+  if (/^(?:home|house|place|flat|apt|condo)$/.test(rented ?? "")
+    || /\b(?:apartment|1br|2br|studio\s+apt|lease\s+takeover|flat\s+for\s+rent|condo\s+for\s+rent)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_apt" };
   }
   if (/\b(?:rehearsal\s+space|photo\s+studio|recording\s+studio|court\s+time|tennis\s+court|makerspace|event\s+space)\b/.test(lower)) {
     return { category: "rentals", subCategory: "rentals_space" };
   }
-  if (/\b(?:borrow|lend(?:ing)?|rent(?:ing)?\s+(?:a|my|out)|tool\s+library)\b/.test(lower)
+  if (rentalPrefix || /\b(?:borrow|lend(?:ing)?|rent(?:ing)?\s+(?:a|my|out)|tool\s+library)\b/.test(lower)
     || (!/\b(?:sell|selling|for\s+sale)\b/.test(lower)
       && /\b(?:camera\s+lens|projector|camping\s+gear|crash\s+pad|pa\s+system|drill|ladder)\b/.test(lower))) {
     return { category: "rentals", subCategory: "rentals_gear" };
