@@ -147,9 +147,16 @@ export function directRelayClefWeights(hold: Partial<Record<RelayClefCategory, n
 }
 
 const sig = (z: number) => 1 / (1 + Math.exp(-z));
-export const relayClefLogit = (h: Pick<RelayClefHead, "w" | "b">, x: Record<string, number>) => Object.entries(h.w).reduce((s, [f, k]) => s + k * (x[f] ?? 0), h.b);
+const featureValue = (x: Record<string, number>, f: string): number => {
+  if (!x || !Object.hasOwn(x, f)) return 0;
+  const v = x[f];
+  if (typeof v !== "number") return 0;
+  if (v === Number.POSITIVE_INFINITY) return 1;
+  return Number.isFinite(v) ? v : 0;
+};
+export const relayClefLogit = (h: Pick<RelayClefHead, "w" | "b">, x: Record<string, number>) => Object.entries(h.w).reduce((s, [f, k]) => s + k * featureValue(x, f), h.b);
 /** A head's probability for one feature row. */
-export const relayClefProb = (h: RelayClefHead, x: Record<string, number>) => (h.direct ? Math.max(0, Math.min(1, x[h.direct] ?? 0)) : sig(relayClefLogit(h, x)));
+export const relayClefProb = (h: RelayClefHead, x: Record<string, number>) => (h.direct ? Math.max(0, Math.min(1, featureValue(x, h.direct))) : sig(relayClefLogit(h, x)));
 
 export interface RelayClefDecision {
   scores: Record<RelayClefCategory, number>;
@@ -166,18 +173,25 @@ export function relayClefDecide(w: RelayClefWeights, x: Record<string, number>, 
     const p = relayClefProb(h, x);
     scores[c] = p;
     if (p < h.hold) {
-      if (c === "contact_fishing" && w.contactOffplatformHold !== undefined && (x.offplatform ?? 0) >= w.contactOffplatformHold) hold.push(c);
+      if (c === "contact_fishing" && w.contactOffplatformHold !== undefined && featureValue(x, "offplatform") >= w.contactOffplatformHold) hold.push(c);
       continue;
     }
-    if (h.severe && h.severe.features.some(f => (x[f] ?? 0) >= h.severe!.min)) block.push(c);
+    if (h.severe && h.severe.features.some(f => featureValue(x, f) >= h.severe!.min)) block.push(c);
     else hold.push(c);
   }
-  const uncertain = !hold.length && !block.length && confidence < w.uncertain.minConfidence && RELAY_CLEF_HIGH_RISK.some(c => scores[c] >= w.uncertain.floor);
+  const lowConfidence = !Number.isFinite(confidence) || confidence < w.uncertain.minConfidence;
+  const uncertain = !hold.length && !block.length && lowConfidence && RELAY_CLEF_HIGH_RISK.some(c => scores[c] >= w.uncertain.floor);
   return { scores, hold, block, uncertain };
 }
 
 export function validateRelayClefWeights(w: RelayClefWeights): RelayClefWeights {
-  if (!w || typeof w.version !== "string" || !w.heads || !w.uncertain) throw new ClefError("relay Clef weights: missing version, heads or uncertain");
+  if (!w || typeof w.version !== "string" || w.version.trim().length === 0 || !w.heads || typeof w.heads !== "object" || !w.uncertain || typeof w.uncertain !== "object") {
+    throw new ClefError("relay Clef weights: missing version, heads or uncertain");
+  }
+  if (!Number.isFinite(w.uncertain.minConfidence) || w.uncertain.minConfidence < 0 || w.uncertain.minConfidence > 1
+    || !Number.isFinite(w.uncertain.floor) || w.uncertain.floor < 0 || w.uncertain.floor > 1) {
+    throw new ClefError("relay Clef weights: uncertain minConfidence and floor must be finite numbers in [0, 1]");
+  }
   if (!RELAY_CLEF_MODES.includes(w.mode)) throw new ClefError("relay Clef weights: mode must be direct, bank or both");
   if (w.bank !== RELAY_CLEF_BANK_VERSION) throw new ClefError(`relay Clef weights were fitted on ${w.bank}, the bank is ${RELAY_CLEF_BANK_VERSION}: refit`);
   const contactOffplatformHold = w.contactOffplatformHold;
@@ -185,8 +199,10 @@ export function validateRelayClefWeights(w: RelayClefWeights): RelayClefWeights 
     throw new ClefError("relay Clef weights: contact off-platform hold needs a bank feature and a threshold in (0, 1]");
   }
   for (const c of RELAY_CLEF_CATEGORIES) {
-    const h = w.heads[c];
-    if (!h || !Number.isFinite(h.b) || !(h.hold > 0 && h.hold < 1)) throw new ClefError(`relay Clef weights: bad head ${c}`);
+    const h = Object.hasOwn(w.heads, c) ? w.heads[c] : undefined;
+    if (!h || typeof h !== "object" || !h.w || typeof h.w !== "object" || Array.isArray(h.w) || !Number.isFinite(h.b) || !(h.hold > 0 && h.hold < 1)) {
+      throw new ClefError(`relay Clef weights: bad head ${c}`);
+    }
     const allowed = relayClefModeFeatures(w.mode, c);
     if (h.direct !== undefined && !allowed.includes(h.direct)) throw new ClefError(`relay Clef weights: head ${c} reads ${h.direct}, not allowed in mode ${w.mode}`);
     for (const [f, k] of Object.entries(h.w)) if (!allowed.includes(f) || !Number.isFinite(k)) throw new ClefError(`relay Clef weights: head ${c} has unknown, bad or out-of-mode feature ${f}`);
@@ -207,7 +223,7 @@ export interface RelayClefCacheRow { key: string; model: ClefModel; bank: string
 
 /** Questions actually read by a weight set (bank mode drops the 3 unused direct questions; direct mode keeps active head + severe features). */
 export function relayClefQuestionsFor(w: RelayClefWeights): Record<string, ClefQuestion> {
-  if (w.mode === "both") return RELAY_CLEF_QUESTIONS;
+  if (w.mode === "both") return { ...RELAY_CLEF_QUESTIONS };
   if (w.mode === "bank") {
     const allowed = new Set<string>(RELAY_CLEF_BANK_FEATURES);
     return Object.fromEntries(Object.entries(RELAY_CLEF_QUESTIONS).filter(([id]) => allowed.has(id)));
@@ -268,6 +284,9 @@ export function clefRelayClassifier(opts: ClefRelayOptions = {}): RelayClassifie
   const questions = relayClefQuestionsFor(w);
   const now = opts.clock ?? (() => performance.now());
   const live = !opts.offline && !!opts.token && !!opts.accountId;
+  const timeoutMs = opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+    ? Math.min(opts.timeoutMs, 2_147_483_647)
+    : 2500;
   return async (input: RelayClassifierInput): Promise<RelayClassifierOutput> => {
     const t0 = now();
     const context = (input.context ?? []).slice(-RELAY_CLEF_CONTEXT.messages);
@@ -286,15 +305,24 @@ export function clefRelayClassifier(opts: ClefRelayOptions = {}): RelayClassifie
       const ac = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => { ac.abort(); rej(new ClefError("timeout", 408)); }, opts.timeoutMs ?? 2500); });
+        const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => { ac.abort(); rej(new ClefError("timeout", 408)); }, timeoutMs); });
         result = await Promise.race([clefRun({ ...opts, token: opts.token!, accountId: opts.accountId!, model }, { state: relayClefState(input.text, context, !!input.met), questions }, ac.signal), timeout]);
       } catch (e) {
         const status = e instanceof ClefError ? e.status : undefined;
         return fallback(status === 408 ? "timeout" : "error", status);
       } finally { if (timer) clearTimeout(timer); }
+    }
+    let row: ReturnType<typeof clefFeatureRow>;
+    try {
+      if (!result.answers || typeof result.answers !== "object" || Array.isArray(result.answers)) return fallback("error");
+      row = clefFeatureRow(questions, result.answers);
+    } catch {
+      return fallback("error");
+    }
+    if (outcome === "ok") {
       try { await opts.record?.(key, result); } catch { /* a cache write failure does not change the decision */ }
     }
-    const { x, confidence } = clefFeatureRow(questions, result.answers);
+    const { x, confidence } = row;
     // After the first date, talk about moving off-platform is not an early move: the rules skip it too.
     if (input.met) x.offplatform = 0;
     const d = relayClefDecide(w, x, confidence);
