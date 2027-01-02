@@ -290,14 +290,14 @@ function compensationUnit(unit: string | undefined): string {
   if (u === "hr" || u === "hourly") return "hour";
   if (u === "daily") return "day";
   if (u === "wk" || u === "weekly") return "week";
-  if (/^(?:bi[- ]?weekly|(?:every )?(?:two|2) weeks)$/.test(u)) return "biweekly";
+  if (/^(?:bi[- ]?weekly|fortnightly|fortnight|(?:every )?(?:(?:two|2) weeks|other week|fortnight))$/.test(u)) return "biweekly";
   if (u === "mo" || u === "monthly") return "month";
   if (u === "yr" || u === "yearly" || u === "annually" || u === "annum") return "year";
   return u;
 }
 
-const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
-const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
+const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|fortnightly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
+const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?|every|each)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|other\s+week|fortnight|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
 
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
   if (unit === "week") return Math.round((dollars * 100 * 52) / 12);

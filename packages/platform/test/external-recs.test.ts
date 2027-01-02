@@ -1782,6 +1782,15 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(parseCompensationCents("$1,000/wk - $1,400 / month")).toBeUndefined();
     expect(parseCompensationCents("$1000/week - $1200/bi-weekly")).toBeUndefined();
     expect(parseCompensationCents("$2,500/week - $10,000/month")).toBeUndefined();
+    expect(parseCompensationCents("$500 every week")).toBe(Math.round((500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$500 each week")).toBe(Math.round((500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$5,000 every year")).toBe(Math.round((5_000 * 100) / 12));
+    expect(parseCompensationCents("$2,000 every month")).toBe(200_000);
+    expect(parseCompensationCents("$500 - $600 every week")).toBe(Math.round((550 * 100 * 52) / 12));
+    expect(parseCompensationCents("$80 every hour - $100 every day")).toBeUndefined();
+    expect(parseCompensationCents("$1,000 every other week")).toBe(Math.round((1_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$1,000 fortnightly")).toBe(Math.round((1_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$1,000 every fortnight")).toBe(Math.round((1_000 * 100 * 26) / 12));
 
     const seenHnUrls: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input) => {
