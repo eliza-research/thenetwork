@@ -1063,6 +1063,25 @@ export async function reviewExternalEvent(
   });
 }
 
+function eligibleExternalEventAdultSql(tx: SQL, nowDate: Date) {
+  return tx`(m.account_status = 'active' and not m.opted_out
+    and a.age is not null and a.age >= 18 and a.age <= 120 and a.minor_signal_at is null
+    and not a.banned and not a.staff_held and not a.report_held
+    and not a.age_check_failed and not a.teen_pool_barred
+    and not (greatest(a.birth_lower, a.floor_birth_lower) is not null
+      and least(a.birth_upper, a.floor_birth_upper) is not null
+      and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper))
+    and not (m.person_id is not null and exists (
+      select 1 from platform.person_safety_quarantine q
+      where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null))
+    and not exists (
+      select 1 from network.facets f
+      where f.app_id = m.app_id and f.member_id = m.id
+        and f.source = 'staff' and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+        and (f.valid_from is null or f.valid_from <= ${nowDate})
+        and (f.valid_to is null or f.valid_to >= ${nowDate})))`;
+}
+
 export async function publishExternalEvent(
   sql: SQL,
   appId: AppId,
@@ -1080,7 +1099,8 @@ export async function publishExternalEvent(
     if (!row) return { ok: false, reason: "not_found" };
     if (!externalEventOpenForReview(row.status)) return { ok: false, reason: "event_not_open" };
     const eventAppId = String(row.app_id) as AppId;
-    await tx`select set_config('app.app_id', ${eventAppId}, true), set_config('app.current_app', ${eventAppId}, true), set_config('app.age_as_of', ${new Date(clockMs).toISOString()}, true)`;
+    const nowDate = new Date(clockMs);
+    await tx`select set_config('app.app_id', ${eventAppId}, true), set_config('app.current_app', ${eventAppId}, true), set_config('app.age_as_of', ${nowDate.toISOString()}, true)`;
     const sourceSanctioned = isSanctionedExternalEventSource(externalEventSourceCode(row.source as ExternalEventSource));
     const venueWalkInCapacity = Number(row.venue_cap);
     const confirmedNetworkAnchors = Number(row.confirmed_network_anchors);
@@ -1095,44 +1115,26 @@ export async function publishExternalEvent(
     const plannedTotal = Math.max(confirmedNetworkTotal + approvedExternalCap, confirmedNetworkAnchors);
     let allParticipantsAdult = false;
     if (row.anchor_member_id) {
-      const [anchorAge] = await tx<{
-        age: number | null;
-        minor_signal_at: Date | null;
-        banned: boolean;
-        staff_held: boolean;
-        report_held: boolean;
-      }[]>`
-        select age, minor_signal_at, banned, staff_held, report_held
-        from platform.matching_ages
-        where app_id = ${eventAppId} and member_id = ${String(row.anchor_member_id)}
+      const [anchorOk] = await tx<{ ok: boolean }[]>`
+        select true as ok from network.members m
+        join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${eventAppId} and m.id = ${String(row.anchor_member_id)}
+          and ${eligibleExternalEventAdultSql(tx, nowDate)}
       `;
-      const effectiveAge = anchorAge?.age != null ? Number(anchorAge.age) : undefined;
-      allParticipantsAdult = !!anchorAge
-        && effectiveAge !== undefined
-        && canBeMatched(effectiveAge)
-        && !isMinor(effectiveAge)
-        && anchorAge.minor_signal_at === null
-        && !anchorAge.banned
-        && !anchorAge.staff_held
-        && !anchorAge.report_held;
+      allParticipantsAdult = anchorOk?.ok === true;
     }
     if (allParticipantsAdult) {
       const [badMember] = await tx<{ member_id: string }[]>`
-        select ma.member_id
-        from network.meetup_arrivals ma
-        left join platform.matching_ages a
-          on a.app_id = ma.app_id and a.member_id = ma.member_id
-        where ma.app_id = ${eventAppId}
-          and ma.opportunity_id = ${eventId}
-          and (
-            a.member_id is null
-            or a.age is null
-            or a.age < 18
-            or a.minor_signal_at is not null
-            or a.banned
-            or a.staff_held
-            or a.report_held
-          )
+        select p.member_id from (
+          select member_id from network.meetup_arrivals
+          where app_id = ${eventAppId} and opportunity_id = ${eventId} and state <> 'cancelled'
+          union
+          select member_id from network.participations
+          where app_id = ${eventAppId} and opportunity_id = ${eventId} and status = 'confirmed'
+        ) p
+        left join network.members m on m.app_id = ${eventAppId} and m.id = p.member_id
+        left join platform.matching_ages a on a.app_id = ${eventAppId} and a.member_id = p.member_id
+        where m.id is null or a.member_id is null or not coalesce(${eligibleExternalEventAdultSql(tx, nowDate)}, false)
         limit 1
       `;
       if (badMember) allParticipantsAdult = false;
@@ -1278,15 +1280,13 @@ export async function handleExternalEventAnchorDrop(
       const backups = await tx<{ member_id: string }[]>`
         select distinct ma.member_id
         from network.meetup_arrivals ma
-        join platform.matching_ages a
-          on a.app_id = ma.app_id and a.member_id = ma.member_id
+        join network.members m on m.app_id = ma.app_id and m.id = ma.member_id
+        join platform.matching_ages a on a.app_id = ma.app_id and a.member_id = ma.member_id
         where ma.app_id = ${appId}
           and ma.opportunity_id = ${ev.id}
           and ma.member_id <> ${droppedMemberId}
           and ma.state <> 'cancelled'
-          and a.age is not null and a.age >= 18
-          and a.minor_signal_at is null
-          and not a.banned and not a.staff_held and not a.report_held
+          and ${eligibleExternalEventAdultSql(tx, nowDate)}
         order by ma.member_id asc
       `;
       const [approvedRow] = await tx<{ n: number }[]>`
