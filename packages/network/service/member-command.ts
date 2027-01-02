@@ -24,7 +24,7 @@ export function memberQuestion(text: string) {
     return { kind:"phone",namedNetwork:false } as const;
   if (/^(?:what (?:can|should) i do (?:on my own|alone|solo|today|this weekend)|(?:can i (?:take|do) )?(?:a )?(?:quiet |solo |photo )?walk (?:by myself|on my own|alone|solo)|(?:i (?:want|only want) |give me |suggest |make me |can you (?:make|suggest) )?(?:a )?(?:safe |solo |private )?plan for (?:me|myself)(?: this week)?|do you have a plan for me this week|what is a safe plan i can do alone|i want to do something solo|i just want to look for public events|(?:give me |show me )?(?:another|different|next) (?:solo )?(?:plan|idea))$/.test(words))
     return { kind: "solo", namedNetwork: false } as const;
-  if (/^(?:how (?:does|would) (?:this|that|it|the network) work|what can (?:i do here|you do)|what is this|what's this)$/.test(words))
+  if (/^(?:how (?:does|would) (?:this|that|it|the network) work|what can (?:i do here|you do)|(?:what is|what's) this(?: app)?)$/.test(words))
     return { kind: "about", namedNetwork: words.endsWith("the network work") } as const;
   if (/^(?:who (?:else )?(?:has joined|joined|is here)|who can i see)$/.test(words))
     return { kind: "roster", namedNetwork: false } as const;
