@@ -1668,11 +1668,11 @@ export function buildMemberExternalProbeScript(params: {
   shareableInterest: string;
 }): string {
   const activity = cleanPhrase(params.activity);
-  const hood = cleanPhrase(params.neighborhood);
+  const hood = sanitizeUntrustedOpenerDetail(params.neighborhood, "your area");
   const times = cleanPhrase(params.timeOptions);
   const agePhrase = formatAgeBandPhrase("they're", params.ageBand);
   const dist = cleanPhrase(params.distancePhrase);
-  const interest = cleanPhrase(params.shareableInterest);
+  const interest = sanitizeUntrustedOpenerDetail(params.shareableInterest, "local meetups");
   const primaryDetails = agePhrase
     ? `They're ${agePhrase}, ${dist}, and into ${interest}.`
     : `They're ${dist} and into ${interest}.`;
