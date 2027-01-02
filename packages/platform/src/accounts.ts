@@ -320,9 +320,12 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     out.domains = [...new Set(b.domains as DomainId[])];
   }
   if (b.attribution !== undefined) {
+    // Attribution is machine-captured from the landing URL, not typed by the
+    // person: a value the server will not store (a dated campaign id reads as
+    // a digit run, a PII-like utm value) is dropped, never a reason to refuse
+    // the join the person cannot fix by editing a field they never saw.
     const parsedAttr = parseAttribution(b.attribution);
-    if (parsedAttr === "invalid") return undefined;
-    if (parsedAttr) out.attribution = parsedAttr;
+    if (parsedAttr && parsedAttr !== "invalid") out.attribution = parsedAttr;
   }
   if (b.phoneLineType !== undefined) { const v = str(b.phoneLineType, 32); if (!v) return undefined; out.phoneLineType = v.toLowerCase(); }
   return out;
