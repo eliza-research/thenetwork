@@ -171,6 +171,14 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
   if (!q) return { ok: false, reason: "not_found" };
   const tokens = q.split(/[^a-z0-9]+/).filter(t => t.length >= 2);
   if (!tokens.length) return { ok: false, reason: "not_found" };
+  // Irregular plurals no suffix rule bridges: "children" for a "Child bike
+  // seat" listing, "mice" for a "Wireless mouse", "woman" for a "Women ..." title.
+  const irregular: Record<string, string> = {
+    child: "children", children: "child", man: "men", men: "man",
+    woman: "women", women: "woman", person: "people", people: "person",
+    mouse: "mice", mice: "mouse", foot: "feet", feet: "foot",
+    tooth: "teeth", teeth: "tooth", goose: "geese", geese: "goose",
+  };
   const matches = items.filter(item => {
     const words = new Set(
       fold(`${item.title} ${item.subCategory.replace(/_/g, " ")}`).split(/[^a-z0-9]+/).filter(Boolean),
@@ -180,6 +188,7 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
       || (tok.endsWith("y") && words.has(`${tok.slice(0, -1)}ies`))
       || (tok.endsWith("ies") && words.has(`${tok.slice(0, -3)}y`))
       || (tok.endsWith("es") && words.has(tok.slice(0, -2)))
+      || (irregular[tok] !== undefined && words.has(irregular[tok]))
       || (tok.endsWith("s") && words.has(tok.slice(0, -1))));
   });
   if (matches.length === 1) return { ok: true, item: matches[0]! };
