@@ -9,6 +9,7 @@ export function standingIntentDeadline(intent: Pick<IntentTiming, "createdAt" | 
 }
 
 export function standingIntentPhaseAt(intent: IntentTiming, now: number) {
+  if (intent.status === "active" && intent.createdAt > now) return "IntentInactive";
   return classifyStandingIntent(intent.status, standingIntentDeadline(intent), now);
 }
 
