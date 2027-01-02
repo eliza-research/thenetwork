@@ -24,6 +24,7 @@ const DATING = new RegExp([
   String.raw`\bi(?:'?m| am) (?:an? )?(?:[\w-]+ ){0,2}(?:man|woman|guy|girl|male|female)\b`,
   String.raw`\b(?:into|like|liking|prefer|want|wanting|seek|seeking|meet|meeting|find|interested in|looking for|open to|love) (?:[\w-]+ ){0,3}(?:men|women|man|woman|guys?|girls?|males?|females?|lad(?:y|ies)|gentlem[ae]n)\b`,
   String.raw`\b(?:want|wants|don't want|open to) (?:\w+ )?(?:kids|children|a family)\b`,
+  String.raw`\b(?:significant others?|better half(?!\s+of\b)|i(?:'?m| am) (?:off the market|spoken for))\b`,
 ].join("|"));
 
 const WORK = new RegExp([
