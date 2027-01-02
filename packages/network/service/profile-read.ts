@@ -138,9 +138,13 @@ function redLineCoveredTagLabels(rawRedLines: readonly string[], displayedRedLin
     const label = formatRedLineLabel(raw);
     if (!label || !shownSet.has(label.toLowerCase())) continue;
     const key = raw.trim().toLowerCase().replace(/^redline:/, "").replace(/[\s-]+/g, "_");
-    for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[key] ?? []) covered.add(eq);
+    if (Object.hasOwn(RED_LINE_EQUIVALENT_TAG_LABELS, key)) {
+      for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[key]!) covered.add(eq);
+    }
     const labelKey = label.toLowerCase().replace(/[\s-]+/g, "_");
-    for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[labelKey] ?? []) covered.add(eq);
+    if (Object.hasOwn(RED_LINE_EQUIVALENT_TAG_LABELS, labelKey)) {
+      for (const eq of RED_LINE_EQUIVALENT_TAG_LABELS[labelKey]!) covered.add(eq);
+    }
   }
   return covered;
 }
@@ -150,8 +154,7 @@ export function formatRedLineLabel(raw: string): string {
   if (!clean) return "";
   const stripped = clean.replace(/^redline:/i, "").trim();
   const key = stripped.toLowerCase();
-  const mapped = RED_LINE_DISPLAY_LABELS[key];
-  if (mapped) return mapped;
+  if (Object.hasOwn(RED_LINE_DISPLAY_LABELS, key)) return RED_LINE_DISPLAY_LABELS[key]!;
   if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(stripped)) {
     return stripped.replace(/_/g, " ").toLowerCase();
   }
