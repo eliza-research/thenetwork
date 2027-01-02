@@ -18,6 +18,29 @@ export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
 export const DEV_PG_PORT = Number(process.env.OBSERVATORY_PG_PORT?.trim() || 54339);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/**
+ * Query parameters that name a different endpoint than the URL authority the
+ * local-only CLI guard reads (the same overrides pgEnv honours for libpq tools:
+ * host, port and dbname, plus hostaddr and a service definition). A URL that
+ * carries one is not the local database its hostname claims, so the CLI
+ * refuses it instead of migrating wherever the override points.
+ */
+const ENDPOINT_OVERRIDES = new Set(["host", "hostaddr", "port", "dbname", "service"]);
+
+export function isLocalMigrateUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!LOOPBACK.has(parsed.hostname)) return false;
+  for (const key of parsed.searchParams.keys()) {
+    if (ENDPOINT_OVERRIDES.has(key.toLowerCase())) return false;
+  }
+  return true;
+}
+
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
   const coordinator = new URL(url);
@@ -208,7 +231,7 @@ async function runCli(): Promise<void> {
     console.error("refusing to migrate malformed database URL");
     process.exit(1);
   }
-  if (!LOOPBACK.has(host)) {
+  if (!isLocalMigrateUrl(url)) {
     console.error(`refusing to migrate non-local database ${host}`);
     process.exit(1);
   }
