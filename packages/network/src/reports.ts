@@ -26,7 +26,7 @@ const TURN_ADVERB_SUBJECT = /^(?:just|recently|finally|already|also|actually|onl
 const BARE_TURN_VERB = /^\s*(?:turned(?!\s+out\b)|turns(?!\s+out\b)|will turn)\b/i;
 const SUBJECT_AGE_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen".split(" ");
 const GRADE_WORDS = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth";
-const YOUTH_MARKER = "a minor|under\\s*age|under 18|not (?:18|an adult) yet|in (?:high|middle) school|a (?:high school|hs|middle school) (?:student|freshman|sophomore|junior|senior)|a (?:freshman|sophomore|junior|senior) in (?:high school|hs)|a kid|a child|a teen(?:ager)?"
+const YOUTH_MARKER = "a minor|under[-\\s]*age|under 18|not (?:18|an adult) yet|in (?:high|middle)[-\\s]school|a (?:high[-\\s]school|hs|middle[-\\s]school) (?:student|freshman|sophomore|junior|senior)|a (?:freshman|sophomore|junior|senior) in (?:high[-\\s]school|hs)|a kid|a child|a teen(?:ager)?"
   + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`;
 const AGE_REPORT = new RegExp(
   "\\b(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|[a-z][a-z'-]+?)"
