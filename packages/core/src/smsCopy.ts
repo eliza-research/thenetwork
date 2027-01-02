@@ -72,7 +72,7 @@ export function styleViolations(text: string, opts: StyleViolationOptions = {}):
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
   if ((text.match(/[?？]/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
-  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|(?<!\d)(?:\+1|1)?[2-9]\d{9}(?!\d)|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
+  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|(?<!\d)(?:\+1|1)?[2-9]\d{9}(?!\d)|@[\w-]+(?:\.[\w-]+)+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
   if (/\b(?:reply|text|say|send|type)(?:\s+back|\s+with)?\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
