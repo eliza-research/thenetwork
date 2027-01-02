@@ -259,7 +259,7 @@ function scrubLineForTerms(line: string, pattern: string): string {
 export function scrubTagFromAbout(about: string, tagId: string): string {
   const terms = termsForTag(tagId);
   if (!terms.length || !about.trim()) return about;
-  const pattern = terms.map(t => esc(t).replace(/\s+/g, "[\\s-]+")).join("|");
+  const pattern = terms.map(t => esc(t).replace(/\s+/g, "[\\s_-]+")).join("|");
   const lines = about.split(/\r?\n/);
   const cleaned = lines
     .map(line => scrubLineForTerms(line, pattern))
