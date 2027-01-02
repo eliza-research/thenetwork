@@ -3,7 +3,7 @@
 // the tags of its new wording, not the cleared tags of the old one.
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { ProfileFactEdits, type ProfileFactChange } from "../service/profile-fact-edits.ts";
 
 const at = Date.UTC(2026, 11, 6, 14);

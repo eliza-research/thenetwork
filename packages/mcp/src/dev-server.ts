@@ -1,5 +1,5 @@
 #!/usr/bin/env -S node --import=tsx
-import { serveHttp } from "../../core/src/runtime/http.ts";
+import { serveHttp } from "@thenetwork/core/runtime/http";
 // Local dev only: the MCP server for ntwrk on http://127.0.0.1:4849/mcp, with memory stores and the
 // platform's dev console OTP provider (codes are printed here; nothing is texted). For MCP clients and
 // the Inspector:  PLATFORM_ENV=dev node --import tsx --env-file-if-exists=.env packages/mcp/src/dev-server.ts [--port 4849] [--app ntwrk]
@@ -11,7 +11,7 @@ import { platformHooks } from "./hooks.ts";
 
 if (!devShortcutsAllowed()) throw new Error("dev-server.ts runs only with PLATFORM_ENV=dev");
 const { values: a } = parseArgs({ options: { port: { type: "string", default: "4849" }, app: { type: "string", default: "ntwrk" } } });
-if (!isMcpAppId(a.app)) throw new Error("--app must be ntwrk, slop, peon or friends");
+if (!isMcpAppId(a.app)) throw new Error("--app must be ntwrk, love, career or friends");
 const app: McpAppId = a.app;
 const port = Number(a.port);
 const local = `http://127.0.0.1:${port}`;

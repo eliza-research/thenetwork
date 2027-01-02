@@ -1,7 +1,7 @@
 // spec/photosViewPage.md, "Photo view page"
 import { type ComponentProps, type MouseEvent, type ReactNode, useId } from "react";
-import { supportEmail } from "../../../core/src/generated/brandIdentity.ts";
-import { type PhotosViewPage, type ViewError, viewPhotosShown } from "../../../core/src/generated/photosViewPage.ts";
+import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
+import { type PhotosViewPage, type ViewError, viewPhotosShown } from "@thenetwork/core/rules/photosViewPage";
 import { apiMessages } from "../api/client.ts";
 import { cn } from "../lib/cn.ts";
 import type { PhotosViewController } from "../hooks/usePhotosViewPage.ts";

@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { SimClock } from "@thenetwork/core";
+import { publicAppId, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini } from "./mini.ts";
@@ -14,7 +14,7 @@ test.skipIf(!pgAvailable)("a queued weekly check-in does not arrive after the me
   const url = await migratedDb("weekly_checkin_claim");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 8, 21));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const secret = "synthetic-weekly-checkin-signing-key";
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550580", clock, log: () => {},
@@ -25,7 +25,7 @@ test.skipIf(!pgAvailable)("a queued weekly check-in does not arrive after the me
   });
   const service = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {}, adapter: () => adapter,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
   });
   try {
     await service.start();
@@ -51,7 +51,7 @@ test.skipIf(!pgAvailable)("a queued weekly check-in does not arrive after the me
     for (const row of queued) expect(await adapter.queue.statusOf(row.id)).toBe("retry_scheduled");
 
     clock.advance(60 * 60 * 1000);
-    const turn: TurnRequest = { app: app.id, messageId: "weekly-off", channel: "blooio", from: off.e164, to: null,
+    const turn: TurnRequest = { app: publicAppId(app.id), messageId: "weekly-off", channel: "blooio", from: off.e164, to: null,
       transport: "imessage", text: "WEEKLY OFF", receivedAt: clock.now() };
     const body = JSON.stringify(turn);
     const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: turn.messageId, body, nowS: Math.floor(clock.now() / 1000) });

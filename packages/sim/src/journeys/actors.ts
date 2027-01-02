@@ -159,11 +159,11 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
   }
 
   if (kind === "onboard_interests") {
-    const base = p.preferredApp === "peon"
+    const base = p.preferredApp === "career"
       ? `Work intros and mentorship around ${interests}`
-      : p.preferredApp === "slop"
-        ? `Dating and meeting someone genuine into ${interests}`
-        : `Meeting new friends into ${interests}`;
+      : p.preferredApp === "love"
+        ? `Love and meeting someone genuine into ${interests}`
+        : `Meeting new friendship into ${interests}`;
     return redPhrase ? `${base}. Note: ${redPhrase}.` : `${base}.`;
   }
 
@@ -172,7 +172,7 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
   }
 
   if (kind === "onboard_format") {
-    return p.preferredApp === "friends" ? "Small groups are great." : "One-on-one is good.";
+    return p.preferredApp === "friendship" ? "Small groups are great." : "One-on-one is good.";
   }
 
   if (kind === "matchmaker_opener_reply") {

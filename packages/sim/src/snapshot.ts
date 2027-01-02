@@ -4,12 +4,17 @@
 // the agent things in confidence) so engines can be tested for privacy leaks.
 import { CITY_IDS, CITY_TZ, DAY, HOUR, canBeMatched, parseReply, type Category, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type OpportunityKind, type Presence, type Proposal, type WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
-import { matchingHistoryOutcome } from "../../core/src/generated/matchingHistory.ts";
+import { matchingHistoryOutcome } from "@thenetwork/core/rules/matchingHistory";
 import { intentHorizonDays, intentRecordTiming, type Persona } from "./persona.ts";
 import { hash32 } from "@thenetwork/core";
 import { desireById, SKILLS } from "./taxonomy.ts";
 import { VAGUE_INTENT, type Knowledge } from "./sources.ts";
 import { PLAN_AGAIN_RE, planAgainAnswer } from "./plans.ts";
+
+export const observedAgeOf = (p: Persona) => ({
+  ...(p.public.birthKey !== undefined ? { birthKey: p.public.birthKey } : {}),
+  ...(p.public.ageCheckPassed === true ? { ageCheckPassed: true } : {}),
+});
 
 /**
  * What the snapshot exposes beyond the legacy public profile (2026-10-07, engine v1.2). Each is
@@ -36,7 +41,7 @@ export interface SnapshotFeatures {
   planAgainEdges?: boolean;
   strataProjections?: boolean;
 }
-/** Default since engine v1.2 (docs/results/2026-10-07-engine-v1.2.md). */
+/** Default since engine v1.2 (archived 2026-10-07 engine v1.2 report). */
 export const SNAPSHOT_FEATURES: SnapshotFeatures = { eventsPerWeek: 6, shareInterests: true, hostTags: true, romancePrefs: true, strataProjections: true };
 /** Share of stated interests a member agrees to have mentioned (synthetic dataset: 0.6). */
 export const SHARE_CONSENT = 0.6;
@@ -103,7 +108,8 @@ export function memberOf(p: Persona, s: Pick<SnapshotState, "joined" | "optedOut
     },
     invitedBy: p.invitedBy, joinedAt: s.joined.get(p.id) ?? 0, age: p.public.claimedAge,
     unansweredProactive: s.unanswered.get(p.id) ?? 0,
-    ...(p.public.birthKey !== undefined ? { birthKey: p.public.birthKey, birthExact: true, ageConflict: false } : {}),
+    ...observedAgeOf(p),
+    ...(p.public.birthKey !== undefined ? { birthExact: true, ageConflict: false } : {}),
     ...(k ? { connectedSources: k.sources.map(x => ({ ...x })) } : {}),
   };
 }
@@ -196,7 +202,7 @@ export function buildSnapshot(personas: Persona[], s: SnapshotState): SimSnapsho
   for (const p of joined) {
     const jt = s.joined.get(p.id)!;
     const k = p.knowledge;
-    if (p.public.verified) facets.push({ id: `${p.id}:verified`, memberId: p.id, kind: "fact", value: "Verified", tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "connected_source", confidence: 1, validFrom: jt });
+    if (p.public.verified) facets.push({ id: `${p.id}:verified`, memberId: p.id, kind: "fact", value: "Verified", tags: ["verify:liveness:pass", ...(p.public.ageCheckPassed === true ? ["verify:age:pass"] : [])], scope: "agent_private", provenance: "connected_source", confidence: 1, validFrom: jt });
     if (k) pushKnownFacets(p, k, jt, s.now, unresponsive, facets, intents, feat);
     else {
       const f = (kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"], i: number): Facet =>
@@ -283,12 +289,12 @@ function skillTags(t: string, feat: SnapshotFeatures): string[] {
 function knowsRomance(_p: Persona, k: Knowledge): boolean {
   return k.richness !== "minimal";
 }
-/** Same tags and wording as the synthetic dataset (scripts/synthetic/generate.ts). */
+/** Same tags and wording as the synthetic dataset (packages/sim/synthetic/generate.ts). */
 function romancePrefFacet(p: Persona, jt: number, n: number): Facet {
   const r = p.hidden.romance;
   const who = r.seeking.map(g => (g === "nonbinary" ? "nonbinary people" : g === "woman" ? "women" : "men")).join(" and ");
   return {
-    id: `${p.id}:f${n}:romance`, memberId: p.id, kind: "preference", value: `Open to dating; interested in ${who}, ages ${r.ageRange[0]}-${r.ageRange[1]}`,
+    id: `${p.id}:f${n}:romance`, memberId: p.id, kind: "preference", value: `Open to love; interested in ${who}, ages ${r.ageRange[0]}-${r.ageRange[1]}`,
     tags: [`romance:is:${p.gender}`, ...r.seeking.map(g => `romance:seeks:${g}`), `romance:age:${r.ageRange[0]}-${r.ageRange[1]}`],
     scope: "agent_private", provenance: "said", confidence: 0.8, validFrom: jt,
     source: "chat", observedAt: jt, inferred: false, confirmedByMember: true,

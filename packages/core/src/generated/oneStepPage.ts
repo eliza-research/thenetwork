@@ -1,9 +1,9 @@
 // GENERATED from spec/oneStepPage.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
-import { type AppKey as brandIdentity_AppKey, type JoinMode as brandIdentity_JoinMode, type Accent as brandIdentity_Accent, type LogoMark as brandIdentity_LogoMark, type Brand as brandIdentity_Brand, type AccentTokens as brandIdentity_AccentTokens, type Surface as brandIdentity_Surface, type SharedPart as brandIdentity_SharedPart, type StateColor as brandIdentity_StateColor, type MarkFill as brandIdentity_MarkFill, type ColorScheme as brandIdentity_ColorScheme, appKeys as brandIdentity_appKeys, joinModes as brandIdentity_joinModes, accents as brandIdentity_accents, logoMarks as brandIdentity_logoMarks, ntwrkBrand as brandIdentity_ntwrkBrand, slopBrand as brandIdentity_slopBrand, peonBrand as brandIdentity_peonBrand, friendsBrand as brandIdentity_friendsBrand, brandFor as brandIdentity_brandFor, lawBrandNamesItsApp as brandIdentity_lawBrandNamesItsApp, lawBrandsAreDistinct as brandIdentity_lawBrandsAreDistinct, designBrandId as brandIdentity_designBrandId, lawDesignBrandIdsAreDistinct as brandIdentity_lawDesignBrandIdsAreDistinct, lawOnlyTheNetworkIsInviteOnly as brandIdentity_lawOnlyTheNetworkIsInviteOnly, accentTokens as brandIdentity_accentTokens, lawAccentInkDiffersFromAccent as brandIdentity_lawAccentInkDiffersFromAccent, supportEmail as brandIdentity_supportEmail, agentAccessPage as brandIdentity_agentAccessPage, connectorEndpoint as brandIdentity_connectorEndpoint, openaiConnectorEndpoint as brandIdentity_openaiConnectorEndpoint, hubTextsOnAppSurface as brandIdentity_hubTextsOnAppSurface, isUnifiedAccountSurface as brandIdentity_isUnifiedAccountSurface, lawAppEndpointsAreDistinct as brandIdentity_lawAppEndpointsAreDistinct, lawOnlyTheSkillNamesTheEndpoint as brandIdentity_lawOnlyTheSkillNamesTheEndpoint, mayName as brandIdentity_mayName, lawAppSiteNeverNamesTheNetworkOnBrandSurfaces as brandIdentity_lawAppSiteNeverNamesTheNetworkOnBrandSurfaces, lawUnifiedAccountSurfaceMayNameTheNetwork as brandIdentity_lawUnifiedAccountSurfaceMayNameTheNetwork, lawAppSiteNamesNoOtherApp as brandIdentity_lawAppSiteNamesNoOtherApp, lawHubLandingNamesNoApp as brandIdentity_lawHubLandingNamesNoApp, siteUsesPart as brandIdentity_siteUsesPart, lawSitesShareParts as brandIdentity_lawSitesShareParts, partTokens as brandIdentity_partTokens, lawPartsTakeTheBrandTokens as brandIdentity_lawPartsTakeTheBrandTokens, stateColors as brandIdentity_stateColors, stateToken as brandIdentity_stateToken, nearColorFloorPermille as brandIdentity_nearColorFloorPermille, inverseTextContrastFloorTenths as brandIdentity_inverseTextContrastFloorTenths, inverseEdgeContrastFloorTenths as brandIdentity_inverseEdgeContrastFloorTenths, ringIsTheAccent as brandIdentity_ringIsTheAccent, colorIsClearOfAccent as brandIdentity_colorIsClearOfAccent, hoverFillIsClear as brandIdentity_hoverFillIsClear, inverseIsReadable as brandIdentity_inverseIsReadable, lawRingEqualsTheAccent as brandIdentity_lawRingEqualsTheAccent, lawTheAccentIsNeverClearOfItself as brandIdentity_lawTheAccentIsNeverClearOfItself, lawStateTokensAreDistinct as brandIdentity_lawStateTokensAreDistinct, lawInverseNeedsBothContrasts as brandIdentity_lawInverseNeedsBothContrasts, colorSchemes as brandIdentity_colorSchemes, markTileFill as brandIdentity_markTileFill, faviconMedia as brandIdentity_faviconMedia, lawOnlyTheTwoCirclesTileTakesThePageColor as brandIdentity_lawOnlyTheTwoCirclesTileTakesThePageColor, lawLightFaviconHasNoCondition as brandIdentity_lawLightFaviconHasNoCondition } from "./brandIdentity.ts";
+import { type AppKey as brandIdentity_AppKey, type JoinMode as brandIdentity_JoinMode, type Accent as brandIdentity_Accent, type LogoMark as brandIdentity_LogoMark, type Brand as brandIdentity_Brand, type AccentTokens as brandIdentity_AccentTokens, type Surface as brandIdentity_Surface, type SharedPart as brandIdentity_SharedPart, type StateColor as brandIdentity_StateColor, type MarkFill as brandIdentity_MarkFill, type ColorScheme as brandIdentity_ColorScheme, appKeys as brandIdentity_appKeys, joinModes as brandIdentity_joinModes, accents as brandIdentity_accents, logoMarks as brandIdentity_logoMarks, ntwrkBrand as brandIdentity_ntwrkBrand, loveBrand as brandIdentity_loveBrand, careerBrand as brandIdentity_careerBrand, friendshipBrand as brandIdentity_friendshipBrand, brandFor as brandIdentity_brandFor, lawBrandNamesItsApp as brandIdentity_lawBrandNamesItsApp, lawBrandsAreDistinct as brandIdentity_lawBrandsAreDistinct, designBrandId as brandIdentity_designBrandId, lawDesignBrandIdsAreDistinct as brandIdentity_lawDesignBrandIdsAreDistinct, lawEverySiteIsOpen as brandIdentity_lawEverySiteIsOpen, accentTokens as brandIdentity_accentTokens, lawAccentInkDiffersFromAccent as brandIdentity_lawAccentInkDiffersFromAccent, supportEmail as brandIdentity_supportEmail, agentAccessPage as brandIdentity_agentAccessPage, connectorEndpoint as brandIdentity_connectorEndpoint, openaiConnectorEndpoint as brandIdentity_openaiConnectorEndpoint, hubTextsOnAppSurface as brandIdentity_hubTextsOnAppSurface, isUnifiedAccountSurface as brandIdentity_isUnifiedAccountSurface, lawAppEndpointsAreDistinct as brandIdentity_lawAppEndpointsAreDistinct, lawOnlyTheSkillNamesTheEndpoint as brandIdentity_lawOnlyTheSkillNamesTheEndpoint, mayName as brandIdentity_mayName, lawAppSiteNeverNamesTheNetworkOnBrandSurfaces as brandIdentity_lawAppSiteNeverNamesTheNetworkOnBrandSurfaces, lawUnifiedAccountSurfaceMayNameTheNetwork as brandIdentity_lawUnifiedAccountSurfaceMayNameTheNetwork, lawAppSiteNamesNoOtherApp as brandIdentity_lawAppSiteNamesNoOtherApp, lawHubLandingNamesNoApp as brandIdentity_lawHubLandingNamesNoApp, siteUsesPart as brandIdentity_siteUsesPart, lawSitesShareParts as brandIdentity_lawSitesShareParts, partTokens as brandIdentity_partTokens, lawPartsTakeTheBrandTokens as brandIdentity_lawPartsTakeTheBrandTokens, stateColors as brandIdentity_stateColors, stateToken as brandIdentity_stateToken, nearColorFloorPermille as brandIdentity_nearColorFloorPermille, inverseTextContrastFloorTenths as brandIdentity_inverseTextContrastFloorTenths, inverseEdgeContrastFloorTenths as brandIdentity_inverseEdgeContrastFloorTenths, ringIsTheAccent as brandIdentity_ringIsTheAccent, colorIsClearOfAccent as brandIdentity_colorIsClearOfAccent, hoverFillIsClear as brandIdentity_hoverFillIsClear, inverseIsReadable as brandIdentity_inverseIsReadable, lawRingEqualsTheAccent as brandIdentity_lawRingEqualsTheAccent, lawTheAccentIsNeverClearOfItself as brandIdentity_lawTheAccentIsNeverClearOfItself, lawStateTokensAreDistinct as brandIdentity_lawStateTokensAreDistinct, lawInverseNeedsBothContrasts as brandIdentity_lawInverseNeedsBothContrasts, colorSchemes as brandIdentity_colorSchemes, markTileFill as brandIdentity_markTileFill, faviconMedia as brandIdentity_faviconMedia, lawOnlyTheTwoCirclesTileTakesThePageColor as brandIdentity_lawOnlyTheTwoCirclesTileTakesThePageColor, lawLightFaviconHasNoCondition as brandIdentity_lawLightFaviconHasNoCondition } from "./brandIdentity.ts";
 
 /** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) */
-export type OneStepKind = "StepPhone" | "StepLanes" | "StepHomeHelp" | "StepPhotoUpload" | "StepPhotoCheck" | "StepPhotoMine" | "StepPhotoView";
+export type OneStepKind = "StepPhone" | "StepLanes" | "StepConnect" | "StepHomeHelp" | "StepPhotoUpload" | "StepPhotoCheck" | "StepPhotoMine" | "StepPhotoView";
 /** Story: Do one step from a link / A step page shows one shared notice above the step (spec/oneStepPage.md) */
 export type StepNotice = "NoStepNotice" | "StepUnreachable" | "StepSessionEnded" | "StepSignInAgain" | "StepSignInExpired" | "StepSignInRefused" | "StepSignInUnavailable";
 /** Story: Do one step from a link / A step page shows one shared notice above the step (spec/oneStepPage.md) */
@@ -33,7 +33,7 @@ export interface SignInAttempt { kind: SignInAttemptKind; lookup: SignInLookup; 
 /** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) */
 export type OneStepIsPhotoOneStepKind = Extract<OneStepKind, "StepPhotoUpload" | "StepPhotoCheck" | "StepPhotoMine" | "StepPhotoView">;
 /** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) */
-export type OneStepNeedsSignInOneStepKind = Extract<OneStepKind, "StepPhone" | "StepLanes" | "StepHomeHelp">;
+export type OneStepNeedsSignInOneStepKind = Extract<OneStepKind, "StepPhone" | "StepLanes" | "StepConnect" | "StepHomeHelp">;
 /** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) */
 export type OneStepLinkInFragmentOneStepKind = Extract<OneStepKind, "StepHomeHelp" | "StepPhotoUpload" | "StepPhotoCheck" | "StepPhotoMine" | "StepPhotoView">;
 /** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) */
@@ -57,21 +57,21 @@ export function oneStepIsPhoto(kind: OneStepKind): boolean {
 /** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) @throws {never} */
 //@ pure
 export function oneStepOnSite(kind: OneStepKind, app: brandIdentity_AppKey): boolean {
-  return kind === "StepHomeHelp" ? app === "Ntwrk" : (oneStepIsPhoto(kind) ? app === "Slop" : true);
+  return kind === "StepHomeHelp" ? app === "Ntwrk" : (oneStepIsPhoto(kind) ? app === "Love" : true);
 }
 
 /** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) @throws {never} */
 //@ pure
-export function lawPhotoUploadOnlyOnSlop(app: brandIdentity_AppKey): boolean {
+export function lawPhotoUploadOnlyOnLove(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
-  return oneStepOnSite("StepPhotoUpload", app) === (app === "Slop");
+  return oneStepOnSite("StepPhotoUpload", app) === (app === "Love");
 }
 
 /** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) @throws {never} */
 //@ pure
-export function lawPhotoStepsOnlyOnSlop(kind: OneStepKind, app: brandIdentity_AppKey): boolean {
+export function lawPhotoStepsOnlyOnLove(kind: OneStepKind, app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
-  return !oneStepIsPhoto(kind) || oneStepOnSite(kind, app) === (app === "Slop");
+  return !oneStepIsPhoto(kind) || oneStepOnSite(kind, app) === (app === "Love");
 }
 
 /** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) @throws {never} */
@@ -93,6 +93,13 @@ export function lawPhoneChangeOnEverySite(app: brandIdentity_AppKey): boolean {
 export function lawLanesOnEverySite(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
   return oneStepOnSite("StepLanes", app);
+}
+
+/** Story: Do one step from a link / Each step page is on the sites that can do the step (spec/oneStepPage.md) @throws {never} */
+//@ pure
+export function lawConnectOnEverySite(app: brandIdentity_AppKey): boolean {
+  //@ ensures \result === true
+  return oneStepOnSite("StepConnect", app);
 }
 
 /** Story: Do one step from a link / A photo link page names its own purpose in each call (spec/oneStepPage.md) @throws {never} */
@@ -117,7 +124,7 @@ export function oneStepNeedsSignIn(kind: OneStepKind): boolean {
 /** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) @throws {never} */
 //@ pure
 export function oneStepLinkInFragment(kind: OneStepKind): boolean {
-  return kind !== "StepPhone" && kind !== "StepLanes";
+  return kind !== "StepPhone" && kind !== "StepLanes" && kind !== "StepConnect";
 }
 
 /** Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in (spec/oneStepPage.md) @throws {never} */

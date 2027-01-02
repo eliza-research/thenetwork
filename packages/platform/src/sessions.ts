@@ -5,10 +5,11 @@
 //  - A session is rotated after a day; the old token works 60 more seconds (requests in flight).
 //  - A chain of rotations ends 90 days after the login (startedAt): then the person logs in again.
 //  - Delete everything needs a fresh login (within 10 minutes): a stolen old cookie cannot do it.
+import { publicAppId } from "../../core/src/types.ts";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   freshSignIn, initial, sessionDeadline, sessionGraceMs, sessionMaxMs, sessionRotateMs, sessionRowLive, sessionStepUpMs, sessionTtlMs, step, type SessionFlow,
-} from "../../core/src/generated/webSession.ts";
+} from "@thenetwork/core/rules/webSession";
 import type { AppId } from "./apps.ts";
 import type { PeopleStore, Session } from "./store.ts";
 
@@ -27,7 +28,7 @@ export const tokenHash = (token: string, secret: string) => createHmac("sha256",
 
 /** Opaque view marker for the verified app, phone and person. A marker never authenticates a session. */
 export const signupAccountView = (app: AppId, phoneKey: string, personId: string | null) =>
-  createHash("sha256").update(JSON.stringify(["signup-view/v2", app, phoneKey, personId])).digest("hex");
+  createHash("sha256").update(JSON.stringify(["signup-view/v2", publicAppId(app), phoneKey, personId])).digest("hex");
 
 export class SessionService {
   constructor(private readonly store: PeopleStore, private readonly opts: { secret: string; phoneHash: (e164: string) => string; now?: () => number; ttlMs?: number; rotateMs?: number; maxMs?: number }) {}

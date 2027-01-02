@@ -15,7 +15,7 @@ export const bookedCancellationPrefix: string = "booked-cancellation:";
 /** Story: Recheck a queued message at send time / A still-on drop notice needs a current seat in a continuing group (spec/outboundAdmission.md) */
 export const bookedDropNoticePrefix: string = "booked-drop-notice:";
 /** Story: Recheck a queued message at send time / Recheck blocks between the participants before contact (spec/outboundAdmission.md) */
-export const peerContactTypes: string[] = ["probe", "plan_probe", "scheduling", "proposal", "reminder"];
+export const peerContactTypes: string[] = ["probe", "plan_probe", "scheduling", "proposal", "venue_pivot", "reminder"];
 /** Story: Recheck a queued message at send time / Recheck blocks between the participants before contact (spec/outboundAdmission.md) */
 export const peerContactSeatStatuses: string[] = ["pending", "checking", "available", "accepted", "confirmed", "attended"];
 
@@ -54,6 +54,26 @@ export function recipientPolicy(compliance: boolean, eligible: boolean): Admissi
 export function lawOptedOutOnlyGetsCompliance(compliance: boolean): boolean {
   //@ ensures \result === true
   return !(consentPolicy(compliance, true) === "Proceed") || compliance;
+}
+
+/** Story: Recheck a queued message at send time / A replacement can leave an earlier acceptance open (spec/outboundAdmission.md) @throws {never} */
+//@ pure
+export function queuedAcceptanceReleaseAllowed(skipped: boolean, available: boolean, priorAcceptance: boolean): boolean {
+  return skipped && (available || priorAcceptance);
+}
+
+/** Story: Recheck a queued message at send time / A replacement can leave an earlier acceptance open (spec/outboundAdmission.md) @throws {never} */
+//@ pure
+export function lawReplacementReleaseNeedsOutstandingAcceptance(skipped: boolean, available: boolean, priorAcceptance: boolean): boolean {
+  //@ ensures \result === true
+  return !(queuedAcceptanceReleaseAllowed(skipped, available, priorAcceptance) && !available) || (skipped && priorAcceptance);
+}
+
+/** Story: Recheck a queued message at send time / A replacement can leave an earlier acceptance open (spec/outboundAdmission.md) @throws {never} */
+//@ pure
+export function lawReplacementPreservesRelease(skipped: boolean): boolean {
+  //@ ensures \result === true
+  return queuedAcceptanceReleaseAllowed(skipped, false, true) === skipped;
 }
 
 /** Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan (spec/outboundAdmission.md) @throws {never} */

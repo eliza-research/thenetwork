@@ -1,7 +1,7 @@
 // Geo models (AppPack.geo). `cityBucketGeo` is the city-bucket model moved verbatim from world.ts
 // (location / overlap) and scoring.ts (shared-area activation cost): members are in a city (home,
 // routine, or a dated trip that overrides home) and can meet when they share enough hours in one
-// run city. The Network and friends.help use it. A radius model (slop.date: within X miles of a zip
+// run city. The Network and Friendship use it. A radius model (Love: within X miles of a zip
 // or point, mutual radius) implements the same interface plus `pairReason`.
 import type { City, MemberId, Presence } from "@thenetwork/core";
 import { HOUR, temporaryPresenceWindow } from "@thenetwork/core";

@@ -1,4 +1,4 @@
-import { normalizePhone } from "../../platform/src/phone.ts";
+import { normalizePhone } from "@thenetwork/platform/phone";
 
 export type MemberInviteDeliveryCommand =
   | { kind: "stage"; link: string; e164: string }

@@ -3,7 +3,7 @@
 import { type UtilityTerm as pairValue_UtilityTerm, type PairSide as pairValue_PairSide, type PairRules as pairValue_PairRules, pairValueScale as pairValue_pairValueScale, boundedValue as pairValue_boundedValue, coverageValue as pairValue_coverageValue, closenessValue as pairValue_closenessValue, utilityTermWeight as pairValue_utilityTermWeight, directedUtility as pairValue_directedUtility, lawUtilityTermsBounded as pairValue_lawUtilityTermsBounded, lawDirectedUtilityBounded as pairValue_lawDirectedUtilityBounded, harmonicValue as pairValue_harmonicValue, lawHarmonicBetweenSides as pairValue_lawHarmonicBetweenSides, lawHarmonicMonotone as pairValue_lawHarmonicMonotone, noPairValue as pairValue_noPairValue, pairAdmissible as pairValue_pairAdmissible, pairValue as pairValue_pairValue, lawNoOneSidedPair as pairValue_lawNoOneSidedPair, lawPairValueSymmetric as pairValue_lawPairValueSymmetric, lawPairValueBounded as pairValue_lawPairValueBounded, standingGap as pairValue_standingGap, parityAllowed as pairValue_parityAllowed, lawParityHolds as pairValue_lawParityHolds, parityPenalty as pairValue_parityPenalty, lawSmallerGapNeverWorse as pairValue_lawSmallerGapNeverWorse, exchangeBalanced as pairValue_exchangeBalanced, lawBalancedExchange as pairValue_lawBalancedExchange } from "./pairValue.ts";
 
 /** Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane (spec/matchLane.md) */
-export type MatchLane = "Friend" | "Date" | "Cofounder" | "Intro" | "Hire" | "Gig" | "Mentor" | "Invest" | "Exchange";
+export type MatchLane = "Friend" | "Love" | "Cofounder" | "Intro" | "Hire" | "Gig" | "Mentor" | "Invest" | "Exchange";
 /** Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane (spec/matchLane.md) */
 export type LaneShape = "Peers" | "TwoSided";
 /** Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane (spec/matchLane.md) */
@@ -21,7 +21,7 @@ export const standingUncertaintyCeiling: number = 20;
 /** Story: Peers meet as equals / Each lane is a peer lane or a two-sided lane (spec/matchLane.md) @throws {never} */
 //@ pure
 export function laneShape(lane: MatchLane): LaneShape {
-  return lane === "Friend" ? "Peers" : lane === "Date" ? "Peers" : lane === "Cofounder" ? "Peers" : lane === "Intro" ? "Peers" : lane === "Hire" ? "TwoSided" : lane === "Gig" ? "TwoSided" : lane === "Mentor" ? "TwoSided" : lane === "Invest" ? "TwoSided" : "TwoSided";
+  return lane === "Friend" ? "Peers" : lane === "Love" ? "Peers" : lane === "Cofounder" ? "Peers" : lane === "Intro" ? "Peers" : lane === "Hire" ? "TwoSided" : lane === "Gig" ? "TwoSided" : lane === "Mentor" ? "TwoSided" : lane === "Invest" ? "TwoSided" : "TwoSided";
 }
 
 /** Story: Peers meet as equals / Two members pair only on compatible sides of the same lane (spec/matchLane.md) @throws {never} */
@@ -40,7 +40,7 @@ export function lawLaneSidesSymmetric(lane: MatchLane, laneNearRole: LaneSide, l
 /** Story: Peers meet as equals / Every lane keeps its rules and bounds in one table (spec/matchLane.md) @throws {never} */
 //@ pure
 export function laneLimits(lane: MatchLane): LaneLimits {
-  return lane === "Friend" ? ({ rules: ({ utilityFloor: 150, parityBand: 100, parityFreeGap: 100, parityPenaltyPerPoint: 0, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 3, searchLimit: 12, searchBudget: 600, circleMinimum: 3, circleMaximum: 6, circlePairFloor: 150 } as LaneLimits) : lane === "Date" ? ({ rules: ({ utilityFloor: 350, parityBand: 15, parityFreeGap: 10, parityPenaltyPerPoint: 10, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 2, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Cofounder" ? ({ rules: ({ utilityFloor: 400, parityBand: 20, parityFreeGap: 8, parityPenaltyPerPoint: 10, balanceRequired: true, exchangeFloor: 200, balanceTolerancePercent: 50 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 2, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Intro" ? ({ rules: ({ utilityFloor: 350, parityBand: 20, parityFreeGap: 8, parityPenaltyPerPoint: 10, balanceRequired: true, exchangeFloor: 200, balanceTolerancePercent: 50 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 3, searchLimit: 12, searchBudget: 600, circleMinimum: 3, circleMaximum: 6, circlePairFloor: 400 } as LaneLimits) : lane === "Hire" ? ({ rules: ({ utilityFloor: 400, parityBand: 22, parityFreeGap: 5, parityPenaltyPerPoint: 15, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 3, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Gig" ? ({ rules: ({ utilityFloor: 300, parityBand: 45, parityFreeGap: 20, parityPenaltyPerPoint: 4, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 5, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Mentor" ? ({ rules: ({ utilityFloor: 350, parityBand: 15, parityFreeGap: 5, parityPenaltyPerPoint: 10, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 25, weeklyCapacity: 2, searchLimit: 8, searchBudget: 400, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Invest" ? ({ rules: ({ utilityFloor: 400, parityBand: 15, parityFreeGap: 5, parityPenaltyPerPoint: 15, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 2, searchLimit: 8, searchBudget: 400, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : ({ rules: ({ utilityFloor: 250, parityBand: 100, parityFreeGap: 100, parityPenaltyPerPoint: 0, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 5, searchLimit: 12, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits);
+  return lane === "Friend" ? ({ rules: ({ utilityFloor: 150, parityBand: 100, parityFreeGap: 100, parityPenaltyPerPoint: 0, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 3, searchLimit: 12, searchBudget: 600, circleMinimum: 3, circleMaximum: 6, circlePairFloor: 150 } as LaneLimits) : lane === "Love" ? ({ rules: ({ utilityFloor: 350, parityBand: 15, parityFreeGap: 10, parityPenaltyPerPoint: 10, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 2, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Cofounder" ? ({ rules: ({ utilityFloor: 400, parityBand: 20, parityFreeGap: 8, parityPenaltyPerPoint: 10, balanceRequired: true, exchangeFloor: 200, balanceTolerancePercent: 50 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 2, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Intro" ? ({ rules: ({ utilityFloor: 350, parityBand: 20, parityFreeGap: 8, parityPenaltyPerPoint: 10, balanceRequired: true, exchangeFloor: 200, balanceTolerancePercent: 50 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 3, searchLimit: 12, searchBudget: 600, circleMinimum: 3, circleMaximum: 6, circlePairFloor: 400 } as LaneLimits) : lane === "Hire" ? ({ rules: ({ utilityFloor: 400, parityBand: 22, parityFreeGap: 5, parityPenaltyPerPoint: 15, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 3, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Gig" ? ({ rules: ({ utilityFloor: 300, parityBand: 45, parityFreeGap: 20, parityPenaltyPerPoint: 4, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 5, searchLimit: 10, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Mentor" ? ({ rules: ({ utilityFloor: 350, parityBand: 15, parityFreeGap: 5, parityPenaltyPerPoint: 10, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 25, weeklyCapacity: 2, searchLimit: 8, searchBudget: 400, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : lane === "Invest" ? ({ rules: ({ utilityFloor: 400, parityBand: 15, parityFreeGap: 5, parityPenaltyPerPoint: 15, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 2, searchLimit: 8, searchBudget: 400, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits) : ({ rules: ({ utilityFloor: 250, parityBand: 100, parityFreeGap: 100, parityPenaltyPerPoint: 0, balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 } as pairValue_PairRules), standingOffset: 0, weeklyCapacity: 5, searchLimit: 12, searchBudget: 600, circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0 } as LaneLimits);
 }
 
 /** Story: Peers meet as equals / Every lane keeps its rules and bounds in one table (spec/matchLane.md) @throws {never} */
@@ -55,7 +55,7 @@ export function lawLaneLimitsWellFormed(lane: MatchLane): boolean {
 /** Story: Peers meet as equals / Each lane weighs the four utility terms (spec/matchLane.md) @throws {never} */
 //@ pure
 export function laneWeights(lane: MatchLane): LaneWeights {
-  return lane === "Friend" ? ({ complement: 1, affinity: 6, closeness: 2, pack: 1 } as LaneWeights) : lane === "Date" ? ({ complement: 3, affinity: 2, closeness: 2, pack: 3 } as LaneWeights) : lane === "Cofounder" ? ({ complement: 5, affinity: 2, closeness: 2, pack: 1 } as LaneWeights) : lane === "Intro" ? ({ complement: 6, affinity: 2, closeness: 1, pack: 1 } as LaneWeights) : lane === "Hire" ? ({ complement: 6, affinity: 1, closeness: 2, pack: 1 } as LaneWeights) : lane === "Gig" ? ({ complement: 6, affinity: 1, closeness: 1, pack: 2 } as LaneWeights) : lane === "Mentor" ? ({ complement: 5, affinity: 3, closeness: 1, pack: 1 } as LaneWeights) : lane === "Invest" ? ({ complement: 6, affinity: 2, closeness: 1, pack: 1 } as LaneWeights) : ({ complement: 6, affinity: 2, closeness: 1, pack: 1 } as LaneWeights);
+  return lane === "Friend" ? ({ complement: 1, affinity: 6, closeness: 2, pack: 1 } as LaneWeights) : lane === "Love" ? ({ complement: 3, affinity: 2, closeness: 2, pack: 3 } as LaneWeights) : lane === "Cofounder" ? ({ complement: 5, affinity: 2, closeness: 2, pack: 1 } as LaneWeights) : lane === "Intro" ? ({ complement: 6, affinity: 2, closeness: 1, pack: 1 } as LaneWeights) : lane === "Hire" ? ({ complement: 6, affinity: 1, closeness: 2, pack: 1 } as LaneWeights) : lane === "Gig" ? ({ complement: 6, affinity: 1, closeness: 1, pack: 2 } as LaneWeights) : lane === "Mentor" ? ({ complement: 5, affinity: 3, closeness: 1, pack: 1 } as LaneWeights) : lane === "Invest" ? ({ complement: 6, affinity: 2, closeness: 1, pack: 1 } as LaneWeights) : ({ complement: 6, affinity: 2, closeness: 1, pack: 1 } as LaneWeights);
 }
 
 /** Story: Peers meet as equals / Each lane weighs the four utility terms (spec/matchLane.md) @throws {never} */
@@ -96,20 +96,20 @@ export function lawLanePairValueSymmetric(lane: MatchLane, laneNear: pairValue_P
 /** Story: Each app offers its own lanes / Each app offers a fixed set of lanes (spec/matchLane.md) @throws {never} */
 //@ pure
 export function laneOffered(app: string, lane: MatchLane): boolean {
-  return lane === "Friend" ? app === "friends" || app === "ntwrk" : lane === "Date" ? app === "slop" : lane === "Cofounder" ? app === "peon" || app === "ntwrk" : lane === "Intro" ? app === "ntwrk" : lane === "Hire" ? app === "peon" : lane === "Gig" ? app === "peon" : lane === "Mentor" ? app === "ntwrk" : lane === "Invest" ? app === "ntwrk" : app === "ntwrk";
+  return lane === "Friend" ? app === "friendship" || app === "ntwrk" : lane === "Love" ? app === "love" : lane === "Cofounder" ? app === "career" || app === "ntwrk" : lane === "Intro" ? app === "ntwrk" : lane === "Hire" ? app === "career" : lane === "Gig" ? app === "career" : lane === "Mentor" ? app === "ntwrk" : lane === "Invest" ? app === "ntwrk" : app === "ntwrk";
 }
 
 /** Story: Each app offers its own lanes / Each app offers a fixed set of lanes (spec/matchLane.md) @throws {never} */
 //@ pure
 export function lawEveryAppHasALane(app: string): boolean {
   //@ ensures \result === true
-  return !(app === "ntwrk" || app === "slop" || app === "peon" || app === "friends") || (laneOffered(app, "Friend") || laneOffered(app, "Date") || laneOffered(app, "Cofounder") || laneOffered(app, "Intro") || laneOffered(app, "Hire") || laneOffered(app, "Gig") || laneOffered(app, "Mentor") || laneOffered(app, "Invest") || laneOffered(app, "Exchange"));
+  return !(app === "ntwrk" || app === "love" || app === "career" || app === "friendship") || (laneOffered(app, "Friend") || laneOffered(app, "Love") || laneOffered(app, "Cofounder") || laneOffered(app, "Intro") || laneOffered(app, "Hire") || laneOffered(app, "Gig") || laneOffered(app, "Mentor") || laneOffered(app, "Invest") || laneOffered(app, "Exchange"));
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
 export function teenFriendApp(app: string): boolean {
-  return app === "friends" || app === "ntwrk";
+  return app === "friendship" || app === "ntwrk";
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
@@ -121,34 +121,34 @@ export function teenFriendLane(app: string, lane: MatchLane): boolean {
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
 export function teenFriendCategory(app: string, category: string): boolean {
-  return (app === "friends" && (category === "social" || category === "hobby")) || (app === "ntwrk" && category === "social");
+  return (app === "friendship" && (category === "social" || category === "hobby")) || (app === "ntwrk" && category === "social");
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
 export function teenGroupPlanApp(app: string): boolean {
-  return app === "friends";
+  return app === "friendship";
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
 export function lawTeenLanesOnlyInFriendApps(app: string, lane: MatchLane, category: string): boolean {
   //@ ensures \result === true
-  return !(teenFriendLane(app, lane) || teenFriendCategory(app, category) || teenGroupPlanApp(app)) || (app === "friends" || app === "ntwrk");
+  return !(teenFriendLane(app, lane) || teenFriendCategory(app, category) || teenGroupPlanApp(app)) || (app === "friendship" || app === "ntwrk");
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
-export function lawNoTeenOnSlopOrPeon(lane: MatchLane, category: string): boolean {
+export function lawNoTeenOnLoveOrCareer(lane: MatchLane, category: string): boolean {
   //@ ensures \result === true
-  return !(teenFriendLane("slop", lane) || teenFriendLane("peon", lane) || teenFriendCategory("slop", category) || teenFriendCategory("peon", category) || teenGroupPlanApp("slop") || teenGroupPlanApp("peon"));
+  return !(teenFriendLane("love", lane) || teenFriendLane("career", lane) || teenFriendCategory("love", category) || teenFriendCategory("career", category) || teenGroupPlanApp("love") || teenGroupPlanApp("career"));
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
 export function lawTeenFriendLaneSameOnBothApps(lane: MatchLane): boolean {
   //@ ensures \result === true
-  return teenFriendLane("friends", lane) === teenFriendLane("ntwrk", lane);
+  return teenFriendLane("friendship", lane) === teenFriendLane("ntwrk", lane);
 }
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
@@ -167,16 +167,16 @@ export function lawTeenFriendLaneIsOffered(app: string, lane: MatchLane): boolea
 
 /** Story: Friendship lanes offer teen introductions / Only the friendship lanes of friends.help and ntwrk admit a teen introduction (spec/matchLane.md) @throws {never} */
 //@ pure
-export function lawTeenPlansOnlyOnFriends(app: string): boolean {
+export function lawTeenPlansOnlyOnFriendship(app: string): boolean {
   //@ ensures \result === true
-  return !teenGroupPlanApp(app) || app === "friends";
+  return !teenGroupPlanApp(app) || app === "friendship";
 }
 
 /** Story: Friendship lanes offer teen introductions / A teen is never in a date, work or exchange lane (spec/matchLane.md) @throws {never} */
 //@ pure
 export function lawNoTeenDateOrWork(app: string): boolean {
   //@ ensures \result === true
-  return !teenFriendLane(app, "Date") && !teenFriendLane(app, "Hire") && !teenFriendLane(app, "Gig") && !teenFriendLane(app, "Cofounder") && !teenFriendLane(app, "Invest") && !teenFriendLane(app, "Mentor") && !teenFriendLane(app, "Intro") && !teenFriendCategory(app, "romance") && !teenFriendCategory(app, "professional");
+  return !teenFriendLane(app, "Love") && !teenFriendLane(app, "Hire") && !teenFriendLane(app, "Gig") && !teenFriendLane(app, "Cofounder") && !teenFriendLane(app, "Invest") && !teenFriendLane(app, "Mentor") && !teenFriendLane(app, "Intro") && !teenFriendCategory(app, "romance") && !teenFriendCategory(app, "professional");
 }
 
 /** Story: Friendship lanes offer teen introductions / A teen is never in a date, work or exchange lane (spec/matchLane.md) @throws {never} */
@@ -189,7 +189,7 @@ export function lawNoTeenExchange(app: string): boolean {
 /** Story: Friendship lanes offer teen introductions / Only a known friendship generator makes a teen item (spec/matchLane.md) @throws {never} */
 //@ pure
 export function teenGenerator(app: string, generator: string): boolean {
-  return (app === "ntwrk" && (generator === "intent_to_capability" || generator === "group_composer" || generator === "request")) || (app === "friends" && (generator === "friend_circle" || generator === "activity_partner" || generator === "request" || generator === "plan" || generator === "friends_repeat" || generator === "crew"));
+  return (app === "ntwrk" && (generator === "intent_to_capability" || generator === "group_composer" || generator === "request")) || (app === "friendship" && (generator === "friend_circle" || generator === "activity_partner" || generator === "request" || generator === "plan" || generator === "friendship_repeat" || generator === "crew"));
 }
 
 /** Story: Friendship lanes offer teen introductions / Only a known friendship generator makes a teen item (spec/matchLane.md) @throws {never} */
@@ -203,7 +203,7 @@ export function lawTeenGeneratorOnlyInFriendApps(app: string, generator: string)
 //@ pure
 export function lawNtwrkHasNoTeenPlans(generator: string): boolean {
   //@ ensures \result === true
-  return !(generator === "plan" || generator === "friends_repeat" || generator === "crew") || !teenGenerator("ntwrk", generator);
+  return !(generator === "plan" || generator === "friendship_repeat" || generator === "crew") || !teenGenerator("ntwrk", generator);
 }
 
 /** Story: Friendship lanes offer teen introductions / Only a known friendship generator makes a teen item (spec/matchLane.md) @throws {never} */

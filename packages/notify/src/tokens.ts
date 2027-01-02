@@ -6,11 +6,11 @@
 
 import { randomInt } from "node:crypto";
 import type { Surface } from "./types.ts";
-export { TOKEN_PATTERN } from "./reference.ts";
+import { TOKEN_LENGTH } from "./reference.ts";
+export { findToken, TOKEN_LENGTH, TOKEN_PATTERN } from "./reference.ts";
 
 /** Crockford-style alphabet without 0/1/I/L/O/U, so tokens survive being read aloud or retyped. */
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
-export const TOKEN_LENGTH = 6;
 export const TOKEN_TTL_MS = 7 * 24 * 3600_000;
 
 export interface TaskToken {
@@ -27,10 +27,4 @@ export function newToken(rand: (max: number) => number = randomInt): string {
   let s = "";
   for (let i = 0; i < TOKEN_LENGTH; i++) s += ALPHABET[rand(ALPHABET.length)];
   return `T-${s}`;
-}
-
-/** Pull a token out of free text the assistant passes along ("update T-7F3K9Q please"). */
-export function findToken(text: string): string | undefined {
-  const m = text.toUpperCase().match(/(?<![A-Z0-9])T-[2-9A-HJKMNP-TV-Z]{6}(?![A-Z0-9])/);
-  return m?.[0];
 }

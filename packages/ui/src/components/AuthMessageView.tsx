@@ -1,6 +1,6 @@
 // spec/authorizationPages.md, "A message page shows no credential field and at most a retry link"
-import { type AuthView, chromeFor, offersFor } from "../../../core/src/generated/authorizationPages.ts";
-import { type ConsentsView, chromeFor as consentsChromeFor, offersFor as consentsOffersFor } from "../../../core/src/generated/connectedAssistants.ts";
+import { type AuthView, chromeFor, offersFor } from "@thenetwork/core/rules/authorizationPages";
+import { type ConsentsView, chromeFor as consentsChromeFor, offersFor as consentsOffersFor } from "@thenetwork/core/rules/connectedAssistants";
 import type { AuthShellProps } from "./AuthShell.tsx";
 import { AuthShell } from "./AuthShell.tsx";
 import { Link } from "./Link.tsx";

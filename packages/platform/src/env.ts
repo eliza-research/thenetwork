@@ -1,4 +1,4 @@
-import { declaredEnvironment, devShortcuts, minimumSecretLength, networkBoot, networkBootRefused, productionDeclared, type Environment } from "../../core/src/generated/bootPolicy.ts";
+import { declaredEnvironment, devShortcuts, minimumSecretLength, networkBoot, networkBootRefused, productionDeclared, type Environment } from "@thenetwork/core/rules/bootPolicy";
 import { otpConfigProblems } from "./otp-config.ts";
 import { providerKeyPresent } from "../../core/src/llm.ts";
 export type Env = Record<string, string | undefined>;
@@ -30,7 +30,7 @@ export function modelProviderFacts(env: Env): { modelProvider: boolean; unknown:
   return { modelProvider: keys.every(k => k === "present"), unknown: keys.includes("unknown") };
 }
 
-export const MODEL_PROVIDER_MISSING = "JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key (SURPLUS_API_KEY or OPENAI_API_KEY)";
+export const MODEL_PROVIDER_MISSING = "JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key (SURPLUS_API_KEY, OPENAI_API_KEY, or CEREBRAS_API_KEY)";
 export const MODEL_PROVIDER_UNKNOWN = "JUDGE_PROVIDER/RECOMMENDER_PROVIDER names an unknown provider";
 
 export function bootConfigProblems(env: Env = process.env): string[] {

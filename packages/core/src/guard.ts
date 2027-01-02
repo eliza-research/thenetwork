@@ -1,7 +1,7 @@
 // Outbound leak and contact guard (PRD 28.5, 32.14: "leak checks on every outbound message").
 // Deterministic, no model. Every message the Network sends goes through `LeakGuard.check` (or
 // `findLeaks`) right before it leaves; a violation means the message is not sent as written.
-// This is the one shared guard (the 2026-10-07 consolidation review, summarized in docs/results/SUMMARY.md): the engine's
+// This is the one shared guard (the 2026-10-07 consolidation review, summarized in archived results summary): the engine's
 // member-facing gates, the MCP connector's output guard and the Blooio outbound queue all call it.
 //
 // What it catches:
@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -413,7 +413,7 @@ let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<st
 
 /**
  * Key the leak labels (core-6). Production and staging call it at start with LEAK_LABEL_KEY (at least 32
- * bytes; deploy/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
+ * bytes; apps/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
  * hashing guesses. Dev and the simulations stay unkeyed, so their labels are reproducible.
  */
 export function setLeakLabelKey(key: string | undefined): void {

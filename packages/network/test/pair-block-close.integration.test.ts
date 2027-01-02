@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { copy } from "../src/copy.ts";
-import { peonHooks } from "../service/packs.ts";
+import { careerHooks } from "../service/packs.ts";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 
@@ -75,8 +75,8 @@ test("a check-in report closes the pair's other open item and counts toward the 
   expect(w.net.safetyCases().find(c => c.memberId === "b")?.events.map(e => [e.kind, e.points])).toEqual(expect.arrayContaining([["report_received", 0], ["report_received", 3]]));
 }, T);
 
-test("peon: an answer to the check-in after a meeting that reports harm files a report and blocks the pair", async () => {
-  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: holdEveryItem.inline, hooks: peonHooks() });
+test("career: an answer to the check-in after a meeting that reports harm files a report and blocks the pair", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: holdEveryItem.inline, hooks: careerHooks() });
   await w.onboard("a", "b");
   const id = await meetAndWaitForFeedback(w, ["a", "b"]);
   await w.say("a", "He never showed up.");

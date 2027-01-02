@@ -16,7 +16,7 @@ Imported from `quint/photos_rating.qnt` at `30d950e`. Compared again with the co
 // quint-check: max-steps=40 max-samples=10000 verify-steps=6
 //
 // Photos and the Clef rating of one slop.date member. Machines: photo-object, photo-consent, clef-rating,
-// slop-probe-text, delete-photos-command.
+// love-probe-text, delete-photos-command.
 //
 // The model follows the code of branch vibestack-matching (compared 2026-11-22). Code locations are names:
 //   packages/platform/src/photos.ts            PhotoService: upload, rate, ratingRefusal, ratingSelectionRefusal,
@@ -29,11 +29,11 @@ Imported from `quint/photos_rating.qnt` at `30d950e`. Compared again with the co
 //   packages/network/service/photoIntake.ts    PhotoIntake: photosIn, consentAnswer (YES PHOTOS / NO PHOTOS),
 //                                              deleteRequest (DELETE PHOTOS; service.ts skips it for a banned sender)
 //   packages/platform/src/accounts.ts          Accounts: recordAge, leave, deleteAll
-//   packages/network/service/packs.ts          the slop probe text hook (text only, never a photo)
+//   packages/network/service/packs.ts          the love probe text hook (text only, never a photo)
 // The generated decisions (photoRetention, photoRating, photoPolicy) order the steps; this model keeps the
 // whole sequence with the crash and the races between requests.
 //
-// Scope: 1 person, 1 app (slop), 3 upload request ids, a photo limit of 2 (the code has 6: the race does
+// Scope: 1 person, 1 app (love), 3 upload request ids, a photo limit of 2 (the code has 6: the race does
 // not depend on the value), 1 crash. Every `await` between two writes is one action. Each request runs in
 // memory: a crash ends every request in flight. The retention tick (purge: sweepPhotos and PhotoService.sweep)
 // finishes what a crash or a race left: `sweep` is one pass of it, merged into one step. Its fifteen-minute
@@ -77,7 +77,7 @@ Imported from `quint/photos_rating.qnt` at `30d950e`. Compared again with the co
 //   (beginUnderageCleanup, deleteFor, dropRatings, erase listeners, forget and forgetMembership per app). The
 //   model has one minor age (15), so only the 13-17 branch is here.
 //   DELETE PHOTOS runs deleteFor(person) with no app: it hides the rows of every app of the person. The model
-//   has one app, so it hides the rows of slop. personFor refuses a deleted person, so the command then is a
+//   has one app, so it hides the rows of love. personFor refuses a deleted person, so the command then is a
 //   normal message (deletePhotosCmd changes nothing).
 //   PhotoService.upload runs mayTake once at its start; textPhoto and the link read stand for that check (the
 //   photosIn and redeem holder checks run just before it, with no write between), so they merge into one step.
@@ -204,7 +204,7 @@ module photos_rating {
   /** PhotoService.adult and verifiedAdult: lowest age 18+, not deleted, a live membership, a member, no failed age check. */
   def adultNow(s: State): bool =
     not(s.deleted) and s.age >= 18 and LIVE.contains(s.membership) and s.netMember and not(s.ageFail)
-  /** PhotoService.mayTake: storage on, slop, not banned, adult. */
+  /** PhotoService.mayTake: storage on, love, not banned, adult. */
   def mayTakeNow(s: State): bool = not(s.banned) and adultNow(s)
   /** PhotoService.ratingRefusal: mayTake, a live membership and every named photo still there. */
   def ratingOk(s: State, ids: Set[int]): bool = mayTakeNow(s) and LIVE.contains(s.membership) and ids.subseteq(s.rows)
@@ -441,7 +441,7 @@ module photos_rating {
             last: "banRestrict" },
   }
 
-  // ---------------------------------------------------------------- leave slop (Accounts.leave, onForget)
+  // ---------------------------------------------------------------- leave love (Accounts.leave, onForget)
   // src "text": "leave slop.date" runs inside the sender's serialized turn, so it never overlaps a YES PHOTOS
   // turn. src "staff": the same Accounts.leave from packages/network/service/privacy-staff.ts (the
   // replay of a recorded help@ leave request) or packages/platform/src/api.ts "POST /api/me/delete" with
@@ -504,8 +504,8 @@ module photos_rating {
     s.caPc == "idle" and s.cmdSaga == "idle" and not(s.leaveSaga != "idle" and s.leaveSrc == "text") and not(s.delSaga != "idle" and s.delSrc == "text")
   /**
    * A text with an attachment. path "turn": the Eliza gateway turn carries no attachment, so photosIn never
-   * runs (SD-097). path "webhook": PhotoIntake.photosIn on the shared and Slop lines: a live member, mayTake, the
-   * stored consent, then upload. path "otherAppWebhook": another app's dedicated line leaves Slop state as it was.
+   * runs (SD-097). path "webhook": PhotoIntake.photosIn on the shared and Love lines: a live member, mayTake, the
+   * stored consent, then upload. path "otherAppWebhook": another app's dedicated line leaves Love state as it was.
    */
   action textPhoto(u: int, path: str): bool = all {
     st.upl.get(u) == "idle", not(st.used.contains(u)), senderFree(st),
@@ -586,7 +586,7 @@ module photos_rating {
     st' = { ...st, cmdSaga: "idle", last: "deletePhotosDone" },
   }
 
-  // ---------------------------------------------------------------- the slop probe (packs.ts): text only
+  // ---------------------------------------------------------------- the love probe (packs.ts): text only
   action probe(recipientAge: int): bool = all {
     not(st.probeSent), st.rating,
     st' = { ...st, probeSent: true, probeAttached: false, last: "probe" },
@@ -606,7 +606,7 @@ module photos_rating {
     val outFields = out.map(f => if (f.kind == "appearance") "score" else f.kind).union(MEMBER_LIST_FIELDS)
     st' = { ...st, shown: st.shown.union(outFields), exportedRated: st.exportedRated or st.rating, last: "exportMember" },
   }
-  /** The slop pack reads the appearance facet from the snapshot in matching only. */
+  /** The love pack reads the appearance facet from the snapshot in matching only. */
   action matchRead: bool = all {
     not(st.usedInMatching), st.rating, LIVE.contains(st.membership), st.netMember, not(st.banned),
     st' = { ...st, usedInMatching: true, last: "matchRead" },

@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link"
 import type { ComponentProps } from "react";
-import { type AgentId, agentName } from "../../../core/src/generated/landingEntry.ts";
+import { type AgentId, agentName } from "@thenetwork/core/rules/landingEntry";
 import { agentLogoDrawings } from "../brand/agentLogos.ts";
 import { cn } from "../lib/cn.ts";
 
