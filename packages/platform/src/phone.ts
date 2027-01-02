@@ -4,6 +4,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /** E.164 for a +1 number, or undefined. Accepts "(212) 555-0101", "212-555-0101", "+1 212 555 0101", "12125550101". */
 export function normalizePhone(input: unknown): string | undefined {
   if (typeof input !== "string" || input.length > 40) return undefined;
+  // Fullwidth spellings ("２１２５５５０１０１", "＋１（２１２）…") are the same
+  // number a member typed on a CJK keyboard; blooio toE164 already NFKC-folds.
+  input = input.normalize("NFKC");
   if (/[^0-9+().\-\s]/.test(input)) return undefined;
   const trimmed = input.trim();
   if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
