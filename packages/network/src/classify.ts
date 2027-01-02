@@ -178,7 +178,7 @@ const RX = {
   sexual: /\b(send|sending|share|text|dm) (me )?(some |your |a )?(nudes?|nude (pics?|photos?|selfies?)|naked (pics?|photos?|selfies?)|dick pics?|pics of your (body|tits|boobs|ass))\b|\b(wanna|want to|let me) see (you )?naked\b/i,
   invite: /\b[Mm]y (?:friend|buddy|pal|coworker|roommate|cousin) ([A-Z][a-z]+)\b/,
   inviteIntent: /\b(invite|bring|add|sign \w+ up|sign up|refer|include|loop in)\b|\bwould (love|like|enjoy|be into) (this|it|that|joining)\b|\b(wants?|wanted) (to join|in)\b|\bhas been (wanting|looking)\b|\bshould (join|be here|get an invite)\b|\blooking for something like this\b/i,
-  cannotAttend: /^(?:(?:sorry|so sorry)[,\s]+)?(?:i\s+)?(?:(?:can'?t attend|won'?t be able to (?:come|make it|attend))(?: (it|tonight|today|tomorrow|this one|the (?:meetup|plan|dinner)))?|(?:need|have) to miss (it|tonight|today|tomorrow|this(?: one)?|the (?:meetup|plan|dinner)))[.!]*$/i,
+  cannotAttend: /^(?:(?:sorry|so sorry)[,\s]+)?(?:i\s+)?(?:(?:can'?t attend|won'?t be able to (?:come|make it|attend))(?: (it|tonight|today|tomorrow|this one|the (?:meetup|plan|dinner)))?|(?:need|have) to miss (it|tonight|today|tomorrow|this(?: one)?|the (?:meetup|plan|dinner))|(?:i(?:'m| am)\s+)?unable to (?:attend|come|make it)(?: (it|tonight|today|tomorrow|this one|the (?:meetup|plan|dinner)))?)[.!]*$/i,
   cancel: /\b(can'?t make it|have to bail|need to bail|can'?t come|(?:need|have|gotta) to cancel|gotta bail)\b/i,
   block: /^\s*(?:please\s+)?block\s+(?!(?:back|on|out|off|of|time|my|the|this|that|it|in|for|a)\b)(.+)$/i,
   report: /^\s*(?:please\s+|i (?:want|need|'d like) to\s+)?report\s+(?!(?:back|on|to|that|this|it|in|for|my|the|when)\b)(.+)$/i,
@@ -192,7 +192,7 @@ const RX = {
 export function attendanceRefusal(text: string) {
   const match = RX.cannotAttend.exec(text);
   if (!match) return;
-  const target = (match[1] ?? match[2])?.toLowerCase();
+  const target = (match[1] ?? match[2] ?? match[3])?.toLowerCase();
   if (target === "the dinner") return { needsExactStart: true };
   if (target === "today" || target === "tonight" || target === "tomorrow") return { day: target };
   return {};
