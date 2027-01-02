@@ -201,7 +201,10 @@ export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv
   if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password || !isLoopbackHostname(parsed.hostname)) {
     return undefined;
   }
-  return parsed.pathname === "/" && !parsed.search && !parsed.hash ? parsed.origin : parsed.href.replace(/\/+$/, "");
+  if (parsed.search || parsed.hash) return parsed.href;
+  if (parsed.pathname === "/") return parsed.origin;
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+  return parsed.href;
 }
 
 export function devMockServicesBaseUrl(env: DevLoopbackEnv = process.env): string | undefined {
