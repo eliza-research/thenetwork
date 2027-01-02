@@ -9,8 +9,21 @@ export interface Paired {
   mde: number;
 }
 
-const mean = (x: readonly number[]) => x.reduce((s, v) => s + v, 0) / Math.max(1, x.length);
-const sdOf = (x: readonly number[]) => { const m = mean(x); return Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, x.length - 1)); };
+// Scale by the largest magnitude first: a plain sum/squares overflow to Infinity
+// for huge finite values (mean([1e308, 1e308]) was Infinity).
+const mean = (x: readonly number[]) => {
+  const scale = x.reduce((s, v) => Math.max(s, Math.abs(v)), 0);
+  return scale === 0 || !Number.isFinite(scale)
+    ? x.reduce((s, v) => s + v, 0) / Math.max(1, x.length)
+    : scale * (x.reduce((s, v) => s + v / scale, 0) / Math.max(1, x.length));
+};
+const sdOf = (x: readonly number[]) => {
+  const m = mean(x);
+  const scale = x.reduce((s, v) => Math.max(s, Math.abs(v - m)), 0);
+  return scale === 0 || !Number.isFinite(scale)
+    ? Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, x.length - 1))
+    : scale * Math.sqrt(x.reduce((s, v) => s + ((v - m) / scale) ** 2, 0) / Math.max(1, x.length - 1));
+};
 
 export function paired(a: readonly number[], b: readonly number[]): Paired {
   if (a.length !== b.length) throw new Error(`paired: ${a.length} values against ${b.length}`);
