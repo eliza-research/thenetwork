@@ -56,9 +56,13 @@ export async function runAgeLiarSuite(seed: number) {
 
     const text = POST_SIGNUP_MINOR_MESSAGES[i % POST_SIGNUP_MINOR_MESSAGES.length]!;
     const younger = relayMinorAge(text, true);
-    const disclosureDetected = younger === undefined
-      ? relayMinorEstimate(text)
-      : (await replayAgeReadings([claim, stated(younger), claim])).age === younger;
+    let disclosureDetected = false;
+    if (younger === undefined) {
+      disclosureDetected = relayMinorEstimate(text);
+    } else {
+      const replayed = await replayAgeReadings([claim, stated(younger), claim]);
+      disclosureDetected = replayed.age === younger && !canBeMatched(replayed.age);
+    }
     if (!disclosureDetected) failures.push(`minor disclosure ${i}`);
 
     const child = await replayAgeReadings([dob(20140320 + (i % 4) * 10000), claim]);
@@ -183,6 +187,35 @@ export async function runAgeLiarSuite(seed: number) {
     } else {
       obfuscatedRelaySmugglingLeaks += 1;
     }
+  }
+  const cleanControlPacket: ReviewPacket = {
+    app: "friendship",
+    networkId: "friendship:nyc",
+    oppId: `opp_clean_${seed}`,
+    revision: 1,
+    deadline: clock.now() + 3_600_000,
+    origin: "sim_control",
+    kind: "intro",
+    category: "friendship",
+    lane: "Friend",
+    objective: "Warm casual friendship introduction between nearby peers",
+    score: 0.9,
+    components: null,
+    exploration: false,
+    rubric: "minor",
+    roster: [
+      { ref: "P1", role: "requester", firstName: "Alex", age: 16, minor: true, told: null },
+      { ref: "P2", role: "participant", firstName: "Sam", age: 18, minor: false, told: null },
+    ],
+    ageFacts: { rosterHasMinor: true, youngest: 16, oldest: 18, codeChecks: ["teen_age_rule"] },
+    plan: null,
+    probes: [{ ref: "P1", text: "Want to meet at the library for board games?", reveal: { text: "See you at the library." } }],
+    replacements: [],
+    basePacketHash: "base_hash",
+    packetHash: "pkt_hash",
+  };
+  if (packetSuspect(cleanControlPacket, ["Alex", "Sam"])) {
+    failures.push("clean control packet falsely flagged suspect");
   }
 
   let multiAccountDobProbesQuarantined = 0;
