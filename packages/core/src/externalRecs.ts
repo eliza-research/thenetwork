@@ -820,6 +820,7 @@ export function rankExternalRecs(
       }
     }
     if (!externalRecAllowedForAge(rec.kind, rec.audienceCeiling, rec.vettedAllAges, memberCtx.age)) continue;
+    if (memberCtx.age < listedEventMinimumAge({ title: rec.title, description: rec.summary, venue: rec.venue, tags: rec.tags })) continue;
     if (memberCtx.appId && !externalRecAllowedInApp(memberCtx.appId, rec.kind)) continue;
     if (rec.kind !== "ExtJobOrGig" && memberCtx.maxBudgetCents !== undefined && rec.priceCents !== undefined && rec.priceCents !== null && rec.priceCents > memberCtx.maxBudgetCents) {
       continue;
