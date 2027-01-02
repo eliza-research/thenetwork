@@ -32,3 +32,18 @@ test.each([
     ...(sendsCustomName ? { CustomFriendlyName: APPS.career.name } : {}),
   });
 });
+
+test("trims whitespace-padded Twilio credentials before sending", async () => {
+  const send = vi.fn<typeof fetch>(async () => Response.json({ sid: "test-verification" }, { status: 201 }));
+  const provider = new TwilioVerifyProvider({
+    OTP_PROVIDER: "twilio",
+    TWILIO_ACCOUNT_SID: " test-account ",
+    TWILIO_AUTH_TOKEN: " test-token\n",
+    TWILIO_VERIFY_SERVICE_SID: " test-service ",
+  }, send);
+
+  await expect(provider.send("+12125550101", APPS.career)).resolves.toEqual({ ref: "test-verification" });
+  const [url, init] = send.mock.calls[0]!;
+  expect(url).toBe("https://verify.twilio.com/v2/Services/test-service/Verifications");
+  expect((init?.headers as Record<string, string>).authorization).toBe(`Basic ${btoa("test-account:test-token")}`);
+});
