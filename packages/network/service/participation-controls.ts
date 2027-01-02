@@ -94,12 +94,39 @@ const displayHour = (hour: number) => {
   return `${String(whole).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
 };
 
-export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store">,
+async function romanceAdultEligible(
+  tx: SQL, accounts: Pick<Accounts, "ageRecord" | "store">, owner: MemberCommandOwner,
+  person: NonNullable<Awaited<ReturnType<typeof memberCommandOwner>>>["person"], now: number,
+): Promise<boolean> {
+  if (await accounts.store.minorSignalOpen(person.id)) return false;
+  const record = await accounts.ageRecord(owner.e164, person);
+  if (record.ageConflict || record.teenBarred || !canMatchInApp(record.age, owner.app)) return false;
+  const at = new Date(now);
+  await tx`select set_config('app.age_as_of', ${at.toISOString()}, true)`;
+  const [standing] = await tx<{
+    age: number | null; minor_signal_at: Date | null; age_check_failed: boolean;
+    banned: boolean; staff_held: boolean; report_held: boolean; quarantined: boolean; facet_age_failed: boolean;
+  }[]>`
+    select a.age, a.minor_signal_at, a.age_check_failed, a.banned, a.staff_held, a.report_held,
+      exists (select 1 from platform.person_safety_quarantine q
+        where q.person_id=${person.id} and q.active=true and q.cleared_at is null) as quarantined,
+      exists (select 1 from network.facets f
+        where f.app_id=${owner.app.id} and f.member_id=${owner.memberId}
+          and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags)
+          and (f.valid_from is null or f.valid_from<=${at}) and (f.valid_to is null or f.valid_to>=${at})) as facet_age_failed
+    from platform.matching_ages a where a.app_id=${owner.app.id} and a.member_id=${owner.memberId}`;
+  const effectiveAge = standing?.age != null ? Number(standing.age) : undefined;
+  return !!standing && canMatchInApp(effectiveAge, owner.app)
+    && standing.minor_signal_at === null && !standing.age_check_failed && !standing.facet_age_failed
+    && !standing.banned && !standing.staff_held && !standing.report_held && !standing.quarantined;
+}
+
+export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "ageRecord" | "store">,
   owner: MemberCommandOwner, command: ParticipationCommand, appCategories: readonly string[], now: number): Promise<string | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   const member = binding?.member;
   if (!participationControlAllowed(true, !!member) || !binding || !member) return;
-  const { app, memberId, e164 } = owner;
+  const { app, memberId } = owner;
   if (command.kind === "mode") {
     let until = command.pause && command.durationDays ? new Date(now + command.durationDays * DAY).toISOString() : null;
     if (command.pause && (command.untilWeekday !== undefined || command.untilTomorrow)) {
@@ -149,11 +176,11 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
     reply = quietHoursEmpty(...hours) ? "Quiet hours are off for this app." : `Quiet hours are ${displayHour(hours[0])} to ${displayHour(hours[1])} local time for this app.`;
   } else {
     const { category, enable } = command;
-    const minorSignal = category === "romance" && enable && binding.person
-      ? await accounts.store.minorSignalOpen(binding.person.id)
+    const appOffers = appCategories.includes(category);
+    const adult = category === "romance" && enable && appOffers
+      ? await romanceAdultEligible(tx, accounts, owner, binding.person, now)
       : false;
-    const age = category === "romance" && enable ? await accounts.lowestAge(e164, binding.person) : undefined;
-    if (!participationCategoryAllowed(category, enable, appCategories.includes(category), !minorSignal && canMatchInApp(age, app))) {
+    if (!participationCategoryAllowed(category, enable, appOffers, adult)) {
       return `${CATEGORY_LABELS[category]} suggestions are unavailable for this membership.`;
     }
     const current = Array.isArray(prefs.categoriesOptIn) ? prefs.categoriesOptIn : [];
