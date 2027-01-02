@@ -6,6 +6,8 @@ import {
   type TagPolarity,
 } from "./ontology.ts";
 
+import { confusableToLatin } from "../guard.ts";
+
 export interface AliasTarget {
   readonly tagId: string;
   readonly defaultPolarity?: TagPolarity;
@@ -26,6 +28,11 @@ export function normalizeTagPhrase(raw: string): string {
     .replace(/ð/g, "d")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]+/g, "")
+    // Look-alike letters (Cyrillic/Greek/Armenian/small-capital/IPA) map to their
+    // Latin skeleton before the strip below, or the word is split at the look-alike
+    // ("wіne" -> "w ne") and never matches the alias trie. Same table guard.ts
+    // folds vocabulary with; guard.ts imports nothing, so this creates no cycle.
+    .replace(/[^\u0000-\u007f]/g, (ch) => confusableToLatin(ch) ?? ch)
     .replace(/[‘’ʼ`´]/g, "'")
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9'+]+/g, " ")
