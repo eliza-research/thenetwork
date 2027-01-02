@@ -1,6 +1,7 @@
 import { coordinatedStopClause, matchesSpokenAppDomain, refusalStopsLine, sharedLineStopStatementStops, stopWordAllowsCourtesy, textRefusalStops, type StopConjunct } from "./generated/carrierConsent.ts";
 import { participationWithdrawalReading } from "./generated/probeReply.ts";
 import { isDomainId, toAppId } from "./types.ts";
+import { textVariants } from "./guard.ts";
 
 // Member reply understanding (audit 2026-10-08 network-consent-2, plugin-prototypes-12).
 // Deterministic, no model. One shared parser for "did the member say yes?" and "does the member
@@ -1019,7 +1020,7 @@ function optOutClauses(
  * requests ("please stop texting me", "no me escribas más") are "likely". Quoted or reported speech
  * ("my friend said stop") and questions about stopping ("how do I stop?") are "none".
  */
-export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}): OptOutReading {
+function parseOptOutOnce(text: string, o: { apps?: readonly string[] } = {}): OptOutReading {
   const raw = text ?? "";
   const norm = (s: string) => normalize(s).replace(/[^a-z0-9.' -]/g, " ").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
   const t = norm(raw);
@@ -1049,6 +1050,26 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
   return { match: "none", scope: "all", lang };
 }
 
+/**
+ * The conversational opt-out reading, tried on the raw text and on every folded variant
+ * (guard.ts `textVariants`: homoglyphs mapped, spaced letters collapsed, leetspeak undone),
+ * so a STOP spelled with a look-alike letter, spaced letters, or leet digits reads like the
+ * plain spelling. The first variant that reads as an opt-out wins; otherwise the raw reading.
+ */
+export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}): OptOutReading {
+  const raw = text ?? "";
+  let fallback: OptOutReading | undefined;
+  const seen = new Set<string>();
+  for (const candidate of [raw, ...textVariants(raw)]) {
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    const reading = parseOptOutOnce(candidate, o);
+    if (reading.match !== "none") return reading;
+    fallback ??= reading;
+  }
+  return fallback ?? { match: "none", scope: "all", lang: "en" };
+}
+
 // ------------------------------------------------------------------------------------ carrier keywords
 
 /**
@@ -1073,8 +1094,14 @@ export const KEYWORDS = {
 const EXACT_STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopEs, ...KEYWORDS.stopAll, ...KEYWORDS.stopPolite]);
 
 function isStopKeyword(text: string): boolean {
-  const key = keywordKey(text);
-  return EXACT_STOP_WORDS.has(key) || stopCourtesyLanguage(key) !== undefined;
+  const seen = new Set<string>();
+  for (const candidate of [text, ...textVariants(text)]) {
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    const key = keywordKey(candidate);
+    if (EXACT_STOP_WORDS.has(key) || stopCourtesyLanguage(key) !== undefined) return true;
+  }
+  return false;
 }
 
 const STOP_TAIL = `(?:${KEYWORDS.stopTail.join("|")})`;
@@ -1179,7 +1206,7 @@ const OPT_OUT_ES: RegExp[] = [
  * caller's per-app leave reading ("unsubscribe from career", "stop love"), which is a leave of that app
  * only, never a stop of everything.
  */
-export function optOutPhrase(text: string, isLeave: (text: string) => boolean = () => false): boolean {
+function optOutPhraseOnce(text: string, isLeave: (text: string) => boolean = () => false): boolean {
   const norm = (s: string) => foldKeywordText(s).toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
   const t = norm(text);
   if (!t || t.length > 160 || isLeave(text)) return false;
@@ -1190,4 +1217,19 @@ export function optOutPhrase(text: string, isLeave: (text: string) => boolean = 
   return optOutClauses(text, norm, startsStop, isLeave).some(clause =>
     clause.exactStop || clauseRefusalStops(clause.text, value => readsTextRefusal(value) || OPT_OUT_EN.some(r => r.test(value)) || OPT_OUT_ES.some(r => r.test(value)), text),
   );
+}
+
+/**
+ * The strict free-text opt-out reading, tried on the raw text and on every folded variant
+ * (guard.ts `textVariants`), so a homoglyph, spaced, or leet spelling of a stop phrase
+ * reads like the plain spelling.
+ */
+export function optOutPhrase(text: string, isLeave: (text: string) => boolean = () => false): boolean {
+  const seen = new Set<string>();
+  for (const candidate of [text, ...textVariants(text)]) {
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    if (optOutPhraseOnce(candidate, isLeave)) return true;
+  }
+  return false;
 }
