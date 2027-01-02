@@ -31,8 +31,10 @@ import {
   type VenueRejectionReason, type WorkEmailIntroRequest, type WorkIntroState, type WorkVideoMeetingRequest, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
+  recordReliabilityChange,
   reliabilityEvidenceMoreRestrictive,
   reliabilityNoticeMessage,
+  reliabilityRawStrikes,
   reliabilityRecoveryInfo,
   reliabilityTierOf,
   type MemberReliabilityChange,
@@ -10823,7 +10825,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(memberId);
     if (!m) return { ok: false, reason: "unknown_member" };
     const now = this.now();
-    const before = reliabilityRecoveryInfo(this.memberReliability(m, this.ctx?.snapshot?.().reliability?.[memberId]), now);
+    const beforeEvidence = this.memberReliability(m, this.ctx?.snapshot?.().reliability?.[memberId]);
+    const before = reliabilityRecoveryInfo(beforeEvidence, now);
     const mode = opts.mode ?? "clear_all";
     if (mode === "clear_all") {
       m.noShows = 0;
@@ -10834,11 +10837,16 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.provisionalNoShow = false;
       m.lastStrikeAt = undefined;
     } else if (mode === "reverse_no_show") {
-      const charged = m.noShows > 1 ? repeatNoShowStrikes : firstNoShowStrikes;
-      m.noShows = Math.max(0, m.noShows - 1);
-      m.strikes = Math.max(0, (m.strikes ?? before.rawStrikes) - charged);
-      m.provisionalNoShow = false;
-      if (m.strikes === 0) m.lastStrikeAt = undefined;
+      const next = recordReliabilityChange(beforeEvidence, "reverse_confirmed_no_show", now);
+      if (next === beforeEvidence) return { ok: true, before, after: before };
+      m.noShows = next.noShows ?? 0;
+      m.strikes = next.strikes ?? 0;
+      m.provisionalNoShow = next.provisionalNoShow === true;
+      if (reliabilityRawStrikes(next) === 0) {
+        m.lastStrikeAt = undefined;
+      } else if (before.lastStrikeAt !== null) {
+        m.lastStrikeAt = before.lastStrikeAt;
+      }
     } else {
       const delta = Math.max(1, Math.floor(opts.reduceBy ?? 1));
       m.strikes = Math.max(0, (m.strikes ?? before.rawStrikes) - delta);
