@@ -119,8 +119,11 @@ const REFUSED_REMOTE =
 const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 
+// A refused mode list refuses every mode in it: "remote and hybrid are not available"
+// and "remote, hybrid, and onsite are not available" save none of them, while a stated
+  // list ("remote and hybrid are available") is left alone.
 const UNAVAILABLE_MODES = new RegExp(
-  String.raw`\b((?:${MODE})(?:\s+(?:or|nor)\s+(?:${MODE}))*)\s+(?:work\s+)?(?:is\s+)?(?:unavailable|(?:not|isn['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b`,
+  String.raw`\b((?:${MODE})(?:\s+(?:or|nor|and)\s+(?:${MODE}))*)\s+(?:work\s+)?(?:(?:is|are)\s+)?(?:unavailable|(?:not|isn['’]?t|aren['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b|\b((?:${MODE})(?:\s*,\s+(?:${MODE}))*\s*,?\s+(?:or|nor|and)\s+(?:${MODE}))\s+(?:work\s+)?(?:are\s+)?(?:unavailable|(?:not|aren['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b`,
   "gi",
 );
 
@@ -133,7 +136,8 @@ export function normalizeWorkMode(text: string): string {
     .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote")
     .replace(/\b(?:not|never)\s+(?:an?\s+)?(remote|hybrid|on-?site|onsite|wfh|work(?:ing)?[- ]from[- ]home)\s+(?:role|position|job|gig|arrangement|option)\b/gi, "not $1")
     .replace(/\b(?:do not|don't|does not|doesn't|cannot|can't|can not|won't|will not|never)\s+(?:offer|provide|allow)\s+(?:an?\s+)?(remote|hybrid|on-?site|onsite|wfh|work(?:ing)?[- ]from[- ]home)(?:\s+(?:work|arrangement|option))?\b/gi, "not $1")
-    .replace(UNAVAILABLE_MODES, "not $1");
+    .replace(UNAVAILABLE_MODES, (_hit, plain: string | undefined, comma: string | undefined) =>
+      [...(plain ?? comma ?? "").matchAll(new RegExp(MODE, "gi"))].map(mode => `not ${mode[0]}`).join(" "));
 }
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): CareerMode | undefined {
