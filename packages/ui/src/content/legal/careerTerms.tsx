@@ -6,12 +6,12 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of peon.biz. peon.biz keeps its join page, so a person opts in there or by text. */
 export const careerTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: 'These terms cover your use of peon.biz, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
       heading: "Who can join",
-      body: <p>You must be 13 or older to join. Only adults 18 and older are matched or introduced on peon.biz. Members aged 13 to 17 are never matched for work. Give your real first name and your real birth date or age, and keep your phone number current. One person, one membership.</p>,
+      body: <p>You must be 18 or older to join. Give your real first name and your real birth date or age, and keep your phone number current. One person, one membership.</p>,
     },
     {
       sms: {

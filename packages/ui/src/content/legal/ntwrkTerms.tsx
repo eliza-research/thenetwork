@@ -6,12 +6,12 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of The Network. */
 export const ntwrkTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: 'These terms govern your use of The Network, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
       heading: "Membership",
-      body: <p>You must be at least 13 to join. Members under 18 receive personal help and recommendations and are never matched on dates or for work. On The Network, members under 18 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. You agree to give accurate information about yourself, including your birth date or age, and to keep your phone number current.</p>,
+      body: <p>You must be at least 18 to join. You agree to give accurate information about yourself, including your birth date or age, and to keep your phone number current.</p>,
     },
     {
       sms: {

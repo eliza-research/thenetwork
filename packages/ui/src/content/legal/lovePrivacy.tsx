@@ -5,8 +5,8 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of slop.date. */
 export const lovePrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective November 22, 2026.",
-  intro: "slop.date offers dating introductions by text. Only adults 18 and older are matched. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
+  effective: "Effective January 1, 2027.",
+  intro: "slop.date offers dating introductions by text. Only adults 18 and older can join. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {
       heading: "What we collect",
@@ -14,11 +14,11 @@ export const lovePrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check that you are 18 or older and to update your age on your birthday. Profiles, review packets and other members never see your birth date.</li>
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the matchmaker</strong> by text.</li>
             <li><strong>Dating preferences</strong> you tell the matchmaker: who you want to meet, age range, and deal-breakers. They are sensitive. We never show them to other members, never quote them in an introduction, and never use them outside slop.date, even if you ask us to copy details to another service.</li>
-            <li><strong>Photos, adults only</strong>: if you are an adult (18 or older by the age you gave us), you can choose to send photos. The matchmaker may form a private impression from them to help it suggest people. Any rating like this stays inside the matchmaker. It is never shown to you, to other members or to anyone else. We never ask members under 18 for photos and never rate them.</li>
+            <li><strong>Photos, adults only</strong>: you can choose to send photos. The matchmaker may form a private impression from them to help it suggest people. Any rating like this stays inside the matchmaker. It is never shown to you, to other members or to anyone else. We never ask anyone under 18 for photos and never rate them.</li>
             <li><strong>Activity</strong>: introductions or plans offered, accepted or declined, and feedback you give.</li>
             <li><strong>Your consent</strong>: the exact opt-in wording you agreed to, with the date and time.</li>
           </ul>
@@ -64,7 +64,7 @@ export const lovePrivacy: LegalText = {
     },
     {
       heading: "Age",
-      body: <p>You must be 13 or older to join. Members aged 13 to 17 can use the matchmaker for their own questions, public events and plans only. slop.date never matches them on dates, never asks them for photos and never rates them. We ask for your birth date or your age at signup to apply these rules. Only adults 18 and older are matched on slop.date. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
+      body: <p>You must be 18 or older to join. We ask for your birth date or your age at signup to apply this rule. If you tell us different ages, we use the lowest one. We do not knowingly collect data from anyone under 18; if we learn of any, we delete it.</p>,
     },
     {
       heading: "Security and changes",

@@ -5,7 +5,7 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of peon.biz. */
 export const careerPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: "peon.biz offers introductions by text between people looking for work and teams that are hiring. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {
@@ -14,7 +14,7 @@ export const careerPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check that you are 18 or older and to update your age on your birthday. Profiles, review packets and other members never see your birth date.</li>
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the peon.biz agent</strong> by text.</li>
             <li><strong>Work details</strong> you tell the agent: the work you want or the role you are filling, skills, schedule, area and pay range.</li>
@@ -63,7 +63,7 @@ export const careerPrivacy: LegalText = {
     },
     {
       heading: "Age",
-      body: <p>You must be 13 or older to join. Members aged 13 to 17 can use the agent for their own questions only. peon.biz never matches them for work. We ask for your birth date or your age at signup to apply these rules. Only adults 18 and older are matched on peon.biz. If you tell us different ages, we use the lowest one. We do not knowingly collect data from children under 13; if we learn of any, we delete it.</p>,
+      body: <p>You must be 18 or older to join. We ask for your birth date or your age at signup to apply this rule. If you tell us different ages, we use the lowest one. We do not knowingly collect data from anyone under 18; if we learn of any, we delete it.</p>,
     },
     {
       heading: "Security and changes",

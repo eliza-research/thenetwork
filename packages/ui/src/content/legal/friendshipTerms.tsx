@@ -6,12 +6,12 @@ import { PrivacyLink, SupportEmail } from "./parts.tsx";
 /** The terms of friends.help. */
 export const friendshipTerms: LegalText = {
   title: "Terms of service",
-  effective: "Effective November 22, 2026.",
+  effective: "Effective January 1, 2027.",
   intro: 'These terms cover your use of friends.help, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
       heading: "Who can join",
-      body: <p>You must be 13 or older to join. Members aged 13 to 17 are never matched on dates or for work. On friends.help, members under 18 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. Give your real first name and your real birth date or age, and keep your phone number current. One person, one membership.</p>,
+      body: <p>You must be 18 or older to join. Give your real first name and your real birth date or age, and keep your phone number current. One person, one membership.</p>,
     },
     {
       sms: {

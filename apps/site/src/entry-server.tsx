@@ -32,7 +32,7 @@ export interface PageInput extends Omit<SiteData, "links"> {
 export interface RenderedPage {
   /** The `data-brand` value of `<html>`. */
   brandId: BrandId;
-  /** The title, description, theme colors, favicon and, on the join page, the security check key. */
+  /** The title, description, Open Graph/Twitter share cards (on public pages), theme colors, favicon and, on the join page, the security check key. */
   head: string;
   /** The attributes of the root element. */
   rootAttributes: string;
@@ -93,6 +93,44 @@ function viewOf(app: AppKey, page: SiteView["page"]): SiteView {
 
 const escapeText = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+function publicPagePath(page: SitePage): string | undefined {
+  switch (page) {
+    case "LandingPage":
+      return "/";
+    case "PrivacyPage":
+      return "/privacy";
+    case "TermsPage":
+      return "/terms";
+    case "JoinPage":
+      return "/join";
+    default:
+      return undefined;
+  }
+}
+
+function socialMeta(brand: Brand, page: SitePage, text: { title: string; description: string }, siteHost: string): string[] {
+  const path = publicPagePath(page);
+  if (path === undefined) return [];
+  const origin = `https://${siteHost || brand.domain}`;
+  const url = `${origin}${path}`;
+  const image = `${origin}/og.png`;
+  return [
+    '<meta property="og:type" content="website">',
+    `<meta property="og:site_name" content="${escapeText(brand.name)}">`,
+    `<meta property="og:title" content="${escapeText(text.title)}">`,
+    `<meta property="og:description" content="${escapeText(text.description)}">`,
+    `<meta property="og:url" content="${escapeText(url)}">`,
+    `<meta property="og:image" content="${escapeText(image)}">`,
+    '<meta property="og:image:width" content="1200">',
+    '<meta property="og:image:height" content="630">',
+    `<meta property="og:image:alt" content="${escapeText(`${brand.name} — ${text.description}`)}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+    `<meta name="twitter:title" content="${escapeText(text.title)}">`,
+    `<meta name="twitter:description" content="${escapeText(text.description)}">`,
+    `<meta name="twitter:image" content="${escapeText(image)}">`,
+  ];
+}
+
 const faviconLinks = (hrefs: Partial<Record<ColorScheme, string>>): string[] =>
   colorSchemes.flatMap((scheme) => {
     const href = hrefs[scheme];
@@ -110,6 +148,7 @@ export const render: RenderPage = (app, page, input) => {
   const head = [
     `<title>${escapeText(text.title)}</title>`,
     `<meta name="description" content="${escapeText(text.description)}">`,
+    ...socialMeta(brand, page, text, input.siteHost),
     `<meta name="theme-color" content="${escapeText(accent.light)}" media="(prefers-color-scheme: light)">`,
     `<meta name="theme-color" content="${escapeText(accent.dark)}" media="(prefers-color-scheme: dark)">`,
     ...faviconLinks({ LightScheme: input.favicon, DarkScheme: input.faviconDark }),
