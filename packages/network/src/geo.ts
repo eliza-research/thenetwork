@@ -197,7 +197,9 @@ export function travelMinutes(a: Neighborhood | Venue, b: Neighborhood | Venue):
   return Math.round(m);
 }
 
-const foldArea = (name: string) => name.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ").toLowerCase();
+// Punctuation variants of the same area name ("Bed Stuy", "Hells Kitchen", "St George")
+// fold to the canonical spelling, like case and curly-apostrophe variants already do.
+const foldArea = (name: string) => name.trim().replace(/[‘’ʼ`´]/g, "'").replace(/['.]/g, "").replace(/-/g, " ").replace(/\s+/g, " ").toLowerCase();
 const NEIGHBORHOOD_BY_FOLDED = new Map(NEIGHBORHOODS.map(n => [foldArea(n.name), n]));
 
 export function canonicalNeighborhood(name: string | undefined): Neighborhood | undefined {
