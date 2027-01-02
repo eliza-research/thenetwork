@@ -1344,7 +1344,7 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
     ];
     const wFriendship = new EngineWorld({ ...emptyInput(now), members, facets: friendshipFacets, qualityByMember }, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
     expect(memberReason(wFriendship, "voip", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
-    const wLove = new EngineWorld({ ...emptyInput(now), members, facets, qualityByMember }, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, makeLovePack());
+    const wLove = new EngineWorld({ ...emptyInput(now), members, facets: friendshipFacets, qualityByMember }, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, makeLovePack());
     expect(memberReason(wLove, "voip", { lane: "Love", category: "romance", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
     const careerQFacets: Facet[] = [
       ...facets,

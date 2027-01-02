@@ -680,7 +680,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     expect(memberReason(wFriendship, "flake", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
 
     const lovePack = makeLovePack();
-    const wLove = new EngineWorld({ ...emptyInput(now), members: baseMembers, reliability: relMap }, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, lovePack);
+    const wLove = new EngineWorld({ ...emptyInput(now), members: baseMembers, facets: friendshipFacets, reliability: relMap }, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, lovePack);
     expect(memberReason(wLove, "flake", { lane: "Love", category: "romance", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
 
     const careerFacets: Facet[] = [
@@ -735,9 +735,9 @@ async function pgPart(b: Block): Promise<void> {
     }));
     const A = PHONE(1), M = PHONE(2), B = PHONE(3);
 
-    await b.run("pg: a member aged 16 joins love by text and sends a photo: 0 photo rows, never fetched, 0 rater calls", async () => {
+    await b.run("pg: a member aged 16 is refused under the 18+ rule and sending a photo stores 0 rows, never fetched, 0 rater calls", async () => {
       await text(M, "love");
-      expect(await text(M, "Kim 16")).toBe("joined");
+      expect(await text(M, "Kim 16")).toBe("under_age");
       await text(M, "", ["https://media.test/m1.jpg"]);
       expect(await photoRows(await personOf(M))).toBe(0);
       expect([fetched.length, ai.calls, storage.puts]).toEqual([0, 0, 0]);

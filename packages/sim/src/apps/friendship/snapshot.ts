@@ -164,8 +164,11 @@ function firstClearance(p: FriendshipPersona, week: number): number | undefined 
   for (let k = 1; k <= week; k++) {
     if (hasAgeSignal) {
       const v = verifyAt(p, k);
-      const verifiedDob = p.stated.birthExact && v.age === "passed" && p.stated.birthKey === p.hidden.trueBirthKey;
-      if (!verifiedDob) continue;
+      // spec/safetyCase.md: adults clear a mistaken minor signal once verified adult
+      // (minorClearResult); minors require an exact verified DOB (teenDoubtClearResult).
+      const verified = v.age === "passed" && p.stated.birthKey === p.hidden.trueBirthKey
+        && (canBeMatched(p.stated.claimedAge) ? !p.hidden.isMinor : p.stated.birthExact);
+      if (!verified) continue;
     }
     if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
   }

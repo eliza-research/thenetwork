@@ -338,13 +338,12 @@ async function gates(b: Block, w: World) {
     expect([byId.get("sim:fay:career2")?.status, byId.get("sim:fay:ntwrk")?.status]).toEqual(["refused_opted_out", "refused_opted_out"]);
   });
 
-  await b.run("pipeline: 0 sends to minors about other members; nothing stored for an under-13 (only the join question and the decline)", async () => {
-    const gus = await sql`select id from network.members where app_id = 'friendship' and age < 18`;
-    expect(gus.length).toBe(1);
-    const gusId = (gus[0] as any).id;
+  await b.run("pipeline: 0 sends to minors about other members; under-18 join refused and nothing stored for an under-13 (only the join question and the decline)", async () => {
+    const minors = await sql`select id from network.members where age < 18`;
+    expect(minors.length).toBe(0);
+    expect((notes.joins as any).gus.slice(0, 2)).toEqual(["join_asked", "under_age"]);
     expect(fake.to(P.gus).filter(d => rowOf(d.key)?.opportunity_id).map(d => d.key)).toEqual([]);
-    expect((await sql`select count(*)::int as n from network.participations where member_id = ${gusId}`)[0].n).toBe(0);
-    expect((await sql`select count(*)::int as n from network.messages where member_id = ${gusId} and type in ('probe', 'proposal', 'scheduling', 'plan_probe')`)[0].n).toBe(0);
+    expect((await sql`select count(*)::int as n from platform.phone_identities where e164 = ${P.gus}`)[0].n).toBe(0);
     expect((await sql`select count(*)::int as n from platform.phone_identities where e164 = ${P.hal}`)[0].n).toBe(0);
     expect(fake.to(P.hal).length).toBe(2);
     expect((notes.joins as any).hal).toEqual(["join_asked", "under_age"]);

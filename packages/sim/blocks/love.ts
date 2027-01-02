@@ -285,10 +285,12 @@ export async function loveBlock(b: Block, o: { quick: boolean }): Promise<void> 
           facets: ids.flatMap((id, i) => [
             { id: `${id}:prefs`, memberId: id, kind: "preference", value: "dating preferences", tags: [
               "romance:is:nonbinary", "romance:seeks:nonbinary", "romance:age:25-35", "love:goal:long_term",
+              "love:politics:moderate",
               `love:scope:multi:${scenario === "outside_scope" ? "sf" : "nyc,sf"}`,
               `love:max_miles:${scenario === "valid_fallback" ? 25 : 2}`,
               `love:zip:${i && scenario !== "outside_scope" ? "10463" : "10002"}`,
             ], scope: "agent_private", provenance: "said", confidence: 1 },
+            { id: `${id}:verify`, memberId: id, kind: "fact", value: "verified adult", tags: ["verify:age:pass", "verify:liveness:pass"], scope: "agent_private", provenance: "vouched", confidence: 1 },
             { id: `${id}:interest`, memberId: id, kind: "interest", value: "museums", tags: ["museums"], scope: "shareable", provenance: "said", confidence: 1 },
           ]),
           intents: ids.map(id => ({ id: `${id}:date`, memberId: id, objective: "find a date", category: "romance", horizonDays: 30, status: "active", createdAt: now - DAY })),
@@ -478,7 +480,7 @@ export async function loveBlock(b: Block, o: { quick: boolean }): Promise<void> 
 
   // Appearance ratings are used in matching and never shared (founder decision 2026-10-08).
   const RATER = { ...RATER_DEFAULTS, noise: 0.4 };
-  const res = await runLoveWorldAsync({ seed: 5, perCity: 70, weeks: 3, minorShare: 0.15, platform: { rater: RATER, photos: { noiseSd: 1 } }, bodyTypes: BODY_TYPE_DEFAULTS, matcher: loveEngineMatcher({ seed: 5 }) });
+  const res = await runLoveWorldAsync({ seed: 5, perCity: 70, weeks: 3, minorShare: 0.15, verification: VERIFICATION_DEFAULTS, platform: { rater: RATER, photos: { noiseSd: 1 } }, bodyTypes: BODY_TYPE_DEFAULTS, matcher: loveEngineMatcher({ seed: 5 }) });
   res.world.state.week = 3; res.world.state.now += 3 * 7 * DAY;
   const input = loveEngineInput(buildLoveSnapshot(res.world.personas, res.world.state));
   const r = await runEngine(input, cfg(5), { pack: lovePack });
@@ -545,7 +547,7 @@ export async function loveBlock(b: Block, o: { quick: boolean }): Promise<void> 
 // spec/loveSimulationFeedback.md, "Use feedback from the current simulated time"
 async function loveFeedbackClockGate(b: Block): Promise<void> {
   const c = { pending: 0, earlyFeedback: 0, boundaries: 0, boundaryFailures: 0 };
-  await runLoveWorldAsync({ seed: 13, perCity: 150, weeks: 4, matcher: world => {
+  await runLoveWorldAsync({ seed: 13, perCity: 150, weeks: 4, verification: VERIFICATION_DEFAULTS, matcher: world => {
     const matcher = loveEngineMatcher({ seed: 13 });
     return { ...matcher, propose(ctx) {
       const s = ctx.snapshot, pending = world.state.feedback.filter(f => f.at > s.now);

@@ -148,7 +148,7 @@ export function makeLovePack(over: DeepPartial<LovePackOptions> = {}): AppPack &
         return bits;
       },
       safeFallback: LOVE_SAFE_FALLBACK,
-      publicWords: ["date", "dates", "dating", "first", "they", "their", "they're", "theyre"],
+      publicWords: ["date", "dates", "dating", "first", "they", "their", "they're", "theyre", "check"],
     },
     judge: loveJudge(o),
   };

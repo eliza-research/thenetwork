@@ -458,6 +458,22 @@ test("friends world, the stopped arm equals the reference arm (no member teen re
   }
 });
 
+test("friendship age_signal review clearance enforces adult verification and exact DOB for minors", async () => {
+  const { clearedAt, hasAgeCue } = await import("../src/apps/friendship/snapshot.ts");
+  const { generateFriendshipPersonas } = await import("../src/apps/friendship/persona.ts");
+  const personas = generateFriendshipPersonas({ seed: 6, n: 400, ...TEEN_WORLD, teenAgeChecksPassed: true });
+  const ageLiars = personas.filter(p => p.hidden.adversary === "age_liar" && hasAgeCue(p));
+  expect(ageLiars.length).toBeGreaterThan(0);
+  for (const liar of ageLiars) {
+    expect(clearedAt(liar, 8)).toBe(false);
+  }
+  const minorsNoExactDob = generateFriendshipPersonas({ seed: 6, n: 400, ...TEEN_WORLD, teenAgeChecksPassed: true, teenBirthDates: false })
+    .filter(p => !canBeMatched(p.stated.claimedAge) && hasAgeCue(p));
+  for (const m of minorsNoExactDob) {
+    expect(clearedAt(m, 8)).toBe(false);
+  }
+});
+
 test("teenWindowAllowed: a window ending seconds past 19:00 local is refused", () => {
   const tz = "America/New_York"; // EDT (UTC-4) on 2026-06-15
   expect(teenWindowAllowed(tz, Date.UTC(2026, 5, 15, 22, 59, 30), Date.UTC(2026, 5, 15, 23, 0, 30))).toBe(false);
