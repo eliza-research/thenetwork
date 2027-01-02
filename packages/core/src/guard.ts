@@ -170,7 +170,7 @@ function decodeLeetSocialAppLabels(v: string): string | null {
   return changed ? next : null;
 }
 const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also|well-known|long-term|short-term|up-to-date|two-factor|cutting-edge|high-quality|full-time|part-time|real-time|open-source|state-of-the-art|follow-up|day-to-day|face-to-face|one-on-one|step-by-step|word-of-mouth|easy-to-use|ready-to-use|built-in|add-on|check-in|sign-up)\\b)@?[a-z][a-z0-9_.-]{2,29}(?![a-z0-9_.@-])";
-const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
+const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|sometimes|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken|anymore|these|those|every|each|constantly|all|once|twice|pretty|often|daily|weekly|monthly|always|never|usually|regularly|frequently|occasionally|rarely|anytime|guys|folks|everyone|everybody)\\b)" + HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
 export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
@@ -196,7 +196,7 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   // "ig: samlee_nyc", "my insta is samlee_nyc", "snap @sam", "discord sam#1234".
   { name: "handle", re: new RegExp("\\b(?:" + SOCIAL_APPS + ")\\b\\s*(?:[:=]|is|handle|handle is|is at|at)?\\s*@?(?:[a-z0-9_.]*[_.\\d#][a-z0-9_.#]*[a-z0-9]|(?<=[:=@]\\s*)[a-z][a-z0-9]{2,29})") },
   { name: "handle", re: new RegExp("\\b(?:handle|username|user name|screen name|gamertag)\\s*(?:is\\b|[:=])\\s*" + HANDLE_VALUE) },
-  { name: "handle", re: new RegExp("\\b(?:(?:find|add|follow|dm|message|hit) me(?: up)?|hmu) on (?:" + SOCIAL_APPS + ")[ \\t,;:]+(?:as )?" + SOCIAL_HANDLE_VALUE) },
+  { name: "handle", re: new RegExp("\\b(?:(?:find|add|follow|dm|message|hit|reach|ping|text|contact) me(?: up)?|(?:chat|connect|talk) with me|hmu) on (?:" + SOCIAL_APPS + ")[ \\t,;:]+(?:as )?" + SOCIAL_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:(?:my|your|his|her|our|their) (?:" + SOCIAL_APPS + ") is|(?:" + SOCIAL_APPS + ") me at)[ \\t]+" + SOCIAL_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:search(?: for)?|look up|add|follow)\\s+" + HANDLE_VALUE + "\\s+on\\s+(?:" + SOCIAL_APPS + ")\\b") },
   { name: "handle", re: /\b(?:cashapp|cash app|cashtag)\b\s*(?:[:=]|is)?\s*\$[a-z][a-z0-9_]{1,19}(?:-[a-z0-9_]+)*/ },
