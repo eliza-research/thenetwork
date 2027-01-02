@@ -437,6 +437,8 @@ export interface RecordBridgeSuppressionInput {
  * Records a zero-PII cross-service suppression digest in `platform.gtm_suppression_digests`
  * using the configured shared scheme (`GTM_SUPPRESSION_HMAC_KEY` or canonical SHA-256).
  * Preserves `permanent = true` monotonically so a permanent opt-out can never be downgraded.
+ * Merges are monotonic in strength too: an AutoGTM source and a `deleted` reason win over
+ * this service's own resumable network STOP row in either write order, in both upserts.
  */
 export async function recordBridgeSuppressionDigest(
   sql: SQL,
@@ -466,7 +468,12 @@ export async function recordBridgeSuppressionDigest(
           when platform.gtm_suppression_digests.permanent or excluded.permanent then null
           else greatest(coalesce(platform.gtm_suppression_digests.suppress_until, excluded.suppress_until), excluded.suppress_until)
         end,
+        source = case
+          when platform.gtm_suppression_digests.source = 'autogtm' or excluded.source = 'autogtm' then 'autogtm'
+          else excluded.source
+        end,
         reason = case
+          when platform.gtm_suppression_digests.reason = 'deleted' or excluded.reason = 'deleted' then 'deleted'
           when platform.gtm_suppression_digests.permanent and not excluded.permanent then platform.gtm_suppression_digests.reason
           else excluded.reason
         end,
@@ -483,6 +490,12 @@ export async function recordBridgeSuppressionDigest(
 /**
  * Checks whether a phone or email is suppressed in `platform.gtm_suppression_digests`
  * (including inbound AutoGTM STOP digests for contacts not yet seen in The Network).
+ * The row is never cleared by a later opt-in, so cold outreach stays suppressed.
+ * A caller that holds a current opt-in for one app may pass its time as `resumedAtMs`:
+ * the digest this service wrote for that person's own STOP (`source = 'network'`,
+ * `reason = 'stopped'`) does not override an opt-in strictly later than the STOP
+ * (spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in").
+ * AutoGTM rows and erased accounts (`reason = 'deleted'`) suppress regardless.
  */
 export async function isBridgeDigestSuppressed(
   sql: SQL,
@@ -490,6 +503,7 @@ export async function isBridgeDigestSuppressed(
   channel: GtmSuppressionChannel,
   rawContact: string,
   nowMs = Date.now(),
+  resumedAtMs?: number,
 ): Promise<boolean> {
   const allowUnsalted = allowUnsaltedGtmDigests(env);
   const scheme = activeGtmDigestScheme(env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
@@ -497,8 +511,8 @@ export async function isBridgeDigestSuppressed(
   const computed = bridgeContactDigest(channel, rawContact, env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
   if (!computed) return false;
   try {
-    const [row] = await withGtmBridgeScope(sql, tx => tx<{ ok: boolean }[]>`
-      select true as ok
+    const [row] = await withGtmBridgeScope(sql, tx => tx<{ source: string; reason: string; updated_at: Date | string }[]>`
+      select source, reason, updated_at
       from platform.gtm_suppression_digests
       where contact_digest = ${computed.digest}
         and digest_scheme = ${computed.digestScheme}
@@ -506,7 +520,10 @@ export async function isBridgeDigestSuppressed(
         and (permanent or suppress_until is null or suppress_until > ${new Date(nowMs)})
       limit 1
     `);
-    return row?.ok === true;
+    if (!row) return false;
+    const resumed = resumedAtMs !== undefined && row.source === "network" && row.reason === "stopped"
+      && resumedAtMs > new Date(row.updated_at).getTime();
+    return !resumed;
   } catch (err) {
     if ((err as { code?: string })?.code === "42P01") return false;
     throw err;
@@ -556,7 +573,10 @@ export async function listGtmSuppressions(
     byDigest.set(rec.digest, {
       ...prev,
       permanent: prev.permanent || rec.permanent,
-      reason: prev.permanent && !rec.permanent ? prev.reason : rec.reason,
+      source: prev.source === "autogtm" || rec.source === "autogtm" ? "autogtm" : rec.source,
+      reason: prev.reason === "deleted" || rec.reason === "deleted"
+        ? "deleted"
+        : prev.permanent && !rec.permanent ? prev.reason : rec.reason,
       at: nextMs >= prevMs ? rec.at : prev.at,
     });
   };
@@ -734,7 +754,9 @@ export async function ingestGtmSuppressions(
       deduped.set(item.digest, {
         ...prev,
         permanent: prev.permanent || item.permanent,
-        reason: prev.permanent && !item.permanent ? prev.reason : item.reason,
+        reason: prev.reason === "deleted" || item.reason === "deleted"
+          ? "deleted"
+          : prev.permanent && !item.permanent ? prev.reason : item.reason,
         atDate: item.atDate.getTime() >= prev.atDate.getTime() ? item.atDate : prev.atDate,
       });
     }
@@ -778,6 +800,12 @@ export async function ingestGtmSuppressions(
           suppress_until = case
             when platform.gtm_suppression_digests.permanent or excluded.permanent then null
             else platform.gtm_suppression_digests.suppress_until
+          end,
+          source = 'autogtm',
+          reason = case
+            when platform.gtm_suppression_digests.reason = 'deleted' or excluded.reason = 'deleted' then 'deleted'
+            when platform.gtm_suppression_digests.permanent and not excluded.permanent then platform.gtm_suppression_digests.reason
+            else excluded.reason
           end,
           phone_hash = coalesce(platform.gtm_suppression_digests.phone_hash, excluded.phone_hash),
           updated_at = greatest(platform.gtm_suppression_digests.updated_at, excluded.updated_at)
