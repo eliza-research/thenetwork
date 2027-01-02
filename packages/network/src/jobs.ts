@@ -364,7 +364,7 @@ export function parsePosting(body: string): PostingDraft {
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
     .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ")
-    .replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|distinguished|level\s*:?\s*[-+]?\d+(?:\.\d+)?)\b/gi, " ")
+    .replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|distinguished|level\s*(?:[-:]\s*)?[-+]?\d+(?:\.\d+)?)\b/gi, " ")
     .replace(/\b(?:senior|junior|staff|principal) (?:leadership|management|executives?)\b/gi, " ")
     .replace(/\b(?:reports? to|reporting to|mentor(?:s|ing)?|train(?:s|ing)?|manag(?:es?|ing)|supervis(?:es?|ing)|coach(?:es|ing)?|work(?:s|ing)? (?:with|alongside)) (?:an? |the )?(?:(?:senior|junior|staff|principal|lead|mid[- ]level|entry[- ]level|sr|jr)\b *){1,2}/gi, " ");
   let levelAt = Infinity;
@@ -372,7 +372,7 @@ export function parsePosting(body: string): PostingDraft {
     const at = levelText.search(re);
     if (at >= 0 && at < levelAt) { levelAt = at; d.seniority = n; }
   }
-  const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
+  const lvl = /\blevel\s*[-:]?\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
