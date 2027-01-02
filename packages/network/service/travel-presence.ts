@@ -202,12 +202,12 @@ export async function saveTravelPresence(tx: SQL, accounts: Pick<Accounts, "acti
 export async function cancelTravelPresence(tx: SQL, accounts: Pick<Accounts, "activeMembership">, owner: MemberCommandOwner, city: City, now: number): Promise<string | undefined> {
   const authorized = await travelOwner(tx, accounts, owner);
   const { app, memberId } = owner;
-  const current = authorized ? await tx`select member_id, city, type, from_at, to_at from network.presence
+  const current = authorized ? await tx<{ id: string | number; member_id: string; city: string; type: string; from_at: Date | null; to_at: Date | null }[]>`select id, member_id, city, type, from_at, to_at from network.presence
     where app_id=${app.id} and member_id=${memberId} and type='temporary' and city=${city} and to_at > ${new Date(now)}
-    order by from_at asc` : [];
-  const trips = current.map(presenceOf).flatMap(p => {
-    const window = temporaryPresenceWindow(p);
-    return window ? [window] : [];
+    order by from_at asc, to_at asc, id asc` : [];
+  const trips = current.flatMap(row => {
+    const window = temporaryPresenceWindow(presenceOf(row));
+    return window ? [{ id: row.id, window }] : [];
   });
   const name = CITY_NAME[city];
   switch (decideTravelCancellation(authorized, trips.length)) {
@@ -215,11 +215,9 @@ export async function cancelTravelPresence(tx: SQL, accounts: Pick<Accounts, "ac
     case "TravelCancelNone": return `No saved ${name} trip in ${app.domain}.`;
     case "TravelCancelOne": break;
   }
-  await tx`delete from network.presence
-    where ctid in (select ctid from network.presence
-      where app_id=${app.id} and member_id=${memberId} and type='temporary' and city=${city} and to_at > ${new Date(now)}
-      order by from_at asc limit 1)`;
-  const trip = trips[0]!;
+  const target = trips[0]!;
+  await tx`delete from network.presence where app_id=${app.id} and member_id=${memberId} and id=${target.id}`;
+  const trip = target.window;
   const fromParts = localParts(trip.from, CITY_TZ[city]);
   const toParts = localParts(trip.to, CITY_TZ[city]);
   const from = isoDate(fromParts.year, fromParts.month, fromParts.day);
