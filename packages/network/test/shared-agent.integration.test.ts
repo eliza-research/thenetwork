@@ -1267,6 +1267,28 @@ const prospectApi = (path: string, body: unknown, cookie?: string) => fetchWithH
   body: JSON.stringify(body),
 });
 
+// spec/travelPresence.md, "Story: Tell the Network my travel dates": a range written after on or between
+test("a travel text with on or between dates saves the trip", async () => {
+  const phone = "+12125550217", app = APPS.friendship;
+  await service.accounts.invite(app, phone);
+  const person = (await service.accounts.personFor(phone))!;
+  const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
+    firstName: "Noa", age: 31, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+  });
+  if (!joined.ok) throw new Error(joined.error);
+  const day = (offset: number) => new Date(clock.now() + offset * DAY).toISOString().slice(0, 10);
+  const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const named = (iso: string) => `${MONTH[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`;
+  const trips = () => sql`select city from network.presence where app_id=${app.id}
+    and member_id=${joined.membership.memberId} and type='temporary'`;
+  const saved = await post(turn("travel-between", phone, `I'll be in Chicago between ${named(day(20))} and ${named(day(22))}`, "friendship"));
+  expect(saved.status).toBe(200);
+  const reply = (await saved.json()).replies[0];
+  expect(reply).toContain("Saved in friends.help");
+  expect(reply).toContain(`from ${day(20)} until ${day(23)}`);
+  expect(await trips()).toEqual([{ city: "chicago" }]);
+}, 60_000);
+
 async function prospectMemberSession(phone: string): Promise<string> {
   expect((await prospectApi("/api/auth/otp/start", { phone })).status).toBe(200);
   const login = await prospectApi("/api/auth/otp/verify", { phone, code });

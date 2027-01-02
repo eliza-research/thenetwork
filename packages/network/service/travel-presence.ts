@@ -136,7 +136,8 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
     const start = localMidnight(from, city), end = localMidnight(to, city);
     return start === undefined || end === undefined ? { city } : { city, dates: { from, to, window: { from: start, to: end } } };
   }
-  const natural = tripText ? parseNaturalDates(tripText, city, now) : undefined;
+  const rangeText = tripText.replace(/^on /i, "").replace(/^between (.+) and (.+)$/i, "from $1 to $2");
+  const natural = rangeText ? parseNaturalDates(rangeText, city, now) : undefined;
   if (natural) return { city, dates: natural };
   return request ? undefined : { city };
 }
