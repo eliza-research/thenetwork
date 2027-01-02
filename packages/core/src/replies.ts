@@ -436,11 +436,31 @@ const DESCRIPTIVE_IN = new RegExp(
   String.raw`\b(?:i'?m|i am) (?:(?:so|all|totally|fully|definitely) )?in\s+(?!(?:(?:for|on|at) )?(?:${DAY}|${CLOCK}|thanks|thank you|please|if|unless|as long as)\b)\w`,
 );
 
+const REPORTED_YES = /\b(?!(?:i|we)\s+(?:said|says|told|replied|texted|answered|responded)\b)(?:(?!(?:yes|yeah|yep|sure|ok|okay|no|nah|but|and)\b)[a-z][a-z']*\s+){1,3}?(?:said|says|told|replied|texted|answered|responded)(?:\s+(?:to\s+)?(?:me|us|her|him|them))?\s+(?:that\s+)?["']?\s*(?:yes|yeah|yep|sure|ok|okay|sounds (?:good|great|fun|perfect))\b/g;
+const OWN_AFFIRMATIVE = /\b(?:i (?:also )?agree|me too|count me in|i'm in|i am in|i'm down|sign me up)\b/g;
+const DESCRIPTIVE_DOWN = /\bi'?m down\s+(?:the|a|an|my|this|that)\s+\w/;
+
+function hasOwnAffirmative(t: string): boolean {
+  for (const m of t.matchAll(OWN_AFFIRMATIVE)) {
+    const rest = t.slice(m.index);
+    if (/^i'?m in\b|^i am in\b/.test(m[0]) && DESCRIPTIVE_IN.exec(rest)?.index === 0) continue;
+    if (m[0] === "i'm down" && DESCRIPTIVE_DOWN.exec(rest)?.index === 0) continue;
+    return true;
+  }
+  return false;
+}
+
 /** Parse a free-text answer to a yes/no question. See the file header for the rules. */
 export function parseReply(text: string): ParsedReply {
   const raw = text ?? "";
   const withdrawal = readNormalizedWithdrawal(normalize(raw).trim());
-  const t = withdrawal.text;
+  let reportedYes = false;
+  const masked = withdrawal.text.replace(REPORTED_YES, span => {
+    reportedYes = true;
+    return " ".repeat(span.length);
+  });
+  const t = reportedYes ? masked : withdrawal.text;
+  const ownAffirmative = reportedYes && hasOwnAffirmative(masked);
   const constraints: ReplyConstraint[] = [];
   const done = (answer: ReplyAnswer, reason: string, o: { counter?: boolean; leaning?: "yes" | "no" } = {}): ParsedReply =>
     ({ answer, constraints, counter: !!o.counter, ...(o.leaning ? { leaning: o.leaning } : {}), reason });
@@ -458,19 +478,22 @@ export function parseReply(text: string): ParsedReply {
   const timeNegs = sig.filter(s => s.kind === "timeNeg");
   const conds = sig.filter(s => s.kind === "cond");
 
-  if ((DESCRIPTIVE_IN.test(t) || !counter && OFFER_AGREEMENT.test(t)) && !decisive.some(s => s.kind === "no" || s.kind === "timeNeg")) {
+  if ((DESCRIPTIVE_IN.test(t) || DESCRIPTIVE_DOWN.test(t) || !counter && OFFER_AGREEMENT.test(t)) && !ownAffirmative && !decisive.some(s => s.kind === "no" || s.kind === "timeNeg")) {
     return done("unsure", "qualified_agreement");
+  }
+  if (ownAffirmative && !decisive.length && !counter && !conds.length) {
+    return done("yes", "yes");
   }
   if (!decisive.length) {
     if (counter) return done("unsure", "counter", { counter: true });
     if (conds.length) return done("unsure", "condition_only");
     if (withdrawal.reading === "QualifiedWithdrawal") return done("unsure", "withdrawal_context");
     // Emoji decide only when no word does, in a short reply (not an emoji at the end of a question).
-    if ((t.match(/[a-z]+/g) ?? []).length > 3 || /\?/.test(t)) return done("unsure", /\?/.test(t) ? "question" : "no_signal");
+    if ((t.match(/[a-z]+/g) ?? []).length > 3 || /\?/.test(t)) return done("unsure", /\?/.test(t) ? "question" : reportedYes && t === masked ? "reported_yes" : "no_signal");
     if (NO_EMOJI.test(raw)) return done("no", "emoji_no");
     if (UNSURE_EMOJI.test(raw)) return done("unsure", "emoji_unsure");
     if (YES_EMOJI.test(raw)) return done("yes", "emoji_yes");
-    return done("unsure", /\?/.test(t) ? "question" : "no_signal");
+    return done("unsure", /\?/.test(t) ? "question" : reportedYes && t === masked ? "reported_yes" : "no_signal");
   }
 
   const first = decisive[0]!;
