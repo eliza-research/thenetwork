@@ -322,7 +322,7 @@ function sanitizeCsvCell(raw: unknown): string {
 
 export function exportScrubbedCsv(result: SliceResult): string {
   const headers = ["bucket", ...result.groupBy, "value", "sample_count", "suppressed"];
-  const lines = [headers.join(",")];
+  const lines = [headers.map(sanitizeCsvCell).join(",")];
   for (const row of result.rows) {
     const cells = [
       row.bucket,
