@@ -62,6 +62,28 @@ const CLAUSE_SUBJECT_OR_VERB_LOOKAHEAD =
 const CLAUSE_SPLIT_RE =
   /(;\s*|\s*[—–]\s*|,\s+(?=(?:but|though|although|however|whereas|except)\b))/i;
 
+// A mark ends a sentence only before a space or the end of the line, with any closing quote or
+// bracket in between. The dot in "maya.dev", "3.5 miles" or "Ph.D." is part of the word.
+const SENTENCE_RE = /.+?(?:[.!?]+["'\u201D\u2019)\]]*(?=\s|$)|$)/g;
+
+const CLOSING_MARKS_RE = /(?<=[.!?])["'\u201D\u2019)\]]+$/;
+
+// A mark that starts a word (".NET", ".5 miles", "!important") keeps the space before it.
+const SPACE_BEFORE_PUNCTUATION_RE = /\s+([,;]|[.!?](?![\p{L}\p{N}]))/gu;
+
+const OPENING_MARKS_RE = /^["'\u201C\u2018(\[]+/;
+
+const OPENING_MARK: Record<string, string> = { '"': '"', "'": "'", "\u201D": "\u201C", "\u2019": "\u2018", ")": "(", "]": "[" };
+
+/** Whether `text` opened the quote or bracket that `mark` ends. */
+function leavesOpen(text: string, mark: string): boolean {
+  if (mark === '"') return text.split('"').length % 2 === 0;
+  // An apostrophe is the same character as a closing single quote, so skip the ones inside or before a word ("don't", "'90s").
+  const prose = text.replace(/(?<=[\p{L}\p{N}])['\u2019](?=[\p{L}\p{N}])|['\u2019](?=\d0s)/gu, "");
+  if (mark === "'") return prose.search(/(?<![^\s(["\u201C])'(?=\S)(?!.*\S'(?!\S))/u) >= 0;
+  return prose.lastIndexOf(OPENING_MARK[mark]!) > prose.lastIndexOf(mark);
+}
+
 function preserveInitialCase(original: string, next: string): string {
   if (/^[A-Z]/.test(original.trim()) && /^[a-z](?![A-Z])/.test(next)) {
     return next[0]!.toUpperCase() + next.slice(1);
@@ -140,7 +162,7 @@ function scrubPositiveClause(clause: string, pattern: string): string {
 
   // Clean up spacing and punctuation left behind by positive list removal.
   next = next
-    .replace(/\s+([,.;!?])/g, "$1")
+    .replace(SPACE_BEFORE_PUNCTUATION_RE, "$1")
     .replace(/,\s*,+/g, ",")
     .replace(/\(\s*\)/g, "")
     .replace(/\s{2,}/g, " ")
@@ -231,7 +253,7 @@ function scrubSentenceForTerms(sentence: string, pattern: string): string {
   // Restore parentheticals and normalize spacing.
   out = out
     .replace(/\u0000P(\d+)\u0000/g, (_m, n: string) => parens[Number(n)] ?? "")
-    .replace(/\s+([,.;!?])/g, "$1")
+    .replace(SPACE_BEFORE_PUNCTUATION_RE, "$1")
     .replace(/\s{2,}/g, " ")
     .trim();
 
@@ -243,10 +265,26 @@ function scrubLineForTerms(line: string, pattern: string): string {
   if (!testRe.test(line)) return line;
   // Split into sentence-like chunks while preserving terminal punctuation so a standalone
   // positive sentence ("I love coffee.") can be dropped cleanly without affecting neighboring sentences.
-  const sentences = line.match(/[^.!?]+[.!?]*/g) ?? [line];
-  const kept = sentences
-    .map(part => scrubSentenceForTerms(part.trim(), pattern))
-    .filter(Boolean);
+  const sentences = line.match(SENTENCE_RE) ?? [line];
+  const kept: string[] = [];
+  for (const part of sentences) {
+    const sentence = part.trim();
+    const closing = CLOSING_MARKS_RE.exec(sentence)?.[0] ?? "";
+    let body = sentence.slice(0, sentence.length - closing.length);
+    // Marks that wrap the whole sentence stay or go with it.
+    let opening = OPENING_MARKS_RE.exec(body)?.[0] ?? "";
+    if (![...opening].reverse().every((mark, i) => OPENING_MARK[closing[i] ?? ""] === mark)) opening = "";
+    body = body.slice(opening.length);
+    const next = scrubSentenceForTerms(body, pattern);
+    if (next) {
+      kept.push(opening + next + closing);
+      continue;
+    }
+    // A quote or bracket opened in an earlier sentence still needs its end when the last sentence in it goes.
+    const before = kept.join(" ");
+    const open = [...closing.slice(opening.length)].filter(mark => leavesOpen(before, mark));
+    if (kept.length) kept[kept.length - 1] += open.join("");
+  }
   return kept.join(" ").trim();
 }
 

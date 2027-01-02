@@ -703,6 +703,24 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
     }
   });
 
+  test("removing a tag keeps decimals and abbreviations in the saved note as written", async () => {
+    const h = await createWebhookHarness("qa_remove_tag_dots");
+    try {
+      const phone = "+14155557391";
+      await h.sendSms(phone, "join network I am a Ph.D. student and run 3.5 miles a day. Into coffee and hiking.");
+      await h.sendSms(phone, "Maya, 1993, 10012");
+      await h.sendSms(phone, "friends");
+      const before = (await h.sendSms(phone, "SHOW MY NETWORK PROFILE")).replies.join("\n");
+      expect(before).toContain("I am a Ph.D. student and run 3.5 miles a day. Into coffee and hiking.");
+
+      expect((await h.sendSms(phone, "REMOVE TAG coffee")).result).toBe("member_tags");
+      const after = (await h.sendSms(phone, "SHOW MY NETWORK PROFILE")).replies.join("\n");
+      expect(after).toContain("I am a Ph.D. student and run 3.5 miles a day. Into hiking.");
+    } finally {
+      await h.close();
+    }
+  });
+
   test("app-leave normie rejoin (join/turn on/rejoin friends without START, safety hold preserved, solo-app leave, unrelated yes blocked) vs global STOP hard-block + lowercase start/unstop", async () => {
     const h = await createWebhookHarness("qa_morgan_rejoin", { useRealBlooioQueue: true });
     try {
