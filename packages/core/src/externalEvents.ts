@@ -416,7 +416,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   const nowYear = opts.nowYear ?? DEFAULT_ADULT_CHECK_YEAR;
   let hasValidBirthYear = false;
   const BIRTH_DATE_RE =
-    /\b(?:(?:born(?:\s+(?:in|on))?|naci(?:do|da)?(?:\s+(?:en|el))?)\s+|(?:birth\s*(?:year|date)|dob|birthday|bday)\s*[:=]?\s*)(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
+    /\b(?:(?:born(?:\s+(?:in|on))?|naci(?:do|da)?(?:\s+(?:en|el))?)\s*[:=-]?\s*|(?:birth\s*(?:year|date)|year\s+of\s+birth|dob|birthday|bday)(?:\s+is)?\s*[:=]?\s*)(?:(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?,?\s*(?:de\s+)?)?(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
   let scanForBareNumbers = s;
   for (const match of s.matchAll(BIRTH_DATE_RE)) {
     const birthYear = Number(match[1] ?? match[2]);
