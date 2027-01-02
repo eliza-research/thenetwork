@@ -50,8 +50,8 @@ export function solveChooSiowIPFP(
     if (!Number.isFinite(bA) || !Number.isFinite(bB) || bA <= 0 || bB <= 0) continue;
     const hasDirected = typeof e.uA === "number" && Number.isFinite(e.uA) && typeof e.uB === "number" && Number.isFinite(e.uB);
     const hasSurplus = Number.isFinite(e.surplus);
-    const avgDir = hasDirected ? 0.5 * (e.uA! + e.uB!) : 0;
-    const effS = hasDirected ? (hasSurplus ? 0.5 * (e.surplus + avgDir) : avgDir) : (hasSurplus ? e.surplus : 0);
+    const avgDir = hasDirected ? e.uA! / 2 + e.uB! / 2 : 0;
+    const effS = hasDirected ? (hasSurplus ? e.surplus / 2 + avgDir / 2 : avgDir) : (hasSurplus ? e.surplus : 0);
     // Demand skew from raw A's perspective: uB - uA (positive when B desires A more than A desires B).
     const skewRawA = hasDirected && Number.isFinite(e.uB! - e.uA!) ? e.uB! - e.uA! : 0;
     const kSym = Math.exp(Math.max(-20, Math.min(20, effS * inv2Temp)));
