@@ -32,7 +32,7 @@ export function memberQuestion(text: string) {
     return { kind: "age", namedNetwork: false } as const;
   if (/^(?:what (?:do you do|are you doing) with my (?:info|information|data|details|number)|where is my data|who (?:can|will) see (?:me|my (?:phone number|profile|data|details|number))|can (?:other members|people) see my (?:number|profile|phone number)|are you going to show people my (?:profile|work history)|will my friends see me|who gets these details|are friends private)$/.test(words))
     return { kind: "privacy", namedNetwork: false } as const;
-  if (/^(?:how (?:can|do) i (?:contact support|export my data|get a copy of my data)|can i get a copy of my data|i (?:just )?want to talk to a human(?: about work)?)$/.test(words))
+  if (/^(?:how (?:can|do) i (?:contact support|export my data|get a copy of my data)|can i (?:get a copy of my data|export my data)|i (?:just )?want to talk to a human(?: about work)?)$/.test(words))
     return { kind: "support", namedNetwork: false } as const;
   if (/^(?:what did i join|am i (?:a member|in(?: the network)?)|(?:can you tell me )?which apps (?:i am|am i) (?:already )?in)$/.test(words))
     return { kind: "membership", namedNetwork: words.includes("network") } as const;
