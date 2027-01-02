@@ -270,7 +270,13 @@ export interface CompletedEventPostInviteCandidate {
   eventTitle: string;
   venueName: string;
   anchorMemberId: string | null;
+  platform: ExternalEventDbPlatform;
   guestExternalId: string;
+  lumaReviewPhoneHash: string | null;
+  contactHash: string | null;
+  lumaConfirmedAt: number | null;
+  screeningAnswer: string | null;
+  eventEndAt: number;
   firstName: string;
   statedAge: number;
   networkVouched: boolean;
@@ -2462,7 +2468,13 @@ export async function listCompletedExternalEventPostInviteCandidates(
     title: string;
     venue_name: string | null;
     anchor_member_id: string | null;
+    platform: ExternalEventDbPlatform;
     guest_external_id: string;
+    luma_review_phone_hash: string | null;
+    contact_hash: string | null;
+    luma_confirmed_at: Date | string | null;
+    screening_answer: string | null;
+    end_at: Date | string;
     first_name: string;
     stated_age: number;
     network_vouched: boolean;
@@ -2477,7 +2489,13 @@ export async function listCompletedExternalEventPostInviteCandidates(
       e.title,
       v.name as venue_name,
       e.anchor_member_id,
+      r.platform,
       r.guest_external_id,
+      r.luma_review_phone_hash,
+      r.contact_hash,
+      r.luma_confirmed_at,
+      r.screening_answer,
+      e.end_at,
       r.first_name,
       r.stated_age,
       r.network_vouched,
@@ -2493,7 +2511,7 @@ export async function listCompletedExternalEventPostInviteCandidates(
       and r.safety_flag = false
       and r.invite_attempts = 0
       and r.invited_at is null
-      and r.stated_age >= 18
+      and r.stated_age between 18 and 120
     order by e.end_at desc, r.created_at asc
     limit ${Math.max(1, Math.min(100, limit))}
   `;
@@ -2505,7 +2523,13 @@ export async function listCompletedExternalEventPostInviteCandidates(
     eventTitle: r.title,
     venueName: r.venue_name ?? "the venue",
     anchorMemberId: r.anchor_member_id,
+    platform: r.platform,
     guestExternalId: r.guest_external_id,
+    lumaReviewPhoneHash: r.luma_review_phone_hash,
+    contactHash: r.contact_hash,
+    lumaConfirmedAt: r.luma_confirmed_at ? new Date(r.luma_confirmed_at).getTime() : null,
+    screeningAnswer: r.screening_answer,
+    eventEndAt: new Date(r.end_at).getTime(),
     firstName: r.first_name,
     statedAge: Number(r.stated_age),
     networkVouched: r.network_vouched === true,
@@ -2521,16 +2545,23 @@ export async function markExternalEventRsvpInvited(
 ): Promise<boolean> {
   const nowDate = new Date(nowMs);
   const rows = await sql<{ id: string }[]>`
-    update platform.external_event_rsvps
+    update platform.external_event_rsvps r
     set invite_attempts = 1,
         invited_at = ${nowDate},
         updated_at = ${nowDate}
-    where id = ${rsvpId}
-      and invite_attempts = 0
-      and invited_at is null
-      and network_vouched = true
-      and safety_flag = false
-    returning id
+    where r.id = ${rsvpId}
+      and r.status in ('approved', 'attended')
+      and r.invite_attempts = 0
+      and r.invited_at is null
+      and r.network_vouched = true
+      and r.safety_flag = false
+      and r.stated_age between 18 and 120
+      and exists (
+        select 1 from platform.external_events e
+        where e.id = r.event_id
+          and (e.status = 'completed' or (e.status in ('published', 'active') and e.end_at <= ${nowDate}))
+      )
+    returning r.id
   `;
   return rows.length > 0;
 }
