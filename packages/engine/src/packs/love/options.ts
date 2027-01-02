@@ -54,11 +54,15 @@ export const LOVE_DEFAULT_OPTIONS: LovePackOptions = {
 };
 
 export function loveOptions(over: DeepPartial<LovePackOptions> = {}): LovePackOptions {
+  // Copy every default object and array: returning them by reference would let one
+  // caller's mutation (opts.trust.enabled = false, opts.safetyCues.push(...)) rewrite
+  // LOVE_DEFAULT_OPTIONS for every later caller.
   const merge = (b: any, o: any): any => {
-    if (o === undefined) return b;
-    if (Array.isArray(b) || typeof b !== "object" || b === null) return o;
+    if (Array.isArray(b)) return o === undefined ? [...b] : Array.isArray(o) ? [...o] : o;
+    if (typeof b !== "object" || b === null) return o === undefined ? b : o;
     const out: any = { ...b };
-    for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
+    for (const k of Object.keys(b)) out[k] = merge(b[k], o?.[k]);
+    if (o) for (const k of Object.keys(o)) if (!(k in b)) out[k] = o[k];
     return out;
   };
   return merge(LOVE_DEFAULT_OPTIONS, over);
