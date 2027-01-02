@@ -206,7 +206,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   const recentSince = new Date(now - 30 * DAY);
   const scoped = scope.homeCities !== undefined || scope.city !== undefined;
   const includeTeenPairClaims = scope.includeTeenPairClaims === true && !scope.console;
-  const ageChecks = teenFriendApp(app) ? sql`a.age_check_failed, a.age_check_passed` : sql`false as age_check_failed, false as age_check_passed`;
+  const ageChecks = sql`a.age_check_failed, a.age_check_passed`;
   const teenPairOrigin = includeTeenPairClaims ? sql`a.origin_opportunity_id` : sql`null::text`;
   const scopedCte = () => scope.homeCities !== undefined
     ? sql`with scoped_members as (
