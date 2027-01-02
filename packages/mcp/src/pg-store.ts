@@ -9,7 +9,7 @@ import { decideProfileClaim, type ProfileClaim } from "@thenetwork/core/rules/mc
 import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "@thenetwork/core/rules/mcpSignupDraft";
 import { parseState as parseHandoff } from "@thenetwork/core/rules/agentPhoneHandoff";
 import type { McpAppId } from "./apps.ts";
-import { CLIENT_UNUSED_MS, FINISH_SIGNUP_REDIRECT_URI, GRANT_KEEP_MS, checkCodeExchange, checkRefreshRotation, samePendingAuthPage, type AssistantGrantCandidate, type AuditRow, type AuthCode, type AuthRequest, type AuthRequestPage, type CodeExchange, type ConsentGrantWrites, type Grant, BrowserGrantRemoval, type OAuthClient, type OAuthStore, type ProfileSubmissionGrant, type RefreshRotation, type SignupDraft, type SignupDraftFields, type SignupPrefillAsk, type Token } from "./store.ts";
+import { CLIENT_UNUSED_MS, FINISH_SIGNUP_REDIRECT_URI, GRANT_KEEP_MS, USED_CODE_KEEP_MS, checkCodeExchange, checkRefreshRotation, samePendingAuthPage, type AssistantGrantCandidate, type AuditRow, type AuthCode, type AuthRequest, type AuthRequestPage, type CodeExchange, type ConsentGrantWrites, type Grant, BrowserGrantRemoval, type OAuthClient, type OAuthStore, type ProfileSubmissionGrant, type RefreshRotation, type SignupDraft, type SignupDraftFields, type SignupPrefillAsk, type Token } from "./store.ts";
 
 export const OAUTH_SQL = join(import.meta.dirname, "..", "db", "oauth.sql");
 
@@ -364,7 +364,7 @@ export class PgOAuthStore implements OAuthStore {
     await this.sql`delete from oauth.signup_drafts where expires_at <= ${t}`;
     await this.sql`delete from oauth.profile_submissions s using oauth.grants g where s.grant_id=g.id and (g.revoked_at is not null or g.expires_at<=${t})`;
     await this.sql`delete from oauth.auth_requests where expires_at <= ${t}`;
-    await this.sql`delete from oauth.codes where expires_at <= ${t}`;
+    await this.sql`delete from oauth.codes where (used_at is null and expires_at <= ${t}) or (used_at is not null and expires_at <= ${ts(at - USED_CODE_KEEP_MS)})`;
     await this.sql`delete from oauth.tokens where expires_at <= ${t}`;
     await this.sql`delete from oauth.rate_limits where window_start + make_interval(secs => window_ms / 1000.0) <= ${t}`;
     // Codes and tokens of a deleted grant go with it (on delete cascade).
