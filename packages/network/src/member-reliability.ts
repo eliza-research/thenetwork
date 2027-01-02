@@ -48,6 +48,8 @@ export type MemberReliabilityChange = {
 
 const count = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, v!) : 0);
 const roundedCount = (v: number | undefined): number => Math.round(count(v));
+const provisionalCount = (evidence: ReliabilityEvidence): number =>
+  evidence.provisionalNoShow === true ? Math.max(1, roundedCount(evidence.provisionalNoShows)) : 0;
 
 function rawStrikes(evidence: ReliabilityEvidence) {
   return reliabilityRawStrikes(evidence);
@@ -71,7 +73,7 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
   const lateArrivals = count(evidence.lateArrivals);
   const rescheduleChurn = count(evidence.rescheduleChurn);
   const timeDecay = reliabilityTimeDecay(evidence, now);
-  const provisional = evidence.provisionalNoShow === true && timeDecay === 0 ? 1 : 0;
+  const provisional = timeDecay === 0 ? provisionalCount(evidence) : 0;
   const hasExplicitStrikes = count(evidence.strikes) > 0;
   if (
     noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
@@ -93,7 +95,9 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
     + lateCancels4h * lateCancel4hStrikes + lateCancels24h * lateCancel24hStrikes
     + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
   const countedStrikes = countedBase
-    + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
+    + (provisional === 0 ? 0
+      : noShows > 0 ? provisional * repeatNoShowStrikes
+      : firstNoShowStrikes + (provisional - 1) * repeatNoShowStrikes);
   const excessStrikes = Math.max(0, count(evidence.strikes) - countedStrikes);
   const impliedNoShows = excessStrikes <= firstNoShowStrikes
     ? excessStrikes / firstNoShowStrikes
@@ -144,9 +148,11 @@ export function recordReliabilityChange(
         strikes: adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
         provisionalNoShow: true,
+        provisionalNoShows: provisionalCount(before) + 1,
         ...stamp,
       };
-    case "confirmed_no_show":
+    case "confirmed_no_show": {
+      const remaining = Math.max(0, provisionalCount(before) - 1);
       return {
         ...before,
         noShows: (before.noShows ?? 0) + 1,
@@ -154,16 +160,19 @@ export function recordReliabilityChange(
           ? adverseBase
           : adverseBase + (hadPriorNoShow ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
-        provisionalNoShow: false,
+        provisionalNoShow: remaining > 0,
+        provisionalNoShows: remaining,
         ...stamp,
       };
+    }
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
       const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
         ? repeatNoShowStrikes
         : firstNoShowStrikes;
-      const reduced = Math.max(0, strikes - charged);
-      return { ...before, strikes: reduced, provisionalNoShow: false };
+        const reduced = Math.max(0, strikes - charged);
+      const remaining = Math.max(0, provisionalCount(before) - 1);
+      return { ...before, strikes: reduced, provisionalNoShow: remaining > 0, provisionalNoShows: remaining };
     }
     case "reverse_confirmed_no_show": {
       const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes

@@ -244,6 +244,7 @@ export interface ReliabilityEvidence {
   readonly resolved90d?: number;
   readonly completed90d?: number;
   readonly provisionalNoShow?: boolean;
+  readonly provisionalNoShows?: number;
   /** Timestamp (ms) of the most recent adverse strike, used for 30-day rolling time decay. */
   readonly lastStrikeAt?: number;
   /** Last persisted timestamp (ms) from platform.member_reliability.updated_at. */
