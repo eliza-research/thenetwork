@@ -59,7 +59,7 @@ export function mustChecks(c: CandidateProfile, j: JobProfile, claimedOnly = fal
 const NICE_LEVEL = 2;
 const TOP_LEVEL = 5;
 
-const levels = (skill: string, upTo: number): string[] => Array.from({ length: Math.max(0, upTo) }, (_, k) => `skill:${skill}:${k + 1}`);
+const levels = (skill: string, upTo: number): string[] => Array.from({ length: Number.isFinite(upTo) ? Math.min(TOP_LEVEL, Math.max(0, Math.floor(upTo))) : 0 }, (_, k) => `skill:${skill}:${k + 1}`);
 const family = (f: string) => `family:${f}`;
 const known = (x: number | undefined): x is number => x !== undefined && Number.isFinite(x);
 
