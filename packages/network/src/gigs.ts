@@ -384,8 +384,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  let audience = false;
   for (const slotsHit of roles.matchAll(new RegExp(GIG_SLOTS.source, "gi"))) {
+    let audience = false;
     const before = roles.slice(0, slotsHit.index);
     const noun = slotsHit[2]!;
     if (!/^(?:slots?|spots?)$/i.test(noun)) {

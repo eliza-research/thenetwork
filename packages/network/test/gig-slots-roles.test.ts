@@ -64,6 +64,11 @@ test.each([
 
 test("audiences, rates and services are distinct from worker counts", () => {
   expect(parseGigPosting("need a tutor for three florists, two slots")).toMatchObject({ slots: 2, category: "tutoring" });
+  expect(parseGigPosting("need a tutor for three florists, two helpers")).toMatchObject({ slots: 2, category: "tutoring" });
+  expect(parseGigPosting("need a tutor for three florists, 2 helpers")).toMatchObject({ slots: 2, category: "tutoring" });
+  expect(parseGigPosting("need a tutor for three florists, two people")).toMatchObject({ slots: 2, category: "tutoring" });
+  expect(parseGigPosting("need a tutor for three florists, 2-3 helpers").slots).toBe(0);
+  expect(parseGigPosting("need a tutor for three florists").slots).toBeUndefined();
   expect(parseGigPosting("need a tutor for three florists, 2-3 slots").slots).toBe(0);
   expect(parseGigPosting("post a gig: $50 software engineer in Brooklyn").slots).toBeUndefined();
   expect(isGigCommand("need 2 mason jars")).toBe(false);
