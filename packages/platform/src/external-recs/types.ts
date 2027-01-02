@@ -1,14 +1,15 @@
-import type {
-  AudienceCeiling,
-  City,
-  Clock,
-  ComplianceMode,
-  ExternalRecDomain,
-  ExternalRecKind,
-  ExternalRecProviderId,
-  ExternalRecommendation,
-  RawExternalCandidate,
-  SanitizedExternalQuery,
+import {
+  cutAtGrapheme,
+  type AudienceCeiling,
+  type City,
+  type Clock,
+  type ComplianceMode,
+  type ExternalRecDomain,
+  type ExternalRecKind,
+  type ExternalRecProviderId,
+  type ExternalRecommendation,
+  type RawExternalCandidate,
+  type SanitizedExternalQuery,
 } from "@thenetwork/core";
 
 export type ExternalRecFetchFn = (
@@ -144,7 +145,7 @@ const SNIPPET_NAMED_ENTITIES: Readonly<Record<string, string>> = {
 
 export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
-  return raw
+  const cleaned = raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos|nbsp);/g, (whole, body: string) => {
       if (!body.startsWith("#")) return SNIPPET_NAMED_ENTITIES[body] ?? whole;
@@ -157,8 +158,8 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
     })
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+  return cutAtGrapheme(cleaned, maxLen).trimEnd();
 }
 
 export function stripInlineContacts(text: string): string {

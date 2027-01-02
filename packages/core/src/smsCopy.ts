@@ -5,7 +5,7 @@ export const SMS_MAX_CHARS = 360;
 
 const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
-function cutAtGrapheme(text: string, maxUnits: number): string {
+export function cutAtGrapheme(text: string, maxUnits: number): string {
   let out = "";
   for (const { segment } of graphemeSegmenter.segment(text)) {
     if (out.length + segment.length > maxUnits) break;
