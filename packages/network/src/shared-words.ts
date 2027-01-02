@@ -35,7 +35,7 @@ const WORK = new RegExp([
 ].join("|"));
 
 const FIRST_PERSON = /\b(?:i|i'm|im|i'd|i've|ive|i'll|me|my|mine|we|our)\b/;
-const OTHER_PERSON = /^\W*(?:and |but |so )?(?:he|she|they|his|her|their|(?:my|our) (?:\w+ )?(?:friend|sister|brother|mom|mum|mother|dad|father|parents?|son|daughter|kids?|cousin|aunt|uncle|roommate|neighbou?r|boss|colleague|coworker|co-worker))\b/;
+const OTHER_PERSON = /^\W*(?:and |but |so )?(?:he|she|they|his|her|their|(?:my|our) (?:\w+ )?(?:friend|sister|brother|mom|mum|mother|dad|father|parents?|grand(?:ma|pa|mother|father|parents?)|son|daughter|kids?|cousin|aunt|uncle|roommate|neighbou?r|boss|colleague|coworker|co-worker))\b/;
 /** A cofounder goal needs the member's own signed request (spec/cofounderIntent.md), so it is never passed on. */
 const COFOUNDER = /\bco[- ]?founders?\b/;
 const TEACHES_NOTHING = new Set(["block", "report", "cancel", "feedback_like", "invite_friend"]);
