@@ -1,4 +1,5 @@
 // spec/lineRouting.md, "Story: Reach the groups I joined from The Network"
+// Explicit "add tag <interest>" group sharing & zero-about-copy privacy tests (Option B on #30339).
 // spec/memberRequest.md, "A member who lacks their own identity check hears about it once"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE, SimClock, type AppId } from "@thenetwork/core";
@@ -19,7 +20,6 @@ const LINK = "https://ntwrk.party/connect?check=id";
 const LANES = ["friendship:nyc", "love:nyc", "career:nyc"];
 const CHECK_SESSION = "vs_shared_groups_fixture";
 const CHECK_ENV = { STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_IDENTITY_WEBHOOK_SECRET: "whsec_fixture" };
-const STATEMENT = "I love climbing and bouldering in Greenpoint. I'm free Tuesday evenings. One-on-one is good.";
 
 interface StoredMember { id: string; stage: string; area?: string; learned: { interests: string[]; skills: string[]; desires: [string, number][]; redLines?: string[] }; availability?: { tags: string[] }[]; appTags?: { tag: string }[]; identityCheckToldAt?: number }
 
@@ -63,7 +63,16 @@ async function world(o: { env?: Record<string, string>; matching?: string[]; jud
     const [row] = await sql<{ state: { members: StoredMember[] } }[]>`select state from network.network_state where id = ${`${app}:nyc`}`;
     return row?.state.members.find(m => m.id === id);
   };
-  /** Everything one group holds about the person: its state, facts, tags and texts. */
+  const entityTags = async (app: AppId, from = phone) => {
+    const id = await idOf(app, from) ?? "none";
+    return (await sql<{ tag_id: string }[]>`select tag_id from network.entity_tags where app_id = ${app} and member_id = ${id} and entity_type = 'member' order by tag_id`).map(r => r.tag_id);
+  };
+  const aboutOf = async (app: AppId, from = phone) => {
+    const id = await idOf(app, from) ?? "none";
+    const [row] = await sql<{ about: string | null }[]>`select profile->>'about' as about from platform.memberships where app_id = ${app} and member_id = ${id}`;
+    return row?.about ?? null;
+  };
+  /** Everything one group holds about the person: its state, facts, tags, messages and membership profile. */
   const everything = async (app: AppId, from = phone) => {
     const id = await idOf(app, from) ?? "none";
     const rows = await Promise.all([
@@ -105,10 +114,10 @@ async function world(o: { env?: Record<string, string>; matching?: string[]; jud
     if (checked) await check(from);
     return from;
   };
-  return { s, clock, phone, say, join, idOf, stored, everything, texts, inReview, check, checkFromLink, friend };
+  return { s, clock, phone, say, join, idOf, stored, entityTags, aboutOf, everything, texts, inReview, check, checkFromLink, friend };
 }
 
-describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the groups they joined (Postgres)", () => {
+describe.skipIf(!pgAvailable)("explicit add-tag group sharing and main-line/about privacy (Postgres)", () => {
   beforeAll(async () => { url = await migratedDb("shared_groups"); sql = new SQL({ url, max: 2 }); }, T);
   afterEach(async () => {
     for (const s of open.splice(0)) await s.close().catch(() => {});
@@ -116,18 +125,73 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
   });
   afterAll(async () => { await sql?.close(); await dropDb(url); });
 
-  test("hello, friends, a few words and a request: friends knows them, answers, and finds the partner once both are checked", async () => {
+  test("free-text main-line chat (health, immigration, dating, work, hobbies) NEVER leaks into joined groups", async () => {
+    const w = await world();
+    const enrolled = await w.join("Jordan", "friends, dating and work");
+    expect(enrolled.join(" ")).toContain('add tag climbing');
+
+    await w.say("I love climbing and bouldering in Greenpoint. I'm taking medication for my chronic health condition and waiting on my immigration visa.");
+    await w.say("Soy gay y busco novio. I'm a lesbian looking for women, 30 to 38.");
+    await w.say("I'm a product designer looking for freelance gigs. I'm really into pottery.");
+
+    for (const app of ["friendship", "love", "career"] as const) {
+      const state = (await w.stored(app))!;
+      expect(state.learned.interests, app).toEqual([]);
+      expect(state.learned.skills, app).toEqual([]);
+      expect(await w.entityTags(app), app).toEqual([]);
+      const dump = await w.everything(app);
+      for (const leaked of ["climbing", "bouldering", "medication", "chronic", "immigration", "visa", "gay", "novio", "lesbian", "freelance", "designer", "pottery", "ceramics"]) {
+        expect(dump, `${app} leaked "${leaked}"`).not.toContain(leaked);
+      }
+    }
+  }, T);
+
+  test("about notes from join drafts or submitProfile NEVER copy into other joined groups", async () => {
+    const w = await world();
+    const privateBio = "Recovering from knee surgery, on an H-1B visa, loves specialty coffee and climbing.";
+    await w.say(`join network ${privateBio}`);
+    await w.say("Taylor, 1994, 11222");
+    await w.say("friends and work");
+
+    expect(await w.aboutOf("ntwrk")).toContain("knee surgery");
+    expect(await w.aboutOf("friendship")).toBeNull();
+    expect(await w.aboutOf("career")).toBeNull();
+    for (const app of ["friendship", "career"] as const) {
+      const dump = await w.everything(app);
+      for (const word of ["knee", "surgery", "h-1b", "visa", "coffee", "climbing"]) {
+        expect(dump, `${app} leaked about word "${word}"`).not.toContain(word);
+      }
+    }
+
+    const [person] = await sql<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${w.phone}`;
+    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, "Private therapy update and salsa dancing.")).toBe("accepted");
+    await w.say("turn on dating");
+    for (const app of ["friendship", "career", "love"] as const) {
+      expect(await w.aboutOf(app), app).toBeNull();
+      const dump = await w.everything(app);
+      expect(dump, app).not.toMatch(/therapy|salsa|surgery|h-1b|visa/);
+    }
+  }, T);
+
+  test("explicit 'add tag <interest>' shares compatible tags to joined groups, routes requests, and matches once checked", async () => {
     const w = await world();
     const sam = await w.friend("Sam", true);
-    await w.join("Jordan", "friends");
+    await w.join("Jordan", "friends and work");
     expect(await w.stored("friendship")).toMatchObject({ stage: "active", learned: { interests: [] } });
 
-    const reply = await w.say(STATEMENT);
-    expect(reply.join(" ")).toContain("that's plenty to go on");
-    const known = (await w.stored("friendship"))!;
-    expect(known.learned.interests).toEqual(["climbing"]);
-    expect(known.area).toBe("Greenpoint");
-    expect(known.availability?.flatMap(a => a.tags)).toEqual(["evening:Tue"]);
+    const addedClimb = await w.say("add tag climbing");
+    expect(addedClimb.join(" ")).toContain("Added tag: climbing.");
+    expect((await w.stored("friendship"))!.learned.interests).toEqual(["climbing"]);
+    expect(await w.entityTags("friendship")).toEqual(["interest:climbing"]);
+    // Hire lane ontology keeps leisure interests out of career, while allowing explicit skills.
+    expect((await w.stored("career"))!.learned.interests).toEqual([]);
+    expect(await w.entityTags("career")).toEqual([]);
+
+    const addedDesign = await w.say("add tag product design");
+    expect(addedDesign.join(" ")).toContain("Added tag: product design.");
+    expect((await w.stored("career"))!.learned.skills).toEqual(["design"]);
+    expect(await w.entityTags("career")).toContain("skill:design");
+
     expect(await w.texts("friendship", "outbound")).toEqual([]);
     expect(await w.texts("friendship", "inbound")).toEqual([]);
 
@@ -136,155 +200,114 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     expect(await w.texts("friendship", "inbound")).toEqual(["Find me a climbing partner."]);
     expect(await w.inReview()).toEqual([await w.idOf("friendship"), await w.idOf("friendship", sam)].sort());
 
-    expect(await w.say("I also like board games and pottery")).toEqual([]);
+    await w.say("add tag board games");
+    await w.say("add tag pottery");
     expect((await w.stored("friendship"))!.learned.interests.sort()).toEqual(["board_games", "ceramics", "climbing"]);
   }, T);
 
   test("a request without the word find goes to the group too, and with matching off the group says that it waits", async () => {
     const w = await world({ matching: [] });
     await w.join("Jordan", "friends");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     expect((await w.say("I'm looking for a climbing partner"))[0]).toContain("I'll keep your request open");
     expect(await w.texts("friendship", "inbound")).toEqual(["I'm looking for a climbing partner"]);
     expect((await w.stored("friendship"))!.learned.desires.map(d => d[0])).toEqual(["climbing_partner"]);
   }, T);
 
-  test("dating words reach dating only, work words reach work only, and the first dating request asks who to look for", async () => {
-    const w = await world();
-    await w.join("Nina", "dating and work");
-    await w.say("I'm a lesbian looking for women, 30 to 38. I love cooking and live jazz. I'm a product designer looking for freelance gigs.");
-    const love = (await w.stored("love"))!, career = (await w.stored("career"))!;
-    expect(love.appTags!.map(t => t.tag)).toEqual(expect.arrayContaining(["romance:seeks:woman", "romance:age:30-38", "love:orientation:lesbian"]));
-    expect(love.learned.interests).toEqual(expect.arrayContaining(["cooking", "jazz"]));
-    expect(love.learned.skills).toEqual([]);
-    expect(career.learned.skills).toEqual(["design"]);
-    expect(career.learned.interests).toEqual(expect.arrayContaining(["cooking", "jazz"]));
-    await w.say("Looking for a girlfriend who loves dogs. Someone who is into yoga.");
-    expect((await w.stored("love"))!.learned.interests).toEqual(expect.arrayContaining(["dogs", "yoga"]));
-    const work = await w.everything("career");
-    for (const word of ["lesbian", "women", "woman", "romance", "girlfriend", "dogs", "yoga", "30-38"]) expect(work, word).not.toContain(word);
-    expect(await w.everything("love")).not.toMatch(/freelance|designer|"design"|gig/);
-
-    await w.say("Can you find me a freelance designer to work with?");
-    expect(await w.texts("career", "inbound")).toEqual(["Can you find me a freelance designer to work with?"]);
-    expect(await w.everything("love")).not.toMatch(/freelance|designer/);
-  }, T);
-
-  test("a dating member who said nothing about who they want to meet is asked for it when they ask for a date", async () => {
-    const w = await world();
-    await w.join("Hana", "dating");
-    await w.say("I love cooking and live jazz");
-    expect((await w.say("Find me a date."))[0]).toContain("who are you hoping to meet");
-    await w.say("I'm a woman looking for men, 30 to 38");
-    expect((await w.stored("love"))!.appTags!.map(t => t.tag)).toEqual(expect.arrayContaining(["romance:is:woman", "romance:seeks:man"]));
-  }, T);
-
-  test("a group the person did not join gets nothing, and its requests stay with The Network", async () => {
-    const w = await world();
-    await w.join("Jordan", "friends");
-    await w.say("I'm a gay man looking for a boyfriend. I'm a nurse looking for a new job. I love climbing.");
-    await w.say("Find me a date.");
-    expect(await w.idOf("love")).toBeUndefined();
-    expect(await w.idOf("career")).toBeUndefined();
-    expect((await w.stored("friendship"))!.learned).toMatchObject({ interests: ["climbing"], skills: [], desires: [] });
-    expect(await w.everything("friendship")).not.toMatch(/gay|boyfriend|nurse|\bjob\b|romance|date/);
-    expect(await w.texts("friendship", "inbound")).toEqual([]);
-  }, T);
-
-  test("a group that the person turned off learns nothing more", async () => {
+  test("a group the person did not join or turned off gets nothing, and a group joined later starts only with explicit tags", async () => {
     const w = await world();
     await w.join("Jordan", "friends and work");
     await w.say("turn off friends");
-    await w.say(STATEMENT);
-    await w.say("Find me a climbing partner.");
+    await w.say("I have a chronic health issue and love salsa dancing.");
+    await w.say("add tag climbing");
+    await w.say("add tag chess");
     expect((await w.stored("friendship"))!.learned.interests).toEqual([]);
-    expect(await w.texts("friendship", "inbound")).toEqual([]);
-    expect((await w.stored("career"))!.learned.interests).toEqual(["climbing"]);
-  }, T);
+    expect(await w.entityTags("friendship")).toEqual([]);
+    expect(await w.idOf("love")).toBeUndefined();
 
-  test("a group joined later starts with the general interests and nothing private", async () => {
-    const w = await world();
-    await w.join("Jordan", "friends");
-    await w.say("I love climbing. I also play chess.");
-    await w.say("Between us, I love salsa dancing.");
-    await w.say("I'm a gay man who loves dogs");
-    await w.say("turn on work");
-    const facts = await sql<{ value: string }[]>`select value from network.facets where app_id = 'career' and member_id = ${(await w.idOf("career"))!} and kind = 'interest' order by value`;
-    expect(facts.map(f => f.value)).toEqual(["chess", "climbing"]);
-    expect(await w.everything("career")).not.toMatch(/salsa|danc|gay|\bman\b|dogs/);
-    expect(await w.everything("friendship")).not.toMatch(/salsa|danc|gay|dogs/);
-  }, T);
-
-  test("the note that came with the join reaches the groups that the person then picks", async () => {
-    const w = await world();
-    await w.say("join network I love climbing and photography. I want to meet product builders for my startup.");
-    await w.say("Taylor, 1994, 11222");
-    await w.say("friends");
-    const facts = async (app: AppId) => (await sql<{ value: string }[]>`select value from network.facets where app_id = ${app} and member_id = ${(await w.idOf(app))!} and kind = 'interest' order by value`).map(f => f.value);
-    expect(await facts("friendship")).toEqual(["climbing", "photography"]);
-    await w.say("remove tag photography");
-    await w.say("I also like chess. I love specialty coffee.");
     await w.say("turn on dating");
-    expect(await facts("friendship")).toEqual(["climbing"]);
-    expect(await facts("love")).toEqual(["chess", "climbing", "coffee"]);
+    expect(await w.entityTags("love")).toEqual(["interest:chess", "interest:climbing"]);
+    expect((await w.stored("love"))!.learned.interests.sort()).toEqual(["chess", "climbing"]);
+    expect(await w.everything("love")).not.toMatch(/chronic|health|salsa/);
   }, T);
 
-  test("a removed interest leaves every group, and a fact made private stays out of them", async () => {
+  test("a removed tag leaves every group, and a private fact stays out of every group", async () => {
     const w = await world();
-    await w.join("Jordan", "friends and work");
-    await w.say("I love climbing, chess and board games.");
+    await w.join("Jordan", "friends and dating");
+    await w.say("add tag climbing");
+    await w.say("add tag chess");
+    await w.say("add tag board games");
     expect((await w.stored("friendship"))!.learned.interests.sort()).toEqual(["board_games", "chess", "climbing"]);
-    await w.say("remove tag climbing");
-    for (const app of ["friendship", "career"] as const) expect((await w.stored(app))!.learned.interests.sort(), app).toEqual(["board_games", "chess"]);
+    expect((await w.stored("love"))!.learned.interests.sort()).toEqual(["board_games", "chess", "climbing"]);
 
+    await w.say("remove tag climbing");
+    for (const app of ["friendship", "love"] as const) {
+      expect((await w.stored(app))!.learned.interests.sort(), app).toEqual(["board_games", "chess"]);
+      expect(await w.entityTags(app), app).not.toContain("interest:climbing");
+    }
+
+    // Make a hub interest facet private -> dropped across groups and blocked from future syncs.
+    const ntwrkId = (await w.idOf("ntwrk"))!;
+    const facetAt = new Date(w.clock.now());
+    await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, observed_at)
+      values ('ntwrk', ${`${ntwrkId}:said:chess`}, ${ntwrkId}, 'interest', 'chess', array['chess'], 'matchable', 'said', 'chat', 0.9, 'confirmed', ${facetAt}, ${facetAt})`;
     const page = (await w.say("show my facts"))[0]!;
     const number = /(\d+)\. \S+ · chess/.exec(page)![1]!;
     const prompt = (await w.say(`set fact scope ${number} to private`))[0]!;
     await w.say(/CONFIRM FACT EDIT \S+?(?=[,.\s])/.exec(prompt)![0]);
-    for (const app of ["friendship", "career"] as const) expect((await w.stored(app))!.learned.interests, app).toEqual(["board_games"]);
-    await w.say("I play chess on Sundays");
-    await w.say("Forget that I like climbing");
-    await w.say("turn on dating");
-    for (const app of ["friendship", "career", "love"] as const) expect(await w.everything(app), app).not.toMatch(/chess|climbing/);
-    expect(await w.everything("love")).toContain("board games");
+    for (const app of ["friendship", "love"] as const) {
+      expect((await w.stored(app))!.learned.interests, app).toEqual(["board_games"]);
+      expect(await w.entityTags(app), app).not.toContain("interest:chess");
+    }
+    await w.say("add tag chess");
+    for (const app of ["friendship", "love"] as const) {
+      expect(await w.everything(app), app).not.toContain("chess");
+    }
   }, T);
 
-  test("a member under 18, a member on a safety hold and a member who sent STOP pass nothing on", async () => {
+  test("a member under 18 (English or Spanish/emoji), on a safety hold, or after STOP shares nothing to groups", async () => {
     const w = await world();
     await w.join("Jordan", "friends");
     await w.say("STOP");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     await w.say("Find me a climbing partner.");
     expect((await w.stored("friendship"))!.learned.interests).toEqual([]);
+    expect(await w.entityTags("friendship")).toEqual([]);
     const [person] = await sql<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${w.phone}`;
-    const saidFacts = async () => (await sql<{ value: string }[]>`select value from network.facets where member_id = ${(await w.idOf("ntwrk"))!} and provenance = 'said' order by value`).map(f => f.value);
-    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, STATEMENT), "the words of an assistant after STOP").toBe("not_member");
-    expect(await saidFacts()).toEqual([]);
+    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, "I love climbing.", { extras: { tags: ["climbing"] } }), "assistant after STOP").toBe("not_member");
     await w.say("START");
-    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, STATEMENT)).toBe("accepted");
-    expect(await saidFacts()).toEqual(["climbing"]);
+    expect(await w.s.submitProfile(person!.person_id, "ntwrk", w.phone, "I love climbing.", { extras: { tags: ["climbing"] } })).toBe("accepted");
     expect((await w.stored("friendship"))!.learned.interests, "START resumes The Network, and the group stays stopped").toEqual([]);
 
-    const young = "+17185553999";
-    await w.join("Alex", "friends", young);
-    await w.say("Actually I'm 15", young);
-    await w.say(STATEMENT, young);
-    await w.say("Find me a climbing partner.", young);
-    expect((await w.stored("friendship", young))?.learned.interests ?? []).toEqual([]);
-    expect(await w.texts("friendship", "inbound", young)).toEqual([]);
+    const youngEn = "+17185553999";
+    await w.join("Alex", "friends", youngEn);
+    await w.say("Actually I'm 15", youngEn);
+    await w.say("add tag climbing", youngEn);
+    await w.say("Find me a climbing partner.", youngEn);
+    expect((await w.stored("friendship", youngEn))?.learned.interests ?? []).toEqual([]);
+    expect(await w.entityTags("friendship", youngEn)).toEqual([]);
+    expect(await w.texts("friendship", "inbound", youngEn)).toEqual([]);
+
+    const youngEs = "+17185553997";
+    await w.join("Mateo", "friends", youngEs);
+    await w.say("Tengo 15 😅", youngEs);
+    await w.say("add tag climbing", youngEs);
+    expect((await w.stored("friendship", youngEs))?.learned.interests ?? []).toEqual([]);
+    expect(await w.entityTags("friendship", youngEs)).toEqual([]);
 
     const held = "+17185553998";
     await w.join("Robin", "friends", held);
     await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at) select person_id, 'ntwrk', gen_random_uuid(), now() from platform.phone_identities where e164 = ${held}`;
-    await w.say(STATEMENT, held);
+    await w.say("add tag climbing", held);
     expect((await w.stored("friendship", held))!.learned.interests).toEqual([]);
+    expect(await w.entityTags("friendship", held)).toEqual([]);
   }, T);
 
   test("after the group answers a request, the conversation is back with The Network until the group writes again", async () => {
     const w = await world({ judged: true });
     const sam = await w.friend("Sam", true);
     await w.join("Jordan", "friends");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     await w.check();
     await w.say("Find me a climbing partner.");
     await w.say("How many people are in the network?");
@@ -306,14 +329,14 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     const w = await world({ matching: [], env: CHECK_ENV });
     await w.friend("Sam", true);
     await w.join("Jordan", "friends and dating");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     const count = async () => Number((await sql`select count(*)::int as n from network.messages where direction = 'outbound' and app_id in ('friendship', 'love')`)[0]!.n);
     const before = await count();
     for (let day = 0; day < 4; day++) { w.clock.advance(DAY); await w.s.tick(); }
     expect(await count()).toBe(before);
   }, T);
 
-  test("a report still goes to the app where they met, and is no request and no fact", async () => {
+  test("a report still goes to the app where they met, and is no request and no tag", async () => {
     const w = await world();
     await w.join("Jordan", "friends");
     expect((await w.say("Report Sam, he keeps sending me climbing pics"))[0]).toContain("couldn't match that name");
@@ -324,7 +347,7 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     const w = await world({ env: CHECK_ENV });
     const sam = await w.friend("Sam", true);
     await w.join("Jordan", "friends");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     const told = await w.say("Find me a climbing partner.");
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(LINK);
@@ -349,13 +372,13 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     const w = await world();
     await w.friend("Sam", true);
     await w.join("Jordan", "friends");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     expect((await w.say("Find me a climbing partner.")).join(" ")).toContain("I couldn't find someone");
 
     const v = await world({ env: CHECK_ENV });
     const failed = "+17185553001";
     await v.join("Kit", "friends", failed);
-    await v.say(STATEMENT, failed);
+    await v.say("add tag climbing", failed);
     await v.check(failed, "fail");
     expect((await v.say("Find me a climbing partner.", failed)).join(" ")).not.toContain("check=id");
   }, T);
@@ -364,7 +387,7 @@ describe.skipIf(!pgAvailable)("what a member says on the shared line reaches the
     const w = await world({ env: CHECK_ENV });
     const sam = await w.friend("Sam", true);
     await w.join("Jordan", "friends");
-    await w.say(STATEMENT);
+    await w.say("add tag climbing");
     const asker = await w.friend("Maya", true);
     const replies = await w.say("Find me a climbing partner.", asker);
     expect(replies.join(" ")).toContain("I'll check with a couple of people");

@@ -246,47 +246,50 @@ pure def lawEqualTimeKeepsTheLead(at: int): bool =
 
 ## Story: Reach the groups I joined from The Network
 
-> As a person who joined The Network and picked friends, dating or work, I want my words in the shared conversation to reach the groups I picked and no other group, so that a group can match me.
+> As a person who joined The Network and picked friends, dating or work, I want only the tags I explicitly add to reach the groups I picked that allow them, while my free-text conversation and profile notes stay private to the line where I wrote them.
 
-### A joined group learns only the words that belong to it
+### A joined group learns only explicit tags that belong to it
 
-New rule on 2026-12-29: before, The Network kept each statement for itself. A person who picked friends, dating or work had an empty profile in that group, and no other member of the group could meet them.
+Changed on 2027-01-01 (Option B on #30339): free-text conversation on the shared line and `"about"` profile notes never copy into joined groups. Earlier (2026-12-29), a phrase-list filter tried to copy general, dating, and work sentences from main-line chat across groups, which risked leaking personal disclosures across lanes.
 
-A group is joined while the person has a live membership in its app that is not under review, and its domain is on. For a member of The Network, each joined group learns the sentences of a shared-line message that belong to it. It learns with its own rules, sends nothing and takes nothing as an answer. The shell reads each sentence. Dating words go to the dating group only. Work words go to the work group only. A sentence with dating words and work words counts as dating words. All other words are general and go to each joined group. A sentence with no "I" or "my" that follows a dating or work sentence keeps the words of that sentence. When the message went to the dating or work group, its general words stay in that group. A question, a report and the words of another person teach nothing. A cofounder goal is not passed on, because only a signed request of the person can save one ([cofounder intent](cofounderIntent.md)).
+A group is joined while the person has a live membership in its app that is not under review, and its domain is on. Only an explicit tag addition (`"add tag <interest>"` or structured explicit tag submission) can share a canonical tag across the person's other joined groups. Free-text conversation, natural-language inferred interests, and `"about"` notes stay local to the app where they were written.
 
-The Network also keeps the interests in general words as facts of the person (scope matchable). The person can see and edit them, and a group that the person joins later starts with them. A group that the person joined from The Network counts them as a member of its pool at once and sends no second welcome.
+Before sharing an explicit tag to a joined group, the shell checks that the tag is generally shareable and permitted by that group's ontology (sensitive, substance, protected, and lane-only tags never share, and leisure interests stay out of work). A fact marked private (`agent_private`) in the source app or in the target group keeps that tag out of the target group. A group that the person joined from The Network counts them as a member of its pool at once and sends no second welcome.
 
-The person can withhold words. When a message asks to keep something private, or to forget something, no group learns any part of it. A fact that the person made private in The Network (scope agent private) keeps each later sentence about it out of every group, and a fact made private in one group keeps it out of that group. When the person removes a tag or a fact in the conversation, or makes it private, each other joined group drops it too.
+When the person removes a tag or a fact, or makes it private, every other live membership of the person drops it too.
 
-The shell reads the lowest known age, the open minor signals, the safety holds and the STOP state after The Network handled the message. An age under 18, an unknown age, a hold or a STOP keeps the words out of the group.
+The shell reads the lowest known age, any open minor signals, safety holds or quarantines, and the STOP state. An age under 18, an unknown age, an open minor signal, a hold, or a STOP keeps explicit tags out of every group.
 
 ```quint
 type SharedGroup = SharedFriends | SharedDating | SharedWork
-type SharedWords = GeneralWords | DatingWords | WorkWords
-type SharedWordsFacts = { networkMember: bool, joined: bool, adult: bool, held: bool, stopped: bool, withheld: bool }
+type SharedTagFacts = {
+  activeSource: bool,
+  explicitTag: bool,
+  joined: bool,
+  adult: bool,
+  held: bool,
+  stopped: bool,
+  laneAllowed: bool,
+  privateFact: bool
+}
 
-pure def wordsBelongToGroup(topic: SharedWords, sharedGroup: SharedGroup): bool =
-  topic == GeneralWords or (topic == DatingWords and sharedGroup == SharedDating) or (topic == WorkWords and sharedGroup == SharedWork)
+pure def groupLearnsExplicitTag(tagFacts: SharedTagFacts): bool =
+  tagFacts.activeSource and tagFacts.explicitTag and tagFacts.joined and tagFacts.adult and
+    not(tagFacts.held) and not(tagFacts.stopped) and tagFacts.laneAllowed and not(tagFacts.privateFact)
 
-pure def groupLearnsWords(wordsFacts: SharedWordsFacts, topic: SharedWords, sharedGroup: SharedGroup): bool =
-  wordsFacts.networkMember and wordsFacts.joined and wordsFacts.adult and not(wordsFacts.held) and not(wordsFacts.stopped) and
-    not(wordsFacts.withheld) and wordsBelongToGroup(topic, sharedGroup)
+pure def lawFreeTextReachesNoGroup(activeSource: bool, joined: bool, adult: bool, held: bool, stopped: bool, laneAllowed: bool, privateFact: bool): bool =
+  not(groupLearnsExplicitTag({ activeSource: activeSource, explicitTag: false, joined: joined, adult: adult, held: held, stopped: stopped, laneAllowed: laneAllowed, privateFact: privateFact }))
 
-pure def lawUnjoinedGroupLearnsNothing(networkMember: bool, adult: bool, held: bool, stopped: bool, withheld: bool, topic: SharedWords, sharedGroup: SharedGroup): bool =
-  not(groupLearnsWords({ networkMember: networkMember, joined: false, adult: adult, held: held, stopped: stopped, withheld: withheld }, topic, sharedGroup))
+pure def lawUnjoinedGroupLearnsNoTag(activeSource: bool, explicitTag: bool, adult: bool, held: bool, stopped: bool, laneAllowed: bool, privateFact: bool): bool =
+  not(groupLearnsExplicitTag({ activeSource: activeSource, explicitTag: explicitTag, joined: false, adult: adult, held: held, stopped: stopped, laneAllowed: laneAllowed, privateFact: privateFact }))
 
-pure def lawWithheldWordsReachNoGroup(networkMember: bool, joined: bool, adult: bool, held: bool, stopped: bool, topic: SharedWords, sharedGroup: SharedGroup): bool =
-  not(groupLearnsWords({ networkMember: networkMember, joined: joined, adult: adult, held: held, stopped: stopped, withheld: true }, topic, sharedGroup))
+pure def lawPrivateOrDisallowedTagReachesNoGroup(activeSource: bool, explicitTag: bool, joined: bool, adult: bool, held: bool, stopped: bool, laneAllowed: bool, privateFact: bool): bool =
+  (not(laneAllowed) or privateFact) implies
+    not(groupLearnsExplicitTag({ activeSource: activeSource, explicitTag: explicitTag, joined: joined, adult: adult, held: held, stopped: stopped, laneAllowed: laneAllowed, privateFact: privateFact }))
 
-pure def lawMinorHeldOrStoppedWordsReachNoGroup(networkMember: bool, joined: bool, adult: bool, held: bool, stopped: bool, withheld: bool, topic: SharedWords, sharedGroup: SharedGroup): bool =
+pure def lawMinorHeldOrStoppedTagReachesNoGroup(activeSource: bool, explicitTag: bool, joined: bool, adult: bool, held: bool, stopped: bool, laneAllowed: bool, privateFact: bool): bool =
   (not(adult) or held or stopped) implies
-    not(groupLearnsWords({ networkMember: networkMember, joined: joined, adult: adult, held: held, stopped: stopped, withheld: withheld }, topic, sharedGroup))
-
-pure def lawDatingWordsReachOnlyDating(sharedGroup: SharedGroup): bool =
-  wordsBelongToGroup(DatingWords, sharedGroup) iff sharedGroup == SharedDating
-
-pure def lawWorkWordsReachOnlyWork(sharedGroup: SharedGroup): bool =
-  wordsBelongToGroup(WorkWords, sharedGroup) iff sharedGroup == SharedWork
+    not(groupLearnsExplicitTag({ activeSource: activeSource, explicitTag: explicitTag, joined: joined, adult: adult, held: held, stopped: stopped, laneAllowed: laneAllowed, privateFact: privateFact }))
 ```
 
 ### A request goes to the joined group that offers it

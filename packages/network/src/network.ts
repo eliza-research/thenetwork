@@ -22,7 +22,7 @@ import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, hasFailedAgeCheck, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
-  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, PRIVATE_BOUNDARY_VOCAB_TOKENS, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM, canonicalRedLineEnumToken,
+  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, PRIVATE_BOUNDARY_VOCAB_TOKENS, projectLegacySlug, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM, canonicalRedLineEnumToken,
   seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type ArrivalState, type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
@@ -14607,13 +14607,29 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.dirty = true;
   }
 
-  /** What the member said on the shared line, for a group they joined there: learned, with no reply and no answer (spec/lineRouting.md). */
-  learnShared(id: MemberId, text: string): void {
+  /** Explicit tags the member added via "add tag <interest>" on the shared line: learned with no reply and no free-text parsing. Returns true when eligible. */
+  learnSharedTags(id: MemberId, tags: readonly string[]): boolean {
     this.markOnboarded(id);
     const m = this.members.get(id);
     if (!m || this.declinedIds.has(id) || m.stage === "new" || m.minor || m.minorSignal || m.ageUnknown || m.ageConflict || m.optedOut || m.account
-      || !this.trust.ok(id) || this.reportHeld(id)) return;
-    this.learnFrom(m, text);
+      || !this.trust.ok(id) || this.reportHeld(id)) return false;
+    if (m.stage === "q1" && m.awaiting?.kind === "interview") {
+      m.stage = "active";
+      m.awaiting = undefined;
+      this.dirty = true;
+    }
+    for (const tag of tags) {
+      const node = TAG_BY_ID.get(tag);
+      if (!node) continue;
+      const legacy = projectLegacySlug(node.id);
+      if (!legacy) continue;
+      if (node.facet === "interest") {
+        if (!m.learned.interests.has(legacy)) { m.learned.interests.add(legacy); this.dirty = true; }
+      } else if (node.facet === "skill") {
+        if (!m.learned.skills.has(legacy)) { m.learned.skills.add(legacy); this.dirty = true; }
+      }
+    }
+    return true;
   }
 
   /** The member removed these interests or skills, or made them private. */

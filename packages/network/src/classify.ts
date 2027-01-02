@@ -487,6 +487,46 @@ for (const [word, tens] of [["treinta", 30], ["cuarenta", 40], ["cincuenta", 50]
 const ES_AGE_WORD = Object.keys(ES_AGE_WORDS).sort((a, b) => b.length - a.length).join("|").replaceAll(" ", "\\s+");
 const ES_AGE = String.raw`(\d{1,3}|${ES_AGE_WORD})\s+a[nñ]os\b`;
 const ES_AGE_ANSWER = new RegExp(String.raw`^(?:(?:yo\s+)?tengo\s+)?${ES_AGE}(?:\s+de\s+edad)?\s*[.!]*$`);
+const ES_WORD = "[a-záéíóúüñ]";
+const ES_WORD_END = `(?!${ES_WORD}|\\d)`;
+const EMOJI = String.raw`(?:[\ud83c-\ud83e][\udc00-\udfff]|[\u2122\u2139\u2190-\u21ff\u2300-\u23ff\u24c2\u25a0-\u27bf\u2900-\u297f\u2b00-\u2bff\u3030\u303d\u3297\u3299])`;
+/** Words just before "tengo 15" or "soy menor" that make it a condition or somebody's belief, or one of `more`. */
+const esNotAfter = (more: string) => String.raw`(?<!\b(?:${more}|si|cuando|(?:dicen?|dijo|dijeron|creen?|piensan?|parece|siento|como) que)\s+(?:yo\s+)?(?:(?:solo|s[oó]lo|apenas|todav[ií]a|a[uú]n)\s+)?)`;
+/** Not denied, or after an opening "si" (yes, with no accent) in a sentence that asks nothing. */
+const ES_STATED = String.raw`(?:${esNotAfter("no|ni")}|(?<=^\W*(?:(?:hola|ok|bueno|pues)\W+)?si\s+(?:yo\s+)?)(?=[^?]*$))`;
+/** "quiero 20", "necesito 5 más" and "necesito más" go on about an amount. "llevo 3 años aquí" does not. */
+const ES_MORE_AMOUNT = String.raw`(?:\s+(?:a|al|menos|como|hasta|solo|un[oa]s|otr[oa]s|${ES_WORD}+(?:r|ndo)))*\s+(?:(?:\d+|(?:${ES_AGE_WORD})\b)(?!\s+(?:a[nñ]os|meses)\b)|m[aá]s(?!\s+${ES_WORD}))`;
+/** Words in -o that are not a verb about the sender, or are a verb of selling: "15 ahorrado", "15 euro", "15 vendo barato". */
+const ES_NOT_A_VERB = String.raw`(?:${ES_WORD}{3,}[ai]do|a[nñ]o|como|cuando|todo|otro|listo|euro|peso|centavo|kilo|litro|metro|minuto|segundo|amigo|video|dinero|tiempo|vendo|cobro|pago|regalo|ofrezco|debo|gasto|gano)`;
+/**
+ * How a sentence goes on after a bare age. A thing counted after 10 to 17 is a plural noun, so a verb about the
+ * sender (Spanish "I" verbs end in -o or -oy) is a new clause.
+ */
+const ES_AFTER_AGE = String.raw`(?:${[
+  String.raw`y\s+(?:\d{1,2}|${ES_AGE_WORD})\s+mes(?:es)?${ES_WORD_END}${SPANISH_AGE_END}`,
+  String.raw`y(?!\s+(?:\d|pico\b|tantos\b|algo\b|medi[oa]\s+\w|(?:${ES_AGE_WORD})\b))`,
+  String.raw`and(?!\s+\d)|e|pero|but|so|as[ií] que|aunque|ahora|de edad|(?:reci[eé]n\s+)?cumplidos|lol|(?:j[aeiou]){2,}j?|(?:ha){2,}h?|x+d+`,
+  String.raw`a[nñ](?:o|itos?)${SPANISH_AGE_END}`,
+  String.raw`(?:todav[ií]a|a[uú]n)(?!\s+(?:por|sin|${ES_WORD}+[aeo]s)${ES_WORD_END})`,
+  String.raw`casi\s+(?:1[1-8]|${ES_AGE_WORD})${ES_WORD_END}(?!\s+(?!a[nñ]os)${ES_WORD}+s${ES_WORD_END})`,
+  String.raw`(?:casi|por|a punto de|voy a)\s+cumpl(?:o|ir)|en (?:realidad|serio)|(?:de|la) verdad|en (?:la|el) (?:secundaria|prepa(?:ratoria)?|escuela|colegio|liceo)`,
+  String.raw`cumplo|soy|vivo|estudio|estoy en|me (?:gustan?|gustar[ií]a|encantan?|interesan?|llaman?)|quisiera|mi (?:nombre|mam[aá]|pap[aá])|no\s+(?:tengo\s+)?(?:18|dieciocho)`,
+  String.raw`(?:no\s+)?(?:me\s+)?(?!${ES_NOT_A_VERB}${ES_WORD_END})(?:${ES_WORD}{2,}o|estoy|voy)(?!${ES_WORD}|${ES_MORE_AMOUNT})`,
+].join("|")})${ES_WORD_END}`;
+/**
+ * "Tengo 15" with no "años" is an age from 10 to 17 only, and only when the clause ends there or goes on
+ * like an age: a dash, an emoji, a laugh or a new clause about the sender.
+ * "Tengo 15 minutos", "tengo 15 amigos" and "tengo 15 y pico" are amounts. It never supplies an adult age.
+ */
+const ES_BARE_TEEN = String.raw`${ES_STATED}\btengo\s+(?:(?:solo|s[oó]lo|apenas|reci[eé]n|ya)\s+)?(1[0-7]|diez|once|doce|trece|catorce|quince|diecis[eé]is|diecisiete)`
+  + String.raw`(?=\s*(?:$|\.(?!\d)|[,:](?!\s*\d)|[!?;)]|${EMOJI}|(?:(?<=\s)-+|-+(?=\s)|[–—])(?!\s*\d))|(?:\s+|\s*\(\s*)${ES_AFTER_AGE})`;
+const ES_18 = "(?:18|dieciocho)";
+/** Ends a clause, so "soy menor que mi hermano" and "no tengo 18 dólares" are not read. */
+const ES_CLAUSE_END = String.raw`(?=\s*(?:$|[.,!?;:)–—-]|${EMOJI})|\s+(?:y|pero|todav[ií]a|a[uú]n|as[ií] que|aunque|lol|(?:ja){2,})${ES_WORD_END})`;
+const ES_MINOR = String.raw`${ES_STATED}\bsoy\s+(?:(?:todav[ií]a|a[uú]n|una?)\s+)*menor(?:\s+de\s+(?:edad|18|dieciocho)\b|${ES_CLAUSE_END})`;
+/** "Aún no tengo 18 años", "no cumplo 18", "no soy mayor de edad". "Ya no tengo 18" and "no tengo 18, tengo 25" are an adult's. */
+const ES_NOT_18 = String.raw`${esNotAfter("ya")}\bno\s+(?:(?:yo|todav[ií]a|a[uú]n)\s+)?(?:soy\s+(?:(?:todav[ií]a|a[uú]n)\s+)?mayor\s+de\s+(?:edad|${ES_18})\b`
+  + String.raw`|(?:tengo|cumplo|he\s+cumplido|llego\s+a)\s+(?:(?:ni|los)\s+)?${ES_18}(?:\s+a[nñ](?:os|itos)\b${SPANISH_AGE_END}|${ES_CLAUSE_END})(?!.*\b(?:tengo|sino)\s+(?:19|[2-9]\d|diecinueve|veint|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)))`;
 function spanishAge(value: string): number {
   const n = /^\d/.test(value) ? Number(value) : ES_AGE_WORDS[value.replace(/\s+/g, " ")];
   return validAge(n) ? n : NaN;
@@ -541,7 +581,13 @@ const ageNumber = (value: string) => /^\d/.test(value) ? Number(value) : AGE_WOR
 
 const AGE_RX: AgeRule[] = [
   // Explicit: "I am 12 years old", "im 15 y/o", "my age is 12", "15 y/o here", "age: 15", "tengo 11 años".
-  { rx: new RegExp(String.raw`\b(?:yo\s+)?tengo\s+${ES_AGE}${SPANISH_AGE_END}`), age: m => spanishAge(m[1]!), explicit: true },
+  // "No tengo 18 años" and "no tengo 21 años" never supply an adult age.
+  { rx: new RegExp(String.raw`\b(no\s+|ni\s+)?(?:(?:yo|todav[ií]a|a[uú]n)\s+)*tengo\s+${ES_AGE}${SPANISH_AGE_END}`), age: m => m[1] && !isMinor(spanishAge(m[2]!)) ? NaN : spanishAge(m[2]!), explicit: true },
+  // A bare age under 13 fails closed to "minor", never to a decline that deletes the member's data.
+  { rx: new RegExp(ES_BARE_TEEN), age: m => Math.max(13, spanishAge(m[1]!)) },
+  { rx: new RegExp(`${ES_MINOR}|${ES_NOT_18}`), age: () => 17, estimated: true },
+  // "I'm 15 😅". A teen age only, so an emoji never supplies an adult age. "I'm 15 🚇 stops away" is a distance.
+  { rx: new RegExp(`${STATED_AGE}(1[0-7]|ten|eleven|twelve|(?:thir|four|fif|six|seven)teen)(?=\\s*${EMOJI})(?!(?:${EMOJI}|[\\s\\ufe0f\\u200d])+(?:min(?:ute)?s?|h(?:ou)?rs?|days?|weeks?|months?|blocks?|stops?|miles?|km|feet|ft|percent|away)\\b)`), age: m => Math.max(13, ageNumber(m[1]!)) },
   { rx: new RegExp(`(?:${SELF_CURRENT_AGE}|\\bmy age is\\s+)(\\d{1,2})${NOT_UPCOMING_AGE}\\s*${YEARS_OLD}`), age: m => Number(m[1]), explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}(one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]+${YEARS_OLD}`), age: m => AGE_WORDS[m[1]!]!, explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}an?\\s+(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]*${YEARS_OLD}${ARTICLE_AGE_END}`), age: m => ageNumber(m[1] ?? ""), explicit: true },
