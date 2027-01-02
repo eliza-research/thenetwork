@@ -793,7 +793,23 @@ export function parseSelfHostedAllowlist(raw: string | undefined): Set<string> {
     const entry = part.trim().toLowerCase().replace(/\.+$/, "");
     if (!entry || entry.includes("*") || entry.includes("/") || entry.includes("@") || entry.includes("?") || entry.includes("#")) continue;
     if (isBlockedLlmHost(entry)) continue;
-    out.add(entry);
+    // Canonicalize the host the way URL parsing canonicalizes the base URL's host, so an
+    // expanded IPv6 spelling or an internationalized name in the allowlist matches the
+    // compressed/punycode hostname it names instead of silently never matching. A written
+    // port stays pinned exactly as written.
+    let canonical: string;
+    try {
+      const parsed = new URL(`https://${entry}`);
+      if (!parsed.hostname) continue;
+      const writtenPort = entry.startsWith("[")
+        ? /^\[[^\]]*\]:(\d+)$/.exec(entry)?.[1]
+        : /:(\d+)$/.exec(entry)?.[1];
+      canonical = writtenPort ? `${parsed.hostname}:${writtenPort}` : parsed.hostname;
+    } catch {
+      continue;
+    }
+    if (isBlockedLlmHost(canonical)) continue;
+    out.add(canonical);
   }
   return out;
 }
