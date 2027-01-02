@@ -148,6 +148,13 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Ozempic cookbook for sale $20").ok).toBe(true);
     expect(checkExchangeContraband("Antibiotic ointment for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Replica Rolex watch brand new").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Selling a counterfeit bill detector pen $5").ok).toBe(true);
+    expect(checkExchangeContraband("Counterfeit money detector for sale $25").ok).toBe(true);
+    expect(checkExchangeContraband("Selling 10 counterfeit detection pens $2 each").ok).toBe(true);
+    expect(checkExchangeContraband("Selling a UV counterfeit-bill checker $15").ok).toBe(true);
+    expect(checkExchangeContraband("Selling counterfeit bills $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Counterfeit Nike sneakers $40").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Counterfeit detector pen and counterfeit bills $60").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
     expect(checkExchangeContraband("French bulldog puppy for sale $1200").reasons).toContain("live_animal_sale");
     expect(checkExchangeContraband("Puppy toy for sale, like new").ok).toBe(true);
