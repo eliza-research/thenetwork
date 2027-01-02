@@ -129,7 +129,7 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
   const tail = (declaration[2] ?? "").trim();
   if (tail && !tripTail(tail)) return;
   const request = OTHER_REQUEST.exec(tail);
-  const tripText = request ? tail.slice(0, request.index).trim() : tail;
+  const tripText = (request ? tail.slice(0, request.index).trim() : tail).replace(/ for [^\d]+$/i, "");
   const dates = /^from ([1-9]\d{3}-\d{2}-\d{2}) (?:until|to) ([1-9]\d{3}-\d{2}-\d{2})$/i.exec(tripText);
   if (dates) {
     const from = dates[1]!, to = dates[2]!;
