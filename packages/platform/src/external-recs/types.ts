@@ -1,14 +1,15 @@
-import type {
-  AudienceCeiling,
-  City,
-  Clock,
-  ComplianceMode,
-  ExternalRecDomain,
-  ExternalRecKind,
-  ExternalRecProviderId,
-  ExternalRecommendation,
-  RawExternalCandidate,
-  SanitizedExternalQuery,
+import {
+  cutAtGrapheme,
+  type AudienceCeiling,
+  type City,
+  type Clock,
+  type ComplianceMode,
+  type ExternalRecDomain,
+  type ExternalRecKind,
+  type ExternalRecProviderId,
+  type ExternalRecommendation,
+  type RawExternalCandidate,
+  type SanitizedExternalQuery,
 } from "@thenetwork/core";
 
 export type ExternalRecFetchFn = (
@@ -142,8 +143,6 @@ const SNIPPET_NAMED_ENTITIES: Readonly<Record<string, string>> = {
   nbsp: " ",
 };
 
-const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
-
 export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
   const cleaned = raw
@@ -160,15 +159,7 @@ export function cleanExternalSnippet(raw: unknown, maxLen: number): string {
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (cleaned.length <= maxLen) return cleaned;
-  // Cut on a grapheme boundary: a plain slice can end the snippet in a lone
-  // surrogate or half a combined character, and members see it as-is.
-  let out = "";
-  for (const { segment } of graphemeSegmenter.segment(cleaned)) {
-    if (out.length + segment.length > maxLen) break;
-    out += segment;
-  }
-  return out.trimEnd();
+  return cutAtGrapheme(cleaned, maxLen).trimEnd();
 }
 
 export function stripInlineContacts(text: string): string {

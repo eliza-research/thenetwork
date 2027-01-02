@@ -82,8 +82,6 @@ describe("external-recs: snippet entity decoding", () => {
   });
 
   test("cleanExternalSnippet truncation never splits a grapheme", () => {
-    // A title cut at the cap must not end in a lone surrogate or half a
-    // combined character: the snippet is shown to members as-is.
     expect(cleanExternalSnippet("Gallery \u{1F600} night", 9)).toBe("Gallery");
     expect(cleanExternalSnippet("Cafe\u0301 society social", 4)).toBe("Caf");
     expect(cleanExternalSnippet("Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} picnic", 10)).toBe("Family");
