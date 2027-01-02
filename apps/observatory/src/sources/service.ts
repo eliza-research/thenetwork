@@ -36,8 +36,8 @@ const unavailable = (): never => { throw new PreviewUnavailableError("probe"); }
 const optionalCopy = (value: unknown): string | undefined => (value === undefined ? undefined : probeCopyField(value) ? scrubText(value, false) : unavailable());
 
 function probeTextOf(value: unknown): ReviewProbeText {
-  const p = (value !== null && typeof value === "object" ? value : unavailable()) as Record<string, unknown>;
-  const reveal = (p.reveal !== null && typeof p.reveal === "object" ? p.reveal : unavailable()) as Record<string, unknown>;
+  const p = record(value) ?? unavailable();
+  const reveal = record(p.reveal) ?? unavailable();
   const memberId = memberIdField(p.memberId) ? p.memberId : unavailable();
   const text = p.text === null ? null : probeCopyField(p.text) ? scrubText(p.text, false) : unavailable();
   const revealText = probeCopyField(reveal.text) ? scrubText(reveal.text, false) : unavailable();
@@ -46,7 +46,7 @@ function probeTextOf(value: unknown): ReviewProbeText {
 }
 
 function replacementOf(value: unknown): StaffProbePreview["replacements"][number] {
-  const r = (value !== null && typeof value === "object" ? value : unavailable()) as Record<string, unknown>;
+  const r = record(value) ?? unavailable();
   const alternate = memberIdField(r.alternate) ? r.alternate : unavailable();
   const replaces = memberIdField(r.replaces) ? r.replaces : unavailable();
   const probes = Array.isArray(r.probes) && r.probes.length <= PROBE_PREVIEW_MAX ? r.probes : unavailable();
@@ -80,18 +80,31 @@ export interface ServiceHealth {
 }
 
 const record = (v: unknown): Record<string, unknown> | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined);
-const timeOrNull = (v: unknown): number | null | undefined => (v === null ? null : Number.isSafeInteger(v) ? v as number : undefined);
+const timeOrNull = (v: unknown): number | null | undefined => (v === null ? null : Number.isSafeInteger(v) && (v as number) >= 0 ? v as number : undefined);
+const finiteNum = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const safeInt = (v: unknown): number | undefined => (typeof v === "number" && Number.isSafeInteger(v) ? v : undefined);
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
+const headerSafe = (v: string, max = 500) => v.replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, max);
+
+function validHttpsUrl(value: unknown): value is string {
+  if (typeof value !== "string" || !value || /[\x00-\x1f\x7f\s]/.test(value)) return false;
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !!u.hostname && !u.username && !u.password;
+  } catch { return false; }
+}
 
 export function parseServiceHealth(json: unknown): ServiceHealth | undefined {
   const h = record(json), tick = record(h?.lastTick), backlog = record(h?.backlog), channelRefusals = record(record(h?.refusals)?.channel);
   const lock = h?.lockHolder === null ? null : record(h?.lockHolder);
   if (!h || typeof h.channel !== "string" || typeof h.matchingAllowed !== "boolean" || !tick || !backlog || !channelRefusals) return;
   const stored = timeOrNull(tick.stored), savedAt = timeOrNull(tick.savedAt);
-  if (stored === undefined || savedAt === undefined || !Number.isSafeInteger(backlog.outboundWaiting)) return;
+  if (stored === undefined || savedAt === undefined || !Number.isSafeInteger(backlog.outboundWaiting) || (backlog.outboundWaiting as number) < 0) return;
   if (lock !== null && typeof lock?.application !== "string") return;
   const channel: Record<string, number> = {};
   for (const [status, n] of Object.entries(channelRefusals)) {
-    if (!Number.isSafeInteger(n)) return;
+    if (UNSAFE_KEYS.has(status) || !Number.isSafeInteger(n) || (n as number) < 0) return;
     channel[status] = n as number;
   }
   return { channel: h.channel, matchingAllowed: h.matchingAllowed, lastTick: { stored, savedAt },
@@ -116,15 +129,22 @@ export class ServiceClient {
   constructor(private c: ServiceConfig) { this.url = c.url.replace(/\/+$/, ""); }
 
   private async call(method: "GET" | "POST", path: string, staff?: string, body?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; json: Record<string, any> }> {
-    const r = await fetch(this.url + path + (this.c.app ? `${path.includes("?") ? "&" : "?"}app=${encodeURIComponent(this.c.app)}` : ""), {
+    const hashIdx = path.indexOf("#");
+    const cleanPath = hashIdx >= 0 ? path.slice(0, hashIdx) : path;
+    const cleanStaff = staff ? headerSafe(staff, 200) : "";
+    const r = await fetch(this.url + cleanPath + (this.c.app ? `${cleanPath.includes("?") ? "&" : "?"}app=${encodeURIComponent(this.c.app)}` : ""), {
       method, redirect: "error", signal: AbortSignal.timeout(this.c.timeoutMs ?? 15_000),
       headers: {
         authorization: `Bearer ${this.c.token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}),
-        ...(staff ? { [STAFF_HEADER]: staff } : {}), ...(this.c.app ? { [APP_HEADER]: this.c.app } : {}), ...extra,
+        ...(cleanStaff ? { [STAFF_HEADER]: cleanStaff } : {}), ...(this.c.app ? { [APP_HEADER]: this.c.app } : {}), ...extra,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     }).catch((e: unknown) => { throw isTimeout(e) ? e : new ServiceUnreachableError(e); });
-    return { status: r.status, json: await r.json().catch(() => ({})) as Record<string, any> };
+    const raw = await readCapped(r, MAX_JSON_BYTES);
+    if (raw === "too_large") return { status: 502, json: { ok: false, error: "response_too_large" } };
+    let parsed: unknown;
+    try { parsed = JSON.parse(new TextDecoder().decode(raw)); } catch { parsed = undefined; }
+    return { status: r.status, json: record(parsed) ?? {} };
   }
 
   private async act(path: string, staff: string, body: unknown, errors: Record<string, string>): Promise<ControlResult> {
@@ -135,7 +155,11 @@ export class ServiceClient {
     }
     const { status, json } = res;
     if (status === 200 && json.ok) return json.reach === "app" || json.reach === "all" ? { ok: true, reach: json.reach } : { ok: true };
-    if (status === 409) { const why = String(json.reason ?? "refused"); return { ok: false, code: why, error: errors[why] ?? `refused: ${why.replace(/_/g, " ")}` }; }
+    if (status === 409) {
+      const why = typeof json.reason === "string" && json.reason ? json.reason : "refused";
+      const msg = Object.hasOwn(errors, why) ? errors[why]! : `refused: ${why.replace(/_/g, " ")}`;
+      return { ok: false, code: why, error: msg };
+    }
     if (status === 401 || status === 403) return { ok: false, code: "service_auth", error: `the Network service refused the console's token (${json.error ?? status})` };
     if (status === 404 && !json.reason) return { ok: false, code: "service_missing", error: `the Network service has no ${path} yet` };
     return { ok: false, code: "service_error", error: `the Network service answered ${status}${json.error ? `: ${json.error}` : ""}` };
@@ -150,33 +174,41 @@ export class ServiceClient {
   async reviewPlanPreview(staff: string, id: string, revision: number): Promise<StaffPlanPreview | undefined> {
     const { status, json } = await this.call("GET", `/review/${encodeURIComponent(id)}/plan?revision=${revision}`, staff);
     if (status === 404 && json.error === "preview_unavailable") return;
-    const p = json.preview;
+    const p = record(json.preview);
+    const place = record(p?.place);
     const textField = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 500;
-    if (status !== 200 || !json.ok || !p || !p.place
+    if (status !== 200 || !json.ok || !p || !place
         || ![p.deadline, p.start, p.end, p.probeDeadline, p.quorum, p.maxSeats].every(Number.isSafeInteger)
-        || p.end <= p.start || p.quorum < 1 || p.maxSeats < p.quorum
-        || p.app !== (this.c.app ?? "ntwrk") || p.opportunityId !== id || !reviewRevisionCurrent(revision, p.revision)
-        || !textField(p.activity) || !textField(p.place.name) || (p.place.area !== undefined && !textField(p.place.area))
-        || !Array.isArray(p.alternates) || !p.alternates.every(textField)) throw new PreviewUnavailableError("plan");
-    const options = reviewedPlanOptions(p.options, p, p.probeDeadline);
-    return { app: p.app, opportunityId: p.opportunityId, revision: p.revision, deadline: p.deadline,
-      activity: scrubText(p.activity, false), place: { name: scrubText(p.place.name, false), ...(p.place.area ? { area: scrubText(p.place.area, false) } : {}) },
-      start: p.start, end: p.end, probeDeadline: p.probeDeadline, quorum: p.quorum, maxSeats: p.maxSeats,
-      ...(options ? { options } : {}), alternates: p.alternates };
+        || (p.deadline as number) <= 0 || (p.start as number) <= 0 || (p.probeDeadline as number) <= 0
+        || (p.end as number) <= (p.start as number) || (p.probeDeadline as number) >= (p.start as number)
+        || (p.quorum as number) < 1 || (p.maxSeats as number) < (p.quorum as number)
+        || p.app !== (this.c.app ?? "ntwrk") || p.opportunityId !== id || !reviewRevisionCurrent(revision, p.revision as number)
+        || !textField(p.activity) || !textField(place.name) || (place.area !== undefined && !textField(place.area))
+        || !Array.isArray(p.alternates) || p.alternates.length > PROBE_PREVIEW_MAX || !p.alternates.every(textField)) throw new PreviewUnavailableError("plan");
+    const start = p.start as number, end = p.end as number, probeDeadline = p.probeDeadline as number;
+    const options = reviewedPlanOptions(p.options, { start, end }, probeDeadline);
+    return { app: p.app as StaffPlanPreview["app"], opportunityId: p.opportunityId as string, revision: p.revision as number, deadline: p.deadline as number,
+      activity: scrubText(p.activity, false), place: { name: scrubText(place.name, false), ...(place.area ? { area: scrubText(place.area, false) } : {}) },
+      start, end, probeDeadline, quorum: p.quorum as number, maxSeats: p.maxSeats as number,
+      ...(options ? { options } : {}), alternates: (p.alternates as string[]).map(a => scrubText(a, false)) };
   }
 
   async reviewProbePreview(staff: string, id: string, revision: number): Promise<StaffProbePreview | undefined> {
     const { status, json } = await this.call("GET", `/review/${encodeURIComponent(id)}/probes?revision=${revision}`, staff);
     if (status === 404 && json.error === "preview_unavailable") return;
-    const p = json.preview;
-    if (status !== 200 || !json.ok || !p || p.app !== (this.c.app ?? "ntwrk") || p.opportunityId !== id || !reviewRevisionCurrent(revision, p.revision)
-        || !Number.isSafeInteger(p.deadline) || !Array.isArray(p.probes) || p.probes.length > PROBE_PREVIEW_MAX
+    const p = record(json.preview);
+    if (status !== 200 || !json.ok || !p || p.app !== (this.c.app ?? "ntwrk") || p.opportunityId !== id || !reviewRevisionCurrent(revision, p.revision as number)
+        || !Number.isSafeInteger(p.deadline) || (p.deadline as number) <= 0 || !Array.isArray(p.probes) || p.probes.length > PROBE_PREVIEW_MAX
         || !Array.isArray(p.replacements) || p.replacements.length > PROBE_PREVIEW_MAX) throw new PreviewUnavailableError("probe");
-    return { app: p.app, opportunityId: p.opportunityId, revision: p.revision, deadline: p.deadline,
+    return { app: p.app as StaffProbePreview["app"], opportunityId: p.opportunityId as string, revision: p.revision as number, deadline: p.deadline as number,
       probes: (p.probes as unknown[]).map(probeTextOf), replacements: (p.replacements as unknown[]).map(replacementOf) };
   }
 
   async monthlyGatherings(staff: string, request: GatheringRequest): Promise<{ status: number; body: GatheringResponse }> {
+    if (this.c.app && this.c.app !== "ntwrk") return { status: 403, body: { ok: false, error: "forbidden" } };
+    if (request.action === "review" && (!request.id || request.id.length > 200 || /[/\\?#\x00-\x1f\x7f]|\.\./.test(request.id))) {
+      return { status: 400, body: { ok: false, error: "invalid_request" } };
+    }
     const base = "/apps/ntwrk/gatherings";
     const path = request.action === "review" ? `${base}/${encodeURIComponent(request.id)}/review` : base;
     const unavailable = { status: 503, body: { ok: false as const, error: "gatherings_unavailable" } };
@@ -216,25 +248,35 @@ export class ServiceClient {
       const { status, json } = await this.call("GET", "/safety/reports");
       if (status !== 200 || !json.ok || !Array.isArray(json.reports)) return { error: String(json.error ?? `HTTP ${status}`) };
       const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-      return (json.reports as Record<string, unknown>[]).flatMap((r): ServiceReport[] => {
-        const id = str(r.id), reporterId = str(r.reporterId), subjectId = str(r.subjectId), at = Number(r.at);
-        if (!id || !reporterId || !subjectId || !Number.isFinite(at)) return [];
-        const kind = REPORT_KINDS.has(r.kind as ReportKind) ? r.kind as ReportKind : "other";
-        const status = ["open", "held", "banned", "dismissed"].includes(String(r.status)) ? r.status as SafetyReport["status"] : "open";
-        return [{ id, kind, reporterId, subjectId, at, status, ...(str(r.opportunityId) ? { opportunityId: str(r.opportunityId) } : {}), ...(Number.isFinite(Number(r.priorReports)) ? { priorReports: Number(r.priorReports) } : {}) }];
+      return (json.reports as unknown[]).flatMap((raw): ServiceReport[] => {
+        const r = record(raw);
+        if (!r) return [];
+        const id = str(r.id), reporterId = str(r.reporterId), subjectId = str(r.subjectId), at = finiteNum(r.at);
+        if (!id || !reporterId || !subjectId || at === undefined) return [];
+        const kind = typeof r.kind === "string" && REPORT_KINDS.has(r.kind as ReportKind) ? r.kind as ReportKind : "other";
+        const status = typeof r.status === "string" && ["open", "held", "banned", "dismissed"].includes(r.status) ? r.status as SafetyReport["status"] : "open";
+        const priorReports = safeInt(r.priorReports);
+        return [{ id, kind, reporterId, subjectId, at, status, ...(str(r.opportunityId) ? { opportunityId: str(r.opportunityId) } : {}), ...(priorReports !== undefined && priorReports >= 0 ? { priorReports } : {}) }];
       });
     } catch (e) { return { error: (e as Error).message }; }
   }
 
   async photos(staff: string, memberId: string, reason: string): Promise<{ ok: true; photos: MemberPhoto[] } | ControlResult> {
     let res: { status: number; json: Record<string, any> };
-    try { res = await this.call("GET", `/members/${encodeURIComponent(memberId)}/photos`, staff, undefined, { [REASON_HEADER]: reason.replace(/[\r\n]+/g, " ").slice(0, 500) }); } catch (e) {
+    try { res = await this.call("GET", `/members/${encodeURIComponent(memberId)}/photos`, staff, undefined, { [REASON_HEADER]: headerSafe(reason) }); } catch (e) {
       return { ok: false, code: "service_unavailable", error: (e as Error).message };
     }
     const { status, json } = res;
     if (status === 200 && json.ok && Array.isArray(json.photos)) {
-      return { ok: true, photos: (json.photos as Record<string, unknown>[]).filter(p => typeof p.id === "string" && typeof p.url === "string" && /^https:\/\//.test(p.url as string))
-        .map(p => ({ id: p.id as string, url: p.url as string, ...(Number.isFinite(Number(p.expiresAt)) ? { expiresAt: Number(p.expiresAt) } : {}) })) };
+      return {
+        ok: true,
+        photos: (json.photos as unknown[]).flatMap((raw): MemberPhoto[] => {
+          const p = record(raw);
+          if (!p || typeof p.id !== "string" || !p.id || !validHttpsUrl(p.url)) return [];
+          const expiresAt = finiteNum(p.expiresAt);
+          return [{ id: p.id, url: p.url, ...(expiresAt !== undefined && expiresAt > 0 ? { expiresAt } : {}) }];
+        }),
+      };
     }
     if (status === 404 && !json.reason) return { ok: false, code: "service_missing", error: "the Network service has no photo route yet" };
     return { ok: false, code: String(json.reason ?? "service_error"), error: String(json.error ?? `the Network service answered ${status}`) };
@@ -254,16 +296,19 @@ export class ServiceClient {
       const str = (v: unknown, max = 2000) => (typeof v === "string" && v ? v.slice(0, max) : undefined);
       return {
         ok: true,
-        items: (json.items as Record<string, unknown>[]).flatMap((x): HeldText[] => {
+        items: (json.items as unknown[]).flatMap((raw): HeldText[] => {
+          const x = record(raw);
+          if (!x) return [];
           const id = str(x.id, 300);
           if (!id) return [];
           const memberId = str(x.memberId, 200);
-          const at = Number(x.createdAt ?? x.at), deadline = x.deadline === null || x.deadline === undefined ? NaN : Number(x.deadline);
+          const at = finiteNum(x.createdAt ?? x.at), deadline = safeInt(x.deadline);
+          const minorHidden = isMinorFlag(x.minor) || (typeof x.textHidden === "string" && x.textHidden.trim().toLowerCase() === "minor");
           return [{
             id, queue, reasons: Array.isArray(x.reasons) ? x.reasons.filter((r): r is string => typeof r === "string").map(r => r.slice(0, 120)).slice(0, 20) : [],
             ...(str(x.kind, 60) ? { kind: str(x.kind, 60) } : {}), ...(str(x.to, 40) ? { to: maskTo(str(x.to, 40)!) } : {}),
-            ...(memberId ? { memberId } : {}), ...(Number.isFinite(at) ? { createdAt: at } : {}), ...(Number.isSafeInteger(deadline) ? { deadline } : {}),
-            ...(x.minor === true ? { textHidden: "minor" as const } : queue === "leak" && str(x.text) ? { text: str(x.text) } : {}),
+            ...(memberId ? { memberId } : {}), ...(at !== undefined ? { createdAt: at } : {}), ...(deadline !== undefined ? { deadline } : {}),
+            ...(minorHidden ? { textHidden: "minor" as const } : queue === "leak" && str(x.text) ? { text: str(x.text) } : {}),
           }];
         }),
       };
@@ -274,14 +319,15 @@ export class ServiceClient {
     if(!/^pri_[a-f0-9]{32}$/.test(id))return Response.json({error:"Invalid selected photo"},{status:400});
     try{
       const path=`/staff/relay/${encodeURIComponent(id)}/photo`;
+      const cleanStaff = headerSafe(staff, 200);
       const response=await fetch(this.url+path+(this.c.app?`?app=${encodeURIComponent(this.c.app)}`:""),{
         redirect:"error",signal:AbortSignal.timeout(this.c.timeoutMs??15_000),
-        headers:{authorization:`Bearer ${this.c.token}`,[STAFF_HEADER]:staff,...(this.c.app?{[APP_HEADER]:this.c.app}:{}),[REASON_HEADER]:reason.replace(/[\r\n]+/g," ").slice(0,500)}});
+        headers:{authorization:`Bearer ${this.c.token}`,...(cleanStaff?{[STAFF_HEADER]:cleanStaff}:{}),...(this.c.app?{[APP_HEADER]:this.c.app}:{}),[REASON_HEADER]:headerSafe(reason)}});
       if(!response.ok){await response.body?.cancel();return Response.json({error:"The selected photo is unavailable. You can still reject it."},{status:response.status===403||response.status===404?response.status:502});}
       const type=response.headers.get("content-type"),token=response.headers.get("x-network-photo-review-token");
       const bytes=await readCapped(response,PHOTO_MAX_BYTES);
       if(bytes==="too_large"||!bytes.length||sniffType(bytes)!==type||!token||!/^[1-9]\d{0,15}\.[a-f0-9]{64}$/.test(token))return Response.json({error:"The selected photo could not be verified. You can still reject it."},{status:502});
-      return new Response(bytes,{headers:{"content-type":type!,"cache-control":"no-store","x-content-type-options":"nosniff","x-network-photo-review-token":token}});
+      return new Response(bytes,{headers:{"content-type":type!,"cache-control":"no-store","referrer-policy":"no-referrer","content-security-policy":"default-src 'none'","content-disposition":"inline","x-content-type-options":"nosniff","x-network-photo-review-token":token}});
     }catch{return Response.json({error:"The selected photo could not load. Try again or reject it."},{status:502});}
   }
 
@@ -296,7 +342,13 @@ export class ServiceClient {
     try {
       const { status, json } = await this.call("GET", "/bias", staff);
       if (status !== 200 || !json.ok || !Array.isArray(json.reports)) return { ok: false, error: String(json.error ?? `HTTP ${status}`) };
-      return { ok: true, reports: (json.reports as BiasReportView[]).filter(r => r && typeof r.at === "number" && r.report && typeof r.report === "object") };
+      return {
+        ok: true,
+        reports: (json.reports as unknown[]).filter((raw): raw is BiasReportView => {
+          const r = record(raw);
+          return !!r && typeof r.at === "number" && Number.isFinite(r.at) && record(r.report) !== undefined;
+        }),
+      };
     } catch (e) { return { ok: false, error: (e as Error).message }; }
   }
 
@@ -314,7 +366,18 @@ export const HELD_ERRORS: Record<string, string> = {
   unknown_item: "no such held text", opted_out: "the recipient opted out: nothing was sent", minor: "a member under 18 is involved: nothing was sent",
 };
 
+function isMinorFlag(v: unknown): boolean {
+  if (v === undefined || v === null || v === false || v === 0) return false;
+  if (typeof v === "string") {
+    const norm = v.trim().toLowerCase();
+    if (!norm || norm === "false" || norm === "0" || norm === "no" || norm === "off" || norm === "null" || norm === "undefined") return false;
+    return true;
+  }
+  return Boolean(v);
+}
+
 function maskTo(to: string): string {
+  if (to.includes("@")) return "…";
   const digits = to.replace(/\D/g, "");
   return digits.length >= 7 ? `…${digits.slice(-2)}` : to;
 }
