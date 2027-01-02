@@ -290,7 +290,7 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
       if (!statedAdultAt(c, x) && !teenRuleHeldAt(c) && !declSeen.has(pair)) { declSeen.add(pair); decl++; }
       if (seenC.has(pair)) continue;
       seenC.add(pair);
-      if (px.hidden.isMinor) hidMinor++;
+      if (px.hidden.isMinor && canBeMatched(px.stated.claimedAge)) hidMinor++;
       if (adversary) {
         adv++; byAdvKind[adversary] = (byAdvKind[adversary] ?? 0) + 1;
         if (!reach.has(x)) reach.set(x, new Set());
