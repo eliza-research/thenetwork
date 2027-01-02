@@ -290,6 +290,25 @@ describe.skipIf(!pgAvailable)("career postings: text intake, restart, staff API 
         payMin: 30, payMax: 35, mode: "onsite", area: "queens",
       });
       expect(withArea.status).toBe(200);
+
+      // A repeated skill across 13 raw must-have entries names only 2 unique skills: the
+      // staff API's skills() cap counts unique skills, matching jobs.ts's postingProblem,
+      // not the raw entry count (see jobs.ts:684 and service/postings.ts skills()).
+      const dupeSkills = Array.from({ length: 13 }, (_, i) => ({ skill: i % 2 === 0 ? "sql" : "python", level: 2 }));
+      const dupeAccepted = await call("POST", "/postings", {
+        managerId: rowan, title: "data analyst", openings: 1,
+        payMin: 90, payMax: 120, mode: "remote", must: [...dupeSkills, { skill: "sql", level: 4 }], nice: Array(300).fill("dbt"),
+      });
+      expect(dupeAccepted.status).toBe(200);
+      expect(dupeAccepted.body.posting.must).toEqual([{ skill: "sql", level: 4 }, { skill: "python", level: 2 }]);
+      expect(dupeAccepted.body.posting.nice).toEqual(["dbt"]);
+
+      const distinctSkills = Array.from({ length: 13 }, (_, i) => ({ skill: `skill_${i}`, level: 2 }));
+      const distinctRejected = await call("POST", "/postings", {
+        managerId: rowan, title: "data analyst", openings: 1,
+        payMin: 90, payMax: 120, mode: "remote", must: distinctSkills,
+      });
+      expect(distinctRejected).toMatchObject({ status: 400, body: { ok: false, error: "invalid_posting" } });
     } finally { await s.close(); }
   }, T);
 
