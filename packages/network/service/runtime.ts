@@ -807,9 +807,14 @@ export class NetworkRuntime {
     if (state.blocks.includes(pair) || state.avoid.includes(pair) || await this.canonicalPairBlocked(tx, first, second)) return refused;
     for (const party of (await this.relayParties(opp.participants, tx, [state])).values()) if (!party.adult || party.held || party.optedOut) return refused;
 
+    await tx`select set_config('app.age_as_of',${new Date(now).toISOString()},true)`;
     const [members, facets, presence, blocks] = await Promise.all([
-      tx`select m.id,m.name,m.home_city,m.prefs,m.participation_state,m.participation_window,m.joined_at,m.unanswered_proactive,a.age
+      tx`select m.id,m.name,m.home_city,m.prefs,m.participation_state,m.participation_window,m.joined_at,m.unanswered_proactive,
+        a.age as matching_age,
+        ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
+        ${birthColumns(tx)}
         from network.members m join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
+        left join platform.people p on p.id=m.person_id
         where m.app_id=${row.app} and m.id in ${tx(opp.participants)} and m.account_status='active' and not m.opted_out order by m.id`,
       tx`select * from network.facets where app_id=${row.app} and member_id in ${tx(opp.participants)} and status<>'rejected'
         and ${automatedFacetPredicate(tx)} order by member_id,id`,
@@ -824,8 +829,16 @@ export class NetworkRuntime {
             select 1 from network.edges e where e.app_id=${row.app} and e.from_id=f.id and e.to_id=t.id and e.type='blocked')
         order by from_id,to_id`,
     ]);
+    const resolvedMembers = members.map(m => {
+      const effective = effectiveAgeOf(m as unknown as AgeRow, now);
+      const age = effective !== undefined && m.ab_signup_minor_cap !== null && m.ab_signup_minor_cap !== undefined
+        ? Math.min(effective, Number(m.ab_signup_minor_cap))
+        : effective;
+      return { row: m, age };
+    });
+    if (resolvedMembers.some(entry => !canBeMatched(entry.age))) return refused;
     const input: Parameters<typeof check>[0] = {
-      now, members: members.map(m => ({ id: m.id, name: m.name, homeCity: m.home_city, prefs: m.prefs, age: m.age,
+      now, members: resolvedMembers.map(({ row: m, age }) => ({ id: m.id, name: m.name, homeCity: m.home_city, prefs: m.prefs, age: age!,
         state: effectiveParticipation(m as Parameters<typeof effectiveParticipation>[0], now).state,
         joinedAt: m.joined_at?.getTime() ?? 0, unansweredProactive: m.unanswered_proactive })),
       facets: [...facets.map(facetOf), ...state.members.filter(m => opp.participants.includes(m.id))
