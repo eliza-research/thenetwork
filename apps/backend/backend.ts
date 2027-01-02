@@ -106,7 +106,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
   const databaseUrl = e.NETWORK_DATABASE_URL || e.DATABASE_URL;
   const proxySecret = e.PLATFORM_PROXY_SECRET || undefined;
   const proxySecretPrevious = (proxySecret && e.PLATFORM_PROXY_SECRET_PREVIOUS) || undefined;
-  const migrateOnBoot = (e.MIGRATE_ON_BOOT ?? "1") !== "0";
+  const migrateOnBoot = (e.MIGRATE_ON_BOOT ?? "1").trim() !== "0";
   const production = isProduction(e);
   const lineStaff = lineAndStaffFacts(e, production);
   const sessionSecret = e.PLATFORM_SESSION_SECRET ?? "";
@@ -145,7 +145,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
   };
   const arg = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const port = num("PORT", arg("--port") ?? e.PORT, 8790);
-  const staffOff = (e.BACKEND_STAFF ?? "").toLowerCase() === "off";
+  const staffOff = (e.BACKEND_STAFF ?? "").trim().toLowerCase() === "off";
   const staffPort = num("STAFF_PORT", e.STAFF_PORT, 4848);
   if (!staffOff && staffPort === port) throw new Error("STAFF_PORT must differ from PORT: the staff API never shares the public port");
   const host = deployed ? "0.0.0.0" : "127.0.0.1";
