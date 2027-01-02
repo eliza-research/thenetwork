@@ -6,6 +6,7 @@ import {
   HOUR,
   resolveDevLoopbackUrl,
   tagSubsumes,
+  validateExternalUrl,
   type City,
   type RawExternalCandidate,
   type SanitizedExternalQuery,
@@ -36,17 +37,20 @@ const CITY_CANONICAL_FALLBACK_URL: Readonly<Record<City, string>> = {
 };
 
 function resolveMunicipalLink(rawLink: unknown, city: City): string {
-  if (typeof rawLink === "string" && rawLink.trim().startsWith("https://")) {
-    return rawLink.trim();
+  const raw = typeof rawLink === "string" ? rawLink
+    : rawLink && typeof rawLink === "object" && "url" in rawLink && typeof rawLink.url === "string"
+      ? rawLink.url
+      : "";
+  const trimmed = raw.trim();
+  if (!trimmed) return CITY_CANONICAL_FALLBACK_URL[city];
+  let parsed: URL | undefined;
+  try { parsed = new URL(trimmed); } catch { parsed = undefined; }
+  if (parsed && (parsed.protocol === "http:" || parsed.protocol === "https:")
+    && (parsed.hostname === "nycgovparks.org" || parsed.hostname === "www.nycgovparks.org")
+    && !parsed.username && !parsed.password && parsed.port === "") {
+    return validateExternalUrl(`https://www.nycgovparks.org${parsed.pathname}`) ?? CITY_CANONICAL_FALLBACK_URL[city];
   }
-  if (rawLink && typeof rawLink === "object" && "url" in rawLink && typeof rawLink.url === "string") {
-    const trimmed = rawLink.url.trim();
-    if (trimmed.startsWith("https://")) return trimmed;
-    if (trimmed.startsWith("http://www.nycgovparks.org/") || trimmed.startsWith("http://nycgovparks.org/")) {
-      return `https://www.nycgovparks.org${new URL(trimmed).pathname}`;
-    }
-  }
-  return CITY_CANONICAL_FALLBACK_URL[city];
+  return validateExternalUrl(trimmed) ?? CITY_CANONICAL_FALLBACK_URL[city];
 }
 
 const TZ_OFFSET_FMT = new Map<string, Intl.DateTimeFormat>();
