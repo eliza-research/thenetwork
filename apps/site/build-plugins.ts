@@ -151,6 +151,44 @@ export function build(): Map<string, string> {
   return files;
 }
 
+/**
+ * Snapshot paths under each plugin's skills/ that a fresh build does not produce: a whole skill
+ * directory the plugin no longer lists, or a leftover entry inside a listed skill (for example an
+ * agents/openai.yaml in the Claude plugin, a renamed skill's old file, a symlink, or an empty
+ * directory). --check must fail on these too, or the extra entry ships in the submitted plugin
+ * unnoticed.
+ */
+export function extraSnapshotFiles(root: string, built: ReadonlyMap<string, string>): string[] {
+  const extra: string[] = [];
+  for (const plugin of Object.keys(PLUGINS)) {
+    const dir = join(root, `${plugin}-plugin`, "skills");
+    if (!existsSync(dir)) continue;
+    const want = new Set(PLUGINS[plugin as keyof typeof PLUGINS].skills as readonly string[]);
+    const expected = new Set<string>();
+    for (const rel of built.keys()) {
+      const parts = rel.split(/[\\/]/);
+      if (parts[0] !== `${plugin}-plugin` || parts[1] !== "skills") continue;
+      for (let i = 3; i <= parts.length; i++) expected.add(join(...parts.slice(0, i)));
+    }
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const full = join(entry.parentPath, entry.name);
+      const rel = join(`${plugin}-plugin`, "skills", relative(dir, full));
+      const skill = relative(dir, full).split(/[\\/]/)[0]!;
+      if (!want.has(skill)) {
+        if (relative(dir, full) === skill) extra.push(`${rel} (not in the plugin; delete it)`);
+        continue;
+      }
+      if (expected.has(rel)) continue;
+      // A non-empty extra directory is reported through the entries inside it; an empty one,
+      // a leftover file and a symlink (whose Dirent is neither file nor directory) are reported
+      // themselves.
+      if (entry.isDirectory() && readdirSync(full).length > 0) continue;
+      extra.push(`${rel} (not in the plugin; delete it)`);
+    }
+  }
+  return extra.sort();
+}
+
 if (import.meta.main) {
   const check = process.argv.includes("--check");
   const files = build();
@@ -162,11 +200,7 @@ if (import.meta.main) {
     if (check) stale.push(rel);
     else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); console.log(`wrote packages/${rel}`); }
   }
-  for (const plugin of Object.keys(PLUGINS)) {
-    const dir = join(ROOT, `${plugin}-plugin`, "skills");
-    const want = new Set(PLUGINS[plugin as keyof typeof PLUGINS].skills as readonly string[]);
-    for (const d of existsSync(dir) ? readdirSync(dir) : []) if (!want.has(d)) stale.push(`${plugin}-plugin/skills/${d} (not in the plugin; delete it)`);
-  }
+  stale.push(...extraSnapshotFiles(ROOT, files));
   if (stale.length) { console.error(`stale snapshots (run node --import tsx --env-file-if-exists=.env apps/site/build-plugins.ts):\n  ${stale.join("\n  ")}`); process.exit(1); }
   const excluded = openAiExcludedFiles();
   if (excluded.length) {
