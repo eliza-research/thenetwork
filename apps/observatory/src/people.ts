@@ -13,6 +13,9 @@ import type { PersonAppPanel, PersonSummary } from "./types.ts";
 const ms = (d: Date | string | null | undefined) => (d ? new Date(d).getTime() : undefined);
 const json = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type TrustLevel = PersonAppPanel["trust"];
+const TRUST_RANK: Record<TrustLevel, number> = { ok: 0, watch: 1, hold: 2 };
+const isTrustLevel = (v: unknown): v is TrustLevel => v === "ok" || v === "watch" || v === "hold";
 
 export const peopleUrl = (env: Record<string, string | undefined> = process.env) =>
   env.OBSERVATORY_PLATFORM_DATABASE_URL ?? env.NETWORK_DATABASE_URL ?? env.DATABASE_URL;
@@ -31,19 +34,43 @@ export class PeopleView {
   }
 
   /** The newest console row of every app's Network state: member id -> trust level, and the cases. */
-  private async states(): Promise<Map<AppId, { trust: Map<string, string>; cases: any[] }>> {
-    const out = new Map<AppId, { trust: Map<string, string>; cases: any[] }>();
+  private async states(): Promise<Map<AppId, { trust: Map<string, TrustLevel>; cases: any[] }>> {
+    const out = new Map<AppId, { trust: Map<string, TrustLevel>; cases: Map<string, any> }>();
     // This migrated view is also available to the local development login. A read failure must
     // reach the route's error handler, never look like an empty set of holds and cases.
     const rows = await this.sql`select app, trust, cases from network.network_state_console_cross_app`;
     for (const r of rows as any[]) {
       if (!isAppId(r.app)) continue;
-      const cur = out.get(r.app) ?? { trust: new Map<string, string>(), cases: [] as any[] };
-      for (const t of json<any[]>(r.trust) ?? []) cur.trust.set(String(t.id), String(t.level));
-      cur.cases.push(...(json<any[]>(r.cases) ?? []));
+      const cur = out.get(r.app) ?? { trust: new Map<string, TrustLevel>(), cases: new Map<string, any>() };
+      const trustEntries = json<unknown>(r.trust);
+      if (Array.isArray(trustEntries)) {
+        for (const t of trustEntries) {
+          if (!t || typeof t !== "object") continue;
+          const id = (t as { id?: unknown }).id;
+          const level = (t as { level?: unknown }).level;
+          if (typeof id !== "string" || !id || !isTrustLevel(level)) continue;
+          const prev = cur.trust.get(id);
+          if (prev === undefined || TRUST_RANK[level] > TRUST_RANK[prev]) cur.trust.set(id, level);
+        }
+      }
+      const caseEntries = json<unknown>(r.cases);
+      if (Array.isArray(caseEntries)) {
+        for (const c of caseEntries) {
+          if (!c || typeof c !== "object") continue;
+          const id = (c as { id?: unknown }).id;
+          const memberId = (c as { memberId?: unknown }).memberId;
+          if (typeof id !== "string" || !id || typeof memberId !== "string" || !memberId) continue;
+          const key = `${memberId}\0${id}`;
+          const prev = cur.cases.get(key);
+          if (!prev || (prev.status === "closed" && c.status !== "closed")
+              || ((prev.status === "closed") === (c.status === "closed") && (Number(c.opened) || 0) > (Number(prev.opened) || 0))) {
+            cur.cases.set(key, c);
+          }
+        }
+      }
       out.set(r.app, cur);
     }
-    return out;
+    return new Map([...out.entries()].map(([app, v]) => [app, { trust: v.trust, cases: [...v.cases.values()] }]));
   }
 
   async summary(personId: string): Promise<PersonSummary | undefined> {
@@ -63,8 +90,8 @@ export class PeopleView {
     const restricted = () => { if (!holds.some(h => h.app === "*")) holds.push({ app: "*", level: "restricted" }); };
     const list = ms_.flatMap(m => {
       const hold = states.get(m.app_id)?.trust.get(m.member_id) === "hold";
-      // A private app: no row; a hold or restriction there shows as "restricted" on an app not named.
-      if (isPrivateApp(m.app_id)) { if (hold || m.state === "restricted") restricted(); return []; }
+      // A private app: no row; a hold, restriction, or recycled-number review there shows as "restricted" on an app not named.
+      if (isPrivateApp(m.app_id)) { if (hold || m.state === "restricted" || m.review === "recycled_number") restricted(); return []; }
       if (hold) holds.push({ app: m.app_id, level: "hold" });
       if (m.state === "restricted") holds.push({ app: m.app_id, level: "restricted" });
       if (m.review === "recycled_number") holds.push({ app: m.app_id, level: "recycled_number" });
