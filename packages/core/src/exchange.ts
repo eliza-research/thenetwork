@@ -225,6 +225,7 @@ const FHA_RELIGION_RE = /\b(?:(?:christians?|catholics?|jewish|jews?|muslims?|hi
 const FHA_FAMILIAL_RE = /\b(?:no\s+(?:kids|children|families|babies|infants|toddlers)|adults?[-\s]only|singles?[-\s]only|couples?[-\s]only|(?:kids|children|families)\s+not\s+(?:welcome|allowed|permitted)|no\s+pregnant|child[- ]?free\s+(?:building|unit|apartment|house|tenants?))\b/i;
 const FHA_DISABILITY_RE = /\b(?:no\s+(?:wheelchairs?|disabled|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)|able[- ]?bodied\s+only|(?:wheelchairs?(?:\s+users?)?|disabled(?:\s+(?:tenants?|people|persons?))?|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)\s+not\s+(?:allowed|welcome|accepted|permitted))\b/i;
 const FHA_SOURCE_OF_INCOME_RE = /\b(?:no\s+(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)|(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)\s+not\s+(?:accepted|welcome|allowed))\b/i;
+const FHA_SEXUAL_ORIENTATION_RE = /\b(?:(?:lgbtq?\+?|gays?|lesbians?|bisexuals?|transgender|trans|queers?|straight|heterosexuals?|cisgender|cis)(?:[-\s]+(?:tenants?|renters?|roommates?|applicants?|occupants?|residents?|people|persons?|folks))?[-\s]+(?:only|preferred)|no\s+(?:(?:lgbtq?\+?|gay|lesbian|bisexual|transgender|trans|queer|straight|heterosexual|cisgender|cis)(?:\s*(?:,|or|and|\/)\s*(?:lgbtq?\+?|gay|lesbian|bisexual|transgender|trans|queer|straight|heterosexual|cisgender|cis))*\s+(?:tenants?|renters?|roommates?|applicants?|occupants?|residents?|people|persons?|folks)|gays|lesbians|bisexuals|heterosexuals|queers)|(?:lgbtq?\+?|gays?|lesbians?|bisexuals?|transgender|trans|queers?|straight|heterosexuals?|cisgender|cis)(?:\s+(?:tenants?|renters?|roommates?|applicants?|occupants?|residents?|people|persons?|folks))?\s+not\s+(?:welcome|allowed|accepted|permitted))\b/i;
 const FHA_GENDER_RE = /\b(?:(?:women|woman|females?|ladies|lady|men|man|males?|guys?)\s+(?:only|preferred|tenants?\s+(?:only|preferred)|renters?\s+(?:only|preferred))|only\s+(?:a\s+)?(?:women|woman|females?|men|man|males?)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
 
 export function checkFhaCompliance(
@@ -238,6 +239,7 @@ export function checkFhaCompliance(
   if (variants.some(v => FHA_FAMILIAL_RE.test(v))) violations.push("fha_familial_status");
   if (variants.some(v => FHA_DISABILITY_RE.test(v))) violations.push("fha_disability_or_service_animal");
   if (variants.some(v => FHA_SOURCE_OF_INCOME_RE.test(v))) violations.push("fha_source_of_income");
+  if (variants.some(v => FHA_SEXUAL_ORIENTATION_RE.test(v))) violations.push("fha_sexual_orientation_or_gender_identity");
   const genderAllowed = exchangeGenderPrefAllowed(toSpecExchangeSubCategory(subCategory));
   if (!genderAllowed && variants.some(v => FHA_GENDER_RE.test(v))) violations.push("fha_gender_non_shared_living");
   return {
