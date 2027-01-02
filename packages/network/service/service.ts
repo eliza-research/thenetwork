@@ -7404,6 +7404,7 @@ export class NetworkService implements RuntimeHost {
               homeCity: laneHome,
               neighborhood: sharedBase.neighborhood,
             })) return "held";
+            if (!optedIn) { await this.stopped(app, person.id, "app", undefined, e164); return "joined"; }
             await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
               app: app.id,
               memberId: membership.memberId,
@@ -7510,6 +7511,7 @@ export class NetworkService implements RuntimeHost {
               homeCity: laneHome,
               neighborhood: sharedBase.neighborhood,
             })) return "held";
+            if (!optedIn) { await this.stopped(app, person.id, "app", undefined, e164); return "joined"; }
             await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
               app: app.id,
               memberId: membership.memberId,
@@ -8115,15 +8117,50 @@ export class NetworkService implements RuntimeHost {
         body = `Active lanes: ${enabledText}. All available lanes are active.`;
       }
     } else if (cmd.action === "enable") {
-      const prevDomains = await this.people.listMemberDomains(person.id);
-      const prevDisabledSet = new Set(prevDomains.filter(d => !d.enabled).map(d => d.domain));
+      const consentAt = this.consentAt(ev);
+      const domainRows = await this.people.listMemberDomains(person.id);
+      const freshDomains: DomainId[] = [];
+      for (const domain of cmd.domains) {
+        const last = await this.people.lastConsent(e164, DOMAIN_TO_APP[domain]);
+        const appOptOutAt = last.app?.state === "opted_out" ? last.app.at : Number.NEGATIVE_INFINITY;
+        const globalOptOutAt = last.global?.state === "opted_out" ? last.global.at : Number.NEGATIVE_INFINITY;
+        // A domain turn-off is app-scoped like an app opt-out: a delayed enable
+        // received before the turn-off must not undo it. Tie rules mirror
+        // resolveConsent: an app opt-out or domain turn-off at the same time as
+        // the enable loses to it (the enable's consent event is written later,
+        // and lastEvents breaks ties by entry order), but a global STOP at the
+        // same time wins (spec/carrierConsent.md: a global STOP beats an older
+        // or simultaneous app opt-in), so the global check is strict.
+        const row = domainRows.find(d => d.domain === domain);
+        const turnedOffAt = row && !row.enabled && row.disabledAt !== undefined ? row.disabledAt : Number.NEGATIVE_INFINITY;
+        if (consentAt >= appOptOutAt && consentAt > globalOptOutAt && consentAt >= turnedOffAt) freshDomains.push(domain);
+      }
+      // Domains filtered out as stale stay paused; name them in the reply so
+      // a mixed stale/fresh command does not read as if every lane turned on.
+      const staleDomains = cmd.domains.filter(d => !freshDomains.includes(d));
+      const pausedText = staleDomains.length
+        ? ` ${formatList(staleDomains)} ${staleDomains.length === 1 ? "stays" : "stay"} paused.`
+        : "";
+      // No fresh domain: write nothing. manageMemberDomains would only record
+      // consent/provisioning for an enable, and a stale enable must not record
+      // an opt-in; the reply lists the lanes that are actually active.
+      if (!freshDomains.length) {
+        const { enabledDomains } = await this.memberDomains(person.id, e164);
+        body = `Active lanes: ${formatList(enabledDomains)}.${pausedText}`;
+        return rt.unitOfWork(async () => {
+          rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(this.clock.now()) };
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "domain_update");
+          return "handled" as const;
+        });
+      }
+      const prevDisabledSet = new Set(domainRows.filter(d => !d.enabled).map(d => d.domain));
       const res = await this.manageMemberDomains({
         personId: person.id,
         e164,
         originBrand: app.id,
         source: "sms_command",
-        enable: cmd.domains,
-        consentAt: this.consentAt(ev),
+        enable: freshDomains,
+        consentAt,
         consentRef: rowId,
       });
       const minorBlocked = res.blocked.filter(b => b.reason === "minor_restricted" || b.reason === "under_13");
@@ -8144,6 +8181,7 @@ export class NetworkService implements RuntimeHost {
       } else {
         body = `Active lanes: ${activeText}.`;
       }
+      body += pausedText;
     } else {
       const res = await this.manageMemberDomains({
         personId: person.id,
