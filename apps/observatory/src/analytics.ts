@@ -393,7 +393,7 @@ export function buildAnalyticsEngineFromState(
 
   const members: MemberLifecycleRecord[] = [];
   for (const m of state.members) {
-    if (m.declined) continue;
+    if (!m.joined || m.declined) continue;
     const joinedAt = m.joinedAt ?? state.clock.start;
     const ageBand = m.ageUnknown ? "unknown" : m.minor ? "13-17" : "18+";
     const channel = m.invitedBy ? "referral" : "organic";
@@ -401,8 +401,8 @@ export function buildAnalyticsEngineFromState(
     const firstProposalAt = firstOppByMember.get(m.id);
     const firstMeet = firstMeetingByMember.get(m.id);
 
-    if (m.joined) {
-      events.push({
+    events.push(
+      {
         eventId: `obs-visit-${++seq}`,
         occurredAt: Math.max(state.clock.start, joinedAt - HOUR),
         appId,
@@ -413,8 +413,8 @@ export function buildAnalyticsEngineFromState(
         desireLane,
         ageBand,
         isAdultVerified: ageBand === "18+",
-      });
-      events.push({
+      },
+      {
         eventId: `obs-join-${++seq}`,
         occurredAt: joinedAt,
         appId,
@@ -425,8 +425,8 @@ export function buildAnalyticsEngineFromState(
         desireLane,
         ageBand,
         isAdultVerified: ageBand === "18+",
-      });
-      events.push({
+      },
+      {
         eventId: `obs-onb-${++seq}`,
         occurredAt: joinedAt + 10 * 60_000,
         appId,
@@ -437,8 +437,8 @@ export function buildAnalyticsEngineFromState(
         desireLane,
         ageBand,
         isAdultVerified: ageBand === "18+",
-      });
-    }
+      },
+    );
 
     const days = activeDaysByMember.get(m.id) ?? new Set<number>();
     days.add(0);

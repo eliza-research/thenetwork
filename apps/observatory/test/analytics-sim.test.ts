@@ -294,6 +294,11 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const cohorts = await cohortsR.json() as { horizons: number[]; rows: { cohortSize: number; suppressed: boolean }[]; kFloor: number };
     expect(cohorts.horizons).toEqual([1, 3, 7, 14, 30]);
     expect(cohorts.kFloor).toBeGreaterThanOrEqual(K_ANONYMITY_FLOOR);
+    const { members } = (await server.source("game", "ntwrk")).state();
+    const joined = members.filter(m => m.joined && !m.declined).length;
+    expect(joined).toBeGreaterThanOrEqual(cohorts.kFloor);
+    expect(joined).toBeLessThan(members.length);
+    expect(cohorts.rows.map(row => row.cohortSize)).toEqual([joined]);
     for (const row of cohorts.rows) {
       if (row.cohortSize < K_ANONYMITY_FLOOR) expect(row.suppressed).toBe(true);
     }
