@@ -36,11 +36,13 @@ const ALIAS = /^what[ \t]+do[ \t]+you[ \t]+know[ \t]+about[ \t]+me\??$/i;
 const REF_TOKEN = "(pfr_[a-p]{32}|#?[1-9]\\d{0,3})";
 const CORRECT = new RegExp(`^(?:correct|edit)[ \\t]+fact[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(.+)$`, "i");
 const REMOVE = new RegExp(`^(?:remove|delete)[ \\t]+fact[ \\t]+${REF_TOKEN}$`, "i");
-const SCOPE = new RegExp(`^set[ \\t]+fact[ \\t]+scope[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(agent_private|private|matchable|matching|shareable)$`, "i");
+const SCOPE = new RegExp(`^set[ \\t]+fact[ \\t]+scope[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(agent[-_ ]private|private|matchable|matching|shareable)$`, "i");
 const CHOOSE = /^(confirm|cancel)[ \t]+fact[ \t]+edit[ \t]+(pfc_[a-p]{32})$/i;
 
 const SCOPE_ALIASES: Record<string, EditableMemberFactScope> = {
   agent_private: "agent_private",
+  "agent-private": "agent_private",
+  "agent private": "agent_private",
   private: "agent_private",
   matchable: "matchable",
   matching: "matchable",
