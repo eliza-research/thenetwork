@@ -14613,6 +14613,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(id);
     if (!m || this.declinedIds.has(id) || m.stage === "new" || m.minor || m.minorSignal || m.ageUnknown || m.ageConflict || m.optedOut || m.account
       || !this.trust.ok(id) || this.reportHeld(id)) return false;
+    if (m.stage === "q1" && m.awaiting?.kind === "interview") {
+      m.stage = "active";
+      m.awaiting = undefined;
+      this.dirty = true;
+    }
     for (const tag of tags) {
       const node = TAG_BY_ID.get(tag);
       if (!node) continue;

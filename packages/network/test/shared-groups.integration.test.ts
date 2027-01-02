@@ -248,8 +248,9 @@ describe.skipIf(!pgAvailable)("explicit add-tag group sharing and main-line/abou
 
     // Make a hub interest facet private -> dropped across groups and blocked from future syncs.
     const ntwrkId = (await w.idOf("ntwrk"))!;
+    const facetAt = new Date(w.clock.now());
     await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, observed_at)
-      values ('ntwrk', ${`${ntwrkId}:said:chess`}, ${ntwrkId}, 'interest', 'chess', array['chess'], 'matchable', 'said', 'chat', 0.9, 'confirmed', now(), now())`;
+      values ('ntwrk', ${`${ntwrkId}:said:chess`}, ${ntwrkId}, 'interest', 'chess', array['chess'], 'matchable', 'said', 'chat', 0.9, 'confirmed', ${facetAt}, ${facetAt})`;
     const page = (await w.say("show my facts"))[0]!;
     const number = /(\d+)\. \S+ · chess/.exec(page)![1]!;
     const prompt = (await w.say(`set fact scope ${number} to private`))[0]!;
