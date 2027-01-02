@@ -121,7 +121,20 @@ export function isFreeConsumerEmailDomain(domain: string): boolean {
   return false;
 }
 
+function parseStrictDnsDomain(raw: string): string | undefined {
+  const value = raw.trim().toLowerCase();
+  if (!value || value.length < 3 || value.length > 253) return undefined;
+  if (value.endsWith(".") || !/^[a-z0-9.-]+$/.test(value)) return undefined;
+  const labels = value.split(".");
+  if (labels.length < 2) return undefined;
+  const tld = labels[labels.length - 1]!;
+  if (tld.length < 2 || !/^[a-z]{2,63}$/.test(tld)) return undefined;
+  if (!labels.every(l => DOMAIN_LABEL_RE.test(l))) return undefined;
+  return labels.join(".");
+}
+
 export function parseWorkEmail(raw: string): { email: string; local: string; domain: string } | undefined {
+  if (typeof raw !== "string") return undefined;
   const email = raw.trim().toLowerCase();
   if (email.length < 5 || email.length > 254 || /\s/.test(email)) return undefined;
   const at = email.indexOf("@");
@@ -131,7 +144,7 @@ export function parseWorkEmail(raw: string): { email: string; local: string; dom
   if (!EMAIL_LOCAL_RE.test(local) || local.startsWith(".") || local.endsWith(".") || local.includes("..")) {
     return undefined;
   }
-  const domain = normalizeEmailDomain(rawDomain);
+  const domain = parseStrictDnsDomain(rawDomain);
   if (!domain) return undefined;
   return { email: `${local}@${domain}`, local, domain };
 }
@@ -167,11 +180,20 @@ function domainMatchesCompanyName(
   company: string,
   domain: string,
 ): { ok: true; matchedDomain: string } | { ok: false; reason: "company_domain_mismatch" } {
+  if (MULTI_LABEL_PUBLIC_SUFFIXES.has(domain)) {
+    return { ok: false, reason: "company_domain_mismatch" };
+  }
   const companyAsDomain = normalizeEmailDomain(company);
-  if (companyAsDomain && !isFreeConsumerEmailDomain(companyAsDomain)) {
+  if (companyAsDomain) {
+    if (isFreeConsumerEmailDomain(companyAsDomain)) {
+      return { ok: false, reason: "company_domain_mismatch" };
+    }
     if (domain === companyAsDomain || domain.endsWith(`.${companyAsDomain}`)) {
       return { ok: true, matchedDomain: companyAsDomain };
     }
+    // When the company name itself is a domain (e.g. "stripe.com"), never fall through
+    // to concatenated-label matching that would accept unrelated domains like "stripecom.xyz".
+    return { ok: false, reason: "company_domain_mismatch" };
   }
 
   const domainCore = registrableLabel(domain);
@@ -272,9 +294,15 @@ export class EmployerEmailVerifier {
   private readonly generateCode: () => string;
 
   constructor(private readonly opts: EmployerEmailVerifierOptions) {
-    this.ttlMs = opts.ttlMs ?? EMPLOYER_OTP_TTL_MS;
-    this.maxAttempts = opts.maxAttempts ?? EMPLOYER_OTP_MAX_ATTEMPTS;
-    this.hourlyLimit = opts.hourlyLimit ?? EMPLOYER_OTP_HOURLY_LIMIT;
+    const ttlMs = opts.ttlMs ?? EMPLOYER_OTP_TTL_MS;
+    const maxAttempts = opts.maxAttempts ?? EMPLOYER_OTP_MAX_ATTEMPTS;
+    const hourlyLimit = opts.hourlyLimit ?? EMPLOYER_OTP_HOURLY_LIMIT;
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new RangeError("ttlMs must be a positive finite number");
+    if (!Number.isSafeInteger(maxAttempts) || maxAttempts <= 0) throw new RangeError("maxAttempts must be a positive integer");
+    if (!Number.isSafeInteger(hourlyLimit) || hourlyLimit <= 0) throw new RangeError("hourlyLimit must be a positive integer");
+    this.ttlMs = ttlMs;
+    this.maxAttempts = maxAttempts;
+    this.hourlyLimit = hourlyLimit;
     this.generateCode = opts.generateCode ?? (() => String(randomInt(0, 1_000_000)).padStart(6, "0"));
   }
 
@@ -405,6 +433,13 @@ export class EmployerEmailVerifier {
       where app_id = ${input.app} and id = ${challenge.id}::uuid and consumed_at is null
       returning id::text as id`;
     if (!consumed) return { ok: false, error: "no_pending_challenge" };
+
+    // Close any concurrent sibling open challenges for the same member + email so older OTPs cannot replay.
+    await tx`
+      update network.employer_email_verifications
+      set consumed_at = ${new Date(now)}
+      where app_id = ${input.app} and member_id = ${input.memberId}
+        and email_hash = ${emailDigest} and consumed_at is null and id <> ${challenge.id}::uuid`;
 
     await verifyEmployer(tx, input.app, input.memberId, challenge.company, now, {
       source: "work_email_otp",
