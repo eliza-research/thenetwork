@@ -794,6 +794,20 @@ describe("Client ID Metadata Documents", () => {
     expect((await browserFlow(off, CAREER, CID, PHONE_A)).location).toBeNull();
   });
 
+  test("a stale CIMD client is not re-homed to another site on metadata refresh", async () => {
+    const seen: string[] = [];
+    const env = setup({ cimdFetch: fakeFetch(doc, seen) });
+    const first = await browserFlow(env, CAREER, CID, PHONE_A);
+    expect(first.location).toContain("code=");
+    expect(seen).toHaveLength(1);
+    env.clock.t += 25 * 60 * 60_000;
+    const second = await browserFlow(env, LOVE, CID, PHONE_A);
+    expect(second.location).toBeNull();
+    expect(second.html).toContain("not registered");
+    expect(seen).toHaveLength(1);
+    expect((await env.store.getClient(CID))?.app).toBe("career");
+  });
+
   test("rejects password-only userinfo before fetch and caps streamed CIMD response bodies", async () => {
     const seen: string[] = [];
     const envPw = setup({ cimdFetch: fakeFetch(doc, seen) });
