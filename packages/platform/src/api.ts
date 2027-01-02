@@ -112,7 +112,7 @@ export interface PublicApiOptions extends AccountHooks {
    */
   participation?: (ctx: MemberHookContext) => Promise<MemberParticipation | null> | MemberParticipation | null;
   /** POST /api/me/resume: end the member's availability pause (never a STOP: messaging consent stays as it is). 404 without it. */
-  onResume?: (ctx: MemberHookContext) => Promise<void> | void;
+  onResume?: (ctx: MemberHookContext) => Promise<boolean | void> | boolean | void;
   /** Own current home, and an atomic correction. Neither changes messaging consent or membership. */
   home?: (ctx: MemberHookContext) => Promise<HomeInput | null>;
   onHome?: (ctx: MemberHookContext, input: HomeInput) => Promise<HomeInput | "runtime_change_unsupported" | null>;
@@ -1024,7 +1024,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (!input) return json(400, { ok: false, error: "invalid" });
           const c = await accounts.canJoin(app, who);
           const live = c.reason === "member" && c.person && c.membership;
-          if (!live || (who.personId !== null && who.personId !== live.personId) || !["active", "onboarding"].includes(live.state)) return json(403, { ok: false, error: "review" });
+          if (!live || (who.personId !== null && who.personId !== live.personId) || !["active", "onboarding"].includes(live.state) || live.review !== null) return json(403, { ok: false, error: "review" });
           const home = await o.onHome!({ app, personId: live.personId, memberId: live.memberId, e164: who.e164 }, input);
           if (home === "runtime_change_unsupported") return json(409, { ok: false, error: "home_runtime_conflict" });
           return home ? json(200, { ok: true, home }) : json(403, { ok: false, error: "review" });
@@ -1037,7 +1037,11 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const c = await accounts.canJoin(app, who);
           const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
           if (!live) return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
-          await o.onResume!({ app, personId: live.personId, memberId: live.memberId, e164: who.e164 });
+          if ((who.personId !== null && who.personId !== live.personId) || !["active", "onboarding"].includes(live.state) || live.review !== null) {
+            return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+          }
+          const resumed = await o.onResume!({ app, personId: live.personId, memberId: live.memberId, e164: who.e164 });
+          if (resumed === false) return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
           return json(200, { ok: true });
         });
 
