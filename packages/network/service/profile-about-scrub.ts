@@ -111,10 +111,12 @@ function scrubPositiveClause(clause: string, pattern: string): string {
     "$1",
   );
 
+  const clauseEnd = "(?=\\s*(?:$|[,.;!?]|\\u0000P\\d+\\u0000))";
+
   // 3. Trailing item in a paired "and"/"or" list (when not biographical past-tense prose)
   if (!BIOGRAPHICAL_EVENT_VERB_RE.test(next)) {
-    next = next.replace(new RegExp(`,\\s+(?:and|or)\\s+${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
-    next = next.replace(new RegExp(`\\s+(?:and|or)\\s+${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
+    next = next.replace(new RegExp(`,\\s+(?:and|or)\\s+${term}${clauseEnd}`, "gi"), "");
+    next = next.replace(new RegExp(`\\s+(?:and|or)\\s+${term}${clauseEnd}`, "gi"), "");
   }
 
   // 4. Leading list item before comma at clause start or after a positive list introducer
@@ -125,13 +127,13 @@ function scrubPositiveClause(clause: string, pattern: string): string {
 
   // 5. Trailing comma list item (when not biographical prose)
   if (!BIOGRAPHICAL_EVENT_VERB_RE.test(next)) {
-    next = next.replace(new RegExp(`,\\s*${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
+    next = next.replace(new RegExp(`,\\s*${term}${clauseEnd}`, "gi"), "");
   }
 
   // 6. Positive social-activity prepositional phrase at clause end ("Talk about movies over coffee.")
   //    Strictly gated on positive social verbs so contrast prose ("Tea over coffee.") stays untouched.
   if (POSITIVE_SOCIAL_OVER_RE.test(next)) {
-    next = next.replace(new RegExp(`\\s+over\\s+${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
+    next = next.replace(new RegExp(`\\s+over\\s+${term}${clauseEnd}`, "gi"), "");
   }
 
   // Intentionally NO bare-term fallback deletion: any remaining mention is embedded in
@@ -170,13 +172,15 @@ function scrubSentenceForTerms(sentence: string, pattern: string): string {
   // (e.g. "(no coffee dates)") is evaluated on its own clause polarity.
   const parens: string[] = [];
   const masked = sentence.replace(/\(([^()]+)\)/g, (full, inner: string) => {
-    const idx = parens.length;
     if (termTestRe.test(inner)) {
       const cleanedInner = scrubPositiveClause(inner.trim(), pattern);
-      parens.push(cleanedInner ? `(${cleanedInner})` : "");
-    } else {
-      parens.push(full);
+      if (!cleanedInner) return "";
+      const idx = parens.length;
+      parens.push(`(${cleanedInner})`);
+      return `\u0000P${idx}\u0000`;
     }
+    const idx = parens.length;
+    parens.push(full);
     return `\u0000P${idx}\u0000`;
   });
 
