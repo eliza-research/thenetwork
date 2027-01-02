@@ -28,7 +28,7 @@ import type { Brand } from "../../../packages/core/src/generated/brandIdentity.t
 import type { SitePage } from "../../../packages/core/src/generated/sitePages.ts";
 import { LandingPageClient } from "./LandingPage.tsx";
 import type { SiteData } from "./site.ts";
-import { captureAttributionFromLocation, clearStoredAttribution, sendSiteEvent } from "./telemetry.ts";
+import { captureAttributionFromLocation, sendSiteEvent, sendSiteEventAndClearAttribution } from "./telemetry.ts";
 
 /** The page to show: a legal page carries its text, which only the prerender reads. */
 export type SiteView =
@@ -145,17 +145,15 @@ function Join({ brand, site }: PartProps) {
   }, [brand.app]);
   useEffect(() => {
     if (join.page.screen === "Blocked" && join.page.reason === "UnderAge") {
-      clearStoredAttribution();
       if (!underageSentRef.current) {
         underageSentRef.current = true;
-        sendSiteEvent("join_underage_declined", { app: brand.app.toLowerCase() });
+        sendSiteEventAndClearAttribution("join_underage_declined", { app: brand.app.toLowerCase() });
       }
       return;
     }
     if (join.page.screen === "Done" && !doneSentRef.current) {
       doneSentRef.current = true;
-      sendSiteEvent("signup_verified", { app: brand.app.toLowerCase() });
-      clearStoredAttribution();
+      sendSiteEventAndClearAttribution("signup_verified", { app: brand.app.toLowerCase() });
     }
   }, [brand.app, join.page.reason, join.page.screen]);
   return (
