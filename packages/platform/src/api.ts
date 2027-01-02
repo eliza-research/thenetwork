@@ -1055,6 +1055,19 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (!live || (who.personId !== null && who.personId !== live.personId) || live.state !== "active") {
             return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
           }
+          if (
+            live.review !== null
+            || await accounts.store.isSuppressed(accounts.phoneHash(who.e164))
+            || await accounts.hasActiveSafetyHoldOrQuarantine(live.personId)
+          ) {
+            return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+          }
+          if (await accounts.store.minorSignalOpen(live.personId)) {
+            return json(403, { ok: false, error: "adults_only" });
+          }
+          if (!(await accounts.optedIn(app.id, who.e164))) {
+            return json(403, { ok: false, error: "stopped" });
+          }
           const r = await o.onEmployerVerifyStart!(
             { app, personId: live.personId, memberId: live.memberId, e164: who.e164 },
             { company, email, ...(companyDomain ? { companyDomain } : {}) },
@@ -1065,7 +1078,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
               : r.error === "adults_only" || r.error === "review" ? 403
               : r.error === "opt_in" || r.error === "not_ready" ? 409
               : 400;
-            return json(status, { ok: false, error: r.error });
+            return json(status, { ok: false, error: r.error, ...(r.error === "review" ? { message: REVIEW_MESSAGE } : {}) });
           }
           return json(200, r);
         });
@@ -1083,6 +1096,19 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (!live || (who.personId !== null && who.personId !== live.personId) || live.state !== "active") {
             return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
           }
+          if (
+            live.review !== null
+            || await accounts.store.isSuppressed(accounts.phoneHash(who.e164))
+            || await accounts.hasActiveSafetyHoldOrQuarantine(live.personId)
+          ) {
+            return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+          }
+          if (await accounts.store.minorSignalOpen(live.personId)) {
+            return json(403, { ok: false, error: "adults_only" });
+          }
+          if (!(await accounts.optedIn(app.id, who.e164))) {
+            return json(403, { ok: false, error: "stopped" });
+          }
           const r = await o.onEmployerVerifyConfirm!(
             { app, personId: live.personId, memberId: live.memberId, e164: who.e164 },
             { email, code },
@@ -1092,7 +1118,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
               : r.error === "adults_only" || r.error === "review" ? 403
               : r.error === "opt_in" || r.error === "not_ready" ? 409
               : 400;
-            return json(status, { ok: false, error: r.error });
+            return json(status, { ok: false, error: r.error, ...(r.error === "review" ? { message: REVIEW_MESSAGE } : {}) });
           }
           return json(200, r);
         });

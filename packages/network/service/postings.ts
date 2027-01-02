@@ -279,12 +279,18 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       try { memberId = decodeURIComponent(verifyEmailStart[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
       const company = str(b.company, 80), email = str(b.email, 254), companyDomain = str(b.companyDomain, 253);
       if (!ID.test(memberId) || !company || !email) return json({ ok: false, error: "company_and_email_required" }, 400);
+      await audit("start_employer_email_verification", true, memberId, { company, network: rt.id, phase: "requested" });
       const r = await deps.startEmployerEmailVerify(memberId, { company, email, ...(companyDomain ? { companyDomain } : {}) });
-      await audit("start_employer_email_verification", r.ok, memberId, { company, ...(r.ok ? { domain: r.domain } : { error: r.error }) });
+      await audit("start_employer_email_verification", r.ok, memberId, {
+        company,
+        network: rt.id,
+        phase: "result",
+        ...(r.ok ? { domain: r.domain } : { error: r.error }),
+      }).catch(e => deps.log(`[audit] result row failed: ${(e as Error).message}`));
       if (!r.ok) {
         const status = r.error === "rate_limited" ? 429
           : r.error === "email_transport_unavailable" || r.error === "email_send_failed" ? 503
-          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" ? 409
+          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" || r.error === "review" ? 409
           : 400;
         return json({ ok: false, error: r.error }, status);
       }
@@ -296,11 +302,16 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       try { memberId = decodeURIComponent(verifyEmailConfirm[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
       const email = str(b.email, 254), code = str(b.code, 16);
       if (!ID.test(memberId) || !email || !code) return json({ ok: false, error: "email_and_code_required" }, 400);
+      await audit("confirm_employer_email_verification", true, memberId, { network: rt.id, phase: "requested" });
       const r = await deps.confirmEmployerEmailVerify(memberId, { email, code });
-      await audit("confirm_employer_email_verification", r.ok, memberId, r.ok ? { company: r.company, domain: r.domain } : { error: r.error });
+      await audit("confirm_employer_email_verification", r.ok, memberId, {
+        network: rt.id,
+        phase: "result",
+        ...(r.ok ? { company: r.company, domain: r.domain } : { error: r.error }),
+      }).catch(e => deps.log(`[audit] result row failed: ${(e as Error).message}`));
       if (!r.ok) {
         const status = r.error === "too_many_attempts" ? 429
-          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" ? 409
+          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" || r.error === "review" ? 409
           : 400;
         return json({ ok: false, error: r.error }, status);
       }
