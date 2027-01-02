@@ -248,8 +248,8 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
         const params = routeParams(parts, path);
         if (!params) continue;
         if (route instanceof Response) return route.clone();
-        const handler = typeof route === "function" ? route : route[request.method];
-        if (!handler) continue;
+        const handler = typeof route === "function" ? route : Object.hasOwn(route, request.method) ? route[request.method] : undefined;
+        if (typeof handler !== "function") continue;
         Object.defineProperty(request, "params", { value: params, configurable: true });
         return handler(request, server);
       }
