@@ -863,19 +863,40 @@ export class ConnectedSourcesService {
     const limit = Math.max(1, Math.min(opts?.limit ?? 5, 25));
     const minIntervalMs = opts?.minIntervalMs ?? CONTINUOUS_REFRESH_INTERVAL_MS;
     const cutoff = new Date(at - minIntervalMs);
+    const backoffPersonIds: string[] = [];
+    for (const [personId, lastAttempt] of this.lastBackgroundAttemptAt.entries()) {
+      if (at - lastAttempt >= SCAN_RETRY_BACKOFF_MS) {
+        this.lastBackgroundAttemptAt.delete(personId);
+      } else {
+        backoffPersonIds.push(personId);
+      }
+    }
     let rows: Record<string, unknown>[];
     try {
-      rows = await this.sql<Record<string, unknown>[]>`
-        select id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
-               created_at, updated_at, last_synced_at, revoked_at
-        from platform.connected_sources
-        where provider = 'google'
-          and status = 'connected'
-          and revoked_at is null
-          and sync_mode = 'continuous_proposals'
-          and (last_synced_at is null or last_synced_at <= ${cutoff})
-        order by last_synced_at asc nulls first
-        limit ${limit}`;
+      rows = backoffPersonIds.length > 0
+        ? await this.sql<Record<string, unknown>[]>`
+          select id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                 created_at, updated_at, last_synced_at, revoked_at
+          from platform.connected_sources
+          where provider = 'google'
+            and status = 'connected'
+            and revoked_at is null
+            and sync_mode = 'continuous_proposals'
+            and (last_synced_at is null or last_synced_at <= ${cutoff})
+            and not (person_id::text = any(${this.sql.array(backoffPersonIds, "TEXT")}))
+          order by last_synced_at asc nulls first
+          limit ${limit}`
+        : await this.sql<Record<string, unknown>[]>`
+          select id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                 created_at, updated_at, last_synced_at, revoked_at
+          from platform.connected_sources
+          where provider = 'google'
+            and status = 'connected'
+            and revoked_at is null
+            and sync_mode = 'continuous_proposals'
+            and (last_synced_at is null or last_synced_at <= ${cutoff})
+          order by last_synced_at asc nulls first
+          limit ${limit}`;
     } catch (e) {
       if (isMissingTable(e)) return { scanned: 0, staged: 0 };
       throw e;
@@ -888,10 +909,86 @@ export class ConnectedSourcesService {
       if (lastAttempt !== undefined && at - lastAttempt < SCAN_RETRY_BACKOFF_MS) continue;
       this.lastBackgroundAttemptAt.set(source.personId, at);
       const res = await this.scanAndStageGoogleSuggestions(source, { app: "ntwrk" });
+      if (res.scanError === "source_authorization_denied") {
+        await this.markSourceRevokedLocally(source.personId, source.id, at);
+        this.lastBackgroundAttemptAt.delete(source.personId);
+      } else if (!res.scanError) {
+        this.lastBackgroundAttemptAt.delete(source.personId);
+      }
       scanned += 1;
       staged += res.suggestionCount;
     }
     return { scanned, staged };
+  }
+
+  private async markSourceRevokedLocally(personId: string, sourceId: string, at: number): Promise<void> {
+    const nowDate = new Date(at);
+    if (this.sql && UUID_RE.test(personId) && UUID_RE.test(sourceId)) {
+      try {
+        await this.sql`
+          update platform.connected_sources
+          set status = 'revoked', revoked_at = ${nowDate}, updated_at = ${nowDate}
+          where id = ${sourceId}::uuid and person_id = ${personId}::uuid and revoked_at is null`;
+      } catch (e) {
+        if (!isMissingTable(e)) throw e;
+      }
+    }
+    for (const [key, rec] of this.memSources.entries()) {
+      if (rec.id === sourceId && rec.personId === personId && rec.revokedAt === null) {
+        this.memSources.set(key, { ...rec, status: "revoked", revokedAt: at, updatedAt: at });
+      }
+    }
+  }
+
+  private async purgeDerivedSuggestionBatches(personId: string): Promise<void> {
+    if (!this.sql || !UUID_RE.test(personId)) return;
+    // Deleting batches per app under FORCE RLS invokes platform.remove_suggestion_facts to purge derived facets.
+    await this.sql.begin(async tx => {
+      for (const a of ["ntwrk", "friendship", "love", "career"] as const) {
+        await tx`select set_config('app.app_id', ${a}, true)`;
+        await tx`delete from platform.profile_suggestion_batches where person_id = ${personId}::uuid and app_id = ${a}`;
+      }
+    });
+  }
+
+  private async notifyCloudGoogleDisconnect(
+    targets: readonly ConnectedSourceRecord[],
+    personId: string,
+    at: number,
+    e164?: string,
+    preResolvedPhone?: string,
+  ): Promise<void> {
+    const cloudOrigin = resolveCloudOrigin(this.env);
+    if (!cloudOrigin) return;
+    const googleTargets = targets.filter(t => t.provider === "google");
+    if (!googleTargets.length) return;
+    const phoneNumber = preResolvedPhone ?? (await this.resolvePhoneNumber(personId, e164));
+    const secret = this.env.SERVICE_TURN_SECRET?.trim();
+    for (const target of googleTargets) {
+      const body = JSON.stringify({
+        personId,
+        ...(phoneNumber ? { phoneNumber, e164: phoneNumber } : {}),
+        cloudConnectionId: target.cloudConnectionId,
+        connectionId: target.cloudConnectionId,
+      });
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (secret) {
+        const sig = await svcSign(secret, {
+          method: "POST",
+          path: GOOGLE_DISCONNECT_PATH,
+          id: `google-disconnect:${randomUUID()}`,
+          body,
+          nowS: Math.floor(at / 1000),
+        });
+        Object.assign(headers, sig);
+      }
+      await this.fetchImpl(`${cloudOrigin}${GOOGLE_DISCONNECT_PATH}`, {
+        method: "POST",
+        headers,
+        body,
+        cache: "no-store",
+      }).catch(() => undefined);
+    }
   }
 
   async updateSyncMode(personId: string, sourceId: string, syncMode: ConnectedSourceSyncMode): Promise<ConnectedSourceRecord | null> {
@@ -935,13 +1032,7 @@ export class ConnectedSourcesService {
                     created_at, updated_at, last_synced_at, revoked_at`;
         if (row) target = this.mapRow(row);
         if (target && purgeDerived) {
-          // Deleting batches per app under FORCE RLS invokes platform.remove_suggestion_facts to purge derived facets.
-          await this.sql.begin(async tx => {
-            for (const a of ["ntwrk", "friendship", "love", "career"] as const) {
-              await tx`select set_config('app.app_id', ${a}, true)`;
-              await tx`delete from platform.profile_suggestion_batches where person_id = ${personId}::uuid and app_id = ${a}`;
-            }
-          });
+          await this.purgeDerivedSuggestionBatches(personId);
         }
       } catch (e) {
         if (!isMissingTable(e)) throw e;
@@ -955,37 +1046,59 @@ export class ConnectedSourcesService {
           break;
         }
       }
+    } else {
+      for (const [key, rec] of this.memSources.entries()) {
+        if (rec.id === sourceId && rec.personId === personId && rec.revokedAt === null) {
+          this.memSources.set(key, { ...rec, status: "revoked", revokedAt: at, updatedAt: at });
+        }
+      }
     }
     if (!target) return false;
-    const cloudOrigin = resolveCloudOrigin(this.env);
-    if (cloudOrigin && target.provider === "google") {
-      const phoneNumber = await this.resolvePhoneNumber(personId, e164);
-      const body = JSON.stringify({
-        personId,
-        ...(phoneNumber ? { phoneNumber, e164: phoneNumber } : {}),
-        cloudConnectionId: target.cloudConnectionId,
-        connectionId: target.cloudConnectionId,
-      });
-      const secret = this.env.SERVICE_TURN_SECRET?.trim();
-      const headers: Record<string, string> = { "content-type": "application/json" };
-      if (secret) {
-        const sig = await svcSign(secret, {
-          method: "POST",
-          path: GOOGLE_DISCONNECT_PATH,
-          id: `google-disconnect:${randomUUID()}`,
-          body,
-          nowS: Math.floor(at / 1000),
-        });
-        Object.assign(headers, sig);
-      }
-      await this.fetchImpl(`${cloudOrigin}${GOOGLE_DISCONNECT_PATH}`, {
-        method: "POST",
-        headers,
-        body,
-        cache: "no-store",
-      }).catch(() => undefined);
-    }
+    this.lastBackgroundAttemptAt.delete(personId);
+    await this.notifyCloudGoogleDisconnect([target], personId, at, e164);
     return true;
+  }
+
+  async revokeAllForPerson(
+    personId: string,
+    opts?: { purgeDerived?: boolean; e164?: string },
+  ): Promise<number> {
+    const at = this.now();
+    const nowDate = new Date(at);
+    const purgeDerived = opts?.purgeDerived ?? true;
+    const revokedById = new Map<string, ConnectedSourceRecord>();
+    this.lastBackgroundAttemptAt.delete(personId);
+    if (this.sql && UUID_RE.test(personId)) {
+      try {
+        const rows = await this.sql<Record<string, unknown>[]>`
+          update platform.connected_sources
+          set status = 'revoked', revoked_at = ${nowDate}, updated_at = ${nowDate}
+          where person_id = ${personId}::uuid and revoked_at is null
+          returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                    created_at, updated_at, last_synced_at, revoked_at`;
+        for (const row of rows) {
+          const rec = this.mapRow(row);
+          revokedById.set(rec.id, rec);
+        }
+        if (purgeDerived) {
+          await this.purgeDerivedSuggestionBatches(personId);
+        }
+      } catch (e) {
+        if (!isMissingTable(e)) throw e;
+      }
+    }
+    for (const [key, rec] of this.memSources.entries()) {
+      if (rec.personId === personId && rec.revokedAt === null) {
+        const updated = { ...rec, status: "revoked" as const, revokedAt: at, updatedAt: at };
+        this.memSources.set(key, updated);
+        if (!revokedById.has(updated.id)) revokedById.set(updated.id, updated);
+      }
+    }
+    const revoked = [...revokedById.values()];
+    if (revoked.length) {
+      await this.notifyCloudGoogleDisconnect(revoked, personId, at, opts?.e164);
+    }
+    return revoked.length;
   }
 
   async getSuggestionBatch(personId: string, app: AppId, batchId: string): Promise<WebSuggestionBatch | null> {
@@ -1123,16 +1236,40 @@ export class ConnectedSourcesService {
     return result.ok ? { ok: true, accepted: result.accepted, rejected: result.rejected } : result;
   }
 
-  async erasePerson(personId: string): Promise<void> {
+  async erasePerson(personId: string, e164?: string): Promise<void> {
+    const at = this.now();
+    this.lastBackgroundAttemptAt.delete(personId);
+    const activeById = new Map<string, ConnectedSourceRecord>();
     for (const [key, rec] of this.memSources.entries()) {
-      if (rec.personId === personId) this.memSources.delete(key);
+      if (rec.personId === personId) {
+        if (rec.revokedAt === null) activeById.set(rec.id, rec);
+        this.memSources.delete(key);
+      }
     }
-    if (this.sql) {
+    let preResolvedPhone: string | undefined;
+    if (this.sql && UUID_RE.test(personId)) {
       try {
+        const rows = await this.sql<Record<string, unknown>[]>`
+          select id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+                 created_at, updated_at, last_synced_at, revoked_at
+          from platform.connected_sources
+          where person_id = ${personId}::uuid and revoked_at is null`;
+        for (const row of rows) {
+          const rec = this.mapRow(row);
+          activeById.set(rec.id, rec);
+        }
+        if ([...activeById.values()].some(r => r.provider === "google")) {
+          preResolvedPhone = await this.resolvePhoneNumber(personId, e164);
+        }
+        await this.purgeDerivedSuggestionBatches(personId);
         await this.sql`delete from platform.connected_sources where person_id = ${personId}::uuid`;
       } catch (e) {
         if (!isMissingTable(e)) throw e;
       }
+    }
+    const active = [...activeById.values()];
+    if (active.length) {
+      await this.notifyCloudGoogleDisconnect(active, personId, at, e164, preResolvedPhone);
     }
   }
 }
