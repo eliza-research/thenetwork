@@ -28,4 +28,8 @@ test("a stated day part stays with its day group in free slots", () => {
   expect(freeSlots(["I am free weekdays, mornings"])).toEqual([]);
   expect(freeSlots(["I am free weekday mornings, and evenings"])).toEqual(weeknights);
   expect(freeSlots(["I am free weekend mornings, and evenings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
+  expect(freeSlots(["I am free Mon-Fri evenings"])).toEqual(weeknights);
+  expect(freeSlots(["I am free Monday through Friday evenings"])).toEqual(weeknights);
+  expect(freeSlots(["I am free Mon.-Fri. evenings"])).toEqual(weeknights);
+  expect(freeSlots(["I am free Mon-Fri mornings, Sat evenings"])).toEqual(["sat_eve"]);
 });
