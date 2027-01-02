@@ -24,6 +24,7 @@ import { careerHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { POSTING_COPY, isPostingCommand, parsePosting, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { GIG_COPY } from "../src/gigs.ts";
 import { readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { Mini, START } from "./mini.ts";
 
@@ -396,6 +397,71 @@ describe.skipIf(!pgAvailable)("career postings: text intake, restart, staff API 
       await text(s, clock, manager, "We're hiring a mid-level designer, $80k-$90k, onsite in Mid-Wilshire");
       await text(s, clock, manager, "yes");
       expect(level(await roleTags("Hire: mid-level designer"))).toEqual(["career:seniority:2"]);
+    } finally { await s.close(); }
+  }, T);
+
+  test("a filled gig posting text confirms only the named gig, even with a same-title job", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const manager = "+12125550177";
+      await text(s, clock, manager, "career");
+      await text(s, clock, manager, "Rae, 35");
+      const id = (await memberId(manager))!;
+      const stored = async () => sql`
+        select i.objective, i.status, exists (
+          select 1 from network.facets f
+          where f.app_id = i.app_id and f.member_id = i.member_id
+            and ('career:posting:' || i.id) = any(f.tags)
+            and 'career:posting_closed_reason:filled' = any(f.tags)
+        ) as filled
+        from network.intents i
+        where i.app_id = 'career' and i.member_id = ${id} and i.details in ('career:gig', 'career:job')
+        order by i.objective
+      `;
+      for (const request of [
+        "need a mover in Brooklyn $50/hr",
+        "need a bartender in Brooklyn $40/hr",
+        "We're hiring a mover, $50k-$60k, onsite in Brooklyn",
+      ]) {
+        await text(s, clock, manager, request);
+        await text(s, clock, manager, "yes");
+      }
+
+      const initial = [
+        { objective: "Gig: bartender", status: "active", filled: false },
+        { objective: "Gig: mover", status: "active", filled: false },
+        { objective: "Hire: mover", status: "active", filled: false },
+      ];
+      const claim = "We filled the mover gig posting.";
+      expect(await stored()).toEqual(initial);
+      await text(s, clock, manager, claim);
+      expect(await last(id)).toBe(GIG_COPY.readBackClose("mover"));
+      expect(await stored()).toEqual(initial);
+      await text(s, clock, manager, "no");
+      expect(await last(id)).toBe(POSTING_COPY.dropped);
+      expect(await stored()).toEqual(initial);
+
+      await text(s, clock, manager, "need a mover helper in Brooklyn $60/hr");
+      expect(await last(id)).toMatch(/^Ready to post gig: mover helper/);
+      await text(s, clock, manager, "yes");
+      const moverHelper = { objective: "Gig: mover helper", status: "active", filled: false };
+      const beforeClose = [...initial.slice(0, 2), moverHelper, initial[2]];
+      expect(await stored()).toEqual(beforeClose);
+      await text(s, clock, manager, claim);
+      expect(await last(id)).toMatch(/^Which gig should I close:/);
+      expect(await stored()).toEqual(beforeClose);
+      await text(s, clock, manager, "We filled the mover helper gig post, thanks!");
+      expect(await last(id)).toBe(GIG_COPY.readBackClose("mover helper"));
+      expect(await stored()).toEqual(beforeClose);
+      await text(s, clock, manager, "yes");
+      expect(await last(id)).toBe(GIG_COPY.closed("mover helper"));
+      expect(await stored()).toEqual([
+        ...initial.slice(0, 2),
+        { ...moverHelper, status: "closed", filled: true },
+        initial[2],
+      ]);
     } finally { await s.close(); }
   }, T);
 

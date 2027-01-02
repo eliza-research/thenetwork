@@ -225,6 +225,10 @@ export function gigFilledTarget(body: string): string | undefined {
   return filled[1]?.trim() ?? "";
 }
 
+export function explicitFilledGigTitle(target: string): string | undefined {
+  return /^(.+?)\s+gig\s+post(?:ing)?\b(?:\s*,?\s*(?:please|thanks|thank\s+you))?$/i.exec(target)?.[1]?.trim();
+}
+
 const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);
 
 export function pickGigToClose(target: string, open: readonly GigPosting[]): GigPosting | undefined {

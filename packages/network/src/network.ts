@@ -204,7 +204,7 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "@thenetwork/core/rules/postingPolicy";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { detectGigScam, explicitFilledGigTitle, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
 import { gigRateAmount } from "@thenetwork/engine/src/packs/career/copy.ts";
 import { GIG_INTENT, JOB_INTENT, T } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { gigSeatIdOf, isAnyCareerSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
@@ -13020,24 +13020,24 @@ export class ConsentNetwork implements NetworkUnderTest {
 
     const closeTarget = gigCloseTarget(body);
     const filledTarget = closeTarget === undefined ? gigFilledTarget(body) : undefined;
+    const explicitTitle = filledTarget === undefined ? undefined : explicitFilledGigTitle(filledTarget);
     if (closeTarget !== undefined || filledTarget !== undefined || (waiting?.close && !waiting.ready)) {
-      if (filledTarget !== undefined && !waiting?.close) {
+      const open = this.storedGigs(m.id).filter(g => g.status === "active");
+      if (filledTarget !== undefined && explicitTitle === undefined && !waiting?.close) {
         // A filled text only closes when it names an open gig (jobs.ts filledPosting
         // precedent: "filled my calendar this week" is not a close at all).
-        const open = this.storedGigs(m.id).filter(g => g.status === "active");
         if (pickGigToClose(filledTarget, open) === undefined) return false;
       }
       if (closeTarget === undefined && this.yesNoOf(body) === "no") {
         clear();
         return reply(POSTING_COPY.dropped);
       }
-      const open = this.storedGigs(m.id).filter(g => g.status === "active");
       if (!open.length) {
         clear();
         return reply(GIG_COPY.nothingToClose);
       }
       const reason = closeTarget !== undefined ? "closed" : filledTarget !== undefined ? "filled" : waiting?.closeReason ?? "closed";
-      const pick = pickGigToClose(closeTarget ?? filledTarget ?? body, open);
+      const pick = pickGigToClose(closeTarget ?? explicitTitle ?? filledTarget ?? body, open);
       if (!pick) {
         const asks = (waiting?.asks ?? 0) + 1;
         if (asks > 3) {
