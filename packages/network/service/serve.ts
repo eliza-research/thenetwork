@@ -206,13 +206,21 @@ function calendarIcsTokenFromPath(pathname: string): string | undefined {
 
 export async function serveService(svc: NetworkService, o: { host: string; port: number; apiPort: number; blooioWebhook: boolean; log?: (s: string) => void }) {
   const log = o.log ?? console.log;
-  const calendarOr = (req: Request, fallback: () => Promise<Response> | Response) => {
+  const calendarOr = async (req: Request, fallback: () => Promise<Response> | Response) => {
     const token = calendarIcsTokenFromPath(new URL(req.url).pathname);
     if (token !== undefined) {
       if (req.method !== "GET" && req.method !== "HEAD") {
         return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405, headers: { "cache-control": "private, no-store" } });
       }
-      return svc.renderCalendarIcs(token, svc.clock.now());
+      const now = svc.clock.now();
+      const host = await svc.calendarRequestApp(req, now);
+      if (!host.allowed) {
+        return Response.json({ ok: false, error: "not_found" }, {
+          status: 404,
+          headers: { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" },
+        });
+      }
+      return svc.renderCalendarIcs(token, now, host.app);
     }
     return fallback();
   };
