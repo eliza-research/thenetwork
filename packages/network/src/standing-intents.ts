@@ -49,7 +49,7 @@ export type AgentStandingResult =
 const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", unpause: "ResumeIntent", keep: "KeepIntent" } as const;
 
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
-const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
+const POLITE_TAIL = /(?: ?([.!]) +|[, ]+)(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!]*|\?)$/i;
 
 const ORDINAL_WORDS: Record<string, number> = {
   first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6,
@@ -72,7 +72,7 @@ function ordinalPosition(token: string): number | undefined {
 export function standingIntentCommand(text: string): StandingIntentCommand | undefined {
   const body = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ")
     .replace(POLITE_HEAD, "")
-    .replace(POLITE_TAIL, "$1")
+    .replace(POLITE_TAIL, (_whole, commandMark: string | undefined, courtesyMark: string) => courtesyMark.slice(-1) || commandMark || "")
     .replace(/\b(INT|I)\s*-\s*([A-P0-9](?: ?[A-P0-9]){11})\b/gi, (_whole, prefix: string, code: string) => `${prefix}-${code.replace(/ /g, "")}`);
   const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
