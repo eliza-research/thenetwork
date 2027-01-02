@@ -9078,13 +9078,11 @@ export class NetworkService implements RuntimeHost {
     const app = b.app, memberId = b.memberId;
     let window: {state: SetStateRequest["state"]; from: string|null; until: string|null; note: string|null} | undefined;
     if (stateAction) {
-      const date = (value: unknown) => value === null || (typeof value === "string" && value.length <= 64
-        && /T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/u.test(value) && Number.isFinite(Date.parse(value)));
-      if (!["open","busy","traveling","paused"].includes(b.state as string) || !date(b.from) || !date(b.until)
+      const from = parseStateWindowInstant(b.from), until = parseStateWindowInstant(b.until);
+      if (!["open","busy","traveling","paused"].includes(b.state as string) || from === undefined || until === undefined
         || (b.note !== null && (typeof b.note !== "string" || b.note.length > 300))
-        || (b.from !== null && b.until !== null && Date.parse(b.until as string) <= Date.parse(b.from as string))) return json({error:"invalid_state_window"},400);
-      window = {state:b.state as SetStateRequest["state"], from:b.from === null ? null : new Date(b.from as string).toISOString(),
-        until:b.until === null ? null : new Date(b.until as string).toISOString(), note:b.note as string|null};
+        || (from !== null && until !== null && Date.parse(until) <= Date.parse(from))) return json({error:"invalid_state_window"},400);
+      window = {state:b.state as SetStateRequest["state"], from, until, note:b.note as string|null};
     }
     const signals = path === SIGNALS_PATH ? parseAgentSignals(b.signals) : undefined;
     if (path === SIGNALS_PATH && !signals) return json({error:"invalid_signals"},400);
@@ -11277,6 +11275,22 @@ export function slaAlerts(network: string, queue: readonly { oppId: string; queu
     out.push(`[alert] review SLA ${network}: item ${q.oppId} waited ${Math.round((now - q.queuedAt) / 60_000)} min (SLA ${hours} h${q.deadline === undefined ? "" : `, expires unsent in ${Math.max(0, Math.round((q.deadline - now) / 60_000))} min`})`);
   }
   return out;
+}
+
+const STATE_WINDOW_INSTANT_RE = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d{1,9})?)?(Z|[+-]([01]\d|2[0-3]):([0-5]\d))$/;
+
+/** Parse an explicit RFC 3339 state-window bound, rejecting rolled-over Gregorian dates, out-of-range clocks, and unanchored prefixes. */
+export function parseStateWindowInstant(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  if (typeof value !== "string" || value.length > 64) return undefined;
+  const m = STATE_WINDOW_INSTANT_RE.exec(value);
+  if (!m) return undefined;
+  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
+  const check = new Date(Date.UTC(2000 + (year % 400), month - 1, day));
+  if (check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return undefined;
+  if (m[8] !== undefined && Number(m[8]) * 60 + Number(m[9]) > 14 * 60) return undefined;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
 
 /** Per-app webhook secrets from the environment: <APP>_BLOOIO_WEBHOOK_SECRET. */
