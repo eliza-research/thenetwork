@@ -39,9 +39,18 @@ function piiLike(value: string): boolean {
 }
 
 function cleanParam(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
+  if (typeof value !== "string" || !value) return undefined;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > MAX_FIELD_LEN || /[\r\n\0]/.test(trimmed) || piiLike(trimmed)) return undefined;
+  if (trimmed.includes("%")) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(trimmed);
+    } catch {
+      return undefined;
+    }
+    if (/[\r\n\0]/.test(decoded) || piiLike(decoded)) return undefined;
+  }
   return trimmed;
 }
 
@@ -66,17 +75,25 @@ function parseAttributionObject(raw: unknown): SiteAttribution | undefined {
 }
 
 function readCookieAttribution(): SiteAttribution | undefined {
-  if (typeof document === "undefined" || !document.cookie) return undefined;
-  for (const part of document.cookie.split(";")) {
+  if (typeof document === "undefined") return undefined;
+  let cookieStr: string;
+  try {
+    cookieStr = document.cookie;
+  } catch {
+    return undefined;
+  }
+  if (!cookieStr) return undefined;
+  for (const part of cookieStr.split(";")) {
     const idx = part.indexOf("=");
     if (idx < 0) continue;
     if (part.slice(0, idx).trim() !== COOKIE_KEY) continue;
     const raw = part.slice(idx + 1).trim();
-    if (!raw || raw.length > 1536) return undefined;
+    if (!raw || raw.length > 1536) continue;
     try {
-      return parseAttributionObject(JSON.parse(decodeURIComponent(raw)));
+      const parsed = parseAttributionObject(JSON.parse(decodeURIComponent(raw)));
+      if (parsed) return parsed;
     } catch {
-      return undefined;
+      continue;
     }
   }
   return undefined;
@@ -262,8 +279,12 @@ export function sendSiteEvent(
   if (body.length > 2048) return false;
   try {
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-      const blob = new Blob([body], { type: "application/json" });
-      if (navigator.sendBeacon("/_t", blob)) return true;
+      try {
+        const blob = new Blob([body], { type: "application/json" });
+        if (navigator.sendBeacon("/_t", blob)) return true;
+      } catch {
+        // Fall through to keepalive fetch when sendBeacon throws.
+      }
     }
     void fetch("/_t", {
       method: "POST",
