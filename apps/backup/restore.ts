@@ -8,7 +8,7 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { initial, managedForkMatchesManifest, shouldApplyRoles, step } from "../../packages/core/src/generated/databaseRestore.ts";
 import { pgEnv } from "./backup.ts";
 import { checkReplaySource, replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
-import { ADDITIONAL_COUNT_SCHEMAS, backupBucketFromEnv, backupKey, compareCounts, decryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
+import { ADDITIONAL_COUNT_SCHEMAS, backupBucketFromEnv, backupKey, backupPrefixFromEnv, compareCounts, decryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
 
 const MARKETING_CORE_TABLES = ["campaigns", "humans", "contact_suppression"] as const;
 
@@ -173,7 +173,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
 export async function download(prefix: string, dir: string, env: Record<string, string | undefined> = process.env, key?: BackupKey): Promise<string> {
   const bucket = backupBucketFromEnv(env);
   if (prefix === "latest") {
-    const root = `${(env.BACKUP_PREFIX ?? `postgres/${env.PLATFORM_ENV ?? "dev"}`).replace(/\/+$/, "")}/`;
+    const root = `${backupPrefixFromEnv(env)}/`;
     const manifests: string[] = [];
     let after: string | undefined;
     for (let page = 0; page < 100; page++) {
