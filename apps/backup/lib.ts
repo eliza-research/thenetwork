@@ -100,6 +100,7 @@ export const safeDbName = (n: string) => /^[a-z_][a-z0-9_]{0,62}$/.test(n);
 export function withDatabase(url: string, db: string): string {
   const u = new URL(url);
   u.pathname = `/${db}`;
+  u.searchParams.delete("dbname");
   return u.toString();
 }
 
