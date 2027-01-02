@@ -41,6 +41,14 @@ describe("the words of a shared-line message and the groups they belong to", () 
     ]) expect(read(text), text).toEqual([]);
   });
 
+  test("a sentence that teaches nothing does not choose the next sentence's group", () => {
+    expect(read("My sister is single. Climbing on Tuesdays is best.")).toEqual([["General", "Climbing on Tuesdays is best."]]);
+    expect(read("Are you single? Climbing on Tuesdays is best.")).toEqual([["General", "Climbing on Tuesdays is best."]]);
+    expect(read("Looking for a boyfriend. Someone kind who loves dogs.")).toEqual([
+      ["Dating", "Looking for a boyfriend."], ["Dating", "Someone kind who loves dogs."],
+    ]);
+  });
+
   test("a cofounder goal is not passed on, and the other sentences are", () => {
     expect(read("I'm looking for a co-founder for my startup. I love climbing.")).toEqual([["General", "I love climbing."]]);
   });

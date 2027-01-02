@@ -55,8 +55,8 @@ export function sharedSentences(text: string, home: SharedWords = "GeneralWords"
     const sentence = raw.trim(), plain = normText(sentence);
     const named = topicOf(plain);
     const topic = named ?? (FIRST_PERSON.test(plain) ? home : before);
-    before = topic;
     if (/\?\s*$/.test(sentence) || /["“”]/.test(sentence) || OTHER_PERSON.test(plain) || COFOUNDER.test(plain)) continue;
+    before = topic;
     out.push({ text: sentence, topic });
   }
   return out;
