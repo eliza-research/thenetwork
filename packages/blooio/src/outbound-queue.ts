@@ -762,6 +762,20 @@ export class OutboundQueue {
           note=${decision.reason},updated_at=${new Date(start)},person_cap=false where ${pending} returning id`;
         if (deferred.length) return "retry_scheduled";
       } else {
+        // The line controls again, for every row: a pause that came during the gates wins.
+        // Fence the read with the same advisory transaction lock setLineSafety takes, so a
+        // pause cannot commit between this recheck and the claim below unseen (the lock also
+        // covers the no-row insert case a row lock cannot). It releases when this admission
+        // commits; a pause that lands after the claim can still send, as no remote I/O runs
+        // under the lock.
+        await this.lockLineSafety(tx);
+        const [safety] = await tx`select action from platform.line_safety where line = ${this.line}`;
+        const action = safety?.action as string | undefined;
+        if (linePolicy(action ?? "", isAgentInitiated(row.kind), isNew) === "LinePaused") {
+          const deferred = await tx`update platform.outbound set status='retry_scheduled',next_attempt_at=${new Date(start + HOUR)},
+            note=${`line safety ${action}`},updated_at=${new Date(start)},person_cap=false where ${pending} returning id`;
+          if (deferred.length) return { kind: "line_paused", action } as const;
+        }
         const timing = this.quietTiming(row, member, start);
         if (timing.kind === "invalid_zone") return "parked_invalid_timezone";
         if (timing.kind === "quiet") {
@@ -784,6 +798,11 @@ export class OutboundQueue {
     });
     if (typeof admission==="object") {
       if (admission.kind === "busy") return {id:row.id,app:row.app,memberId:row.memberId,status:admission.busy};
+      if (admission.kind === "line_paused") {
+        this.o.onAlert?.(row.id, `line_safety_${admission.action}`);
+        if (row.personCap) await this.o.checks.capRelease?.(row).catch(() => {});
+        return { id: row.id, app: row.app, memberId: row.memberId, status: "retry_scheduled" };
+      }
       return this.end(row, admission.ended, admission.note);
     }
     if (admission==="stale_view") return undefined;
@@ -1053,11 +1072,21 @@ export class OutboundQueue {
     return rows.length;
   }
 
+  /** The fence both the admission line-safety recheck and setLineSafety take, keyed by line. */
+  private async lockLineSafety(tx: SQL): Promise<void> {
+    await tx`select pg_advisory_xact_lock(hashtext(${`blooio-line-safety:${this.line}`}))`;
+  }
+
   /** Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it. */
   async setLineSafety(action: string | undefined, eventType?: string): Promise<void> {
-    if (!action || action === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
-    await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
-      on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;
+    // Same fence as the admission recheck: a pause either commits before an admission
+    // rechecks (and the recheck sees it) or waits until that admission's claim commits.
+    await this.sql.begin(async tx => {
+      await this.lockLineSafety(tx);
+      if (!action || action === "none") { await tx`delete from platform.line_safety where line = ${this.line}`; return; }
+      await tx`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
+        on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;
+    });
   }
 
   /**
