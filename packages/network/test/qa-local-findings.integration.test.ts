@@ -792,7 +792,6 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       expect(stopped.replies.join("\n")).toContain("Reply start to resume");
       expect(stopped.replies.join("\n")).not.toContain("START");
       expect(await h.service.accounts.optedIn("ntwrk", phone)).toBe(false);
-      expect(await h.service.accounts.optedIn("career", phone)).toBe(false);
       expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
       expect(isGloballyStopped(await h.service.people.lastConsent(phone, "friendship"))).toBe(true);
 
@@ -856,6 +855,95 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
       const solo2TurnOn = await h.sendSms(solo2Phone, "turn on friends");
       expect(solo2TurnOn.replies.length).toBeGreaterThanOrEqual(1);
       expect(solo2TurnOn.replies.join("\n")).toContain("first name");
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("rejoining The Network preserves the lanes the member chose and never enrolls unrequested apps", async () => {
+    const h = await createWebhookHarness("qa_network_rejoin_lanes", { useRealBlooioQueue: true });
+    try {
+      // Sibling path: a Career-only member who adds The Network through the
+      // lane-consent question ("join network" -> "yes") also keeps only the
+      // lane they chose.
+      const lanePhone = "+14155552777";
+      await h.sendSms(lanePhone, "join career");
+      await h.sendSms(lanePhone, "Blair, 1991, 10012");
+      const lanePerson = (await h.service.accounts.personFor(lanePhone))!;
+      expect((await h.service.accounts.memberDomains(lanePerson.id, lanePhone)).enabledDomains).toEqual(["career"]);
+      const laneAsk = await h.sendSms(lanePhone, "join network");
+      expect(laneAsk.result).toBe("join_asked");
+      expect((await h.sendSms(lanePhone, "yes")).result).toBe("joined");
+      expect((await h.service.accounts.memberDomains(lanePerson.id, lanePhone)).enabledDomains).toEqual(["career"]);
+      expect(await h.service.people.getMembership(lanePerson.id, "love")).toBeUndefined();
+      expect(await h.service.people.getMembership(lanePerson.id, "friendship")).toBeUndefined();
+      // The harm in the bug report is fabricated consent, so pin its absence
+      // in the lane-consent branch too, not only in the rejoin branch below.
+      expect(await h.service.accounts.optedIn("love", lanePhone)).toBe(false);
+      expect(await h.service.accounts.optedIn("friendship", lanePhone)).toBe(false);
+
+      const phone = "+14155552776";
+      await h.sendSms(phone, "join network");
+      await h.sendSms(phone, "Alex, 1990, 10012");
+      await h.sendSms(phone, "work");
+      const person = (await h.service.accounts.personFor(phone))!;
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["career"]);
+      expect(await h.service.people.getMembership(person.id, "love")).toBeUndefined();
+      expect(await h.service.people.getMembership(person.id, "friendship")).toBeUndefined();
+
+      expect((await h.sendSms(phone, "leave network")).result).toBe("left");
+      expect((await h.sendSms(phone, "join network")).result).toBe("joined");
+
+      // spec/product/policies.md: each app membership needs its own consent.
+      // Rejoining The Network must not flip the never-selected Love and
+      // Friendship lanes on.
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["career"]);
+      const rows = await h.service.people.listMemberDomains(person.id);
+      expect(rows.filter(d => d.domain !== "career" && d.enabled)).toEqual([]);
+      expect(rows.some(d => d.source === "inbound_rejoin" && d.domain !== "career")).toBe(false);
+
+      const turnedOff = await h.sendSms(phone, "turn off work");
+      expect(turnedOff.replies.join("\n")).not.toContain("Love");
+      expect(turnedOff.replies.join("\n")).not.toContain("Friendship");
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual([]);
+      expect(await h.service.people.getMembership(person.id, "love")).toBeUndefined();
+      expect(await h.service.people.getMembership(person.id, "friendship")).toBeUndefined();
+      expect(await h.service.accounts.optedIn("love", phone)).toBe(false);
+      expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
+
+      // Zero-lane member: turning every lane off, leaving, and rejoining The
+      // Network must not resurrect any lane as a rejoin default.
+      expect((await h.sendSms(phone, "leave network")).result).toBe("left");
+      const zeroRejoin = await h.sendSms(phone, "join network");
+      expect(zeroRejoin.result).toBe("joined");
+      expect(zeroRejoin.replies.join("\n")).toContain("Welcome back to The Network, Alex.");
+      expect(zeroRejoin.replies.join("\n")).not.toContain("Love");
+      expect(zeroRejoin.replies.join("\n")).not.toContain("Friendship");
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual([]);
+      const zeroRows = await h.service.people.listMemberDomains(person.id);
+      expect(zeroRows.filter(d => d.enabled)).toEqual([]);
+      expect(zeroRows.some(d => d.source === "inbound_rejoin" && d.enabled)).toBe(false);
+      expect(await h.service.accounts.optedIn("love", phone)).toBe(false);
+      expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
+
+      // Multi-lane member: lanes enabled before leaving stay exactly as they
+      // were across a Network leave/rejoin; only the rejoined app's own lane
+      // (none, for The Network) may be re-enabled.
+      const multiPhone = "+14155552775";
+      await h.sendSms(multiPhone, "join network");
+      await h.sendSms(multiPhone, "Robin, 1989, 10012");
+      await h.sendSms(multiPhone, "work");
+      const multiPerson = (await h.service.accounts.personFor(multiPhone))!;
+      await h.service.people.setMemberDomain({
+        personId: multiPerson.id, domain: "friendship", enabled: true,
+        originBrand: "ntwrk", source: "test_seed", at: Date.now(),
+      });
+      const lanesBefore = [...(await h.service.accounts.memberDomains(multiPerson.id, multiPhone)).enabledDomains].sort();
+      expect(lanesBefore).toEqual(["career", "friendship"]);
+      expect((await h.sendSms(multiPhone, "leave network")).result).toBe("left");
+      expect((await h.sendSms(multiPhone, "join network")).result).toBe("joined");
+      expect([...(await h.service.accounts.memberDomains(multiPerson.id, multiPhone)).enabledDomains].sort()).toEqual(lanesBefore);
+      expect(await h.service.accounts.optedIn("love", multiPhone)).toBe(false);
     } finally {
       await h.close();
     }

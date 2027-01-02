@@ -57,6 +57,16 @@ export function defaultDomainsForBrand(app: AppId, ageYears?: number | null): Do
   return defaultDomainsForJoin(APP_TO_BRAND[app], Math.floor(ageYears)).map(fromMemberDomain);
 }
 
+// Domains a rejoin / lane-consent for one app may turn on: only that app's
+// own lane. The Network has no lane of its own, so this is empty there and a
+// member's previously chosen lanes are left exactly as they were. Age
+// filtering happens inside defaultDomainsForBrand, before the own-lane
+// filter, so a minor rejoining Love still cannot re-enable the love lane;
+// do not reorder those two steps.
+export function ownLaneDomainsForBrand(app: AppId, ageYears?: number | null): DomainId[] {
+  return defaultDomainsForBrand(app, ageYears).filter(d => d === APP_TO_DOMAIN[app]);
+}
+
 export function resolveJoinDomains(app: AppId, chosen: readonly DomainId[] | undefined, ageYears?: number | null): DomainId[] {
   if (ageYears === null || ageYears === undefined || !Number.isFinite(ageYears)) return [];
   const hasChoice = chosen !== undefined;
