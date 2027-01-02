@@ -1,3 +1,4 @@
+// spec/lineRouting.md, "Story: Reach the groups I joined from The Network"
 // Explicit "add tag <interest>" group sharing & zero-about-copy privacy tests (Option B on #30339).
 // spec/memberRequest.md, "A member who lacks their own identity check hears about it once"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";

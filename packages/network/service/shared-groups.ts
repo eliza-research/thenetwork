@@ -1,4 +1,5 @@
 import { APP_TO_DOMAIN, canBeMatched, canonicalizeLegacyTag, canonicalizeTagInput, privacyScopeForTag, TAG_BY_ID, type MemberId } from "@thenetwork/core";
+import { groupLearnsExplicitTag } from "@thenetwork/core/rules/lineRouting";
 import { INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import type { Accounts } from "@thenetwork/platform/accounts";
 import type { AppId, AppInfo } from "@thenetwork/platform/apps";
@@ -75,8 +76,8 @@ export async function shareExplicitTagsWithGroups(
   const adult = canBeMatched(await d.accounts.lowestAge(e164, person)) && !(await d.people.minorSignalOpen(person.id));
   const held = await d.accounts.hasActiveSafetyHoldOrQuarantine(person.id);
   if (!adult || held) return [];
-  const shareableFromSource = await notPrivateTags(sourceRt, membership.memberId, unique);
-  if (!shareableFromSource.length) return [];
+  const shareableFromSource = new Set(await notPrivateTags(sourceRt, membership.memberId, unique));
+  if (!shareableFromSource.size) return [];
 
   const nowDate = new Date(d.now());
   const sharedTo: GroupApp[] = [];
@@ -85,8 +86,17 @@ export async function shareExplicitTagsWithGroups(
     const own = await joinedGroup(d, e164, app);
     const lane = own && await d.runtimeOfMember(app, own.memberId);
     if (!own || !lane) continue;
-    const laneAllowed = shareableFromSource.filter(tagId => isGeneralShareableTag(tagId, app, false));
-    const allowed = await notPrivateTags(lane, own.memberId, laneAllowed);
+    const nonPrivateInLane = new Set(await notPrivateTags(lane, own.memberId, [...shareableFromSource]));
+    const allowed = unique.filter(tagId => groupLearnsExplicitTag({
+      activeSource: true,
+      explicitTag: true,
+      joined: true,
+      adult,
+      held,
+      stopped: false,
+      laneAllowed: isGeneralShareableTag(tagId, app, false),
+      privateFact: !shareableFromSource.has(tagId) || !nonPrivateInLane.has(tagId),
+    }));
     if (!allowed.length) continue;
     const learned = await lane.unitOfWork(n => {
       if (!n.learnSharedTags(own.memberId, allowed)) return false;
