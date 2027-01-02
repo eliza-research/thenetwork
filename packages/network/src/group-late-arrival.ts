@@ -44,8 +44,12 @@ const LATE_WORD_NUMBERS: Record<string, number> = (() => {
 const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?(?:half|quarter)))/gi;
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
 
+export function normalizeLeadingDotHours(text: string): string {
+  return text.replace(/(^|[\s:~])(?<![+\-−]\s*)\.(?=0*[1-9]\d*\s*(?:hours?|hrs?)\b)/gi, (_, lead: string) => `${lead}0.`);
+}
+
 function normalizeLateArrivalWords(body: string): string {
-  return body.replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
+  return normalizeLeadingDotHours(body).replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
     .replace(/\bwe(?:['’]re| are)\b/gi, "I'm")
     .replace(/\b(?:very\s+)?(?:slightly|somewhat|kind of|kinda|pretty|quite|rather|a tad)\s+(late|behind schedule)\b/gi, "a little $1")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
