@@ -823,15 +823,15 @@ const BIRTH_MONTH = `(?:(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.,?${
 const SEASON = "spring|summer|fall|autumn|winter";
 const BEFORE_BIRTH_YEAR = `(?: (?:back|in|on|around|early|late|the|year|${SEASON}|of|en|el|año|del?|${BIRTH_MONTH}|\\d{1,2}(?:st|nd|rd|th)?(?:,${DATE_GOES_ON})?))*`;
 const BIRTH_YEAR = ` ?(?<![\\w/.-])(?<year>(?:19|20)\\d{2})(?![\\w/-]|\\.\\d)${NO_APPROXIMATE_MEASUREMENT}`;
-const YEAR_WORD = `(?:yob|birth ?year|year (?:of birth|born)|born year)`;
+const YEAR_WORD = `(?:yob|birth ?year|year (?:of birth|born)|born year|a[nñ]o de nacimiento)`;
 /** A birth year is the sender's own only behind their own words: "I was born in", "my birth year is", or a whole message such as "born 2011". */
 const OWN_BIRTH_YEAR_RX = [
   new RegExp(`\\b(?:i was|${ME}) ${BORN_ADVERB}born(?:${BORN_PLACE})?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
-  new RegExp(`\\bmy (?:(?:real|actual|true) )?(?:${YEAR_WORD}(?: (?:is|was))?|${BIRTH_WORD} is) ?[:=-]?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
+  new RegExp(`\\b(?:my|mi) (?:(?:real|actual|true) )?(?:${YEAR_WORD}(?: (?:is|was|es))? ?[:=-]?|${BIRTH_WORD}(?: (?:is|es) ?[:=-]?| ?[:=-]))${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
   new RegExp(`\\b${ME} a (?<year>(?:19|20)\\d{2}) (?:baby|kid)(?![\\w'])`, "g"),
   new RegExp(`\\bmy (?:mom|mum|mother) had me${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
   new RegExp(`\\bnac[ií](?:${BORN_PLACE})?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}`, "g"),
-  new RegExp(`^\\W*(?:(?:hi|hey|hello|yo|yes|yeah|yep|yup|no|nah|ok|okay|well|oh|lol|actually|btw|sorry)[\\s,!.]+)*(?:born|${YEAR_WORD}|${BIRTH_WORD})(?: is)? ?[:=-]?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}(?: actually)?${SHORT_AGE_END}`, "g"),
+  new RegExp(`^\\W*(?:(?:hi|hey|hello|yo|yes|yeah|yep|yup|no|nah|ok|okay|well|oh|lol|actually|btw|sorry|hola|s[ií])[\\s,!.]+)*(?:born|${YEAR_WORD}|${BIRTH_WORD})(?: (?:is|es))? ?[:=-]?${BEFORE_BIRTH_YEAR}${BIRTH_YEAR}(?: actually)?${SHORT_AGE_END}`, "g"),
 ];
 /** With a day, a month or a season before the year, or behind "a 2011 baby", "my birthday is" or "had me", the next words can change what the year is for, so the statement has to end there. */
 const NEEDS_AN_END = new RegExp(`\\d(?:st|nd|rd|th)?\\b.*\\d{4}|\\b(?:${MONTH_NAME}|${SEASON})\\b|\\b(?:baby|kid)$|${BIRTH_WORD}|had me`);
