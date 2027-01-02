@@ -76,9 +76,28 @@ export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_Q
     cursor = transition;
   }
   if (spread && spread.windowMs && spread.windowMs > 0) {
-    return applyQuietHoursSpread(openAt, spread.key, spread.windowMs);
+    const quietAt = nextQuietAt(openAt, tz, w);
+    const maxSpreadMs = quietAt - openAt - 1;
+    if (maxSpreadMs <= 0) return openAt;
+    const spreadAt = applyQuietHoursSpread(openAt, spread.key, Math.min(spread.windowMs, maxSpreadMs));
+    return isQuietAt(spreadAt, tz, w) ? openAt : spreadAt;
   }
   return openAt;
+}
+
+function nextQuietAt(openAt: number, tz: string, w: QuietWindow): number {
+  const start = w.startHour * 60;
+  let cursor = Temporal.Instant.fromEpochMilliseconds(Math.floor(openAt)).toZonedDateTimeISO(tz);
+  for (;;) {
+    const minutes = cursor.hour * 60 + cursor.minute;
+    const untilStart = minutes < start ? start - minutes : 24 * 60 - minutes + start;
+    const minuteStart = cursor.epochMilliseconds - cursor.second * 1000 - cursor.millisecond;
+    const quietAt = minuteStart + untilStart * MINUTE;
+    const transition = cursor.getTimeZoneTransition("next");
+    if (!transition || quietAt < transition.epochMilliseconds) return quietAt;
+    if (isQuietAt(transition.epochMilliseconds, tz, w)) return transition.epochMilliseconds;
+    cursor = transition;
+  }
 }
 
 export const CITY_TZ: Record<string, string> = {
