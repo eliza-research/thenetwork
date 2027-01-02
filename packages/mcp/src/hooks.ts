@@ -251,6 +251,13 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     const who = await p.accounts.byPhoneHash(key);
     return who && who.person.id === personId ? who.e164 : undefined;
   };
+  const mutationBlocked = async (personId: string, id: McpAppId, e164: string): Promise<boolean> => {
+    if (await p.accounts.banned(e164) || await p.accounts.held(e164)) return true;
+    if (await p.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return true;
+    const m = await p.store.getMembership(personId, id);
+    if (m && (m.review !== null || await p.memberHeld?.(id, m.memberId))) return true;
+    return false;
+  };
   const secure = p.secureCookie !== false;
   const cookieName = (id: McpAppId, host?: McpAppId) => host === "ntwrk" && id !== host && !p.cloudAuthorityRequired?.(id)
     ? `${secure ? "__Host-" : ""}mcp_sid_${id}`
@@ -307,6 +314,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         const e164 = await ownerE164(personId, key);
         if (!e164) return "not_member";
         if (resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") return "stopped";
+        if (await mutationBlocked(personId, id, e164)) return "not_member";
         return p.submitProfile!(personId, id, e164, text, extras);
       },
     } : {}),
@@ -315,6 +323,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         const e164 = await ownerE164(personId, key);
         if (!e164) return { ok: false, error: "not_member" };
         if (resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") return { ok: false, error: "stopped" };
+        if (await mutationBlocked(personId, id, e164)) return { ok: false, error: "not_member" };
         return p.setAvailability!(personId, id, key, input);
       },
     } : {}),
@@ -323,6 +332,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         const e164 = await ownerE164(personId, key);
         if (!e164) return { ok: false, error: "not_member" };
         if (resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") return { ok: false, error: "stopped" };
+        if (await mutationBlocked(personId, id, e164)) return { ok: false, error: "not_member" };
         return p.setRedLines!(personId, id, key, input);
       },
     } : {}),
@@ -395,13 +405,17 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     ...(p.photoHoldings ? {
       photoHoldings: async (personId: string, id: McpAppId, key: string) => {
         const e164 = await ownerE164(personId, key);
-        return e164 ? p.photoHoldings!(personId, id, e164) : undefined;
+        if (!e164 || resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") return undefined;
+        if (await mutationBlocked(personId, id, e164) || await p.store.minorSignalOpen(personId)) return undefined;
+        return p.photoHoldings!(personId, id, e164);
       },
     } : {}),
     ...(p.photoRequest ? {
       photoRequest: async (personId: string, id: McpAppId, key: string, words: string): Promise<PhotoRequestResult> => {
         const e164 = await ownerE164(personId, key);
-        return e164 ? p.photoRequest!(personId, id, e164, words) : { status: "unavailable", text: "" };
+        if (!e164 || resolveConsent(await p.store.lastConsent(e164, id)) === "opted_out") return { status: "unavailable", text: "" };
+        if (await mutationBlocked(personId, id, e164) || await p.store.minorSignalOpen(personId)) return { status: "unavailable", text: "" };
+        return p.photoRequest!(personId, id, e164, words);
       },
     } : {}),
     ...(p.updates ? { updates: p.updates } : {}),
