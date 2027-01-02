@@ -349,7 +349,7 @@ export function parsePosting(body: string): PostingDraft {
       const optional = !label[1] || OPTIONAL_SKILL.test(item);
       const name = item.replace(OPTIONAL_SKILL, "").replace(EXPERIENCE, "$1");
       if (!name || name.length > 40 || /^(?:a|an|the|some)$/.test(name) || REFUSED_SKILL.test(name)) continue;
-      const level = optional ? undefined : /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/.exec(name);
+      const level = optional ? undefined : /^(.*?)\s*(?:\(?(?:level\s*)?(?<=^|[\s(]|level)([0-5])\)?)$/.exec(name);
       const skill = slug(level?.[1] || name);
       if (!skill) continue;
       if (optional) (d.nice ??= []).push(skill);
