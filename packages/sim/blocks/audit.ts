@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DAY, HOUR, type MemberId, type RunRecord } from "../../core/src/index.ts";
 import { appEndpointPath, appOpenAiEndpointPath } from "../../core/src/generated/agentEntry.ts";
+import { siteHasPage } from "../../core/src/generated/sitePages.ts";
 import { INTERESTS } from "../../engine/src/packs/network/vocabulary.ts";
 import { pairKey } from "../../engine/src/world.ts";
 import { PolicyPersonaAgent, World } from "../src/index.ts";
@@ -286,9 +287,9 @@ async function sitesGates(b: Block) {
       }
     });
 
-    await b.run("platform-5: the peon.biz join page carries the Turnstile site key and loads the page script that renders the check; agent-only sites ship no Join form", () => {
+    await b.run("platform-5: every site that ships a Join page carries the Turnstile site key and loads the page script that renders the check; sites without JoinPage ship no Join form", () => {
       for (const s of SITES) {
-        if (s.app === "career") {
+        if (siteHasPage(s.key, "JoinPage")) {
           const out = built[s.domain]!.out;
           const page = readFileSync(join(out, "join.html"), "utf8");
           const script = page.match(/<script type="module"[^>]* src="\/([^"]+\.js)"/)?.[1];
@@ -325,22 +326,18 @@ async function sitesGates(b: Block) {
         const skillEndpoints = new Set(skill.match(/https:\/\/[\w.-]+\/mcp(?:\/[\w-]+)*/g));
         expect([s.domain, skillEndpoints.has(siteEndpoint)]).toEqual([s.domain, true]);
         expect([s.domain, [...skillEndpoints].filter(endpoint => endpoint !== siteEndpoint && endpoint !== openAiEndpoint)]).toEqual([s.domain, []]);
-        if (["friendship", "love", "ntwrk"].includes(s.app)) {
+        if (["friendship", "love", "ntwrk", "career"].includes(s.app)) {
           expect(skill).toContain(`https://${s.domain}/api/app`);
           expect(skill).toMatch(/native (?:connector )?OAuth (?:flow|handoff)/);
-          if (s.app === "ntwrk") {
-            expect(skill).toContain("<!-- agentSignup NativeConnectorHandoff: offerHandoff -->");
-            expect(skill).toContain("<!-- agentSignup ConversationDraft: decideApproval -->");
-            expect(skill).toContain("The draft stays in this chat.");
-            expect(skill).not.toMatch(/checkConnectorSetup|resumeAfterConnector|connector settings|integration settings/);
-          } else {
-            expect(skill).toContain("<!-- agentSignup: offerHandoff -->");
-          }
+          expect(skill).toContain("<!-- agentSignup NativeConnectorHandoff: offerHandoff -->");
+          expect(skill).toContain("<!-- agentSignup ConversationDraft: decideApproval -->");
+          expect(skill).toContain("The draft stays in this chat");
+          expect(skill).not.toMatch(/checkConnectorSetup|resumeAfterConnector|connector settings|integration settings/);
           expect(skill).not.toMatch(/\/api\/(?:auth\/otp\/verify|me\/export)/);
         }
         expect(skill).toContain("help@ntwrk.party");
         expect([s.domain, readFileSync(join(r.out, "_worker.js"), "utf8").includes(DEFAULT_BACKEND_ORIGIN)]).toEqual([s.domain, true]);
-        expect([s.domain, /13 or older/i.test(skill) && /18 (and|or) older|under 18/i.test(skill)]).toEqual([s.domain, true]);
+        expect([s.domain, /18\+ at launch/i.test(skill) && /under 18/i.test(skill) && /under 13/i.test(skill)]).toEqual([s.domain, true]);
         if (s.app === "ntwrk") continue;
         expect([s.domain, /STOP[^\n]*every (app|text)/.test(skill) && skill.includes(`"leave ${s.domain}"`)]).toEqual([s.domain, true]);
         const sms = join(r.out, "terms.html");
@@ -480,7 +477,7 @@ async function serviceLogin(b: Block) {
       expect((await admin`select state from platform.consent_events where e164 = ${B} and app_id is null`).map((r: any) => r.state)).toEqual(["opted_out"]);
       expect(fake.to(A).length).toBeGreaterThanOrEqual(4);
       expect(log.filter(l => /permission denied|row-level security|bypassrls/i.test(l))).toEqual([]);
-      // network-consent-12: an age stated in chat reaches the person (the lowest age) and every app's member.
+      // network-consent-12: an age stated in chat reaches the person (the lowest age) and blocks joining 18+ apps.
       said.length = 0;
       said.push(await say(A, "actually I'm 16, sorry"));
       said.push(await say(A, "love"));
@@ -488,13 +485,11 @@ async function serviceLogin(b: Block) {
       const [person] = await admin`select p.lowest_age from platform.people p join platform.phone_identities i on i.person_id = p.id where i.e164 = ${A}`;
       expect(person?.lowest_age).toBe(16);
       expect(rt.net.member(ana!).minor).toBe(true);
-      expect(said).toEqual(["handled", "join_asked", "joined"]);
-      // Joining love later as "25": the person's lowest age (16) wins; a minor on love too, never matched.
+      expect(said).toEqual(["handled", "under_age", "handled"]);
+      // Joining love later as "25": the person's lowest age (16) wins and refuses the 18+ join.
       const srt = svc.runtimeFor("love" as never)!;
       await srt.identities();
-      const onLove = srt.memberOf(A);
-      expect(onLove).toBeTruthy();
-      expect([srt.net.member(onLove!).minor, srt.net.member(onLove!).age]).toEqual([true, 16]);
+      expect(srt.memberOf(A)).toBeUndefined();
       expect((await admin`select age from network.members where app_id = 'friendship' and id = ${ana!}`)[0].age).toBe(16);
       // plugin-prototypes-22 (the MCP connector): an age in a profile the person's own agent submits is read like a text.
       const D = "+12125550194";

@@ -228,7 +228,8 @@ export async function loveLiveArm(b: Block, o: { quick: boolean }): Promise<void
       w.restart();
       const input = w.net.packInput(w.clock.now());
       expect(ids.map(id => loveProfiles(input).get(id)!.activities)).toEqual(ids.map(() => [c.activity]));
-      const plan = planFromInput(input, "a", "b", ["nyc"]);
+      const packOptions = (wiring.pack as { options?: Parameters<typeof planFromInput>[4] } | undefined)?.options;
+      const plan = planFromInput(input, "a", "b", ["nyc"], packOptions);
       expect(plan?.activity).toBe(c.activity);
       const opp = w.propose(ids, { category: "romance", objective: c.activity });
       expect(await w.runUntil(() => w.net.reviewQueue().some(q => q.oppId === opp))).toBe(true);

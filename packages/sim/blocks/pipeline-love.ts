@@ -259,8 +259,10 @@ async function script(w: World) {
 
   // ---- 1. The first cohort joins by keyword and reaches an actual staff-reviewed booking.
   await join(w, leaveCohort);
-  await say(w, MINOR_PHONE, "love");
-  await say(w, MINOR_PHONE, `${MINOR}, ${MINOR_AGE}`);
+  w.notes.minorJoin = [
+    await say(w, MINOR_PHONE, "love"),
+    await say(w, MINOR_PHONE, `${MINOR}, ${MINOR_AGE}`),
+  ];
   await pumpUntil(w, async () => (await scheduled(w)).length > 0, 8 * DAY);
   const bookings = await scheduled(w);
   w.notes.firstBooking = bookings.length;
@@ -544,14 +546,14 @@ async function gates(b: Block, w: World) {
     expect(after.map(r => `${r.id}:${r.kind}`)).toEqual([]);
   });
 
-  await b.run("pipeline-love: a minor joins, is welcomed, and is never probed, proposed to or made a participant", async () => {
+  await b.run("pipeline-love: a minor is refused under the 18+ rule and is never stored, probed, proposed to or made a participant", async () => {
+    expect(notes.minorJoin).toEqual(["join_asked", "under_age"]);
     const minor = await sql`select id from network.members where app_id = 'love' and age < 18` as any[];
-    expect(minor.length).toBe(1);
-    const id = minor[0].id as string;
-    const contact = await sql`select type from network.messages where member_id = ${id} and direction = 'outbound' and type in ('probe', 'proposal', 'scheduling', 'plan_probe')` as any[];
-    expect(contact.length).toBe(0);
-    expect((await sql`select count(*)::int as n from network.participations where member_id = ${id}`)[0].n).toBe(0);
-    expect(sentTo(MINOR_PHONE).length).toBeGreaterThanOrEqual(1);
+    expect(minor.length).toBe(0);
+    expect((await sql`select count(*)::int as n from platform.phone_identities where e164 = ${MINOR_PHONE}`)[0].n).toBe(0);
+    const minorOutbound = deliveredRows.filter(r => r.to_address === MINOR_PHONE);
+    expect(minorOutbound.filter(r => r.opportunity_id !== null || r.kind === "proactive")).toEqual([]);
+    expect(sentTo(MINOR_PHONE).length).toBe(2);
   });
 
   await b.run("pipeline-love: a restart with a row waiting for the morning sends it once after the restart, same key", () => {
