@@ -40,11 +40,11 @@ const plain = (value: number) => value.toLocaleString("en-US");
 export function MeterBars({ rows, max, format = plain, ranked = true, limit = 12, onSelect, empty = "Nothing to show.", className, ...props }: MeterBarsProps) {
   const shown = ranked ? rows.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, limit) : rows;
   if (!shown.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
-  const full = max ?? Math.max(1, ...shown.map((row) => Math.abs(row.value)));
+  const full = max ?? Math.max(...shown.map((row) => Math.abs(row.value)));
   return (
     <ul className={cn("flex flex-col gap-1", className)} {...props}>
       {shown.map((row) => {
-        const share = Math.min(1, Math.abs(row.value) / full);
+        const share = full > 0 ? Math.min(1, Math.abs(row.value) / full) : 0;
         const content = (
           <>
             <span className="w-40 shrink-0 truncate text-left">{row.label}</span>
