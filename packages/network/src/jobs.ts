@@ -744,7 +744,7 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
     ]),
     ...[...mustLevels].map(([skill, level]) => f(`must-${skill}`, "skill", `Must have ${human(skill)}`, [`${T.must}${skill}:${level}`])),
     ...[...new Set(p.nice)].map(n => f(`nice-${n}`, "skill", `Nice to have ${human(n)}`, [`${T.nice}${n}`])),
-    f("open", "fact", "Openings", [`${T.openings}${p.openings}`, `${T.urgency}2`, `${T.sponsors}${p.sponsors ? "yes" : "no"}`], "matchable"),
+    f("open", "fact", "Openings", [`${T.openings}${p.openings}`, `${T.urgency}2`, ...(p.sponsors === undefined ? [] : [`${T.sponsors}${p.sponsors ? "yes" : "no"}`])], "matchable"),
   ];
   const intent: Intent = { id: p.id, memberId: p.managerId, objective: `Hire: ${p.title}`, category: "professional" as Category, details: JOB_INTENT, horizonDays: 90, status: p.status, createdAt: p.createdAt };
   return { intent, facets };
