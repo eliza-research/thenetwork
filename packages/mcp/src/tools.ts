@@ -1217,7 +1217,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         }
       }
       let updates: Record<string, unknown>[] = [];
-      if (include.includes("updates") && c.hooks.updates && personId !== null) {
+      if (include.includes("updates") && c.hooks.updates && personId !== null && (status === "active" || status === "onboarding")) {
         const gate = (summary: string, allow?: readonly string[]) => passesOutputGate(summary, {
           forbidden: lc.forbidden, facts: lc.facts,
           allow: allow?.length ? [...lc.allow, ...allow] : lc.allow,
@@ -1624,6 +1624,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       if (refusal) return refusal;
       const a = c.apps[g.app];
       if (!c.hooks.updates) return { kind: "error", message: "Updates are not available here yet." };
+      const status: PublicStatus = g.personId === null ? "not_joined" : await c.hooks.status(g.personId, g.app, g.phoneKey);
       const lc = await resolveLeakContext(c, g);
       const gate = (summary: string, allow?: readonly string[]) => passesOutputGate(summary, {
         forbidden: lc.forbidden, facts: lc.facts,
@@ -1631,7 +1632,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         contacts: true, canaryShapes: true,
       });
       // Someone else's reference, an unknown one or an expired one reads as "nothing new", like an empty inbox.
-      const rawUpdates = g.personId === null
+      const rawUpdates = g.personId === null || (status !== "active" && status !== "onboarding")
         ? []
         : chk.feedback
           ? await c.hooks.updates(g.personId, g.app, c.assistant ?? "web", chk.token, gate, chk.feedback)

@@ -158,7 +158,7 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
         : Promise.resolve({ status: "unavailable" as const, text: PHOTO_RELAY_TEXT.unavailable })),
       memberHeld: async (app, memberId) => {
         const rt = await svc.runtimeOfMember(app, memberId);
-        return rt ? rt.readState(n => n.trust.level(memberId as MemberId) === "hold") : false;
+        return !rt || await rt.readState(n => n.isMemberHeld(memberId as MemberId));
       },
       // get_updates and the inbox's surface signals (packages/notify; entry-flows doc 5).
       ...(svc.notify ? {

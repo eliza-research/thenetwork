@@ -103,4 +103,22 @@ describe("get_updates", () => {
     expect(r.body!.result.isError).toBe(false);
     expect(r.body!.result.structuredContent.updates.map((u: PublicUpdate) => u.summary)).toEqual(benign);
   });
+
+  test("withholds updates and skips feedback hook when member status is on_hold or stopped", async () => {
+    const { e, asked } = env();
+    const heldId = await addMember(e, PHONE_A, [{ app: "career", state: "active" }]);
+    await e.people.putMembership({ app: "career", personId: heldId, memberId: `career_${heldId}`, state: "active", review: "recycled_number", firstName: "Rae", profile: {}, joinedAt: e.clock.t, leftAt: null });
+    const held = await connect(e, "peon.biz", PHONE_A, { register: { redirect_uris: [CLAUDE_CB] }, redirectUri: CLAUDE_CB });
+    const heldRes = await call(e, `${origin("peon.biz")}/mcp`, "get_updates", { feedback: { recId: "rec-1", action: "saved" } }, { token: held.token.access_token });
+    expect(heldRes.body!.result.isError).toBe(false);
+    expect(heldRes.body!.result.structuredContent).toMatchObject({ app: "career", updates: [] });
+
+    await addMember(e, PHONE_B, [{ app: "career", state: "active" }]);
+    await e.accounts.recordConsent({ e164: PHONE_B, app: "career", state: "opted_out", source: "keyword:stop", ref: "stop-1", at: Date.now() });
+    const stopped = await connect(e, "peon.biz", PHONE_B, { register: { redirect_uris: [CLAUDE_CB] }, redirectUri: CLAUDE_CB });
+    const stoppedRes = await call(e, `${origin("peon.biz")}/mcp`, "get_updates", {}, { token: stopped.token.access_token });
+    expect(stoppedRes.body!.result.isError).toBe(false);
+    expect(stoppedRes.body!.result.structuredContent).toMatchObject({ app: "career", updates: [] });
+    expect(asked).toEqual([]);
+  });
 });
