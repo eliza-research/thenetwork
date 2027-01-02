@@ -15,6 +15,11 @@ export interface AliasTarget {
 export function normalizeTagPhrase(raw: string): string {
   return raw
     .normalize("NFKC")
+    // Invisible format characters (zero-width space/joiner, BOM, word
+    // joiner, soft hyphen, ...) are deleted, not turned into a space:
+    // guard.ts `plain()` folds them away the same way, and a format char
+    // inside a tag word must not split it before the alias-trie lookup.
+    .replace(/\p{Cf}/gu, "")
     .toLowerCase()
     .replace(/ß/g, "ss")
     .replace(/æ/g, "ae")
