@@ -815,8 +815,8 @@ export function birthDateStated(body: string, dayKey: number): number | undefine
 }
 
 const BORN_ADVERB = `(?:(?:actually|really|literally|honestly|technically|basically|just|only) )*`;
-/** A birthplace of one word before the year: "born in brooklyn in 2011". "Born in Christ" is no birth. */
-const BORN_PLACE = ` (?:in|at|en) (?!(?:christ|cristo|jesus|love|faith|spirit|recovery)\\b)[a-záéíóúüñ'-]+(?= (?:back )?(?:in|on|around|en)\\b)`;
+/** A birthplace of one or two words before the year: "born in brooklyn in 2011", "born in new york in 2011". The second word is no verb or conjunction, so "born in queens moved in 2011" keeps its year for the move. "Born in Christ" is no birth. */
+const BORN_PLACE = ` (?:in|at|en) (?!(?:christ|cristo|jesus|love|faith|spirit|recovery)\\b)(?:new york city|[a-záéíóúüñ'-]+(?: (?!(?:moved|quit|found|lost|ran|got|went|came|left|arrived|returned|married|graduated|started|began|llegué|llegue|vine|ya|y|e|and|but|so|then|now|in|on|en|at)(?![a-záéíóúüñ'-]))[a-záéíóúüñ'-]+)?),?(?= (?:back )?(?:in|on|around|en)\\b)`;
 /** The comma or the full stop inside a date: "may 5, 2011", "dec. 2010". The date goes on right after it. */
 const DATE_GOES_ON = `(?= ?(?:\\d|of\\b|del?\\b)(?!\\d{3} (?:was|is)\\b))`;
 const BIRTH_MONTH = `(?:(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.,?${DATE_GOES_ON}|(?:${MONTH_NAME})(?:,${DATE_GOES_ON})?)`;
