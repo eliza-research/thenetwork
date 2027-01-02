@@ -5,7 +5,10 @@ export function sigmoid(x: number): number {
 }
 
 export function pairKey(a: string, b: string): string {
-  return a < b ? `${a}|${b}` : `${b}|${a}`;
+  // Length-prefix the first id: a bare "|" join collides, e.g. ("a|b", "c") vs ("a", "b|c"),
+  // so a blocked pair could match (or miss) a different pair in the judge.
+  const [x, y] = a < b ? [a, b] : [b, a];
+  return `${x.length}:${x}|${y}`;
 }
 
 export function medianOrNull(xs: readonly number[]): number | null {
