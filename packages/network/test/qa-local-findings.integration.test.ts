@@ -37,6 +37,12 @@ describe("local QA unit regressions", () => {
     );
     expect(scrubTagFromAbout("Indie movies and coffee.", "interest:coffee")).toBe("Indie movies.");
     expect(scrubTagFromAbout("Coffee and indie movies.", "interest:coffee")).toBe("Indie movies.");
+    // Ampersand lists scrub like "and" lists; negated ampersand lists stay preserved
+    expect(scrubTagFromAbout("I love coffee & hiking.", "interest:coffee")).toBe("I love hiking.");
+    expect(scrubTagFromAbout("I love hiking & coffee.", "interest:coffee")).toBe("I love hiking.");
+    expect(scrubTagFromAbout("Coffee & indie movies.", "interest:coffee")).toBe("Indie movies.");
+    expect(scrubTagFromAbout("Love movies, coffee & hiking.", "interest:coffee")).toBe("Love movies, hiking.");
+    expect(scrubTagFromAbout("I don't like coffee & tea.", "interest:coffee")).toBe("I don't like coffee & tea.");
 
     // Standalone POSITIVE interest sentences are removed
     expect(scrubTagFromAbout("I love specialty coffee. Also into hiking.", "interest:coffee")).toBe("Also into hiking.");
