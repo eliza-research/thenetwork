@@ -3,6 +3,7 @@ export const wholeSuiteTriggers = [
   "**/pnpm-lock.yaml",
   "**/vitest.config.*",
   "**/vite.config.*",
+  "**/eslint.config.*",
   "**/.github/**",
   "**/eliza.lock.json",
   "**/.nvmrc",
