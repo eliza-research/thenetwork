@@ -110,6 +110,75 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     });
   });
 
+  test.each([
+    "Maya, 29, moved to NYC in 2012",
+    "Maya, 29. I graduated from NYU in 2019",
+    "Maya, 29, started my company in 2020",
+    "Maya, 29, ran the 2025 marathon",
+    "Maya, 29, my birthday party was in 2020",
+    "Maya, 29, MY BIRTHDAY PARTY WAS IN 2020",
+    "Maya, 29, my daughter was born in 2012",
+    "Maya, 29, my twin boys were born in 2012",
+    "Maya, 29, my daughter was born in Brooklyn, NY in 2012",
+    "Maya, 29, my daughter was born here in 2012",
+    "Maya, 29, my daughter born in 2012",
+    "Maya, 29, my daughter, born in 2012",
+    "Maya, 29, my little girl born 2012",
+    "Maya, 29, my kid's birthday is in 2012",
+    "Maya, 29, my kid’s birthday is in 2012",
+    "Maya, 29, my son's birth year is 2012",
+    "Maya, 29, our twins were born in 2012",
+    "Maya, 29, have a son born in 2012",
+    "Maya, born in Ohio, graduated from NYU in 2019",
+    "Maya, born in Ohio, Moved to NYC in 2012",
+    "Maya, born in Brooklyn, NY, moved to LA in 2012",
+    "Maya, born in Ohio and moved here in 2012",
+    "Maya, born in Ohio, in 2012 I ran a marathon",
+  ])("a year that dates an event is not a birth year: %s", text => {
+    expect(parseJoinText(text, [], true, DAY_KEY)).toEqual({ name: "Maya" });
+  });
+
+  test("a birth year still counts beside an event year", () => {
+    expect(parseJoinText("Maya, born 1996, graduated college in 2018", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+    expect(parseJoinText("Maya, born in Brooklyn, NY in 1996", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+    expect(parseJoinText("Maya, born 1996, my daughter was born in 2012", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+    expect(parseJoinText("Maya, 1996, been here since about 2015", [], true, DAY_KEY)).toEqual({ age: 29, name: "Maya" });
+  });
+
+  test.each([
+    "Kid, 2012, 10012",
+    "I was born in 2012 and moved here in 2019",
+    "Kid, my birth year is in 2012",
+    "Kid, in 2012 I was born",
+    "Kid, I was born here in 2012",
+    "Kid, birthday in early 2012",
+    "Kid, my birthday is in 2012",
+    "Kid, my bday's in 2012",
+    "Kid, in 2012 is my birthday",
+    "Kid, my mom says I was born in 2012",
+    "Kid, from 2012",
+    "Kid, born in NYC in 2012",
+    "Kid, my name is Kid born in 2012",
+    "Kid, me and my twin were born in 2012",
+    "Kid, my twin brother and I were born in 2012",
+    "Kid, my twin and me were born in 2012",
+    "Kid, my brother and me were born in 2012",
+    "Kid, my sister and myself were born in 2012",
+    "Kid, my twin and me were born in Brooklyn, NY in 2012",
+    "Kid, my dad says my birthday is in 2012",
+    "Kid, I'm a girl born in 2012",
+    "Kid, my sister is 9 and I was born in 2012",
+    "Kid, born in Brooklyn, NY in 2012",
+    "Kid, born in brooklyn, ny in 2012",
+    "KID, BORN IN BROOKLYN, NY IN 2012",
+    "Kid, born in Queens, New York, in 2012",
+    "Kid, born in Brooklyn, in 2012",
+    "Kid, born and raised in Brooklyn, NY in 2012",
+    "Kid, born in Brooklyn, NY in 2012 and moved here in 2019",
+  ])("a minor's birth year still counts: %s", text => {
+    expect(parseJoinText(text, [], true, DAY_KEY).age).toBe(13);
+  });
+
   // spec/memberAge.md, "Each age statement is a range of possible birth dates": the birth year reader of the chat does not change a join answer.
   test.each([
     ["Sam, artist, 1994, 10012", { name: "Sam", age: 31, homeCity: "nyc", zip: "10012", neighborhood: "SoHo / NoHo" }],
@@ -117,10 +186,16 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     ["Sam, 29, born 1997", { name: "Sam", age: 28 }],
     ["Sam, 1994 and 1995", { name: "Sam" }],
     ["Ana, 29. I love hiking", { name: "Ana" }],
-    ["Ana, 29. I was born in Ohio. In 2010 I moved here", { name: "Ana", age: 15 }],
-    ["Ana, opened a bakery in 2010", { name: "Ana", age: 15 }],
     ["Leo, I was born in 2011", { name: "Leo", age: 14 }],
   ])("the join answer %j keeps its reading", (answer, reading) => {
+    expect(parseJoinText(answer, [], true, DAY_KEY)).toEqual(reading);
+  });
+
+  // The year of another event gives no age in a join answer either, so the person is asked for it.
+  test.each([
+    ["Ana, 29. I was born in Ohio. In 2010 I moved here", { name: "Ana" }],
+    ["Ana, opened a bakery in 2010", { name: "Ana" }],
+  ])("the event year in %j gives no age", (answer, reading) => {
     expect(parseJoinText(answer, [], true, DAY_KEY)).toEqual(reading);
   });
 
@@ -369,6 +444,24 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const connectedReply = (await outboundBodies(ntwrkMember.id)).at(-1)!;
     expect(connectedReply).toContain("Yes — your Google account (Gmail & Calendar) is connected");
     expect(connectedReply).toContain("/connect");
+  }, T);
+
+  test("an adult who says when they moved here is asked for an age again, not declined as a minor for good", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock, ["career:nyc", "friendship:nyc", "love:nyc"]);
+    await s.start();
+
+    const maya = newPhone();
+    expect(await sendText(s, clock, maya, "hey")).toBe("join_asked");
+    expect(await sendText(s, clock, maya, "Maya, 29, moved to NYC in 2012")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("birth year");
+    expect(await sendText(s, clock, maya, "Maya, 1996, 10012")).toBe("joined");
+    expect((await memberRow("ntwrk", maya))!.age).toBe(29);
+
+    const kid = newPhone();
+    expect(await sendText(s, clock, kid, "hey")).toBe("join_asked");
+    expect(await sendText(s, clock, kid, "Kid, born in 2012, moved to NYC in 2019")).toBe("under_age");
+    expect(await sendText(s, clock, kid, "Kid, 1996, 10012")).toBe("under_age");
   }, T);
 
   test("exact 18-year boundary birth year fails closed and requires exact birthday; minor year is declined", async () => {
