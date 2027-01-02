@@ -414,10 +414,11 @@ export const resolveExchangeMemberQualityBand = resolveMemberQualityBand;
 export async function exchangeMemberSafetyProblem(
   tx: SQL,
   personId: string | null,
+  appId: AppId = "ntwrk",
 ): Promise<"safety_held" | "quarantined" | "minor_signal" | undefined> {
   if (!personId) return undefined;
   try {
-    const hold = await currentStaffHold(tx, "ntwrk", personId);
+    const hold = await currentStaffHold(tx, appId, personId);
     if (hold.local || hold.global) return "safety_held";
   } catch (err) {
     if (!isMissingOptionalExchangeTable(err)) throw err;
