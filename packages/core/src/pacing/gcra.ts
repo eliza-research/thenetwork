@@ -56,6 +56,13 @@ export function gcraStep(
   const incrementMs = safeCost * emissionIntervalMs;
   const baseMs = Math.max(safeTatMs, nowMs);
   const nextTatMs = baseMs + incrementMs;
+  // Extreme finite configs can overflow the emission/tolerance/increment to
+  // Infinity; allowAtMs then becomes NaN/-Infinity and every request is
+  // allowed with a non-finite TAT that later reads as "no state". Fail closed
+  // like an invalid limit instead of silently disabling the limiter.
+  if (!Number.isFinite(emissionIntervalMs) || !Number.isFinite(toleranceMs) || !Number.isFinite(incrementMs) || !Number.isFinite(nextTatMs)) {
+    return { allowed: false, nextTatMs: safeTatMs, retryAfterMs: 1000 };
+  }
   const allowAtMs = nextTatMs - (toleranceMs + emissionIntervalMs);
   if (nowMs < allowAtMs) {
     return {
