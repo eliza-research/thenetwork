@@ -708,9 +708,11 @@ function parseRecSlotMask(slots: readonly string[]): number {
     }
     const parts = token.split(/[\s_:,-]+/).filter(Boolean);
     for (let i = 0; i < parts.length; i++) {
-      const days = REC_SLOT_DAYS[parts[i]!];
+      const dayKey = parts[i]!;
+      const days = Object.hasOwn(REC_SLOT_DAYS, dayKey) ? REC_SLOT_DAYS[dayKey] : undefined;
       if (!days) continue;
-      const nextPart = parts[i + 1] ? REC_SLOT_PARTS[parts[i + 1]!] : undefined;
+      const nextKey = parts[i + 1];
+      const nextPart = nextKey && Object.hasOwn(REC_SLOT_PARTS, nextKey) ? REC_SLOT_PARTS[nextKey] : undefined;
       const dayParts = nextPart ?? [0, 1, 2];
       for (const d of days) for (const p of dayParts) mask |= 1 << (d * 3 + p);
       if (nextPart) i++;
