@@ -12,6 +12,8 @@ function normalizeReceiptStatus(raw: unknown): DeliveryStatus | undefined {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "delivered" || s === "read" || s === "failed" || s === "sent" || s === "queued") return s;
   if (s === "pending" || s === "accepted") return "queued";
+  // The provider replaced this message before it went out: terminal, like a failure.
+  if (s === "superseded") return "failed";
   return undefined;
 }
 

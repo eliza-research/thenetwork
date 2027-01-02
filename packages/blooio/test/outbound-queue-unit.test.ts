@@ -559,4 +559,35 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(state.rows.get("pending-v4-1")?.status).toBe("accepted");
     expect(state.rows.get("pending-v4-1")?.transport).toBe("whatsapp_business");
   });
+
+  test("a Blooio v4 superseded send receipt ends the row as failed, not unknown acceptance", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "blooio",
+      async send(req) {
+        return {
+          providerMessageId: `msg:${req.idempotencyKey}`,
+          chatId: "chat_v4_1",
+          status: "superseded",
+          transport: "whatsapp_business",
+        };
+      },
+    };
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friendship",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: { live: () => true },
+    });
+    await q.enqueue(sql, [
+      { id: "superseded-v4-1", to: "+12125550131", kind: "transactional", text: "Hello from v4.", timeZone: NY },
+    ]);
+
+    const changes = await q.drain();
+    expect(changes).toEqual([{ id: "superseded-v4-1", app: "friendship", memberId: undefined, status: "failed" }]);
+    expect(state.rows.get("superseded-v4-1")?.status).toBe("failed");
+    expect(state.rows.get("superseded-v4-1")?.sent_at).toBeNull();
+  });
 });

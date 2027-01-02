@@ -279,6 +279,7 @@ function receiptPhase(status: string): ReceiptPhase {
     case "delivered": return "ProviderDelivered";
     case "read": return "ProviderRead";
     case "failed": return "ProviderFailed";
+    case "superseded": return "ProviderFailed";
     case "unknown_acceptance": return "AcceptanceUnknown";
     default: return "OutsideReceipt";
   }
