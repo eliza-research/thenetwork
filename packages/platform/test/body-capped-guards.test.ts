@@ -38,4 +38,36 @@ describe("readCapped guards", () => {
     const req = new Request("https://example.com/", { method: "POST", body: "ok" });
     expect(await readCappedText(req, 10)).toBe("ok");
   });
+
+  test("fails closed with too_large on endless empty chunks", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(new ArrayBuffer(0)));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const res = await readCapped({ headers: new Headers(), body }, 10);
+    expect(res).toBe("too_large");
+    expect(cancelled).toBe(true);
+  });
+
+  test("empty chunks interleaved with data do not trip the bound", async () => {
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      pull(controller) {
+        if (sent >= 1100) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(new ArrayBuffer(0)));
+        controller.enqueue(new TextEncoder().encode("a"));
+        sent++;
+      },
+    });
+    const res = await readCappedText({ headers: new Headers(), body }, 2000);
+    expect(res).toBe("a".repeat(1100));
+  });
 });
