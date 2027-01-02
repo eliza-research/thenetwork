@@ -16,7 +16,7 @@ function skipServiceChoice(text: string) {
 /** Whole questions only. An unnamed follow-up stays with the app selected by the usual router. */
 export function memberQuestion(text: string) {
   const words = text.normalize("NFKC").trim().toLowerCase().replace(/’/g, "'").replace(/[?!.]+$/, "").trim().replace(/\s+/g, " ");
-  if (/^(?:what is|what's) (?:the network|ntwrk\.party)$/.test(words))
+  if (/^(?:(?:what is|what's) (?:the network|ntwrk\.party)|tell me about (?:the network|ntwrk\.party))$/.test(words))
     return { kind: "about", namedNetwork: true } as const;
   if (/^who (?:else )?(?:has joined|joined|is (?:in|on)) (?:the network|ntwrk\.party)$/.test(words))
     return { kind: "roster", namedNetwork: true } as const;
