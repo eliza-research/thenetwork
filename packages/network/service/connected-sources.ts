@@ -389,7 +389,9 @@ export class ConnectedSourcesService {
     if (!cloudOrigin) {
       return { ok: false, error: "google_connect_unavailable" };
     }
-    const safeReturnPath = input.returnPath && /^\/[A-Za-z0-9/_-]{0,64}$/.test(input.returnPath)
+    const safeReturnPath = input.returnPath
+      && /^\/(?!\/)[A-Za-z0-9/_-]{0,64}$/.test(input.returnPath)
+      && !input.returnPath.includes("//")
       ? input.returnPath
       : "/connect";
     const redirectUrl = `${input.siteOrigin.replace(/\/+$/, "")}${safeReturnPath}?connected=google`;
@@ -477,13 +479,14 @@ export class ConnectedSourcesService {
           const [row] = await tx<{ id: string; home_city: string | null }[]>`
             select n.id, n.home_city
             from network.members n
-            join platform.memberships m on m.person_id = n.person_id and m.app_id = n.app_id
+            join platform.memberships m on m.person_id = n.person_id and m.app_id = n.app_id and m.member_id = n.id
             where n.app_id = ${candidateApp}
               and n.person_id = ${personId}::uuid
-              and n.account_status not in ('invited', 'removed')
+              and n.account_status not in ('invited', 'removed', 'restricted')
               and not n.opted_out
               and m.state in ('active', 'onboarding')
               and m.review is null
+              and m.left_at is null
             limit 1`;
           if (row) return { app: candidateApp, memberId: row.id, homeCity: row.home_city };
         }
