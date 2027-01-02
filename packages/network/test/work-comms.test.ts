@@ -236,6 +236,63 @@ describe("work-comms transports", () => {
     });
   });
 
+  test("Daily.co video update with no stored meeting id targets the deterministic room, not the rooms collection", async () => {
+    const clock = new SimClock(START_MS);
+    const calls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, method: init?.method ?? "GET", body });
+      if (url.endsWith("/v1/meeting-tokens")) {
+        return new Response(JSON.stringify({ token: "daily_jwt_tok_2" }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ name: "ntwrk-opp-daily-1", url: "https://ntwrk.daily.co/ntwrk-opp-daily-1" }),
+        { status: 200 },
+      );
+    };
+    const transport = videoMeetingTransportFromEnv(
+      { PLATFORM_ENV: "production", DAILY_API_KEY: "daily_live_key" },
+      clock,
+      mockFetch,
+    )!;
+    const startAt = START_MS + 4 * HOUR;
+    const startSec = Math.floor(startAt / 1000);
+    // No meetingId: the intro was created before the room name was kept as the
+    // meeting id, so the reschedule update carries none.
+    const updated = await transport.update!({
+      oppId: "opp:daily/1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(updated).toEqual({
+      ok: true,
+      id: "ntwrk-opp-daily-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-daily-1?t=daily_jwt_tok_2",
+    });
+    // The update must address the private room create() made under
+    // dailyRoomName(oppId); POSTing to /v1/rooms would create a new anonymous
+    // room and hand the participants a link to that instead.
+    expect(calls[0]!.url).toBe("https://api.daily.co/v1/rooms/ntwrk-opp-daily-1");
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.body).toEqual({
+      properties: {
+        nbf: startSec - 600,
+        exp: startSec + 30 * 60 + 1800,
+      },
+    });
+    expect(calls[1]!.url).toBe("https://api.daily.co/v1/meeting-tokens");
+    expect(calls[1]!.body).toEqual({
+      properties: {
+        room_name: "ntwrk-opp-daily-1",
+        nbf: startSec - 600,
+        exp: startSec + 30 * 60 + 1800,
+        eject_at_token_exp: true,
+      },
+    });
+  });
+
   test("Custom VIDEO_MEETING_API_URL preserves /meetings POST create and PATCH update schema", async () => {
     const clock = new SimClock(START_MS);
     const calls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
