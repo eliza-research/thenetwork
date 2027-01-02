@@ -13,7 +13,7 @@ import { parseProfileReviewWithdrawalProof, type ProfileReviewWithdrawalRequest,
 import { parseProfileReviewDisconnectProof, parseProfileReviewDisconnectRequest,
   type ProfileReviewDisconnectRequest, type ProfileReviewDisconnectProof } from "@thenetwork/core/svc/profile-review-disconnect";
 import { canBeMatched, fold, isSensitiveTerm, type AppId } from "@thenetwork/core";
-import { effectiveAgesOf } from "./snapshot.ts";
+import { birthColumns, birthFieldsOf, effectiveAgeOf, type AgeRow } from "./snapshot.ts";
 
 export interface SuggestionOwner { userId: string; organizationId: string; personId: string; app: AppId; chatId: string }
 export interface SourceSuggestion {
@@ -110,7 +110,26 @@ export class ProfileSuggestions {
   private async memberRow(tx: SQL, owner: SuggestionOwner, lock: boolean, now: number): Promise<{ id: string; eligible: boolean } | undefined> {
     const row = await this.ownerRow(tx, owner, lock);
     if (!row) return undefined;
-    const adult = canBeMatched((await effectiveAgesOf(tx, owner.app, [row.id], now)).get(row.id));
+    const asOf = new Date(now).toISOString();
+    await tx`select set_config('app.age_as_of', ${asOf}, true)`;
+    const [ageRow] = await tx<(AgeRow & { safe: boolean })[]>`select a.age as matching_age,
+      ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
+      ${birthColumns(tx)},
+      (a.minor_signal_at is null
+        and not coalesce(a.banned, false)
+        and not coalesce(a.staff_held, false)
+        and not coalesce(a.report_held, false)
+        and not coalesce(a.age_check_failed, false)
+        and not exists (select 1 from platform.age_check_carryovers c where c.person_id=p.id and c.app_id=m.app_id)
+        and not exists (select 1 from platform.person_safety_quarantine q where q.person_id=p.id::text and q.active=true and q.cleared_at is null)
+        and not exists (select 1 from network.facets f where f.app_id=m.app_id and f.member_id=m.id
+          and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags)
+          and (f.valid_from is null or f.valid_from<=${asOf}::timestamptz)
+          and (f.valid_to is null or f.valid_to>=${asOf}::timestamptz))) as safe
+      from platform.matching_ages a join network.members m on m.app_id=a.app_id and m.id=a.member_id
+      left join platform.people p on p.id=m.person_id
+      where a.app_id=${owner.app} and a.member_id=${row.id}`;
+    const adult = !!ageRow && ageRow.safe && canBeMatched(effectiveAgeOf(ageRow, now)) && birthFieldsOf(ageRow, now).ageConflict !== true;
     return { id: row.id, eligible: row.eligible && adult && !await personLedgerOptedOut(tx, owner.personId, owner.app) };
   }
 
