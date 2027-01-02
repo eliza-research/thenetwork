@@ -52,6 +52,52 @@ function selectText(node: HTMLElement | null) {
   selection.addRange(range);
 }
 
+export interface DepartureTracker {
+  readonly left: boolean;
+  stop: () => void;
+}
+
+export function emitLandingTelemetry(
+  event: SiteTelemetryEvent,
+  cta: string,
+  options: UseLandingOptions = {},
+): void {
+  const meta = { cta, ...(options.app ? { app: options.app } : {}) };
+  try {
+    if (options.onTelemetry) options.onTelemetry(event, meta);
+    else sendSiteEvent(event, meta);
+  } catch {
+    // Telemetry failures must never block signup actions or navigation guards.
+  }
+}
+
+export function startEarlyDepartureTracker(
+  win: Pick<Window, "addEventListener" | "removeEventListener">,
+  doc: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">,
+): DepartureTracker {
+  let left = false;
+  let stopped = false;
+  const onLeave = () => {
+    left = true;
+  };
+  const onVisibility = () => {
+    if (doc.visibilityState === "hidden") left = true;
+  };
+  win.addEventListener("pagehide", onLeave);
+  doc.addEventListener("visibilitychange", onVisibility);
+  return {
+    get left() {
+      return left;
+    },
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      win.removeEventListener("pagehide", onLeave);
+      doc.removeEventListener("visibilitychange", onVisibility);
+    },
+  };
+}
+
 /**
  * The landing page state over the generated landingEntry machine, for the links that the prerender wrote into the page. Each handler checks the generated guard, does the outside effect (clipboard, device read, Messages wait), then applies the generated transition.
  * @model spec/landingEntry.md
@@ -59,23 +105,26 @@ function selectText(node: HTMLElement | null) {
 export function useLanding(links: LandingLinks, options: UseLandingOptions = {}): LandingController {
   const [state, setState] = useState<Landing>(initial);
   const promptRef = useRef<HTMLElement | null>(null);
+  const earlyDepartureRef = useRef<DepartureTracker | null>(null);
   const apply = (event: Event) => setState((current) => step(current, event));
   const waiting = canSettleMessages(state);
-  const emit = (event: SiteTelemetryEvent, cta: string) => {
-    const meta = { cta, ...(options.app ? { app: options.app } : {}) };
-    if (options.onTelemetry) options.onTelemetry(event, meta);
-    else sendSiteEvent(event, meta);
-  };
+  const emit = (event: SiteTelemetryEvent, cta: string) => emitLandingTelemetry(event, cta, options);
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
     const device = deviceFor(/Android|iPhone|iPad|iPod/.test(userAgent), /Macintosh|Mac OS X/.test(userAgent), navigator.maxTouchPoints);
     setState((current) => (canMount(current, device) ? step(current, { type: "mount", device }) : current));
+    return () => {
+      earlyDepartureRef.current?.stop();
+      earlyDepartureRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
     if (!waiting) return;
-    let pageLeft = false;
+    let pageLeft = earlyDepartureRef.current?.left ?? false;
+    earlyDepartureRef.current?.stop();
+    earlyDepartureRef.current = null;
     const leave = () => {
       pageLeft = true;
     };
@@ -113,7 +162,12 @@ export function useLanding(links: LandingLinks, options: UseLandingOptions = {})
     if (!canChooseMessages(state)) return event.preventDefault();
     emit("cta_open_sms", "messages");
     if (!state.mounted) return apply({ type: "chooseMessages", copied: false });
-    if (!messagesOpensHere(state.device)) event.preventDefault();
+    if (!messagesOpensHere(state.device)) {
+      event.preventDefault();
+    } else {
+      earlyDepartureRef.current?.stop();
+      earlyDepartureRef.current = startEarlyDepartureTracker(window, document);
+    }
     void writeClipboard(links.joinMessage).then((copied) => apply({ type: "chooseMessages", copied }));
   };
 
