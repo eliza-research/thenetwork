@@ -41,6 +41,8 @@ export interface AuthRequest {
   clientId: string;
   app: McpAppId;
   redirectUri: string;
+  /** True only when the authorization request omitted redirect_uri and it was inferred from the client's single registered URI. */
+  redirectUriOmitted: boolean;
   state: string | null;
   codeChallenge: string;
   scopes: Scope[];
@@ -92,6 +94,8 @@ export interface AuthCode {
   grantId: string;
   clientId: string;
   redirectUri: string;
+  /** Carried from the authorization request: whether it omitted redirect_uri (RFC 6749 4.1.3). */
+  redirectUriOmitted: boolean;
   codeChallenge: string;
   resource: string;
   scopes: Scope[];

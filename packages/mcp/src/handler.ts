@@ -585,7 +585,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const held = cookieValue(c.req.headers.get("cookie"), browserCookie(c.host, c.app.id));
     const browser = held && /^[A-Za-z0-9_-]{32,128}$/.test(held) ? held : randomToken();
     const r = {
-      id: randomId(), browserHash: sha256hex(browser), clientId: client.id, app: c.app.id, redirectUri, state,
+      id: randomId(), browserHash: sha256hex(browser), clientId: client.id, app: c.app.id, redirectUri, redirectUriOmitted: asked === null, state,
       codeChallenge: challengeIn, scopes, resource, e164: null, personId: null, step: "phone" as const, createdAt: now(), expiresAt: now() + ttl.requestMs,
     };
     await store.putAuthRequest(r);
@@ -737,6 +737,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       clientId: grant.clientId,
       app: grant.app,
       redirectUri: FINISH_SIGNUP_REDIRECT_URI,
+      redirectUriOmitted: false,
       state: null,
       codeChallenge: grant.id,
       scopes: [...grant.scopes],
@@ -1257,7 +1258,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       prepareIssuance: (grant, at) => {
         const code = randomToken("ntwc_");
         const record: AuthCode = {
-          hash: sha256hex(code), grantId: grant.id, clientId: client.id, redirectUri: r.redirectUri,
+          hash: sha256hex(code), grantId: grant.id, clientId: client.id, redirectUri: r.redirectUri, redirectUriOmitted: r.redirectUriOmitted,
           codeChallenge: r.codeChallenge, resource: r.resource, scopes: r.scopes,
           createdAt: at, expiresAt: at + ttl.codeMs, usedAt: null,
         };
@@ -1353,7 +1354,13 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
         return refused(read);
       }
       if (!canReadCodeBinding(read)) return refused(read);
-      const redirectMatches = form.get("redirect_uri") === ac.redirectUri;
+      // RFC 6749 4.1.3: redirect_uri is required here only when the authorization request carried
+      // one. Omission is allowed only when that request omitted it (so it was inferred from the
+      // client's single registered URI, which must still be the code's URI); naming a different
+      // one never matches.
+      const sentRedirect = form.get("redirect_uri");
+      const redirectMatches = sentRedirect === ac.redirectUri
+        || (sentRedirect === null && ac.redirectUriOmitted && client.redirectUris.length === 1 && ac.redirectUri === client.redirectUris[0]);
       const verifier = form.get("code_verifier");
       const verifierMatches = redirectMatches && validVerifier(verifier) && safeEqual(pkceS256(verifier), ac.codeChallenge);
       const res = form.get("resource");

@@ -516,6 +516,7 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
         clientId: gFriendship.clientId,
         app: "friendship",
         redirectUri: FINISH_SIGNUP_REDIRECT_URI,
+        redirectUriOmitted: false,
         state: null,
         codeChallenge: gFriendship.id,
         scopes: ["membership:read", "profile:write"],
