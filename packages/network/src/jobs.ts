@@ -287,9 +287,27 @@ export function parsePosting(body: string): PostingDraft {
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
-  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText.replace(REFUSED_MODE, ","));
+  const titleSource = titleText.replace(REFUSED_MODE, ",");
+  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleSource);
   if (title) {
-    const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
+    // A numbered grade inside the title ("level 2 support engineer", "tier 3
+    // technician") is part of the role, not the end of it: keep the number and
+    // the words after it when they are title words, not a count or a field.
+    // Only a grade cue ("level|tier|grade" ending the title so far) opens the
+    // numbered extension, so a duration/shift/count clause after a plain
+    // title ("data analyst 2 month contract", "nurse 3 shifts per week")
+    // stays out of the title instead of being swallowed by it.
+    const gradeCue = /\b(?:level|tier|grade)$/i.test(title[1]!.trim());
+    const numbered = gradeCue
+      ? /^\s+(\d+)\s+([a-z][a-z0-9 /&+.-]{0,40}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$))/i
+        .exec(titleSource.slice(title.index + title[0].length)) : null;
+    const trailingGrade = gradeCue
+      ? /^\s+(\d+)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$))/i
+        .exec(titleSource.slice(title.index + title[0].length)) : null;
+    const numberedTail = numbered && !/^(?:openings?|roles?|seats?|positions?|hires?|people|spots?|years?|days?|hours?|per|remote|hybrid|on-?site|in|at|for|with|paying|pay)\b/i.test(numbered[2]!)
+      ? ` ${numbered[1]} ${numbered[2]!.trim()}`
+      : trailingGrade ? ` ${trailingGrade[1]}` : "";
+    const raw = (title[1]!.trim() + numberedTail).replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
   const counts = t.replace(REFUSED_OPENINGS, " ");
